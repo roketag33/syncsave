@@ -1,0 +1,16 @@
+# Journaux d'outils locaux (sans rapport avec le projet)
+Saved/
+
+# Réglages personnels BMad (déjà couverts par _bmad/custom/.gitignore)
+*.user.toml
+
+# Système et éditeurs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Secrets
+.env
+.env.*
+!.env.example

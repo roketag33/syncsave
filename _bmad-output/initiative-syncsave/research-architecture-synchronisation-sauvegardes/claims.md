@@ -1,0 +1,194 @@
+---
+topic: 'Architecture technique de SyncSave : synchronisation des sauvegardes de jeux émulés et de ports PC recompilés entre appareils'
+type: technical
+decision: Comment architecturer SyncSave (synchronisation des seules sauvegardes, expérience type Steam Cloud, PC Windows/macOS/Linux, Steam Deck, consoles Android, consoles Linux à CFW) et quel périmètre technique pour le MVP
+preset: standard
+language: fr
+created: 2026-12-06T17:57
+---
+
+- (decision) Plan approuvé (headless, plan-and-proceed) : intention Run, type technical, forme explore ; méthode selection (references/selection.md) appliquée uniquement à D6 (backend et stack). Topologie breadth-first : un assistant par dimension et par round.
+- (decision) Dimensions dans l'ordre du plan : D1a emplacements/formats émulateurs rétro (RetroArch, mGBA, melonDS, DeSmuME, DuckStation, PCSX2, PPSSPP, Dolphin) ; D1b émulateurs modernes (Azahar/forks Citra, forks Switch, RPCS3, Cemu, Xenia, Vita3K, shadPS4) ; D1c ports recompilés + chemins des distributions (EmuDeck, RetroDECK, CFW) ; D2 compatibilité croisée des sauvegardes ; D3 identification du même jeu ; D4 moteur de sync et art antérieur ; D5 contraintes des plateformes ; D6 backend et stack (selection).
+- (decision) Réglages en vigueur : preset standard (customize.toml) -> 3 assistants en parallèle, 8 sources lues par dimension et par round, 2 rounds max ; validation normal (défaut) ; red team off (config) ; orchestration workflow non utilisée (use_workflows=offer, headless -> seulement si on) ; output_format auto -> pas de briefing HTML en headless.
+- (decision) Surfaces de recherche : WebSearch et WebFetch du harnais ; GitHub (gh CLI 2.79 et MCP github) pour lire code et docs des dépôts ; aucune external_source configurée ; aucune preferred/banned source. Estimation honnête : 60 à 80 minutes.
+- (decision) Classes de claims et fenêtres de fraîcheur (mois) : version=1, compat=6, ecosystem=6, policy=6, pricing=3, landscape=12, pattern=24.
+- (assumption) Q1 découpée en trois dimensions (D1a, D1b, D1c) : à 8 sources par round, une seule dimension ne peut pas couvrir environ 25 émulateurs et ports sur 4 OS. Les réglages ne changent pas.
+- (assumption) Les claims d'emplacement et de format de sauvegarde sont classés compat avec une fenêtre de 6 mois (au lieu de 1 mois pour versions et compatibilité dans le pack technique), car ils changent surtout aux versions majeures ; les numéros de version gardent la fenêtre de 1 mois.
+- (assumption) Exigences de D6 (selection) posées sans l'utilisateur à partir de idee-source.md (produit payant mais pas cher, achat unique ou abonnement ; appareils cités) : barrières dures = client sur Windows, macOS, Linux x86_64 et ARM64, Android ARM64, et daemon léger possible sur consoles Linux ARM à CFW ; coût d'exploitation par utilisateur de quelques centimes par mois ; aucune infrastructure à gérer pour l'utilisateur grand public. Préférences pondérées : facilité de prise en main 3, coût et marge 3, portabilité vers les consoles CFW 3, effort de développement du MVP 2, empreinte binaire et mémoire 2, chiffrement de bout en bout possible 1, coût de sortie 1.
+- (assumption) Tous les artefacts de recherche (rapport, digests, ledger) sont rédigés en français, conformément à l'invocation.
+- (assumption) Les assistants écrivent eux-mêmes leur digest dans digests/ au chemin imposé puis renvoient un court résumé ; le parent lit les digests à la demande (fichiers d'abord).
+- (assumption) Vérification sémantique finale des citations : faite contre les digests (extraits consignés par source) avec re-lecture web d'un échantillon de citations porteuses, pour garder un effort modéré.
+- (assumption) En headless, l'invocation du skill bmad pour suggérer l'étape suivante est remplacée par une recommandation d'étape suivante écrite dans le rapport.
+- (event) Round 1 terminé pour les 8 dimensions (digests d1a, d1b, d1c, d2, d3, d4, d5, d6 r1) ; round 2 de D1b terminé (d1b-modernes-r2-1).
+- (event) Découverte en cours de route : un avis DMCA de Nintendo (2026-02-12) et 32 avis GitHub en 2026 touchent les émulateurs Switch (Eden, Ryubing, Kenji-NX, Citron) ; l'écosystème Switch est instable, ce qui pèse sur le périmètre MVP.
+- (event) Découverte en cours de route : RetroArch possède déjà une synchro cloud WebDAV (manifeste chemin + MD5, comparaison à trois états) ; piste d'interopérabilité serveur WebDAV pour iOS et Android.
+- (decision) Round 2 limité à D1a, D1b, D1c, D4, D5 et D6. D2 et D3 s'arrêtent après le round 1 (couverture suffisante pour une décision d'architecture ; pistes restantes -> questions ouvertes) pour rester proche de l'estimation de durée (valve stop-and-write appliquée en partie). Le point rcheevos/CHD de D3 sera vérifié pendant la vérification.
+- (decision) Questions de D2 sur les règles de noms de fichiers entre OS (caractères interdits Windows, FAT32/exFAT, casse) déplacées vers D5 round 2 ; question des événements de lancement/arrêt Decky placée dans D4 round 2.
+- (assumption) Verification D5-D6 faite par le lead (contexte non frais), limitee a des controles factuels sur sources primaires ou tierces independantes (12 claims, digests/verification-d5-d6.md).
+- (assumption) Message de statut du coordinateur recu : aucune nouvelle ronde de recherche, redaction directe depuis les digests ; le controle semantique des citations est reduit a un echantillon fait par le lead, sans sous-agent neuf.
+- (event) Round 2 termine pour D1a, D1b, D1c, D4, D5, D6 (6 digests r2).
+- (event) Verification V1 (D2-D4) : 12 claims verifies, 0 conteste, 0 renverse ; precisions sur PCSX2, compression RZIP des .srm, reaper Steam, unAppID nul pour les raccourcis non-Steam.
+- (event) Verification D5-D6 par le lead : 12 claims verifies, 0 conteste ; precisions sur la veille du Steam Deck, les limites Hetzner et la verification OAuth de base pour drive.file.
+- (source) Lot D1 (stockage) : sources [1] à [51] ; code des émulateurs lu sur les branches par défaut le 2026-12-06, docs officielles, guides tiers (digests d1a, d1b, d1c, r1 et r2).
+- (source) Lot D2 (compatibilité) : sources [52] à [64] (digest d2-compatibilite-r1, vérification V1).
+- (source) Lot D3 (identification) : sources [65] à [79] (digest d3-identification-r1, vérification V1).
+- (source) Lot D4 (moteur de sync) : sources [80] à [100] (digests d4-moteur-sync r1 et r2, vérification V1).
+- (source) Lot D5 (plateformes) : sources [101] à [125] et [151] à [153] (digests d5-plateformes r1 et r2, vérification D5-D6).
+- (source) Lot D6 (backend et stack) : sources [126] à [150] (digests d6-backend-stack r1 et r2, vérification D5-D6).
+- (claim) ref=[1] status=unverified class=compat pub=inconnue — RetroArch : savefile_directory et savestate_directory se règlent dans retroarch.cfg.
+- (claim) ref=[2] status=verified class=compat pub=2026-12 — RetroArch nomme la sauvegarde d'après le nom du fichier de contenu + .srm (fichier interne pour archive#interne).
+- (claim) ref=[3] status=verified class=compat pub=2026-12 — Défauts RetroArch : rangement par cœur oui, par dossier de contenu non, à côté du contenu non ; compression des sauvegardes désactivée.
+- (claim) ref=[4] status=unverified class=compat pub=2026-12 — Dossiers par défaut de RetroArch sous Linux (~/.config/retroarch/saves) et Android (stockage ou dossier de l'appli).
+- (claim) ref=[5] status=unverified class=compat pub=2026-11 — RetroArch Windows : dossier saves à côté de l'exécutable par défaut.
+- (claim) ref=[6] status=unverified class=version pub=2025-11 — Dernière release de RetroArch : v1.22.2 du 2025-11-20.
+- (claim) ref=[7] status=unverified class=ecosystem pub=inconnue — mGBA n'a pas d'appli Android ni iOS officielle.
+- (claim) ref=[8] status=unverified class=compat pub=inconnue — melonDS : sauvegardes brutes, type de mémoire déduit de la taille exacte.
+- (claim) ref=[9] status=unverified class=compat pub=inconnue — DuckStation : dossiers par OS, portable.txt, AppImage, Android sur Play sans support, ancien Flatpak à migrer.
+- (claim) ref=[10] status=verified class=compat pub=inconnue — PCSX2 : une carte fichier .ps2 contient les sauvegardes de tous les jeux ; seule la carte dossier isole les jeux.
+- (claim) ref=[11] status=unverified class=compat pub=2026-10 — PCSX2 : dossiers de données par OS et modes portables (portable.ini, portable.txt, -portable).
+- (claim) ref=[12] status=unverified class=compat pub=inconnue — PPSSPP : sauvegardes dans PSP/SAVEDATA de la memstick, déplaçable.
+- (claim) ref=[13] status=unverified class=compat pub=2026-12 — PPSSPP Android avec stockage restreint : dossier choisi par l'utilisateur, mémorisé dans memstick_dir.txt.
+- (claim) ref=[14] status=unverified class=compat pub=inconnue — Dolphin : dossier utilisateur par OS, Android dans Android/data, relocalisable (portable.txt, -u, variable d'environnement).
+- (claim) ref=[15] status=verified class=compat pub=inconnue — Dolphin : slot A GameCube en mode dossier GCI par défaut, un fichier par jeu.
+- (claim) ref=[16] status=unverified class=compat pub=inconnue — Dolphin : sauvegardes Wii sous Wii/title/00010000/<ID hex>/data.
+- (claim) ref=[17] status=unverified class=compat pub=2020-05 — DeSmuME : sauvegardes .dsv dans Battery/.
+- (claim) ref=[18] status=verified class=landscape pub=2026-02 — Nintendo a fait retirer de GitHub des dépôts d'émulateurs Switch par avis DMCA en 2026.
+- (claim) ref=[19] status=unverified class=landscape pub=2026-11 — github/dmca contient 32 avis Nintendo datés de 2026 (du 2026-02-12 au 2026-11-12).
+- (claim) ref=[20] status=unverified class=landscape pub=2026-03 — Le dépôt des releases d'Eden sur GitHub répond HTTP 451 depuis le 2026-03-05.
+- (claim) ref=[21] status=unverified class=version pub=2026-06 — Eden publie ses releases sur sa propre forge (v0.2.1 du 2026-06-01).
+- (claim) ref=[22] status=unverified class=version pub=2026-11 — Hyjinx, fork de Ryujinx, est actif (preview.248 du 2026-11-24).
+- (claim) ref=[23] status=unverified class=landscape pub=2026-12 — Ryubing/Ryujinx répond 404 sur l'API GitHub ; sa forge est protégée par Anubis.
+- (claim) ref=[24] status=verified class=compat pub=2026 — Ryujinx range les sauvegardes sous bis/user/save/<SaveDataId>/0 ; l'index imkvdb.arc relie TitleID et SaveDataId.
+- (claim) ref=[25] status=unverified class=ecosystem pub=2025-01 — EmuDeck documente les chemins Ryujinx, RPCS3 et Vita3K et conseille de sauvegarder la cible des liens.
+- (claim) ref=[26] status=verified class=compat pub=2026-10 — Le SaveDataId de Ryujinx est attribué séquentiellement par installation, donc différent d'une machine à l'autre.
+- (claim) ref=[27] status=unverified class=compat pub=2025-05 — Ryujinx (Hyjinx) : profil par défaut à identifiant constant, nommé RyuPlayer.
+- (claim) ref=[28] status=unverified class=compat pub=2026-11 — Lichii sait lire l'index de sauvegardes de Ryujinx.
+- (claim) ref=[29] status=verified class=compat pub=2026-11 — Eden : sauvegardes sous nand/user/save/0000000000000000/<UUID de profil>/<TitleID> ; une nouvelle disposition existe.
+- (claim) ref=[30] status=unverified class=compat pub=inconnue — Eden crée le premier profil avec un UUID aléatoire.
+- (claim) ref=[31] status=unverified class=compat pub=2026-11 — Xenia Canary : contenu sous content/<XUID>/<TitleID>/<type>/<conteneur>.
+- (claim) ref=[32] status=unverified class=compat pub=2026-11 — Xenia Canary : XUID aléatoire par profil.
+- (claim) ref=[33] status=unverified class=compat pub=2026-03 — Cemu : compte par défaut constant 80000001.
+- (claim) ref=[34] status=unverified class=compat pub=inconnue — Cemu : sauvegardes sous mlc01/usr/save/<TitleID haut>/<TitleID bas>.
+- (claim) ref=[35] status=verified class=compat pub=inconnue — RPCS3 : utilisateur par défaut constant 00000001.
+- (claim) ref=[36] status=unverified class=compat pub=2026-10 — shadPS4 : dossier utilisateur = répertoire courant/user, sinon dossiers par OS.
+- (claim) ref=[37] status=unverified class=compat pub=inconnue — shadPS4 : sauvegardes sous home/1000/savedata/<CUSA>, utilisateur par défaut constant.
+- (claim) ref=[38] status=verified class=compat pub=inconnue — Azahar : ID0 et ID1 constants, identiques sur tous les appareils.
+- (claim) ref=[39] status=unverified class=compat pub=inconnue — Guide tiers : emplacements des sauvegardes d'Eden Android et d'Azahar.
+- (claim) ref=[40] status=unverified class=compat pub=2026-11 — Ship of Harkinian : Save/file<N>.sav en JSON versionné, écrit en .temp puis renommé, copies .bak.
+- (claim) ref=[41] status=unverified class=compat pub=2026-09 — libultraship : dossier d'application via SHIP_HOME, SDL_GetPrefPath ou stockage externe Android, sinon répertoire courant.
+- (claim) ref=[42] status=unverified class=compat pub=2026-09 — libultraship : EEPROM default.sav de 512 octets réécrite sur place.
+- (claim) ref=[43] status=unverified class=compat pub=2026-12 — 2Ship2Harkinian : saves/file<N>.json en version 8, écrit directement sans fichier temporaire.
+- (claim) ref=[44] status=unverified class=compat pub=2026-09 — Zelda64Recomp : dossiers de sauvegarde par OS, portable.txt, autosave activé par défaut.
+- (claim) ref=[45] status=unverified class=compat pub=2026-06 — sm64coopdx : image EEPROM de 512 octets dans APPDATA ou SDL_GetPrefPath.
+- (claim) ref=[46] status=unverified class=compat pub=2026-10 — Port de Perfect Dark : dossier de sauvegarde par --savedir, --portable, répertoire courant, puis home.
+- (claim) ref=[47] status=verified class=ecosystem pub=2026-09 — EmuDeck expose une façade de liens Emulation/saves vers les vrais dossiers des émulateurs, Flatpak compris.
+- (claim) ref=[48] status=unverified class=ecosystem pub=inconnue — RetroDECK : Flatpak unique, sauvegardes sous ~/retrodeck/saves/<système>.
+- (claim) ref=[49] status=unverified class=ecosystem pub=2025-01 — Chemins RetroArch Flatpak et CFW (Batocera, Knulli, ROCKNIX, spruce) ; préférer la SRAM aux save states.
+- (claim) ref=[50] status=unverified class=compat pub=2025-11 — MinUI : sauvegardes sous Saves/<TAG>/<rom>.sav, clé = nom de la ROM.
+- (claim) ref=[51] status=verified class=compat pub=2026-12 — muOS : sauvegardes rangées par cœur, autosave de la SRAM toutes les 60 s, save state automatique.
+- (claim) ref=[52] status=unverified class=compat pub=2026-11 — save-file-converter liste des paires incompatibles et n'a pas de module PS2, NDS, 3DS ni Switch.
+- (claim) ref=[53] status=unverified class=compat pub=2026-11 — F-Zero GX : la sauvegarde est liée au serial de la carte ; la conversion réécrit serial et somme de contrôle.
+- (claim) ref=[54] status=unverified class=compat pub=2024-09 — Le .srm Mupen64Plus de RetroArch fait environ 290 Kio et se découpe en fichiers .eep, .sra, .fla et .mpk.
+- (claim) ref=[55] status=verified class=compat pub=inconnue — Le cœur Mupen64Plus expose une SRAM unique regroupant EEPROM, Controller Paks, SRAM et FlashRAM.
+- (claim) ref=[56] status=verified class=compat pub=2025-11 — Les sauvegardes compressées de RetroArch sont des conteneurs RZIP (deflate en v1.22.2, Zstandard sur master).
+- (claim) ref=[57] status=verified class=compat pub=2026-08 — Le .dsv de DeSmuME est une sauvegarde brute suivie d'un pied de fichier propre à DeSmuME.
+- (claim) ref=[58] status=unverified class=compat pub=inconnue — mGBA ajoute 16 octets de RTC en fin de sauvegarde pour les jeux à horloge.
+- (claim) ref=[59] status=verified class=compat pub=inconnue — Les save states PCSX2 ne sont pas garantis d'une version à l'autre.
+- (claim) ref=[60] status=verified class=compat pub=inconnue — PCSX2 refuse un save state plus récent ou d'une autre version majeure.
+- (claim) ref=[61] status=unverified class=compat pub=inconnue — Les save states PPSSPP peuvent provoquer un time warp qui empêche certains jeux de charger ou d'enregistrer.
+- (claim) ref=[62] status=unverified class=compat pub=inconnue — Dolphin range les dossiers GCI par région.
+- (claim) ref=[63] status=unverified class=compat pub=inconnue — DuckStation importe les cartes .mcd, .mcr, .mc et .gme.
+- (claim) ref=[64] status=unverified class=ecosystem pub=2025 — ROCKNIX : Syncthing (appareils en ligne en même temps) et rclone manuel ; save states fragiles entre versions.
+- (claim) ref=[65] status=unverified class=compat pub=2024-12 — RetroAchievements documente un MD5 normalisé par console (en-têtes retirés, N64 normalisé, exécutable de boot pour les disques).
+- (claim) ref=[66] status=unverified class=ecosystem pub=2025-08 — rcheevos expose rc_hash_generate_from_file avec un lecteur de disque remplaçable.
+- (claim) ref=[67] status=verified class=compat pub=inconnue — rcheevos ignore l'en-tête NES et normalise l'ordre des octets des ROM N64.
+- (claim) ref=[68] status=unverified class=ecosystem pub=2026-09 — Le scanner de RetroArch identifie par CRC (cartouches) ou serial (disques) contre libretro-database.
+- (claim) ref=[69] status=verified class=pattern pub=2026-11 — Synchro cloud RetroArch : manifestes serveur et local, MD5 par chemin relatif, pierres tombales, conflits détectés et non résolus par défaut.
+- (claim) ref=[70] status=verified class=ecosystem pub=2026-08 — La synchro cloud RetroArch exige les mêmes noms et réglages sur tous les appareils ; elle part au démarrage, au retour au menu et au retour au premier plan sur iOS.
+- (claim) ref=[71] status=unverified class=ecosystem pub=2026-12 — RomM calcule CRC32, MD5, SHA-1, l'empreinte RetroAchievements et le SHA-1 interne des CHD.
+- (claim) ref=[72] status=verified class=compat pub=2026-12 — DuckStation nomme par défaut la carte de chaque jeu d'après le titre de sa base de jeux.
+- (claim) ref=[73] status=verified class=compat pub=inconnue — DuckStation peut passer au nommage par nom de fichier pour échanger avec RetroArch.
+- (claim) ref=[74] status=unverified class=ecosystem pub=2026-09 — Le guide Syncthing d'Eden décrit des dossiers par TitleID et la gestion des conflits.
+- (claim) ref=[75] status=unverified class=compat pub=inconnue — Les numéros de dossier de sauvegarde Ryujinx diffèrent d'une machine à l'autre.
+- (claim) ref=[76] status=unverified class=compat pub=inconnue — PPSSPP préfixe chaque dossier SAVEDATA par l'ID du jeu (ex. ULUS12345).
+- (claim) ref=[77] status=unverified class=compat pub=inconnue — Le cœur Flycast nomme désormais ses sauvegardes par GAME ID, ce qui a cassé LaunchBox.
+- (claim) ref=[78] status=unverified class=compat pub=inconnue — Les DAT No-Intro NES sont calculés sans en-tête.
+- (claim) ref=[79] status=unverified class=compat pub=inconnue — Le SHA-1 d'un CHD ne correspond pas aux hachages par piste des bases.
+- (claim) ref=[80] status=verified class=ecosystem pub=inconnue — Steam Cloud : Auto-Cloud avec Root Overrides par OS, sync avant et après la session, Dynamic Cloud Sync optionnel (upload à la veille).
+- (claim) ref=[81] status=unverified class=ecosystem pub=inconnue — Steam affiche un dialogue de conflit au lancement et laisse l'utilisateur choisir.
+- (claim) ref=[82] status=unverified class=ecosystem pub=2026-11 — Le manifeste Ludusavi décrit les emplacements avec 16 placeholders.
+- (claim) ref=[83] status=unverified class=ecosystem pub=2026-01 — ludusavi wrap restaure avant et sauvegarde après ; l'overlay Steam tue l'enveloppe en mode Jeu.
+- (claim) ref=[84] status=unverified class=ecosystem pub=2025-05 — Ludusavi délègue le cloud à rclone et avertit d'un conflit sans toucher au cloud.
+- (claim) ref=[85] status=verified class=ecosystem pub=2023-06 — Le reaper de Steam tue tout l'arbre de processus du jeu, scripts enveloppes compris.
+- (claim) ref=[86] status=unverified class=pattern pub=inconnue — Syncthing : la version à la mtime la plus ancienne devient .sync-conflict ; le watcher regroupe les changements sur 10 s.
+- (claim) ref=[87] status=unverified class=pattern pub=2026-11 — rclone bisync : pas de résolution de conflit par défaut, abandon au-delà de 50 % de suppressions, perte possible si un fichier change pendant le passage.
+- (claim) ref=[88] status=unverified class=ecosystem pub=2026-09 — EmuDeck CloudSync : empreinte .hash par dossier et dialogue pour écraser tout le dossier.
+- (claim) ref=[89] status=unverified class=ecosystem pub=2026-09 — Régression du pull au lancement dans EmuDeck (issue 1676).
+- (claim) ref=[90] status=unverified class=version pub=2026-12 — RomM 5.4.1 est la version stable, 5.5.0 en bêta ; licence AGPL-3.0.
+- (claim) ref=[91] status=verified class=pattern pub=2026-10 — Protocole de sync RomM : baseline par appareil, clé (rom_id, slot), conflits détectés et non résolus, 10 versions par slot avec autocleanup.
+- (claim) ref=[92] status=verified class=pattern pub=2026-10 — RomM 5.4.1 refuse un upload concurrent par une réponse 409.
+- (claim) ref=[93] status=verified class=ecosystem pub=2026-10 — RomM sert une passerelle WebDAV pour la synchro cloud RetroArch, avec rapprochement par nom de ROM.
+- (claim) ref=[94] status=verified class=ecosystem pub=2026-10 — La passerelle WebDAV de RomM implémente les méthodes WebDAV et un défi Basic.
+- (claim) ref=[95] status=verified class=ecosystem pub=2025-11 — Le client WebDAV de RetroArch s'authentifie en Basic.
+- (claim) ref=[96] status=unverified class=pattern pub=2026-12 — Tender : porte de pré-lancement, sync post-sortie, refus des fichiers vides, écriture atomique, conflits tranchés au lancement suivant, jamais sur la mtime.
+- (claim) ref=[97] status=unverified class=ecosystem pub=2026-11 — Ludo détecte la fin du jeu via RegisterForAppLifetimeNotifications et le gameID 64 bits.
+- (claim) ref=[98] status=verified class=ecosystem pub=2025-04 — Decky expose RegisterForGameActionStart et RegisterForAppLifetimeNotifications ; unAppID vaut 0 pour les raccourcis non-Steam.
+- (claim) ref=[99] status=unverified class=pattern pub=2026-10 — Argosy synchronise au pré-lancement et en fin de session ; il énumère les chemins sans jamais les construire.
+- (claim) ref=[100] status=unverified class=version pub=2026-10 — Grout (Go, MIT) publie 17 paquets par CFW ou OS d'environ 25 Mo (v5.4.1.0).
+- (claim) ref=[101] status=verified class=policy pub=inconnue — Android 11+ : le dossier Android/data d'une autre appli est inaccessible, y compris par SAF.
+- (claim) ref=[102] status=verified class=policy pub=inconnue — MANAGE_EXTERNAL_STORAGE n'ouvre pas Android/data ; les usages admis sont listés.
+- (claim) ref=[103] status=verified class=policy pub=inconnue — Google Play n'accorde MANAGE_EXTERNAL_STORAGE que pour des usages listés, dont la sauvegarde et la restauration, après examen.
+- (claim) ref=[104] status=verified class=landscape pub=2024-10 — L'appli Android officielle de Syncthing est abandonnée (annonce du 2024-10-20).
+- (claim) ref=[105] status=verified class=policy pub=inconnue — Android 15 : services dataSync au premier plan limités à 6 h par 24 h.
+- (claim) ref=[106] status=verified class=policy pub=inconnue — Les notes de comportement d'Android 15 confirment la limite de 6 h par 24 h des services dataSync.
+- (claim) ref=[107] status=unverified class=ecosystem pub=inconnue — Les builds Play de RetroArch n'ont pas MANAGE_EXTERNAL_STORAGE.
+- (claim) ref=[108] status=unverified class=ecosystem pub=inconnue — RetroArch Android expose un DocumentsProvider.
+- (claim) ref=[109] status=unverified class=ecosystem pub=inconnue — Dolphin Android expose un DocumentsProvider.
+- (claim) ref=[110] status=unverified class=ecosystem pub=inconnue — Eden Android : MANAGE_EXTERNAL_STORAGE et DocumentsProvider protégé par MANAGE_DOCUMENTS.
+- (claim) ref=[111] status=unverified class=ecosystem pub=inconnue — Azahar : build Play sans accès à tous les fichiers ; dossier utilisateur choisi par SAF.
+- (claim) ref=[112] status=unverified class=ecosystem pub=inconnue — Shizuku passe par ADB et doit être relancé après chaque redémarrage.
+- (claim) ref=[113] status=verified class=ecosystem pub=2021-11 — SteamOS est immuable (Flatpak ou /home) et le Steam Deck coupe le Wi-Fi en veille.
+- (claim) ref=[114] status=unverified class=ecosystem pub=inconnue — Flatpak : la permission home exclut ~/.var/app.
+- (claim) ref=[115] status=verified class=ecosystem pub=2022-01 — Dynamic Cloud Sync uploade avant la veille pour reprendre sur un autre appareil.
+- (claim) ref=[116] status=verified class=ecosystem pub=inconnue — Syncthing est intégré à Batocera, ROCKNIX, spruce et Knulli.
+- (claim) ref=[117] status=unverified class=ecosystem pub=inconnue — ROCKNIX lance Syncthing en démon systemd.
+- (claim) ref=[118] status=unverified class=ecosystem pub=inconnue — spruce intègre Syncthing avec une vérification à l'extinction.
+- (claim) ref=[119] status=unverified class=ecosystem pub=inconnue — Knulli intègre Syncthing ; un gros dossier peut bloquer la carte SD.
+- (claim) ref=[120] status=unverified class=ecosystem pub=inconnue — Knulli : partition SHARE en exFAT par défaut.
+- (claim) ref=[121] status=unverified class=pattern pub=2024-08 — Windows interdit certains caractères et noms réservés dans les noms de fichiers.
+- (claim) ref=[122] status=unverified class=pattern pub=inconnue — FAT : mtime à 2 s en heure locale ; exFAT : 10 ms.
+- (claim) ref=[123] status=unverified class=pattern pub=inconnue — Miyoo Mini Plus : 2 cœurs Cortex-A7 et 128 Mo de RAM.
+- (claim) ref=[124] status=unverified class=policy pub=inconnue — macOS Sonoma protège par une invite les conteneurs des applis d'autres éditeurs.
+- (claim) ref=[125] status=unverified class=ecosystem pub=inconnue — Onion propose Syncthing en appli communautaire.
+- (claim) ref=[126] status=verified class=pricing pub=2026-10 — R2 : 0,015 USD/Go-mois, Class A 4,50 USD/M (ListObjects inclus), Class B 0,36 USD/M, sortie gratuite.
+- (claim) ref=[127] status=verified class=pricing pub=2026-10 — Upstash confirme le classement et les prix R2 (grille du 2026-10-01).
+- (claim) ref=[128] status=verified class=pricing pub=inconnue — B2 : 6,95 USD/To-mois, sortie gratuite jusqu'à 3 fois le stockage moyen.
+- (claim) ref=[129] status=verified class=pricing pub=inconnue — Classes de transactions B2 ; Class D réservée aux notifications d'événements.
+- (claim) ref=[130] status=verified class=pricing pub=2026-03 — Appels d'API B2 gratuits à partir du 2026-05-01.
+- (claim) ref=[131] status=verified class=pricing pub=2026-12 — Workers Paid : 5 USD/mois, 10 M de requêtes incluses, 0,30 USD/M au-delà.
+- (claim) ref=[132] status=verified class=pricing pub=2026-11 — Activepieces confirme les prix Workers Paid.
+- (claim) ref=[133] status=verified class=pricing pub=inconnue — Hetzner Object Storage : 6,49 EUR/mois avec 1 To de stockage et 1 To de sortie, appels d'API gratuits.
+- (claim) ref=[134] status=verified class=pricing pub=inconnue — Hetzner : 64 Ko facturés au minimum par objet ; 750 req/s par IP et par bucket.
+- (claim) ref=[135] status=unverified class=pricing pub=inconnue — AWS S3 : 100 Go de sortie gratuits par mois ; crédits Free Tier.
+- (claim) ref=[136] status=verified class=policy pub=inconnue — drive.file et drive.appdata sont des scopes Drive non sensibles.
+- (claim) ref=[137] status=verified class=policy pub=inconnue — drive.file n'exige pas d'évaluation de sécurité.
+- (claim) ref=[138] status=unverified class=policy pub=inconnue — Dropbox : examen de production obligatoire à partir de 50 utilisateurs liés.
+- (claim) ref=[139] status=unverified class=version pub=2026-11 — rclone v1.76.0 : archives de 29 à 33 Mo, binaires Linux ARM, pas d'asset Android.
+- (claim) ref=[140] status=unverified class=ecosystem pub=inconnue — librclone est expérimental et dépend de cgo.
+- (claim) ref=[141] status=unverified class=version pub=2026-04 — Ludusavi v0.31.0 : archives de 11,6 à 14,4 Mo, pas de build ARM.
+- (claim) ref=[142] status=unverified class=landscape pub=2026-12 — Langages et licences de Syncthing, rclone, RomM, Ludusavi, Decky, Playnite et EmuDeck (métadonnées GitHub).
+- (claim) ref=[143] status=unverified class=landscape pub=2026-12 — Clients RomM par langage (Argosy en Kotlin) ; forks Android de Syncthing actifs.
+- (claim) ref=[144] status=unverified class=ecosystem pub=inconnue — Rust : cibles aarch64 et armv7 musl en Tier 2.
+- (claim) ref=[145] status=unverified class=ecosystem pub=inconnue — Une appli Tauri minimale peut peser moins de 600 Ko.
+- (claim) ref=[146] status=verified class=pattern pub=2023-05 — Tailles des sauvegardes N64 : EEPROM 512 o ou 2 Kio, SRAM 32 Kio, FlashRAM 128 Kio.
+- (claim) ref=[147] status=unverified class=pattern pub=inconnue — Carte mémoire PS1 de 128 Ko, carte PS2 officielle de 8 Mo.
+- (claim) ref=[148] status=unverified class=ecosystem pub=inconnue — Syncthing : découverte globale et relais gérés par le projet.
+- (claim) ref=[149] status=unverified class=compat pub=inconnue — Save states Dolphin de 50 à 500 Mo.
+- (claim) ref=[150] status=unverified class=compat pub=inconnue — Une sauvegarde Minecraft Switch peut dépasser 300 Mo.
+- (claim) ref=[151] status=unverified class=ecosystem pub=inconnue — melonDS Android : dossiers choisis par SAF.
+- (claim) ref=[152] status=unverified class=ecosystem pub=inconnue — Vita3K Android : accès à tous les fichiers au-delà d'Android 10, sélecteur SAF.
+- (claim) ref=[153] status=unverified class=ecosystem pub=2024-05 — Steam Cloud ne couvre pas les raccourcis non-Steam.
+- (assumption) Carte de péremption : une source sans date de publication prend la date de consultation (2026-12-06) comme date de référence ; une année seule (ex. 2026) est lue comme le 1er janvier, ce qui est conservateur.
+- (event) Contrôle mécanique des citations : 3 lignes orphelines ([95], [146], [147]) rattachées au texte ; 0 marqueur pendant, 0 doublon ; contrôle final ok.
+- (event) Contrôle sémantique par échantillon (responsable, 16 constats relus contre les digests) : 14 conformes ; 2 imprécisions corrigées ([9] DuckStation Android disponible sur Play mais sans support ; [141] archives Ludusavi de 11,6 à 14,4 Mo) ; [35] relevé à confiance moyenne (corroboré par [25]) ; [76] laissé non vérifié (extrait seul).
+- (event) Rapport finalisé (status complete) : synthèse, 6 dimensions, insights croisés, recommandations, 13 questions ouvertes, annexe de 153 sources, carte de péremption (31 constats hors fenêtre au 2026-12-06). Pas de briefing HTML (headless) ; red team non lancé ; aucune passation externe.

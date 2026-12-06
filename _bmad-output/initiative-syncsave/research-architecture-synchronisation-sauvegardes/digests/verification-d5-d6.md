@@ -1,0 +1,33 @@
+---
+type: verification
+validation: normal
+accessed: 2026-12-06
+tool_calls: 9
+verifier: lead (contexte non frais)
+---
+# Vérification des claims porteurs — D5, D6
+
+Méthode : faite par le responsable de la recherche, pas par un assistant au contexte neuf (hypothèse consignée dans le ledger). Un seul contrôle indépendant par claim, sur une autre page ou un autre éditeur. Quand la seconde source vient du même éditeur, la mention « même éditeur, matériau différent » le signale. Lectures du 2026-12-06 (WebFetch, WebSearch). Les claims D5/D6 déjà appuyés par deux matériaux distincts dans les digests sont marqués vérifiés sans nouvelle lecture ; la colonne « source indépendante » cite alors le second matériau.
+
+| # | digest → claim | énoncé (résumé) | source d'origine | source indépendante | statut | note |
+|---|---|---|---|---|---|---|
+| 1 | d5-r1 C1/C2, d5-r2 C1/C2 | Android 11+ : le dossier `Android/data/<pkg>` d'une autre appli est fermé, même avec MANAGE_EXTERNAL_STORAGE et par le SAF. | developer.android.com/about/versions/11/privacy/storage (Google) | developer.android.com/training/data-storage/manage-all-files (Google, lu en entier par d5-r2) | vérifié | Même éditeur, matériau différent. Les deux pages concordent. |
+| 2 | d5-r1 C5, d5-r2 C3 | Google Play réserve MANAGE_EXTERNAL_STORAGE à des usages listés, dont « backup and restore », après déclaration et examen. | support.google.com/googleplay/android-developer/answer/10467955 (Google) | developer.android.com/training/data-storage/manage-all-files (Google) | vérifié | Même éditeur, matériau différent. La « synchronisation » n'est citée dans aucune des deux listes. |
+| 3 | d5-r1 C6 | L'appli Android officielle de Syncthing est abandonnée (annonce du 2024-10-20). | forum.syncthing.net (Syncthing) | Métadonnées GitHub : syncthing/syncthing-android sans push depuis le 2024-12-03 ; fork actif researchxxl/syncthing-android (d6-r1 C21) | vérifié | Matériau différent (métadonnées du dépôt). |
+| 4 | d5-r1 C8 | Android 15 : les FGS `dataSync` d'une appli ciblant l'API 35+ sont limités à 6 h cumulées par 24 h ; le compteur repart quand l'utilisateur ramène l'appli au premier plan. | developer.android.com/develop/background-work/services/fgs/timeout (Google) | https://developer.android.com/about/versions/15/behavior-changes-15 (Google, lu le 2026-12-06) | vérifié | Même éditeur, matériau différent. Texte identique sur la limite, le partage du quota et la remise à zéro. |
+| 5 | d5-r1 C12 | Le Steam Deck coupe le Wi-Fi pendant la veille ; Valve conseille de sauvegarder avant. | partner.steamgames.com/doc/steamdeck/faq (Valve, 2021) | https://www.pcgamer.com/steam-deck-will-let-you-suspend-play-and-continue-on-another-device (PC Gamer, 2022-01) ; page Steamworks Steam Cloud (Dynamic Cloud Sync : upload à la mise en veille, download à la reprise, d4-r1 C14) | vérifié | La presse et la page Cloud confirment le mécanisme (synchro avant la veille et à la reprise), pas la phrase sur le Wi-Fi elle-même. Source d'origine ancienne (2021). |
+| 6 | d5-r2 C13, C17, C18 | Syncthing est intégré à Batocera, ROCKNIX et spruce (et Knulli). | code des firmwares (GitHub) | Doc Knulli (d5-r2 C15) ; guide Retro Game Corps (d5-r1 C17) | vérifié | Éditeurs différents. |
+| 7 | d6-r1 C1–C3, d6-r2 C1–C2 | R2 : stockage 0,015 $/Go-mois, Class A 4,50 $/M, Class B 0,36 $/M, sortie gratuite ; ListObjects est Class A, HeadObject/GetObject Class B. | developers.cloudflare.com/r2/pricing (Cloudflare) | https://upstash.com/kb/cloudflare-r2-pricing-in-2026-storage-operations-and-real-monthly-bills (Upstash, 2026-10-26) | vérifié | Autre éditeur. Même classement et mêmes prix ; Upstash date la grille du 2026-10-01. |
+| 8 | d6-r2 C6, C4, C5 | B2 : appels d'API gratuits depuis le 2026-05-01 (sauf Event Notifications) ; stockage à 6,95 $/To. | Billet Backblaze du 2026-03-17 | Pages tarifaires B2 (pricing et transaction-pricing, d6-r1 C4–C6, d6-r2 C4–C5) | vérifié | Même éditeur, matériaux différents. La page des transactions affiche encore un prix de stockage périmé (0,005 $/Go). |
+| 9 | d6-r2 C12 | Workers Paid : 5 $/mois minimum, 10 M de requêtes incluses, puis 0,30 $/M ; Free : 100 000 requêtes/jour. | developers.cloudflare.com/workers/platform/pricing (Cloudflare) | https://www.activepieces.com/blog/cloudflare-workers-pricing-2026-free-vs-paid-plans.md (Activepieces, 2026-11-09) | vérifié | Autre éditeur. Chiffres identiques, « au 2026-11-03 ». |
+| 10 | d6-r2 C10–C11 | Hetzner Object Storage : base 6,49 €/mois HT avec 1 To de stockage et 1 To de sortie ; objet facturé au minimum 64 Ko ; appels d'API gratuits. | hetzner.com/storage/object-storage (Hetzner) | https://docs.hetzner.com/storage/object-storage/overview (Hetzner Docs, lu le 2026-12-06) | vérifié | Même éditeur, matériau différent. La doc confirme les 64 Ko minimum et le quota inclus (744 To-h, ~1,1 To de trafic sur 31 jours), sans montant. Elle ajoute des limites : 750 requêtes/s par IP source et par bucket, 256 sessions TCP parallèles par IP. |
+| 11 | d6-r1 C8 | Google Drive : `drive.file` et `drive.appdata` sont des scopes non sensibles ; les scopes restreints exigent une vérification renforcée et, si les données passent par des serveurs, une évaluation de sécurité. | developers.google.com/workspace/drive/api/guides/api-specific-auth (Google) | https://support.google.com/cloud/answer/13807380 (Google Cloud Help, lu le 2026-12-06) | vérifié | Même éditeur, matériau différent. La page d'aide dit que `drive.file` est non sensible et qu'aucune évaluation de sécurité supplémentaire n'est nécessaire (vérification « allégée »). |
+| 12 | d6-r2 C15 | Tailles N64 : EEPROM 512 o / 2 Kio, SRAM 32 Kio, FlashRAM 128 Kio. | github.com/meeq/SaveTest-N64 (README) | Code mupen64plus-libretro-nx (constantes FlashRAM 0x20000, SRAM 0x8000, Controller Pak 0x8000 ; vérification V1 #2) | vérifié | Autre éditeur. |
+
+## Corrections
+
+Aucun claim n'est contesté ni renversé. Précisions à reporter dans la synthèse :
+
+- **#5.** La coupure du Wi-Fi en veille n'est attestée que par Valve (2021). Le mécanisme de Dynamic Cloud Sync (upload avant la veille, download à la reprise) la rend cohérente. Pour SyncSave, la conséquence ne change pas : synchroniser avant la veille, ou au réveil et au lancement suivant.
+- **#10.** Les limites de débit Hetzner (750 req/s par IP et par bucket) sont sans effet à l'échelle d'un utilisateur. Elles comptent pour un backend mutualisé si tous les clients passent par une même IP de serveur.
+- **#11.** `drive.file` évite la vérification restreinte, mais une vérification OAuth de base reste probable pour une appli publique (écran de consentement, marque). Le texte lu ne dit pas qu'elle disparaît.
