@@ -8,4 +8,4 @@ Le projet est piloté avec la [BMad Method](https://docs.bmad-method.org/). Les 
 - [la recherche marché et concurrence](_bmad-output/initiative-syncsave/research-synchronisation-des-sauvegardes-de-jeux/research-synchronisation-des-sauvegardes-de-jeux.md) ;
 - [la recherche technique](_bmad-output/initiative-syncsave/research-architecture-synchronisation-sauvegardes/research-architecture-synchronisation-sauvegardes.md).
 
-Statut : planification en cours, pas encore de code.
+Statut : planification en cours, pas encore de code. Pour reprendre le travail, lire [NOTES-REPRISE.md](NOTES-REPRISE.md) et utiliser [PROMPT-REPRISE.md](PROMPT-REPRISE.md).
