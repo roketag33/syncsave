@@ -45,6 +45,11 @@ type State struct {
 	// ManualRoots maps an adapter id to a root linked by hand.
 	ManualRoots map[string]string `json:"manual_roots"`
 	Bindings    []Binding         `json:"bindings"`
+	// KeptBases holds the bases of Bindings dropped because another profile
+	// of their emulator was chosen, by (adapter, profile, title): when the
+	// player chooses that profile again, its Bindings get their base back
+	// instead of committing with none (which would open a false Conflict).
+	KeptBases []Binding `json:"kept_bases"`
 	// Detections maps an adapter id to "auto" or "manual" (OKR-6).
 	Detections map[string]string `json:"detections"`
 }
@@ -65,8 +70,16 @@ func (s *State) normalize() {
 	if s.Bindings == nil {
 		s.Bindings = []Binding{}
 	}
-	sort.SliceStable(s.Bindings, func(i, j int) bool {
-		a, b := s.Bindings[i], s.Bindings[j]
+	if s.KeptBases == nil {
+		s.KeptBases = []Binding{}
+	}
+	sortBindings(s.Bindings)
+	sortBindings(s.KeptBases)
+}
+
+func sortBindings(bs []Binding) {
+	sort.SliceStable(bs, func(i, j int) bool {
+		a, b := bs[i], bs[j]
 		if a.TitleID != b.TitleID {
 			return a.TitleID < b.TitleID
 		}

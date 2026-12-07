@@ -246,23 +246,55 @@ func (o *Ops) scan(st *state.State) (ScanResult, error) {
 		})
 	}
 
+	saveIndex := map[protocol.SaveKey]int{}
+	addSave := func(key protocol.SaveKey, b state.Binding) {
+		i, ok := saveIndex[key]
+		if !ok {
+			i = len(res.Saves)
+			saveIndex[key] = i
+			res.Saves = append(res.Saves, SaveResult{Key: key})
+		}
+		res.Saves[i].Bindings = append(res.Saves[i].Bindings, BindingResult{
+			Adapter: b.Adapter, ProfileID: b.ProfileID, BaseVersionID: b.BaseVersionID,
+		})
+	}
+
+	// previous holds every known base by (adapter, profile, title): the
+	// bases kept from a profile chosen before, then the current Bindings.
 	previous := map[bindingKey]state.Binding{}
+	for _, b := range st.KeptBases {
+		previous[keyOf(b)] = b
+	}
 	var next []state.Binding
 	for _, b := range st.Bindings {
 		previous[keyOf(b)] = b
 		emu, ok := detected[b.Adapter]
+		chosen := selected[b.Adapter]
 		switch {
 		case !ok:
 			// Emulator not found this time: keep the Binding and its base;
 			// push reports it absent.
 			next = append(next, b)
-		case b.ProfileID != selected[b.Adapter]:
-			// Another profile is chosen now: drop it.
-		case !hasSave(emu, b.ProfileID, b.TitleID):
+		case chosen == "":
+			// No profile is chosen now (a second profile folder appeared):
+			// keep the Binding and its base until the player chooses
+			// (E02-REQ-03); dropping it would lose the base and make the next
+			// commit a false Conflict.
 			next = append(next, b)
+			if s, found := findSave(emu, b.ProfileID, b.TitleID); found {
+				addSave(s.Key, b)
+			}
+		case b.ProfileID != chosen:
+			// Another profile is chosen: drop the Binding; its base is kept
+			// in KeptBases below.
+		default:
+			if _, found := findSave(emu, b.ProfileID, b.TitleID); !found {
+				// Save folder gone: keep the Binding; push reports it absent.
+				next = append(next, b)
+			}
+			// Otherwise the loop below binds it again with its base.
 		}
 	}
-	saveIndex := map[protocol.SaveKey]int{}
 	for _, emu := range found.Emulators {
 		id := emu.Adapter.ID
 		profile := selected[id]
@@ -275,19 +307,25 @@ func (o *Ops) scan(st *state.State) (ScanResult, error) {
 				b.BaseVersionID = prev.BaseVersionID
 			}
 			next = append(next, b)
-			i, ok := saveIndex[s.Key]
-			if !ok {
-				i = len(res.Saves)
-				saveIndex[s.Key] = i
-				res.Saves = append(res.Saves, SaveResult{Key: s.Key})
-			}
-			res.Saves[i].Bindings = append(res.Saves[i].Bindings, BindingResult{
-				Adapter: id, ProfileID: profile, BaseVersionID: b.BaseVersionID,
-			})
+			addSave(s.Key, b)
 		}
 	}
 	slices.SortStableFunc(res.Saves, func(a, b SaveResult) int { return strings.Compare(a.Key.TitleID, b.Key.TitleID) })
+
+	// Keep the base of every Binding that is no longer bound, so that
+	// choosing its profile again finds it (P -> Q -> P).
+	bound := make(map[bindingKey]bool, len(next))
+	for _, b := range next {
+		bound[keyOf(b)] = true
+	}
+	kept := []state.Binding{}
+	for k, b := range previous {
+		if !bound[k] && b.BaseVersionID != nil {
+			kept = append(kept, b)
+		}
+	}
 	st.Bindings = next
+	st.KeptBases = kept
 	return res, nil
 }
 
@@ -309,13 +347,13 @@ func chooseProfile(st *state.State, emu detect.Emulator) string {
 	return ""
 }
 
-func hasSave(emu detect.Emulator, profile, title string) bool {
+func findSave(emu detect.Emulator, profile, title string) (detect.Save, bool) {
 	for _, s := range emu.Saves {
 		if s.ProfileID == profile && s.TitleID == title {
-			return true
+			return s, true
 		}
 	}
-	return false
+	return detect.Save{}, false
 }
 
 func saveDir(found detect.Result, b state.Binding) (string, bool) {
@@ -436,6 +474,7 @@ func (o *Ops) Enroll(ctx context.Context, serverURL, token string) (EnrollResult
 		for i := range st.Bindings {
 			st.Bindings[i].BaseVersionID = nil
 		}
+		st.KeptBases = nil
 	}
 	st.ServerURL, st.DeviceToken, st.DeviceID, st.PlayerID = base, token, dev.DeviceID, dev.PlayerID
 	if err := o.save(st); err != nil {

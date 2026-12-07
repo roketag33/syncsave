@@ -206,6 +206,71 @@ func TestScanSeveralProfiles(t *testing.T) {
 	}
 }
 
+// E02-REQ-03, INV-4: a second profile folder appearing does not drop the
+// Bindings of the profile in use nor their base; once the player chooses,
+// the next push commits with that base (no false Conflict), and a round trip
+// P -> Q -> P finds the base of P again.
+func TestSecondProfileKeepsTheBases(t *testing.T) {
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "v1"})
+	f.enroll(svc)
+	f.scan()
+	first := f.push()["eden/"+synthtest.TitleA]
+	if first.Status != daemon.StatusPushed {
+		t.Fatalf("first push: %+v", first)
+	}
+
+	// A second profile appears: the player is asked, the Binding stays.
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileB, synthtest.TitleB, map[string]string{"save.bin": "b"})
+	res := f.scan()
+	if len(res.ProfileChoices) != 1 || res.ProfileChoices[0].Adapter != "eden" {
+		t.Fatalf("choices %+v", res.ProfileChoices)
+	}
+	baseOf := func(profile, title string) *string {
+		for _, b := range f.state().Bindings {
+			if b.Adapter == "eden" && b.ProfileID == profile && b.TitleID == title {
+				return b.BaseVersionID
+			}
+		}
+		return nil
+	}
+	if base := baseOf(synthtest.ProfileA, synthtest.TitleA); base == nil || *base != first.Head {
+		t.Fatalf("base after the second profile appeared: %v, want %s", base, first.Head)
+	}
+
+	// The player keeps P; new progress commits on the base H.
+	if _, err := f.ops.SetProfile(context.Background(), "eden", synthtest.ProfileA); err != nil {
+		t.Fatal(err)
+	}
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "v2"})
+	second := f.push()["eden/"+synthtest.TitleA]
+	if second.Status != daemon.StatusPushed || second.Head != second.VersionID {
+		t.Fatalf("push after choosing the same profile: %+v, want pushed (no conflict)", second)
+	}
+
+	// P -> Q -> P: the base of P comes back.
+	if _, err := f.ops.SetProfile(context.Background(), "eden", synthtest.ProfileB); err != nil {
+		t.Fatal(err)
+	}
+	if it := f.push()["eden/"+synthtest.TitleB]; it.Status != daemon.StatusPushed {
+		t.Fatalf("push of Q: %+v", it)
+	}
+	if baseOf(synthtest.ProfileA, synthtest.TitleA) != nil {
+		t.Error("the Binding of P is still bound while Q is chosen")
+	}
+	if _, err := f.ops.SetProfile(context.Background(), "eden", synthtest.ProfileA); err != nil {
+		t.Fatal(err)
+	}
+	if base := baseOf(synthtest.ProfileA, synthtest.TitleA); base == nil || *base != second.Head {
+		t.Fatalf("base of P after P -> Q -> P: %v, want %s", base, second.Head)
+	}
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "v3"})
+	if third := f.push()["eden/"+synthtest.TitleA]; third.Status != daemon.StatusPushed {
+		t.Fatalf("push after P -> Q -> P: %+v, want pushed (no conflict)", third)
+	}
+}
+
 // E02-REQ-22, OKR-6: Eden found by default, Lichii linked by hand.
 func TestLinkRecordsManualDetection(t *testing.T) {
 	f := newFixture(t)
