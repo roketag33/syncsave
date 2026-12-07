@@ -50,7 +50,7 @@
         "save_layout": {
           "description": "Path from the root to a save folder; {profile} and {title_id} are whole segments.",
           "type": "string",
-          "pattern": "^[^/].*\\{profile\\}.*\\{title_id\\}.*[^/]$"
+          "pattern": "^[^/].*\\{profile\\}.*\\{title_id\\}(.*[^/])?$"
         },
         "profile_pattern": { "type": "string", "pattern": "^\\^.*\\$$" },
         "title_pattern": { "type": "string", "pattern": "^\\^.*\\$$" },

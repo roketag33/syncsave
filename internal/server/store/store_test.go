@@ -5,6 +5,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -299,8 +300,19 @@ func TestMigrateIsIdempotent(t *testing.T) {
 func TestMigrateConcurrentlyFromScratch(t *testing.T) {
 	_, pool := setup(t)
 	ctx := context.Background()
-	if _, err := pool.Exec(ctx, "DROP TABLE waitlist_signups, schema_migrations"); err != nil {
+	// Start from an empty schema, whatever the migrations created.
+	if _, err := pool.Exec(ctx, "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
 		t.Fatalf("reset schema: %v", err)
+	}
+	files, err := os.ReadDir("migrations")
+	if err != nil {
+		t.Fatalf("list migrations: %v", err)
+	}
+	want := 0
+	for _, f := range files {
+		if strings.HasSuffix(f.Name(), ".sql") {
+			want++
+		}
 	}
 
 	var wg sync.WaitGroup
@@ -322,8 +334,8 @@ func TestMigrateConcurrentlyFromScratch(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil {
 		t.Fatalf("read schema_migrations: %v", err)
 	}
-	if count != 1 {
-		t.Errorf("schema_migrations has %d rows, want 1", count)
+	if count != want {
+		t.Errorf("schema_migrations has %d rows, want %d", count, want)
 	}
 	if _, err := pool.Exec(ctx, "SELECT 1 FROM waitlist_signups"); err != nil {
 		t.Errorf("waitlist_signups missing after migration: %v", err)

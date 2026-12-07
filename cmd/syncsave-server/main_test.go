@@ -186,9 +186,10 @@ func TestRootHandlerRoutesV1ToTheAPI(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 		if path == "/v1" {
-			// The mux redirects the subtree root to /v1/.
-			if rec.Code != http.StatusMovedPermanently {
-				t.Errorf("/v1: status %d, want 301", rec.Code)
+			// The mux redirects the subtree root to /v1/; the status code
+			// (301 or 307) depends on the Go release.
+			if rec.Code/100 != 3 || rec.Header().Get("Location") != "/v1/" {
+				t.Errorf("/v1: status %d, Location %q, want a redirect to /v1/", rec.Code, rec.Header().Get("Location"))
 			}
 			continue
 		}
