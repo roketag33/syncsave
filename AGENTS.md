@@ -1,9 +1,9 @@
 <!-- bmad:context -->
-<!-- Vérifié le 2026-12-07 sur e887483. Géré par bmad-project-context : tout ce qui est écrit entre ces marqueurs est remplacé au prochain refresh. Gardez hors des marqueurs ce que vous voulez conserver. -->
+<!-- Vérifié le 2026-12-07 sur c57808b. Géré par bmad-project-context : tout ce qui est écrit entre ces marqueurs est remplacé au prochain refresh. Gardez hors des marqueurs ce que vous voulez conserver. -->
 
 ## SyncSave
 
-Synchronisation des seules sauvegardes de jeux émulés et recompilés entre les appareils d'un joueur (PC, Steam Deck, consoles portables Linux, puis Android), avec un service auto-hébergé. Le dépôt est en planification : aucun code n'existe encore. Pile décidée, pas encore en place : Go pour le Cœur, le Démon et le Service, TypeScript pour les interfaces, Postgres et MinIO en Docker (`arch-spine-syncsave.md`, section Pile technique). La planification BMad vit dans `_bmad-output/initiative-syncsave/`, initiative active `initiative-syncsave`.
+Synchronisation des seules sauvegardes de jeux émulés et recompilés entre les appareils d'un joueur (PC, Steam Deck, consoles portables Linux, puis Android), avec un service auto-hébergé. Un seul module Go (`go.mod`) porte le Cœur, le Démon (`cmd/syncsave`) et le Service (`cmd/syncsave-server`) ; Postgres pour les métadonnées, versions rangées par le pilote fichiers de `BlobStore` sur un volume Docker, sans MinIO (AD-12, AD-18) ; TypeScript reste décidé pour les interfaces, pas encore en place. La planification BMad vit dans `_bmad-output/initiative-syncsave/`, initiative active `initiative-syncsave` ; les décisions déléguées du 2026-12-07 sont dans `decisions-deleguees-2026-12-07.md`.
 
 ## Politique
 
@@ -24,12 +24,16 @@ Dans `_bmad-output/initiative-syncsave/` :
 
 - ticket d'initiative : `initiative-syncsave.md` ; epics et stories : `tickets/` ;
 - périmètre, invariants, questions ouvertes : `prd-syncsave/prd-syncsave.md` ;
-- décisions d'architecture (AD-01 à AD-24) et contrats : `arch-spine-syncsave/arch-spine-syncsave.md` ; créer le code aux emplacements de sa section Monorepo, aucun n'existe encore ;
+- décisions d'architecture (AD-01 à AD-24) et contrats : `arch-spine-syncsave/arch-spine-syncsave.md` ; placer le nouveau code aux emplacements de sa section Monorepo ;
 - UX : `ux-system-syncsave/EXPERIENCE.md` et `ux-system-syncsave/DESIGN.md`.
+
+Contrats d'API et de format : `contracts/` ; déploiement roketlab (Compose, Dockerfile, `.env.example`) : `deploy/roketlab/`.
 
 ## Lancer et vérifier
 
-- N'inventer aucune commande de build ni de test : il n'en existe pas encore. TODO au premier refresh après le premier code : inscrire les commandes vérifiées de la pile décidée (un seul module Go, binaires compilés avec `CGO_ENABLED=0`, AD-02).
+- Vérifier comme la CI (`.github/workflows/ci.yml`) : `gofmt -l .` vide, `go vet ./...` puis `GOOS=windows go vet ./...`, `go mod verify`, `go mod tidy -diff`, `go test -count=1 ./...`, puis avec `CGO_ENABLED=0` : `go build ./...` et les compilations de `./cmd/syncsave-server` (linux/amd64) et `./cmd/syncsave` (linux/amd64 et windows/amd64).
+- Contrôler Compose avec `docker compose --env-file deploy/roketlab/.env.example -f deploy/roketlab/compose.dev.yaml config -q`.
+- Lancer `go test` sans démarrer Docker : les tests d'intégration démarrent un Postgres embarqué par binaire de test (`internal/server/pgtest`, branché depuis `TestMain`).
 - Lancer les scripts BMad avec `uv run _bmad/scripts/<script>.py`, jamais avec `python` seul : ils déclarent Python ≥ 3.11 et leurs dépendances en en-tête PEP 723.
 - Sur un nouveau poste, recréer `_bmad/custom/config.user.toml`, ignoré par git, avec `active_initiative = "initiative-syncsave"` sous `[core]` : BMad y lit l'initiative active.
 
@@ -40,5 +44,9 @@ Dans `_bmad-output/initiative-syncsave/` :
 ## Pièges connus
 
 - Le brief dit le modèle économique « validé par l'utilisateur » : c'est trop fort ; lire « direction acceptée, prix à tester », les prix restent reportés (`NOTES-REPRISE.md` §3).
+- Sur le PC Windows actuel de l'utilisateur (propre à ce poste, pas au projet), une règle Defender ASR gérée par son informatique bloque tout exécutable fraîchement compilé, binaires de `go test` compris : n'y lancer que `gofmt`, `go vet`, `go build`, `go mod tidy -diff`, laisser les tests à la CI après un push, et ne jamais contourner la règle.
+- Ne pas exiger un code précis pour la redirection de `/v1` vers `/v1/` : Go 1.27 répond 307, pas 301 ; tester un 3xx et l'en-tête `Location`.
+- Dans un test qui simule un autre `GOOS`, ne pas juger un chemin avec `filepath.IsAbs`, qui suit l'hôte ; utiliser la règle du système simulé (`path.IsAbs` pour POSIX).
+- Écrire les `pattern` des schémas JSON (compilés par `santhosh-tekuri/jsonschema`) en regex Go RE2 : pas de lookahead ni de backreference.
 
 <!-- /bmad:context -->
