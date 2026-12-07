@@ -1,10 +1,12 @@
 # Notes de reprise — SyncSave
 
-À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-07, sur le second PC de l'utilisateur (PRD, architecture, UX, tickets et AGENTS.md faits ce jour-là).
+À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-07 au soir, sur le second PC de l'utilisateur. Ce jour-là : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4.
 
 ## 1. Où on en est
 
-Le projet est piloté avec la BMad Method 7.2.0 (modules Core Tools et Method), installée pour Claude Code. L'initiative active est `initiative-syncsave`. Tous ses documents sont dans `_bmad-output/initiative-syncsave/`.
+Le projet est piloté avec la BMad Method 7.2.1 (modules Core Tools et Method), installée pour Claude Code. L'initiative active est `initiative-syncsave`. Tous ses documents sont dans `_bmad-output/initiative-syncsave/`.
+
+**Le 2026-12-07, l'utilisateur a délégué ses décisions** (« tranche tout toi-même et go la suite »). Les décisions prises en son nom sont dans [`decisions-deleguees-2026-12-07.md`](_bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md) et marquées `[DÉCISION DÉLÉGUÉE 2026-12-07]` dans les documents. Elles priment sur les questions ouvertes correspondantes, mais l'utilisateur peut les reprendre à tout moment : ce ne sont pas des exigences de la section 3.
 
 | Étape | État | Document |
 |---|---|---|
@@ -14,18 +16,20 @@ Le projet est piloté avec la BMad Method 7.2.0 (modules Core Tools et Method), 
 | Recherche technique | faite | `research-architecture-synchronisation-sauvegardes/…md` |
 | Brief produit (Mary) | fait, en brouillon (`status: draft`) | `brief-syncsave/brief-syncsave.md` et `.html` |
 | Contexte du serveur et usage du fondateur | fait | `contexte-infra-et-usage.md` |
-| PRD (John) | fait, v1.6.0, en brouillon, aligné sur l'architecture et l'UX | `prd-syncsave/prd-syncsave.md` |
-| Architecture (Winston) | faite, v1.1.0, en brouillon (AD-01 à AD-24) | `arch-spine-syncsave/arch-spine-syncsave.md` |
-| Expérience utilisateur (Sally) | faite, v1.1.0, en brouillon (ECR, PARC, CONF) | `ux-system-syncsave/` (`EXPERIENCE.md`, `DESIGN.md`) |
-| Découpage en epics et stories (Sofia) | fait : 10 epics, 27 stories ; E01 et E02 affinés, E03 à E10 en `refined: false` | `initiative-syncsave.md`, `tickets/` |
-| AGENTS.md (`bmad-project-context`) | fait, avec un `CLAUDE.md` qui l'importe | `AGENTS.md` à la racine |
-| Story 1.1 (`bmad-build-auto`) | construite et relue (`built`) ; CI verte (runs 1 et 2) ; le Verify avec Docker Compose n'a jamais tourné | code à la racine (`cmd/`, `internal/`, `i18n/`, `web/`, `deploy/roketlab/`), plan à côté de la story |
+| PRD (John) | fait, v1.7.0, en brouillon ; décisions déléguées reportées | `prd-syncsave/prd-syncsave.md` |
+| Architecture (Winston) | faite, v1.2.0, en brouillon (AD-01 à AD-24) ; plus de MinIO, 7 états, exception d'INV-16 écrite | `arch-spine-syncsave/arch-spine-syncsave.md` |
+| Expérience utilisateur (Sally) | faite, v1.2.0, en brouillon (ECR, PARC, CONF) ; inscription simple, prix, confidentialité | `ux-system-syncsave/` (`EXPERIENCE.md`, `DESIGN.md`) |
+| Découpage en epics et stories (Sofia) | fait : 10 epics, 28 stories ; E01 et E02 affinés, E03 à E10 en `refined: false` ; alignés sur les décisions déléguées | `initiative-syncsave.md`, `tickets/` |
+| AGENTS.md (`bmad-project-context`) | fait puis rafraîchi après le premier code (commandes de la CI, pièges) | `AGENTS.md` à la racine, importé par `CLAUDE.md` |
+| Story 1.1 : page et liste d'attente | construite (`built`), CI verte ; le Verify avec Docker Compose n'a jamais tourné | `cmd/syncsave-server`, `internal/server/`, `i18n/`, `web/`, `deploy/roketlab/` |
+| Story 2.1 : le Démon trouve Eden et Lichii et envoie une Version | construite (`built`), revue de suivi faite et corrigée, CI verte (Linux et Windows, run 11) ; le Verify manuel sur le PC du fondateur n'a pas tourné | `cmd/syncsave`, `internal/core/`, `internal/client/`, `internal/server/{api,blob}`, `contracts/`, `catalog/` |
+| Story 1.4 : la page reflète les décisions | construite (`built`), CI verte sur la fusion (commit 1d1ed5f) ; mentions légales en attente de l'identité de l'éditeur | `web/`, `i18n/`, `internal/server/web` |
 
-Les hypothèses prises à la place de l'utilisateur sont marquées `[HYPOTHÈSE : …]` dans chaque document. Toutes les questions ouvertes sont regroupées dans le PRD (OQ-1 à OQ-30, UXQ-1 à UXQ-3), plus UXQ-4 à UXQ-10 dans l'UX.
+Les hypothèses prises à la place de l'utilisateur sont marquées `[HYPOTHÈSE : …]` dans chaque document et dans les plans des stories. Les questions qui restent à l'utilisateur sont en section 4.
 
-**Écarts restants entre documents :** l'architecture liste 6 états de sauvegarde contre 7 dans le PRD ; la double confirmation par e-mail de la liste d'attente (UX, ECR-02) dépend d'OQ-26 ; INV-16 (aucune horloge d'appareil) doit admettre l'exception bornée de TLS et de la licence hors ligne (écart 7 de l'architecture). En cas d'écart, le PRD fait foi.
+**Les écarts entre documents de la veille sont réglés** (7 états de sauvegarde, exception d'INV-16, double confirmation abandonnée). En cas d'écart nouveau, le PRD fait foi.
 
-Le dépôt GitHub est **privé** : `roketag33/syncsave`, branche `main`. Il n'y a pas d'autre branche.
+Le dépôt GitHub est **privé** : `roketag33/syncsave`, branche `main`. Il n'y a pas d'autre branche : les branches de travail des sous-agents sont fusionnées puis supprimées.
 
 ## 2. Remettre en route sur un nouveau PC
 
@@ -50,9 +54,11 @@ Le dépôt GitHub est **privé** : `roketag33/syncsave`, branche `main`. Il n'y 
 - Une session Claude Code déjà ouverte ne voit pas le PATH mis à jour : de petits lanceurs dans `~/bin` (uv, uvx, gh, node, npm, npx) rendent les outils visibles dans Git Bash sans redémarrer.
 - `uv python install` affiche « Missing expected target directory for Python minor version link » alors que Python est bien installé : relancer la commande suffit. Python 3.13 est fixé pour uv avec `uv python pin --global 3.13`.
 - git n'avait pas d'identité : `user.name` et `user.email` sont réglés au niveau du dépôt, comme sur les commits précédents.
-- BMad 7.2.1 est sorti ; l'installation est en 7.2.0 (saine, mais `current: false`). Mise à jour à décider par l'utilisateur (`npx skills update -p -y`).
+- BMad est passé en 7.2.1 avec `npx skills update -p -y`, puis le setup de `_bmad/` relancé sans option pour que « bmad status » dise `current: true`. `npx skills` écrit aussi une copie des skills dans `.agents/`, ignorée par git (la source est `.claude/skills/`).
 - **Aucun programme compilé ne peut tourner sur ce PC.** Une règle Defender (ASR 01443614-CD74-433A-B99E-2ECDC07BFC25), gérée par l'informatique de l'utilisateur, bloque les exécutables récents : binaires de `go test`, serveur, outils construits localement. Ne jamais chercher à la contourner. On peut seulement compiler (`go build`, `go vet`, `gofmt`) ; les tests tournent dans la CI GitHub après un push. Go 1.27.4 est installé (winget). Il n'y a ni Docker ni WSL.
-- `gh` n'est pas connecté : la CI se lit dans le Chrome de l'utilisateur (page Actions du dépôt), ou après un `gh auth login` fait par l'utilisateur.
+- `gh` n'est pas connecté : la CI se lit dans le Chrome de l'utilisateur (page Actions du dépôt), ou après un `gh auth login` fait par l'utilisateur. Le journal brut d'un job s'ouvre à l'adresse `https://github.com/roketag33/syncsave/commit/<sha complet>/checks/<id du job>/logs` ; on y filtre les lignes `--- FAIL`, `FAIL` et `ok`.
+- Les sous-agents lancés en worktree créent leurs dossiers sous `.claude/worktrees/`. Ils sont exclus localement par `.git/info/exclude` (`/.claude/worktrees/`), pour qu'un `git add -A` du dossier principal ne les ajoute pas comme sous-modules. À refaire sur un nouveau poste.
+- Ne pas faire tourner en même temps deux agents qui écrivent dans le même dossier : `bmad-build-auto` veut un arbre propre et compare tout depuis son point de départ. Les passes de documents vont dans un worktree, fusionné après la construction.
 
 ## 3. Décisions déjà prises par l'utilisateur
 
@@ -78,17 +84,18 @@ Ce sont des exigences. Il ne faut pas les reposer comme questions.
   4. seulement ensuite, le MVP.
 - **Le nom :** à changer plus tard. « SaveSync » est déjà pris sur Steam, donc « SyncSave » reste un nom de travail.
 
-## 4. Questions encore ouvertes (pour l'utilisateur seulement)
+## 4. Ce qui reste à l'utilisateur
 
-- Les prix et les formules (reportés).
-- Le nom définitif (reporté).
-- Les canaux de vente (inconnus).
-- Le domaine ou sous-domaine du serveur.
-- Une copie de sauvegarde du serveur sur une autre machine : laquelle ?
-- Le second serveur configuré, « takehome » : sa clé d'hôte SSH a changé ou n'est pas reconnue. Il n'a pas été utilisé, c'est à l'utilisateur de vérifier.
-- Le fondateur n'a qu'un PC. Comment tester la synchro entre appareils : une VM, un second compte Windows, la VM Windows du serveur, une console empruntée ?
+Les autres questions (prix, nom de travail, canaux de vente, second appareil de test, etc.) sont tranchées par délégation : voir le registre. Restent les faits qu'il est seul à connaître et les actes à son nom :
 
-Ces questions sont devenues OQ-1 à OQ-7 dans le PRD. La liste complète et à jour des questions ouvertes est dans le PRD (section « Décisions reportées et risques »).
+- **OQ-4, le domaine** : proposition `syncsave.<domaine déjà servi par Traefik sur roketlab>`, lu dans `SYNCSAVE_PUBLIC_URL`. Bloque la story 1.3.
+- **OQ-31, l'identité de l'éditeur** (nom ou raison sociale, contact) pour les mentions légales : obligatoire en France ; pas d'ouverture publique de la page sans elle.
+- **Porte 1** : ouvrir les comptes Paddle et Polar, faire la recherche de marques (et choisir le nom définitif parmi les candidats). Bloque la story 1.2.
+- **OQ-5 et OQ-6, la copie hors machine** : choisir la machine ; la clé d'hôte SSH de « takehome » a changé et seul lui peut la vérifier.
+- **Le nom d'hôte de GlitchTip** (reste d'OQ-28) : le DSN est facultatif, rien n'est envoyé sans lui.
+- **Ses comptes et son poste** : `gh auth login` s'il veut que les agents lisent la CI sans Chrome ; une exception Defender relève de son informatique, pas des agents.
+- **Le matériel de test plus tard** : un Steam Deck (E05) et une console muOS (E06).
+- **Relire les décisions déléguées et les hypothèses** qu'il veut reprendre ; le bilan de la session du 2026-12-07 en liste les principales.
 
 ## 5. Façon de travailler voulue par l'utilisateur
 
@@ -98,15 +105,18 @@ Ces questions sont devenues OQ-1 à OQ-7 dans le PRD. La liste complète et à j
 - **Donner un budget de temps à chaque sous-agent** et une revue légère. Les deux recherches ont pris environ 2 heures chacune, ce que l'utilisateur a trouvé trop long. Lui donner des points d'étape courts.
 - **Commiter et pousser sur `main` après chaque phase**, avec une ligne `Co-Authored-By` en fin de message de commit.
 - La recherche n'a pas pu lire Reddit. La voix des joueurs repose sur GitHub, des forums et Hacker News.
+- **Sous-agents (consigne du 2026-12-07)** : toujours Opus ; effort « xhigh » pour le travail technique (construction de stories, revue de code, CI), effort « medium » pour les tâches créatives (documents, UX, textes, tickets).
 
 ## 6. Prochaines étapes, dans l'ordre
 
-Les étapes 1 à 4 de la liste précédente (PRD, architecture et UX, epics et stories, AGENTS.md) sont faites le 2026-12-07. Il reste :
+Fait le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées et leur report dans tous les documents, stories 1.1, 2.1 (avec sa revue de suivi) et 1.4. Il reste :
 
-1. **Les réponses de l'utilisateur** aux questions ouvertes, surtout celles qui bloquent des stories : OQ-4 (domaine, story 1.3), OQ-1 et UXQ-3 (prix et test de prix, story 1.2), OQ-7 (second appareil de test, story 2.3), OQ-28 (GlitchTip, story 2.4), OQ-26 (connexion et récupération du compte, E07).
-2. **Une passe courte de nettoyage** des écarts restants (section 1) : Winston aligne les états de sauvegarde ; John précise la portée d'INV-16.
-3. **La story 1.1 est construite** (2026-12-07). Restent : le Verify avec `deploy/roketlab/compose.dev.yaml` sur une machine qui a Docker ; les textes à trancher par l'utilisateur (confidentialité et durée de conservation, OQ-15 ; identité de l'éditeur dans les mentions légales ; typographie face à DESIGN.md) ; une protection contre les inscriptions scriptées, avant le lancement ou dans la story 1.3. Prochaine story constructible sans l'utilisateur : **2.1**, le Démon Go qui détecte les sauvegardes d'Eden et de Lichii et envoie une Version au Service (ses tests aussi ne tourneront que dans la CI).
-4. Facultatif, recommandé par Sofia : Winston fait un `arch-epic` pour E02 (charges utiles `/v1`, API locale) ; Sally fait le `website-design` de la page.
+1. **Story 2.2** (prête, risque élevé) : « La sauvegarde passe d'Eden à Lichii sur le même PC, même hors réseau ». Commencer par les suites de la revue de 2.1 notées dans son ticket : règle de portabilité des chemins Windows, ACL du dossier d'état, lien entre un envoi et un Conflit ouvert.
+2. **Story 2.3** ensuite (deux Démons simulés en CI ; `hitl: true` pour l'essai à la main sur la VM Windows de roketlab) : elle doit aussi fermer les Conflits résolus.
+3. **Ce qui attend l'utilisateur** (section 4) : la story 1.3 attend le domaine, la 1.2 attend les comptes Paddle et Polar, la 2.4 attend la 1.3.
+4. **Les Verify manuels jamais lancés**, à faire sur une machine qui a Docker et peut exécuter les binaires : la pile `deploy/roketlab/compose.dev.yaml` (page, migrations 0001 à 0003, volume des blobs en écriture pour l'utilisateur nonroot) ; puis, sur le PC du fondateur, `admin enroll`, `syncsave enroll`, `scan`, `push`, et un push à base périmée qui doit ouvrir un Conflit.
+5. **Les relectures recommandées** : correctifs F1 et F2 de la story 1.4 ; traductions anglaise et espagnole de la page, à faire relire par un locuteur ; texte de confidentialité, à faire relire par un juriste avant l'ouverture publique.
+6. **Facultatif** : Winston fait un `arch-epic` pour E02 ; Sally fait le `website-design` de la page ; Sofia affine E03 et E07, les epics qui suivent dans l'ordre de construction.
 
 ## Annexe A — Prompt du sous-agent PRD (John)
 

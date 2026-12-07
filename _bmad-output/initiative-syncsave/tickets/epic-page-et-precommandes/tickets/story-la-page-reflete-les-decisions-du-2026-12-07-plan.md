@@ -3,7 +3,7 @@ title: "La page reflète les décisions du 2026-12-07"
 type: feature
 ticket: '4'
 created: '2026-12-07'
-status: blocked
+status: built
 baseline_revision: '5fd84bfd460cbcf8b3671c1cba0bd463a9c2cce2'
 route: full
 route_source: auto
@@ -28,8 +28,6 @@ deferred:
     location: >-
       cmd/syncsave-server/main.go ; deploy/roketlab/.env.example ; internal/server/web/ratelimit.go (clientIP)
     severity: medium
-blocked_at: "2026-12-07"
-blocked_reason: "tests écrits mais non lancés sur ce poste (règle ASR Defender) ; l'audit des tests de la matrice attend la CI GitHub (go test ./...)"
 ---
 
 <intent-contract>
@@ -200,8 +198,10 @@ Ce PC n'a ni Docker ni Postgres local, et une règle ASR de Microsoft Defender g
 
 ## Auto Run Result
 
-Status: blocked
-Blocking condition: tests écrits mais non lancés sur ce poste (règle ASR Defender) ; l'audit des tests de la matrice attend la CI GitHub (go test ./...)
+Status: built
+Blocking condition (levée le 2026-12-07) : tests écrits mais non lancés sur ce poste (règle ASR Defender) ; l'audit des tests de la matrice attendait la CI GitHub (go test ./...).
+
+**Preuve CI (2026-12-07).** La branche a été fusionnée dans `main` au commit `1d1ed5fa3258d252da2017388da9c3d5d82e45a2`, avec la revue de suivi de la story 2.1. Le seul conflit, dans `TestMigrateConcurrentlyFromScratch`, a été résolu en gardant les deux contrôles : une ligne par migration embarquée, et la dernière version égale à leur nombre. Le workflow `ci` est vert sur ce commit, avec ses trois jobs : « Go checks, tests and build » (`go test -count=1 ./...`, Postgres embarqué), « Windows tests (Core, Daemon, CLI) » et « Compose config and image build ». Le statut passe de `blocked` à `built` avec `tickets.py mark`. La relecture ciblée de F1 et F2 reste recommandée (`followup_review_recommended`).
 
 **Résumé.** La page suit les décisions du 2026-12-07 dans les trois langues :
 - Appareils : RetroArch, Dolphin, PCSX2, PPSSPP, puis d'autres émulateurs et portages ; muOS puis KNULLI ; aucun émulateur Switch nommé.
