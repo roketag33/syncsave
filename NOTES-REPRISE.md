@@ -1,6 +1,6 @@
 # Notes de reprise — SyncSave
 
-À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-06 au soir, sur le premier PC de l'utilisateur.
+À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-07, sur le second PC de l'utilisateur (PRD, architecture, UX, tickets et AGENTS.md faits ce jour-là).
 
 ## 1. Où on en est
 
@@ -14,12 +14,16 @@ Le projet est piloté avec la BMad Method 7.2.0 (modules Core Tools et Method), 
 | Recherche technique | faite | `research-architecture-synchronisation-sauvegardes/…md` |
 | Brief produit (Mary) | fait, en brouillon (`status: draft`) | `brief-syncsave/brief-syncsave.md` et `.html` |
 | Contexte du serveur et usage du fondateur | fait | `contexte-infra-et-usage.md` |
-| **PRD (John)** | **à refaire en entier** : l'agent a été arrêté avant d'écrire quoi que ce soit | — |
-| Architecture (Winston) | pas commencée | — |
-| Expérience utilisateur (Sally) | pas commencée | — |
-| Découpage en epics et stories (Sofia) | pas commencé | — |
-| AGENTS.md (`bmad-project-context`) | pas commencé | — |
-| Code | aucun | — |
+| PRD (John) | fait, v1.6.0, en brouillon, aligné sur l'architecture et l'UX | `prd-syncsave/prd-syncsave.md` |
+| Architecture (Winston) | faite, v1.1.0, en brouillon (AD-01 à AD-24) | `arch-spine-syncsave/arch-spine-syncsave.md` |
+| Expérience utilisateur (Sally) | faite, v1.1.0, en brouillon (ECR, PARC, CONF) | `ux-system-syncsave/` (`EXPERIENCE.md`, `DESIGN.md`) |
+| Découpage en epics et stories (Sofia) | fait : 10 epics, 27 stories ; E01 et E02 affinés, E03 à E10 en `refined: false` | `initiative-syncsave.md`, `tickets/` |
+| AGENTS.md (`bmad-project-context`) | fait, avec un `CLAUDE.md` qui l'importe | `AGENTS.md` à la racine |
+| Code | aucun ; première story prête : 1.1 (page, liste d'attente, pile du service) | — |
+
+Les hypothèses prises à la place de l'utilisateur sont marquées `[HYPOTHÈSE : …]` dans chaque document. Toutes les questions ouvertes sont regroupées dans le PRD (OQ-1 à OQ-30, UXQ-1 à UXQ-3), plus UXQ-4 à UXQ-10 dans l'UX.
+
+**Écarts restants entre documents :** l'architecture liste 6 états de sauvegarde contre 7 dans le PRD ; la double confirmation par e-mail de la liste d'attente (UX, ECR-02) dépend d'OQ-26 ; INV-16 (aucune horloge d'appareil) doit admettre l'exception bornée de TLS et de la licence hors ligne (écart 7 de l'architecture). En cas d'écart, le PRD fait foi.
 
 Le dépôt GitHub est **privé** : `roketag33/syncsave`, branche `main`. Il n'y a pas d'autre branche.
 
@@ -40,6 +44,13 @@ Le dépôt GitHub est **privé** : `roketag33/syncsave`, branche `main`. Il n'y 
    ```
 3. Vérifier l'installation : dire « bmad status » (skill `bmad`). Elle doit être à jour (`current: true`). Si des scripts de `_bmad/` manquent, lancer « bmad setup ». Les réponses de configuration sont déjà dans `_bmad/config.toml` (`design_system = ""`, `repo_topology = "monorepo"`).
 4. Les MCP SSH et Portainer n'existent peut-être pas sur ce PC. Ce n'est pas grave : les caractéristiques du serveur sont déjà relevées dans `contexte-infra-et-usage.md`.
+
+**Ce qu'on a appris sur le second PC (2026-12-07) :**
+- winget installe uv et gh pour l'utilisateur ; Node demande une installation machine (élévation UAC).
+- Une session Claude Code déjà ouverte ne voit pas le PATH mis à jour : de petits lanceurs dans `~/bin` (uv, uvx, gh, node, npm, npx) rendent les outils visibles dans Git Bash sans redémarrer.
+- `uv python install` affiche « Missing expected target directory for Python minor version link » alors que Python est bien installé : relancer la commande suffit. Python 3.13 est fixé pour uv avec `uv python pin --global 3.13`.
+- git n'avait pas d'identité : `user.name` et `user.email` sont réglés au niveau du dépôt, comme sur les commits précédents.
+- BMad 7.2.1 est sorti ; l'installation est en 7.2.0 (saine, mais `current: false`). Mise à jour à décider par l'utilisateur (`npx skills update -p -y`).
 
 ## 3. Décisions déjà prises par l'utilisateur
 
@@ -75,6 +86,8 @@ Ce sont des exigences. Il ne faut pas les reposer comme questions.
 - Le second serveur configuré, « takehome » : sa clé d'hôte SSH a changé ou n'est pas reconnue. Il n'a pas été utilisé, c'est à l'utilisateur de vérifier.
 - Le fondateur n'a qu'un PC. Comment tester la synchro entre appareils : une VM, un second compte Windows, la VM Windows du serveur, une console empruntée ?
 
+Ces questions sont devenues OQ-1 à OQ-7 dans le PRD. La liste complète et à jour des questions ouvertes est dans le PRD (section « Décisions reportées et risques »).
+
 ## 5. Façon de travailler voulue par l'utilisateur
 
 - **Faire le plus de choses possible sans lui.** Lancer chaque spécialiste BMad en mode headless, dans un sous-agent neuf : un spécialiste par sous-agent, comme le veut BMad. Enchaîner les phases sans attendre son feu vert.
@@ -86,16 +99,16 @@ Ce sont des exigences. Il ne faut pas les reposer comme questions.
 
 ## 6. Prochaines étapes, dans l'ordre
 
-1. **PRD au niveau de l'initiative (John).** Lancer un sous-agent headless avec le prompt de l'annexe A. Il crée le PRD (`prd`) dans `_bmad-output/initiative-syncsave/`, avec des identifiants stables pour les OKR, les invariants et les epics (`E01`…).
-2. **En parallèle, une fois le PRD fini :**
-   - **Winston** fait l'architecture : une « arch-spine » au niveau de l'initiative, déploiement Docker sur roketlab derrière Traefik, avec des limites de ressources, une sauvegarde hors machine et GlitchTip pour les erreurs ;
-   - **Sally** fait l'UX : les écrans du bureau, l'interface manette du plugin Decky, le client des consoles portables, la résolution des conflits.
-3. **Sofia** découpe le PRD en epics et stories (arbre de tickets), avec `bmad-agent-po` en headless.
-4. **`bmad-project-context`** crée le fichier `AGENTS.md` du dépôt.
-5. **`bmad-build`** construit les premières stories prêtes. Suggestion : un squelette de bout en bout, avec un cœur Go qui détecte les sauvegardes d'Eden et de Lichii sur le PC et une API avec stockage en Docker.
-6. Publier une synthèse pour l'utilisateur, avec la liste des hypothèses à valider.
+Les étapes 1 à 4 de la liste précédente (PRD, architecture et UX, epics et stories, AGENTS.md) sont faites le 2026-12-07. Il reste :
+
+1. **Les réponses de l'utilisateur** aux questions ouvertes, surtout celles qui bloquent des stories : OQ-4 (domaine, story 1.3), OQ-1 et UXQ-3 (prix et test de prix, story 1.2), OQ-7 (second appareil de test, story 2.3), OQ-28 (GlitchTip, story 2.4), OQ-26 (connexion et récupération du compte, E07).
+2. **Une passe courte de nettoyage** des écarts restants (section 1) : Winston aligne les états de sauvegarde ; John précise la portée d'INV-16.
+3. **`bmad-build`** construit la story 1.1, la seule prête (monorepo, `syncsave-server`, Postgres, CI, pile Compose, page et liste d'attente). Puis la story 2.1 : le Démon Go qui détecte les sauvegardes d'Eden et de Lichii et envoie une Version au Service.
+4. Facultatif, recommandé par Sofia : Winston fait un `arch-epic` pour E02 (charges utiles `/v1`, API locale) ; Sally fait le `website-design` de la page.
 
 ## Annexe A — Prompt du sous-agent PRD (John)
+
+Gardé pour mémoire : ce prompt a servi le 2026-12-07. Il sert de modèle pour lancer un autre spécialiste en headless (ajouter le budget de temps, la marque `[HYPOTHÈSE : …]` et l'interdiction de lancer git).
 
 À passer tel quel à un sous-agent `general-purpose` :
 
