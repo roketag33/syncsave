@@ -149,7 +149,7 @@ func (s *Service) commit(w http.ResponseWriter, r *http.Request) {
 	same := func(a, b *string) bool { return (a == nil && b == nil) || (a != nil && b != nil && *a == *b) }
 	switch {
 	case sv.head != nil && *sv.head == req.VersionID:
-	case same(sv.head, req.BaseVersionID):
+	case sv.head == nil || same(sv.head, req.BaseVersionID): // same rule as store.Commit
 		id := req.VersionID
 		sv.head = &id
 	default:

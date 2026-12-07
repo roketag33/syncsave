@@ -35,7 +35,7 @@ const (
 )
 
 // DefaultAddr is the default listen address of the local API.
-// [HYPOTHÈSE : port par défaut 47820]
+// Assumption, to be confirmed by the user: default port 47820.
 const DefaultAddr = "127.0.0.1:47820"
 
 // Error codes of the local API itself; operation errors keep the codes of

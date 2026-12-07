@@ -34,7 +34,7 @@ func ValidToken(token string) bool { return tokenPattern.MatchString(token) }
 // ValidateServerURL checks the address of a Service and returns it without
 // trailing slash. HTTPS is required, except towards a loopback address
 // where plain HTTP is accepted (local development stack).
-// [HYPOTHÈSE : HTTP seulement vers une adresse loopback]
+// Assumption, to be confirmed by the user: plain HTTP only towards a loopback address.
 func ValidateServerURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {

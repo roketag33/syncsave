@@ -155,8 +155,17 @@ func runDaemon(args []string, d deps) int {
 		return 1
 	}
 	// Logs name no path of the device and no token.
-	logger := slog.New(slog.NewTextHandler(d.Stderr, nil))
+	logger := slog.New(slog.NewJSONHandler(d.Stderr, nil)).With("component", "daemon")
 	logger.Info("daemon started", "listen", ln.Addr().String(), "version", buildinfo.Version)
+	// E02-REQ-01, E02-REQ-22: detect the emulators when the Daemon starts,
+	// which also records how each one was found. A failure is logged without
+	// its error text, which may hold a personal path.
+	if res, err := ops.Scan(d.Context); err != nil {
+		logger.Warn("startup detection failed")
+	} else {
+		logger.Info("startup detection done", "emulators", len(res.Emulators), "saves", len(res.Saves),
+			"profile_choices", len(res.ProfileChoices))
+	}
 	if err := localapi.Serve(d.Context, ln, ops, dir, logger); err != nil {
 		logger.Error("daemon stopped", "error", err.Error())
 		return 1

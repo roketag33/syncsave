@@ -2,8 +2,8 @@
 // the state folder: enrolment, chosen profiles, linked roots, Bindings and
 // how each emulator was found.
 //
-// [HYPOTHÈSE : JSON au lieu de SQLite (AD-02) tant que l'état reste petit ;
-// SQLite arrive avec la file d'envoi de la story 2.2.]
+// Assumption, to be confirmed by the user: JSON instead of SQLite (AD-02) while the state stays small;
+// SQLite comes with the upload queue of story 2.2.
 package state
 
 import (

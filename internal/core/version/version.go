@@ -48,7 +48,7 @@ const (
 	// stream (tar padding).
 	maxTrailingBytes = 64 << 10
 	// maxWindow bounds the zstd window a reader accepts.
-	maxWindow = 64 << 20
+	maxWindow = 8 << 20
 	// maxPathBytes bounds a file path.
 	maxPathBytes = 4096
 )
@@ -306,7 +306,7 @@ func WriteArchive(w io.Writer, dir string, m Manifest) error {
 	if err != nil {
 		return err
 	}
-	zw, err := zstd.NewWriter(w, zstd.WithEncoderConcurrency(1))
+	zw, err := zstd.NewWriter(w, zstd.WithEncoderConcurrency(1), zstd.WithWindowSize(maxWindow))
 	if err != nil {
 		return err
 	}

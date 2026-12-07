@@ -3,16 +3,16 @@ title: "Le Démon trouve les sauvegardes d'Eden et de Lichii et en envoie une Ve
 type: feature
 ticket: '1'
 created: '2026-12-07'
-status: in-progress
+status: built
 baseline_revision: 'fa7b54fc2c47af2a0c2ba1d71b1dd5313e90f73e'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md
   - _bmad-output/initiative-syncsave/contexte-infra-et-usage.md
@@ -20,7 +20,21 @@ context:
   - _bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md
   - AGENTS.md
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      The Service stores the TitleID as sent, so a client that sends it in lower case creates a second Save beside the canonical upper-case one.
+    evidence: |-
+      Quick lens, 2026-12-07. protocol.SaveKey.Validate and the CHECK of 0002_sync.sql accept [0-9A-Za-z._-]; only adapters.CanonicalTitle (Core, Go Daemon) upper-cases a switch-title-id. The Go Daemon is the only client today, so nothing breaks yet; a non-Go client (E06 firmware, E10 Android) would split a Save under UNIQUE (player_id, system, title_id, format_family, slot), which AD-08 forbids. Fix: normalise or reject the case per key family in the Service (policy choice for 2.3 or E03).
+    location: >-
+      internal/protocol/protocol.go (titlePattern), internal/server/api/handlers.go (handleCommit)
+    severity: medium
+  - summary: >-
+      The contract test of the local API compares the OpenAPI file to a hand-kept route list, not to the routes the mux registers.
+    evidence: |-
+      Quick lens, 2026-12-07. localapi.Handler registers its routes with separate mux.HandleFunc calls while Routes() returns a hand-kept slice; a route added to the mux only would escape TestOpenAPIDescribesRoutes. The Service builds its mux from its route table, so only the local API is exposed. Fix: build the local mux from the same table (E04 extends this API).
+    location: >-
+      internal/client/localapi/localapi.go (Handler, Routes)
+    severity: low
 ---
 
 <intent-contract>
@@ -126,6 +140,26 @@ Décisions prises en cours de route, à valider :
 
 ## Review Triage Log
 
+### 2026-12-07 — Review pass
+- verdicts: 15 findings — high 0, medium 8, low 7, false 0, maybe-false 0
+- note: les correctifs ont été appliqués par la session parente, pas par le sous-agent de l'étape 3 : le relancer aurait rendu la main de façon asynchrone, ce que ce déroulé sans humain interdit, et le budget de temps était épuisé. Aucun test n'a tourné localement (Defender) ; les commandes de Verification autorisées passent après correctifs.
+- findings:
+  - `[medium]` `[patch]` Le contrat de l'API locale réutilise le schéma `Problem` du Service, dont `code` était un `enum` fermé sans les codes locaux (`invalid_local_token`, `forbidden_host`, `not_enrolled`…) — `code` passe à `pattern: '^[a-z][a-z0-9_]*$'` dans `contracts/openapi/syncsave-v1.yaml`, la liste des codes `/v1` va dans la description.
+  - `[medium]` `[patch]` Une racine liée à la main qui n'existe plus cachait l'emplacement par défaut (INV-14) — `detect.findRoot` retombe sur les gabarits quand la racine manuelle a disparu.
+  - `[medium]` `[patch]` `syncsave daemon` ne détectait rien au démarrage (E02-REQ-01, E02-REQ-22) — `runDaemon` lance `Ops.Scan` avant de servir l'API locale et journalise un résumé sans chemin.
+  - `[medium]` `[defer]` Le Service garde le TitleID tel qu'envoyé ; un client non Go en minuscules dédoublerait la Sauvegarde (AD-08) — reporté dans `deferred` : choix de normalisation par famille de clé, aucun client non Go aujourd'hui.
+  - `[medium]` `[patch]` `contracts/archive/version-format.md` ne fixait pas l'échappement des chaînes JSON dont dépend l'identifiant (AD-04) — la forme canonique décrit maintenant l'échappement exact de `encoding/json` (contrôles en `\u00XX` minuscule, U+2028/U+2029, sans échappement HTML).
+  - `[low]` `[patch]` Le Démon journalisait en texte sans `component` (Conventions, « Journaux ») — `slog.NewJSONHandler(...).With("component", "daemon")`.
+  - `[low]` `[reject]` L'erreur de `localapi.Serve` peut porter le chemin du dossier d'état dans le journal — ne survient que si l'écriture du fichier de jeton échoue au démarrage ; le corriger demande un filtrage des chemins dans les erreurs, plus qu'une correction directe.
+  - `[medium]` `[reject]` `push` n'applique ni le refus d'un rétrécissement ni la durée de stabilité (AD-07), et la suite de cas fixes du moteur manque — hors de l'intention : E02-REQ-34, E02-REQ-35 et le moteur à trois points appartiennent à la story 2.2 (matrice de couverture de l'epic, S2).
+  - `[low]` `[reject]` La branche `head == nil` de `Store.Commit` accepte n'importe quelle base — inatteignable : une Sauvegarde n'est créée que dans `Commit`, qui lui donne sa Tête dans la même transaction, et la voie du Conflit exige une Tête ; corriger ajouterait une branche pour un état impossible.
+  - `[low]` `[patch]` Des noms de BIOS courants passaient la liste de refus (`gba_bios.bin`, `IPL.bin`, `dc_boot.bin`, `PSXONPSP660.BIN`) — `scope.Denied` refuse tout nom contenant `bios` en `.bin`/`.rom`, plus `ipl.bin`, `dc_boot.bin`, `dc_flash.bin`, `psxonpsp660.bin`.
+  - `[medium]` `[patch]` Un profil unique était enregistré comme choix du joueur, donc un second profil apparu plus tard n'était jamais demandé (E02-REQ-03) — `chooseProfile` utilise le profil unique sans l'enregistrer.
+  - `[low]` `[defer]` Le test de contrat de l'API locale compare à une liste de routes tenue à la main — reporté dans `deferred` (E04 étend cette API).
+  - `[medium]` `[patch]` La vérification acceptait une fenêtre zstd de 64 Mio par envoi, contre 256 Mo de mémoire pour le conteneur (INV-12) — fenêtre plafonnée à 8 Mio au décodage, et l'encodeur du Démon la fixe à 8 Mio.
+  - `[low]` `[patch]` Le faux Service `servicetest` déréférençait une Tête nulle quand la base n'était pas nulle — il applique la même règle que `Store.Commit`.
+  - `[low]` `[patch]` Commentaires Go en français (`[HYPOTHÈSE …]`, `[DÉCISION DÉLÉGUÉE …]`) contre la règle « code en anglais » — traduits en anglais dans `localapi.go`, `service.go`, `state.go`, `detect.go`, `blob.go`, `sync.go`.
+
 ## Design Notes
 
 **Contraintes d'exécution (impératives).** Une règle ASR de l'informatique bloque tout exécutable fraîchement compilé sur ce PC : ne lancer ni `go test`, ni `go run`, ni aucun binaire construit ici, et ne jamais contourner (pas de WASM sous Node, pas de copie de binaires, pas de réglage Defender, pas d'exécution par un autre interpréteur). Seules les commandes de Verification tournent ici ; les tests tournent dans la CI GitHub. Ne pas commiter et ne jamais pousser : le parent commite. Données de test synthétiques seulement (TitleID et contenus inventés, arbres créés sous `t.TempDir()`). Ordre de travail, chaque étape laissant l'arbre compilable : Cœur (`catalog`, `internal/core/*`, `internal/protocol`) → Service (`blob`, `store`, `api`, `cmd/syncsave-server`) → Démon (`internal/client/*`, `cmd/syncsave`) → `internal/e2e`, contrats, Compose, CI. Les interfaces ci-dessous sont fixées : Service et Démon peuvent être confiés en parallèle à des sous-tâches bornées une fois le Cœur et `internal/protocol` écrits.
@@ -163,3 +197,34 @@ Décisions prises en cours de route, à valider :
 
 **Manual checks (if no CLI):**
 - Verify du ticket, par le fondateur sur son PC une fois la CI verte : pile de dev lancée, `syncsave-server admin enroll` dans le conteneur, `syncsave enroll`, `syncsave scan` (Eden, Lichii, 2 jeux), `syncsave push`, `syncsave saves` (Tête lisible), push à base périmée → 409 et Conflit à deux Versions.
+
+## Auto Run Result
+
+Status: built
+
+**Résumé.** Squelette de bout en bout de E02 : Cœur Go (catalogue v0 embarqué avec `eden` et `lichii`, détection en lecture seule par racine `APPDATA` injectée, liste de refus et motifs, manifeste canonique, identifiant `sha256:`, archive tar+zstd vérifiable), Démon `syncsave` (état local JSON atomique, verrou d'instance, API locale `127.0.0.1` à jeton, sous-commandes `daemon`, `scan`, `profile`, `link`, `enroll`, `push`, `saves`), Service étendu (`/v1` en RFC 9457, jetons d'Appareil hachés, `PUT /v1/blobs` vérifié en flux, `POST /v1/commits` à validation conditionnelle, Conflit à deux Versions, `GET /v1/saves`, `admin enroll`, migration `0002`), `BlobStore` avec pilote fichiers et suite de conformité, contrats, volume des blobs sans MinIO, job CI Windows.
+
+**Fichiers.**
+- `catalog/` : catalogue v0 embarqué.
+- `internal/core/{adapters,scope,detect,version}` : Cœur.
+- `internal/protocol`, `internal/buildinfo`, `internal/synthtest` : types partagés, version, arbres synthétiques de test.
+- `internal/server/blob/{,fsblob,blobtest}` : interface, pilote fichiers, suite de conformité.
+- `internal/server/store/{sync.go,migrations/0002_sync.sql}` : Joueurs, Appareils, blobs, Sauvegardes, Versions, Conflits.
+- `internal/server/api` : handler `/v1`.
+- `internal/server/config`, `cmd/syncsave-server` : blob dir, plafond, `admin enroll`, mux racine.
+- `internal/client/{lock,state,service,servicetest,daemon,localapi}`, `cmd/syncsave` : Démon.
+- `internal/e2e`, `internal/contracttest` : bout en bout, correspondance des contrats.
+- `contracts/{openapi,localapi,catalog,archive}` : contrats.
+- `deploy/roketlab/{compose.dev.yaml,Dockerfile,compose_test.go}`, `.github/workflows/ci.yml`, `.gitignore`.
+
+**Revue.** Une passe Quick, 15 constats : 10 correctifs (6 medium, 4 low), 2 reportés (TitleID côté Service, medium ; liste de routes de l'API locale, low), 3 rejetés (chemin dans un journal d'échec rare ; rétrécissement et stabilité, story 2.2 ; branche `head == nil` inatteignable). Détail dans le Review Triage Log.
+
+**Revue de suivi recommandée : oui.** Six correctifs medium ont été appliqués après la revue, sans qu'aucun test ne tourne : en particulier la détection lancée au démarrage de `syncsave daemon` (effet sur `TestCommandsGoThroughTheRunningDaemon` et `TestSecondDaemonIsRefused`), le profil unique non enregistré (effet sur les tests de `scan`), et la fenêtre zstd à 8 Mio (effet sur `TestArchiveRoundTrip` et `TestVerifyArchiveRejects`). Une passe après le premier run vert de la CI les confirmerait.
+
+**Vérification faite sur ce PC** (après correctifs) : `gofmt -l .` sans sortie ; `go vet ./...` et `GOOS=windows go vet ./...` sans diagnostic (types des tests compris) ; `go build ./...`, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...`, `CGO_ENABLED=0 GOOS=windows go build ./...` réussis ; `go mod tidy -diff` sans écart ; `go mod verify` : all modules verified. Aucun test exécuté ici (règle Defender) : la matrice est couverte par des tests écrits, dont l'exécution revient à la CI (jobs `go`, `windows`, `docker`).
+
+**Risques résiduels.**
+- Tous les tests restent à exécuter par la CI ; des échecs sont possibles, surtout sous Windows (verrou, renommage, fichiers temporaires) et dans les tests avec Postgres embarqué.
+- Les deux fichiers OpenAPI n'ont été validés que par relecture ; `TestOpenAPIDescribesRoutes` les analysera dans la CI.
+- La pile Compose n'a jamais été lancée (volume des blobs possédé par `nonroot` à confirmer par `docker compose up`).
+- Le Verify manuel du ticket (pile de dev, `admin enroll`, `scan`, `push`, 409) reste à faire par le fondateur.

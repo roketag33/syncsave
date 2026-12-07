@@ -12,7 +12,7 @@ Le manifeste décrit tous les fichiers d'une Sauvegarde retenus par le périmèt
 - Chaque fichier porte sa taille en octets et l'empreinte SHA-256 de son contenu, en hexadécimal minuscule.
 - Le manifeste ne porte aucune date, ni de fichier ni d'Appareil (INV-6, INV-16).
 
-Forme canonique : JSON sans espace ni retour à la ligne final, sans échappement HTML, champs dans cet ordre :
+Forme canonique : JSON sans espace ni retour à la ligne final, sans échappement HTML (`<`, `>` et `&` restent tels quels), chaînes échappées comme le fait `encoding/json` de Go (`\"`, `\\`, `\b`, `\f`, `\n`, `\r`, `\t` ; les autres caractères de contrôle en `\u00XX` avec des chiffres hexadécimaux minuscules ; U+2028 et U+2029 en ` ` et ` ` ; tout le reste en UTF-8 brut), champs dans cet ordre :
 
 ```json
 {"format":"syncsave-manifest-v1","files":[{"path":"save.bin","size":8,"sha256":"<64 hex>"}]}

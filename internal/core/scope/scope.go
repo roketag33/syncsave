@@ -21,6 +21,11 @@ var deniedNames = map[string]bool{
 	"prod.keys":  true,
 	"title.keys": true,
 	"dev.keys":   true,
+	// BIOS and boot images whose name has no "bios" (INV-2).
+	"ipl.bin":         true,
+	"dc_boot.bin":     true,
+	"dc_flash.bin":    true,
+	"psxonpsp660.bin": true,
 }
 
 // deniedSegments are folder (or file) names whose content is never
@@ -70,7 +75,7 @@ func Denied(rel string) bool {
 	if deniedExtensions[path.Ext(name)] {
 		return true
 	}
-	if strings.HasPrefix(name, "bios") && strings.HasSuffix(name, ".bin") {
+	if strings.Contains(name, "bios") && (strings.HasSuffix(name, ".bin") || strings.HasSuffix(name, ".rom")) {
 		return true
 	}
 	if strings.HasPrefix(name, "scph") {

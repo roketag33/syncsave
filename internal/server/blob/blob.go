@@ -1,7 +1,7 @@
 // Package blob is the portable storage interface of the Service (AD-12,
 // INV-11): the Service reaches the archives of Versions only through Store.
 // The file driver (fsblob) serves the MVP on a Docker volume
-// [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-29]; an S3 driver may come later. Every
+// (delegated decision of 2026-12-07, OQ-29: no MinIO); an S3 driver may come later. Every
 // driver must pass the conformance suite of package blobtest.
 package blob
 

@@ -108,7 +108,8 @@ func findRoot(a *adapters.Adapter, env Env) (string, Method, bool) {
 		if isDir(manual) {
 			return filepath.Clean(manual), MethodManual, true
 		}
-		return "", "", false
+		// A manual root that no longer exists never hides the default
+		// locations (INV-14).
 	}
 	for _, tpl := range a.RootTemplates(env.OS) {
 		expanded, ok := adapters.ExpandRoot(tpl, env.Getenv)
@@ -219,7 +220,7 @@ func subdirs(dir string) ([]string, error) {
 }
 
 // isZeroProfile reports the all-zero UUID, the device save space.
-// [HYPOTHÈSE : sauvegardes « appareil » hors MVP]
+// Assumption, to be confirmed by the user: "device" saves are out of the MVP.
 func isZeroProfile(name string) bool {
 	return strings.Trim(name, "0") == ""
 }

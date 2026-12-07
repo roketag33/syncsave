@@ -588,22 +588,15 @@ components:
             - 409
         code:
           type: string
-          description: Stable snake_case error code; clients branch on it.
-          enum:
-            - invalid_device_token
-            - not_found
-            - method_not_allowed
-            - invalid_request
-            - invalid_version_id
-            - version_mismatch
-            - forbidden_file
-            - empty_version
-            - version_too_large
-            - request_too_large
-            - blob_missing
-            - head_changed
-            - sync_disabled
-            - internal_error
+          pattern: '^[a-z][a-z0-9_]*$'
+          description: |
+            Stable snake_case error code; clients branch on it. The list stays
+            open so that the local API of the Daemon reuses this schema with
+            its own codes. Codes of /v1: invalid_device_token, not_found,
+            method_not_allowed, invalid_request, invalid_version_id,
+            version_mismatch, forbidden_file, empty_version, version_too_large,
+            request_too_large, blob_missing, head_changed, sync_disabled,
+            internal_error.
         detail:
           type: string
           description: |

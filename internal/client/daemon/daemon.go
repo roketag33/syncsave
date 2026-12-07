@@ -301,8 +301,9 @@ func chooseProfile(st *state.State, emu detect.Emulator) string {
 		}
 		delete(st.Profiles, id)
 	}
+	// A single profile is used without being stored as a choice: if a second
+	// profile appears later, the player is asked (E02-REQ-03).
 	if len(emu.Profiles) == 1 {
-		st.Profiles[id] = emu.Profiles[0]
 		return emu.Profiles[0]
 	}
 	return ""

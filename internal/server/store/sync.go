@@ -175,8 +175,8 @@ type CommitResult struct {
 //     if already open) and Commit returns *HeadChangedError after COMMIT.
 //
 // A Save without Head has nothing to lose: the Version becomes its Head
-// whatever the base. [HYPOTHÈSE : cas défensif, une Sauvegarde validée a
-// toujours une Tête]
+// whatever the base. Assumption, to be confirmed by the user: a defensive
+// case, since a committed Save always has a Head.
 func (s *Store) Commit(ctx context.Context, in CommitInput) (CommitResult, error) {
 	var res CommitResult
 	var conflict *HeadChangedError
