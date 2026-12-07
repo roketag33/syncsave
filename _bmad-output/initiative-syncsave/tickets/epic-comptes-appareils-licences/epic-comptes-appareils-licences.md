@@ -21,7 +21,7 @@ risk: high
 
 ## Description
 
-Le compte sans mot de passe créé par le premier appareil, l'appairage par code, l'espace compte web, la récupération du compte par la clé de licence, l'achat de la licence, la conversion des précommandes et l'achat de l'option à l'année ([PRD, E07](../../prd-syncsave/prd-syncsave.md#e07-comptes-appareils-et-licences)).
+Le compte sans mot de passe créé par le premier appareil, l'appairage par code, l'espace compte web, la récupération du compte par la clé de licence, l'achat de la licence, la conversion des précommandes et l'achat de l'option à l'année. Tranché le 2026-12-07 `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-1, OQ-3, OQ-26, OQ-30, UXQ-3]` : licence à 12 €, précommande à 9 € remboursable jusqu'à la livraison, option hébergée à 12 € par an, essai de 14 jours, même prix pour tous et pas d'offre « à vie » ; vente directe sur le site par Paddle, Polar en secours ; connexion et récupération par la clé de licence et le code d'appairage, sans mot de passe ni e-mail ; licence vérifiable hors ligne pendant 30 jours ([PRD, E07](../../prd-syncsave/prd-syncsave.md#e07-comptes-appareils-et-licences)).
 
 ## Outcome
 
@@ -47,8 +47,9 @@ Hérités de l'initiative : INV-13 (trois langues), INV-15 (licence jamais otage
 
 ## Boundaries
 
-- Non-goal : connexion par code e-mail (entre seulement si OQ-26 retient un relais).
+- Non-goal : connexion par code e-mail, écartée au MVP `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-26 : remplace « entre seulement si OQ-26 retient un relais »]` ; un relais d'e-mail sera choisi au lancement, pour l'annonce seulement.
 - Non-goal : mot de passe SyncSave (INV-20).
+- Non-goal : offre « à vie » et vente en boutique d'applications au MVP `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-1, OQ-3]`.
 - Touch point : fournisseur de paiement et précommandes — consommés ; owner : epic-page-et-precommandes.
 - Touch point : compte, code d'appairage et espace compte web — produits ici, consommés par E04, E06, E08 et E10 ; l'achat de l'option à l'année est consommé par E09. L'appairage remplace l'enrôlement provisoire de E02 (E02-REQ-18).
 
@@ -61,6 +62,7 @@ Hérités de l'initiative : INV-13 (trois langues), INV-15 (licence jamais otage
 
 ## Notes
 
-- Open question: OQ-1 prix et essai, OQ-3 canaux de vente, OQ-26 connexion et récupération, OQ-30 validité hors ligne (30 jours proposés) — à trancher par l'utilisateur avant E07. (utilisateur)
-- Source conflict: L'UX (ECR-10, ECR-21) connecte un autre PC par e-mail ; le PRD v1.6 retient le code d'appairage et la clé de licence, sans e-mail. Le PRD l'emporte tant qu'OQ-26 reste ouverte. → Résolu le 2026-12-07 : l'UX v1.1.0 suit le PRD (clé de licence et code d'appairage ; variante e-mail gardée si OQ-26 la retient).
-- Open question: Recommandation : John (`prd-epic`) dans un chat neuf une fois OQ-26 tranchée ; Sally (`ux-epic`) pour l'espace compte web ECR-06.
+- Open question: OQ-1 prix et essai, OQ-3 canaux de vente, OQ-26 connexion et récupération, OQ-30 validité hors ligne (30 jours proposés) — à trancher par l'utilisateur avant E07. (utilisateur) → Résolu le 2026-12-07 [DÉCISION DÉLÉGUÉE] : OQ-1, licence 12 €, précommande 9 € remboursable jusqu'à la livraison, option hébergée 12 € par an, essai de 14 jours, pas d'offre « à vie » ; OQ-3, vente directe sur le site, pas de boutique d'applications, plugin Decky gratuit ; OQ-26, clé de licence et code d'appairage, aucun mot de passe ni e-mail ; OQ-30, 30 jours. Restent à l'utilisateur : l'ouverture des comptes Paddle et Polar à son nom et l'identité de l'éditeur (OQ-31).
+- Source conflict: L'UX (ECR-10, ECR-21) connecte un autre PC par e-mail ; le PRD v1.6 retient le code d'appairage et la clé de licence, sans e-mail. Le PRD l'emporte tant qu'OQ-26 reste ouverte. → Résolu le 2026-12-07 : l'UX v1.1.0 suit le PRD (clé de licence et code d'appairage ; variante e-mail gardée si OQ-26 la retient). → Mis à jour le 2026-12-07 [DÉCISION DÉLÉGUÉE] : OQ-26 écarte la variante e-mail ; l'UX v1.2.0 l'a retirée.
+- Open question: Recommandation : John (`prd-epic`) dans un chat neuf une fois OQ-26 tranchée ; Sally (`ux-epic`) pour l'espace compte web ECR-06. → OQ-26 tranchée le 2026-12-07 : la recommandation s'applique à l'ouverture de E07.
+- Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Epic aligné sur PRD v1.7.0, arch-spine v1.2.0 (AD-14, AD-15) et UX v1.2.0 : prix, deux formules au même prix pour tous, Paddle en principal et Polar en secours, clé de licence et code d'appairage sans e-mail, licence hors ligne de 30 jours.

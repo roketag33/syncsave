@@ -21,7 +21,7 @@ risk: medium
 
 ## Description
 
-Un plugin Decky qui pilote le Démon : porte avant le lancement, envoi après la sortie, rattrapage au réveil, conflits à la manette ([PRD, E05](../../prd-syncsave/prd-syncsave.md#e05-steam-deck-en-mode-jeu)).
+Un plugin Decky gratuit qui pilote le Démon : porte avant le lancement, envoi après la sortie, rattrapage au réveil, conflits à la manette ; la licence s'achète sur le site `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-3]` ([PRD, E05](../../prd-syncsave/prd-syncsave.md#e05-steam-deck-en-mode-jeu)).
 
 ## Outcome
 
@@ -60,5 +60,6 @@ Hérités de l'initiative : INV-3, INV-5, INV-7, INV-9, INV-13, INV-15, INV-16, 
 
 ## Notes
 
-- Open question: OQ-20 — API Decky : sortie par le bouton Steam, accroche au réveil ; spike sur Steam Deck. (E05)
-- Open question: Le spike OQ-20 demande un Steam Deck physique : à fournir par l'utilisateur (voir OQ-7). (utilisateur)
+- Open question: OQ-20 — API Decky : sortie par le bouton Steam, accroche au réveil ; spike sur Steam Deck. (E05) → Résolu en partie le 2026-12-07 [DÉCISION DÉLÉGUÉE] : approche de l'architecture retenue, `prepare` à `RegisterForGameActionStart`, `finish` à `RegisterForAppLifetimeNotifications`, Démon en service systemd utilisateur hors Flatpak, rattrapage au réveil par l'événement de reprise de Steam s'il existe, sinon par le Démon au retour du réseau. Le spike sur Steam Deck fixe le détail.
+- Open question: Le spike OQ-20 demande un Steam Deck physique : à fournir par l'utilisateur (voir OQ-7). (utilisateur) → Toujours ouvert au 2026-12-07 : OQ-7 a tranché le second appareil de E02 (VM Windows de roketlab), pas le Steam Deck ; l'utilisateur doit encore en fournir un.
+- Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Plugin Decky gratuit, licence achetée sur le site (OQ-3) ; propositions de l'UX pour la manette retenues (UXQ-4 à UXQ-10), sans action groupée sur les conflits (UXQ-9).

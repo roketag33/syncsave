@@ -3,8 +3,8 @@
 id = 1
 type = "story"
 title = "Le joueur appaire sa console et reprend la partie RetroArch du PC"
-description = "Binaire ARM statique empaqueté pour le firmware retenu, appairage par code affiché sur la console, porte de lancement RetroArch."
-verify = "Sur une console sous le firmware retenu, une sauvegarde RetroArch du PC est récupérée au lancement, sans chemin saisi."
+description = "Binaire ARM statique empaqueté pour muOS, firmware de départ (KNULLI ensuite) [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-12], appairage par code affiché sur la console, porte de lancement RetroArch."
+verify = "Sur une console sous muOS, une sauvegarde RetroArch du PC est récupérée au lancement, sans chemin saisi."
 covers = []
 okrs = ["OKR-5"]
 invariants = ["INV-14", "INV-16", "INV-20"]
@@ -12,8 +12,7 @@ after = ["3.4", "7.1", "4.1"]
 hitl = true
 risk = "high"
 refine = true
-unknown = "OQ-12 : quels firmwares de départ (muOS, KNULLI, ROCKNIX) ?"
-notes = ["hitl : console physique sous le firmware retenu (OQ-7)."]
+notes = ["hitl : console physique sous muOS, à fournir par l'utilisateur (OQ-7 n'a tranché que le second appareil de E02).", "Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-12 : quels firmwares de départ (muOS, KNULLI, ROCKNIX) ? » résolue : muOS d'abord, KNULLI ensuite."]
 
 [[entry]]
 id = 2

@@ -3,8 +3,8 @@
 id = 1
 type = "story"
 title = "Un joueur synchronise son PC et son Steam Deck par son seul compte Nextcloud"
-description = "Le joueur connecte WebDAV ou Nextcloud une fois ; le Démon écrit les blobs chez lui, le Service garde les métadonnées et élague au-delà des 10 dernières versions."
-verify = "Avec un seul compte Nextcloud, une sauvegarde passe du PC au Steam Deck ; MinIO ne contient aucun blob de ce joueur."
+description = "Le joueur connecte WebDAV ou Nextcloud une fois, seul stockage du joueur au MVP (OQ-9) ; le Démon écrit les blobs chez lui, le Service garde les métadonnées et élague au-delà des 10 dernières versions et des versions de moins de 30 jours (OQ-14). La synchro dépend de roketlab, l'export marche toujours (OQ-25). [DÉCISION DÉLÉGUÉE 2026-12-07]"
+verify = "Avec un seul compte Nextcloud, une sauvegarde passe du PC au Steam Deck ; le volume `syncsave-blobs` du Service ne contient aucun blob de ce joueur."
 covers = []
 okrs = ["OKR-3", "OKR-5"]
 invariants = ["INV-3", "INV-4", "INV-8", "INV-9", "INV-11"]
@@ -12,14 +12,13 @@ after = ["7.3", "4.1"]
 hitl = true
 risk = "high"
 refine = true
-unknown = "OQ-25 : l'utilisateur accepte-t-il la dépendance à roketlab en mode stockage du joueur ?"
-notes = ["hitl : un serveur Nextcloud de test et un Steam Deck (OQ-7)."]
+notes = ["hitl : un serveur Nextcloud de test et un Steam Deck, à fournir par l'utilisateur.", "Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-25 : l'utilisateur accepte-t-il la dépendance à roketlab en mode stockage du joueur ? » résolue : accepté, promesse « vos sauvegardes restent chez vous, et l'export marche toujours »."]
 
 [[entry]]
 id = 2
 type = "story"
 title = "Un joueur synchronise par son Google Drive ou son Dropbox"
-description = "Le Service, client OAuth, garde les jetons chiffrés et remet des jetons courts aux appareils, consoles comprises."
+description = "Seconde vague, hors MVP [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-9] : le Service, client OAuth, garde les jetons chiffrés et remet des jetons courts aux appareils, consoles comprises. Ne pas construire avant la fin du MVP."
 verify = "Une sauvegarde passe d'un PC à un autre par Google Drive, puis par Dropbox, sans navigateur sur le second appareil."
 covers = []
 okrs = ["OKR-3", "OKR-5"]
@@ -28,5 +27,4 @@ after = [1]
 hitl = true
 risk = "medium"
 refine = true
-unknown = "OQ-9 : Google Drive et Dropbox font-ils partie du MVP ou d'une seconde vague ?"
-notes = ["hitl : création des applications OAuth et examens Google et Dropbox par le fondateur."]
+notes = ["hitl : création des applications OAuth et examens Google et Dropbox par le fondateur.", "Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-9 : Google Drive et Dropbox font-ils partie du MVP ou d'une seconde vague ? » résolue : seconde vague, hors MVP. L'entrée reste au plan pour garder la trace ; le spike de E08 garde les portées Google et Dropbox et la durée des jetons pour cette vague."]

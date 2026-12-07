@@ -3,7 +3,7 @@
 id = 1
 type = "story"
 title = "Une restauration depuis la copie hors machine réussit à l'essai"
-description = "La copie nocturne part vers la machine hors site retenue ; une restauration complète à l'essai précède l'ouverture, avec supervision et alertes."
+description = "La copie nocturne restic de `syncsave-backup` (base et volume `syncsave-blobs`) part vers la machine hors site retenue ; une restauration complète à l'essai précède l'ouverture ; supervision par GlitchTip et les healthchecks Docker, sans nouvelle pile (OQ-27 [DÉCISION DÉLÉGUÉE 2026-12-07])."
 verify = "La pile restaurée sur une machine vide retrouve les versions de la veille en moins de 4 heures."
 covers = []
 okrs = ["OKR-3"]
@@ -12,15 +12,15 @@ after = ["2.4"]
 hitl = true
 risk = "high"
 refine = true
-unknown = "OQ-5 et OQ-27 : quelle machine de copie hors site ; quelle supervision existe sur roketlab ?"
+unknown = "OQ-5 et OQ-27 : quelle machine de copie hors site ; quelle supervision existe sur roketlab ? → Résolu en partie le 2026-12-07 [DÉCISION DÉLÉGUÉE] : OQ-27, pas de nouvelle pile de supervision. Reste ouvert : OQ-5, la machine hors site, à choisir par l'utilisateur (proposition : takehome par Tailscale, une fois sa clé d'hôte SSH vérifiée par lui)."
 notes = ["hitl : accès à roketlab et à la machine hors site."]
 
 [[entry]]
 id = 2
 type = "story"
 title = "Un joueur sans stockage synchronise ses appareils sur roketlab, dans son plafond"
-description = "L'option hébergée ouverte aux payants : plafond par compte, nouvelles versions gardées sur l'appareil au plafond, export complet."
-verify = "Un compte payant synchronise deux appareils ; au plafond, les nouvelles versions attendent sur l'appareil ; l'export rend toutes les sauvegardes."
+description = "L'option hébergée ouverte aux payants, à 12 € par an : plafond de 1 Gio par compte, historique de 10 versions plus celles de moins de 30 jours, nouvelles versions gardées sur l'appareil au plafond, export complet, sauvegardes supprimées 90 jours après la fin de l'option [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-1, OQ-14, OQ-15]."
+verify = "Un compte payant synchronise deux appareils ; au-delà de 1 Gio, les nouvelles versions attendent sur l'appareil ; l'export rend toutes les sauvegardes."
 covers = []
 okrs = ["OKR-3", "OKR-4"]
 invariants = ["INV-8", "INV-11", "INV-15"]
@@ -28,4 +28,4 @@ after = [1, "7.2"]
 hitl = false
 risk = "high"
 refine = true
-unknown = "OQ-14 et OQ-15 : plafond par compte et historique ; obligations de protection des données."
+notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-14 et OQ-15 : plafond par compte et historique ; obligations de protection des données. » résolue : 1 Gio par compte, 10 versions plus celles de moins de 30 jours ; consentement, aucun tiers, données sur roketlab, suppression 90 jours après la fin de l'option. Relecture juridique avant l'ouverture publique, par l'utilisateur."]

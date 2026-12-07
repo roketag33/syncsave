@@ -1,11 +1,11 @@
-# Epics de l'initiative SyncSave, repris tels quels de la Carte des epics du PRD v1.6.0.
+# Epics de l'initiative SyncSave, repris tels quels de la Carte des epics du PRD v1.6.0 ; alignés sur le PRD v1.7.0 le 2026-12-07 (décisions déléguées), sans changement d'ids ni d'ordre.
 # Ordre des tables = ordre de construction. id = numéro du PRD (1 = E01 ... 10 = E10).
 
 [[epic]]
 id = 1
 slug = "epic-page-et-precommandes"
 title = "Page de présentation et précommandes"
-description = "Un visiteur s'inscrit ou précommande sur une page en trois langues servie par le Service né sur roketlab, et le fondateur lit les compteurs à J+28."
+description = "Un visiteur s'inscrit ou précommande une des deux formules, au même prix pour tous, sur une page en trois langues servie par le Service né sur roketlab, et le fondateur lit les compteurs à J+28."
 covers = ["E01", "CAP-1", "CAP-3", "CAP-8"]
 okrs = ["OKR-1", "OKR-2"]
 
@@ -79,7 +79,7 @@ title = "Option hébergée ouverte aux joueurs"
 description = "Un joueur sans stockage synchronise ses appareils sur roketlab, et une restauration depuis la copie hors machine réussit à l'essai."
 covers = ["E09", "CAP-3"]
 okrs = ["OKR-3", "OKR-4"]
-after = [{ epic = 2, needs = "l'API de synchro et le stockage MinIO" }, { epic = 7, needs = "l'achat de l'option à l'année" }]
+after = [{ epic = 2, needs = "l'API de synchro et le stockage des blobs par le pilote fichiers sur le volume syncsave-blobs (sans MinIO, OQ-29)" }, { epic = 7, needs = "l'achat de l'option à l'année" }]
 
 [[epic]]
 id = 10

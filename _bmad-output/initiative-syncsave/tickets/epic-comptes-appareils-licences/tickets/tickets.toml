@@ -4,7 +4,7 @@ id = 1
 type = "story"
 title = "Le premier appareil crée le compte et les suivants le rejoignent par un code"
 description = "Le compte naît sans saisie sur le premier appareil ; chaque appareil suivant affiche un code d'appairage saisi sur un appareil relié ou dans l'espace compte web."
-verify = "Un second PC affiche un code ; saisi sur le premier PC, il relie le second PC au même compte sans mot de passe."
+verify = "Un second PC affiche un code ; saisi sur le premier PC, il relie le second PC au même compte sans mot de passe ni e-mail."
 covers = []
 okrs = ["OKR-5"]
 invariants = ["INV-13", "INV-20"]
@@ -12,14 +12,14 @@ after = ["2.3"]
 hitl = false
 risk = "high"
 refine = true
-unknown = "OQ-26 : la clé de licence du marchand suffit-elle pour retrouver un compte, ou faut-il un code par e-mail ?"
+notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-26 : la clé de licence du marchand suffit-elle pour retrouver un compte, ou faut-il un code par e-mail ? » résolue : la clé de licence et le code d'appairage suffisent, aucun mot de passe ni e-mail au MVP."]
 
 [[entry]]
 id = 2
 type = "story"
 title = "Un acheteur paie sa licence ou convertit sa précommande, vérifiable hors ligne"
-description = "Achat de la licence et de l'option à l'année, conversion d'une précommande par la clé du marchand, essai, et jeton de licence signé vérifié hors ligne."
-verify = "Un achat en mode test active la licence sur trois appareils ; un appareil hors ligne au-delà de la validité suspend l'envoi et garde la récupération."
+description = "Achat sur le site, par Paddle (Polar en secours), de la licence à 12 € et de l'option hébergée à 12 € par an, au même prix pour tous ; conversion d'une précommande à 9 € par la clé du marchand ; essai de 14 jours ; jeton de licence signé vérifié hors ligne, valable 30 jours [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-1, OQ-3, OQ-30]."
+verify = "Un achat en mode test active la licence sur trois appareils ; un appareil hors ligne plus de 30 jours suspend l'envoi et garde la récupération, la restauration et l'export."
 covers = []
 okrs = ["OKR-2", "OKR-7"]
 invariants = ["INV-15", "INV-16"]
@@ -27,8 +27,7 @@ after = [1, "1.2"]
 hitl = true
 risk = "high"
 refine = true
-unknown = "OQ-1, OQ-3, OQ-30 : prix et essai, canaux de vente, validité hors ligne de la licence."
-notes = ["hitl : clés du fournisseur de paiement en mode test et configuration des produits chez le marchand."]
+notes = ["hitl : clés du fournisseur de paiement en mode test et configuration des produits chez le marchand.", "Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-1, OQ-3, OQ-30 : prix et essai, canaux de vente, validité hors ligne de la licence. » résolue : licence 12 €, précommande 9 €, option hébergée 12 € par an, essai de 14 jours ; vente directe sur le site, pas de boutique d'applications ; 30 jours hors ligne. Les comptes Paddle et Polar restent à ouvrir par l'utilisateur (porte 1, via la story 1.2)."]
 
 [[entry]]
 id = 3
