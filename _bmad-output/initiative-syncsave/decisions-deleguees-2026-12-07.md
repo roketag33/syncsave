@@ -1,0 +1,69 @@
+---
+title: "SyncSave — décisions tranchées par délégation"
+date: 2026-12-07
+status: actif
+source: demande de l'utilisateur en chat, le 2026-12-07 : « tranche tout toi-même et go la suite »
+---
+
+# Décisions tranchées par délégation
+
+Le 2026-12-07, l'utilisateur a demandé à Claude de trancher lui-même les questions ouvertes et de continuer. Ce registre liste ces décisions. Chacune est marquée `[DÉCISION DÉLÉGUÉE 2026-12-07]` là où elle est reportée. Elle prime sur la question ouverte du PRD correspondante, et l'utilisateur peut la reprendre à tout moment.
+
+Certaines questions ne peuvent pas être tranchées à sa place, parce que ce sont des faits qu'il est seul à connaître ou des actes à son nom. Elles sont listées à la fin, avec ce qui est fait en attendant.
+
+## Produit et vente
+
+| Question | Décision | Pourquoi |
+|---|---|---|
+| OQ-1 Prix | Licence à 12 € au lancement. Précommande à 9 €, remboursable jusqu'à la livraison. Option hébergée à 12 € par an. Essai de 14 jours. Pas d'offre « à vie » au MVP. | Milieu de la fourchette du brief (5 à 15 €) ; les frais fixes des marchands pèsent trop sous 5 €. |
+| UXQ-3 Test de prix | Le même prix pour tous les visiteurs, sans prix tiré au hasard. La page montre deux formules : la licence seule, et la licence avec un an d'hébergement. | Transparence pour le joueur, moins de risque face au droit de la consommation ; la mesure est le passage d'inscrit à précommande. |
+| Porte 1 Paiement | Paddle en principal, Polar en secours : deux marchands de référence, qui gèrent la TVA. Pas Lemon Squeezy, qui ferme le 31 mars 2027. | Recommandation du brief. |
+| OQ-3 Canaux de vente | Vente directe sur le site, par le marchand de référence. Pas de boutique d'applications au MVP. Le plugin Decky est gratuit ; la licence s'achète sur le site. | Le moins de commission et de dépendance. |
+| OQ-2 Nom | « SyncSave » reste le nom de travail jusqu'à la recherche de marques. Le code ne l'écrit qu'à un endroit, le catalogue de messages. Candidats à vérifier : Resave, Carryover, SaveRelay. | Un nom ne se tranche pas sans la recherche de marques de la porte 1. |
+| OQ-8 Portée du prototype | Windows seul, avec Eden et Lichii. La preuve sur console à firmware alternatif va dans E06. | C'est l'usage réel du fondateur. |
+| OQ-9 Ambition du MVP | Stockage du joueur au MVP : WebDAV, donc Nextcloud, seulement. Google Drive et Dropbox viennent dans une seconde vague. E09 n'ouvre que si la page montre une demande. E06 commence avec un seul firmware. | Réduit E08, l'epic au plus gros risque d'intégration. |
+| OQ-10 Paliers des OKR | Les paliers et les seuils des contre-mesures proposés par le PRD sont retenus. | Ils sont cohérents ; on les revoit après E02. |
+| OQ-11 Télémétrie | Rapports anonymes, désactivés par défaut, envoyés seulement avec l'accord explicite du joueur (INV-19). | Respect de la vie privée ; mesure d'OKR-3 à OKR-6. |
+| OQ-12 Firmwares de départ | muOS d'abord, KNULLI ensuite. | Les deux plus répandus sur les consoles visées. |
+| OQ-13 Liste hors Switch | Celle du PRD : RetroArch, Dolphin, PCSX2, PPSSPP, Ship of Harkinian, 2 Ship 2 Harkinian, Zelda64Recomp. | Dolphin est aussi utilisé par le fondateur. |
+| OQ-14 Historique et plafond | Garder les 10 dernières versions et toutes celles de moins de 30 jours. L'option hébergée est plafonnée à 1 Gio par compte. | Les sauvegardes pèsent quelques Mo. |
+| OQ-25 Stockage du joueur et roketlab | Accepté : la synchro dépend de roketlab, même avec le stockage du joueur. La promesse devient « vos sauvegardes restent chez vous, et l'export marche toujours ». | Honnête, sans changer l'architecture. |
+| OQ-26 Connexion | Confirmé : clé de licence et code d'appairage, aucun mot de passe ni e-mail au MVP. La liste d'attente garde une inscription simple avec consentement, sans double confirmation : ECR-02 est abandonnée sur ce point. L'annonce du lancement demandera un relais d'e-mail, à choisir au lancement. | Pas de relais d'e-mail tiers avant d'en avoir besoin. |
+| OQ-30 Licence hors ligne | 30 jours. | Proposition de l'architecture. |
+| OQ-24 Signature Windows | Pas de signature au prototype. Signer avant la bêta publique de E04, avec le moyen le moins cher auquel l'utilisateur est éligible. | Un coût seulement quand des joueurs installent. |
+
+## Données et page de présentation
+
+| Question | Décision |
+|---|---|
+| OQ-15 Données des inscrits | Base légale : le consentement. Aucun tiers, données sur roketlab. Une inscription est gardée au plus 12 mois après le lancement, puis supprimée ; elle est supprimée sur simple demande au contact. Les sauvegardes hébergées sont supprimées 90 jours après la fin de l'option. Ce n'est pas un avis juridique : à faire relire avant l'ouverture publique. |
+| UXQ-1 Registre | Vouvoiement en français, tutoiement en espagnol neutre, comme dans le code actuel. |
+| UXQ-2 Émulateurs Switch sur la page | Aucun émulateur Switch n'est nommé sur la page publique, ni dans la FAQ, ni dans le sondage. La compatibilité cite RetroArch, Dolphin, PCSX2 et PPSSPP, puis « d'autres émulateurs et portages ». Le support Switch se voit dans l'application. |
+| Inscriptions scriptées | Un champ piège invisible et une limite d'inscriptions par adresse IP, dans le service. Pas de CAPTCHA tiers. |
+| Typographie | Le code s'aligne sur DESIGN.md, qui reste la référence. |
+
+## Technique
+
+| Question | Décision |
+|---|---|
+| OQ-29 MinIO | MinIO Community Edition est archivé depuis février 2026 et ne publie plus d'images officielles : on ne l'utilise pas. Au MVP, le service range les versions avec le pilote fichiers, sur un volume Docker sauvegardé par restic ; ça fait un conteneur de moins sur un processeur déjà chargé. Le pilote S3 reste possible derrière l'interface `BlobStore` (INV-11), avec Garage pour cible s'il le faut plus tard. |
+| OQ-7 Test entre appareils | Tests automatiques dans la CI : deux Démons simulés, avec des dossiers séparés, face à un seul Service. Essai manuel : le PC de jeu du fondateur comme premier appareil, la VM Windows de roketlab comme second. |
+| OQ-16 à OQ-23 | Les réponses de l'architecture sont retenues : AD-13, AD-15, AD-10, et les spikes nommés pour OQ-17, OQ-19, OQ-20 et OQ-21. |
+| OQ-27 Supervision | Pas de nouvelle pile de supervision : GlitchTip et les healthchecks Docker. À revoir si roketlab a déjà une supervision. |
+| OQ-28 GlitchTip, en partie | Deux projets : `syncsave-server` et `syncsave-clients`. Le DSN passe par une variable d'environnement facultative ; sans elle, rien n'est envoyé. |
+| UXQ-4 à UXQ-10 | Les propositions de l'UX et de l'architecture sont retenues. UXQ-7 : un catalogue embarqué donne le nom des jeux à partir du TitleID ; sinon, le TitleID est montré au joueur pour qu'il confirme. UXQ-9 : pas d'action groupée sur les conflits au MVP, chaque choix reste délibéré. |
+| Écarts entre documents | Le PRD l'emporte : 7 états de sauvegarde, que l'architecture reprend. INV-16 admet l'exception bornée de TLS et de la licence hors ligne. |
+| Outillage | BMad passe en 7.2.1. |
+
+## Ce qui reste à l'utilisateur
+
+Ce sont des faits qu'il est seul à connaître ou des actes à son nom. Claude ne les invente pas.
+
+| Sujet | Pourquoi c'est à lui | En attendant |
+|---|---|---|
+| OQ-4 Domaine | Il faut un domaine qu'il possède. | Proposition : `syncsave.<le domaine déjà servi par Traefik sur roketlab>`. L'adresse publique passe par `SYNCSAVE_PUBLIC_URL`. La story 1.3 attend. |
+| Identité de l'éditeur | Les mentions légales doivent donner son nom ou sa raison sociale, et un contact (obligation en France). | Les mentions légales gardent un emplacement marqué ; pas d'ouverture publique sans lui. |
+| Comptes Paddle et Polar, recherche de marques | Des démarches à son nom. | La story 1.2 attend les accords. |
+| OQ-5 et OQ-6 Copie hors machine | Il faut choisir une machine réelle, et la clé d'hôte SSH de « takehome » a changé : seul lui peut la vérifier. | Proposition : takehome, par Tailscale, une fois sa clé vérifiée. |
+| OQ-28 Nom d'hôte de GlitchTip | Il est seul à le connaître. | Le DSN est facultatif. |
+| Connexion de gh, exception Defender sur ce PC | Ce sont ses comptes et la politique de son informatique. | La CI se lit dans Chrome ; les tests tournent dans la CI. |
