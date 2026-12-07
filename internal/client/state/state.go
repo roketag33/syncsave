@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 // FileName is the name of the state file in the state folder.
@@ -154,7 +155,9 @@ func DefaultDir(goos string, getenv func(string) string) (string, error) {
 		}
 		return filepath.Join(local, "SyncSave"), nil
 	}
-	if xdg := getenv("XDG_STATE_HOME"); xdg != "" && filepath.IsAbs(xdg) {
+	// XDG paths are POSIX paths: judge them by goos, not by the host, so
+	// that a Windows host computing a Linux default agrees with Linux.
+	if xdg := getenv("XDG_STATE_HOME"); strings.HasPrefix(filepath.ToSlash(xdg), "/") {
 		return filepath.Join(xdg, "syncsave"), nil
 	}
 	if home := getenv("HOME"); home != "" {
