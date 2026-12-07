@@ -22,3 +22,6 @@ Thumbs.db
 *.exe
 *.test
 *.out
+
+# Copie des skills écrite par « npx skills » pour d'autres outils ; la source est .claude/skills/
+/.agents/
