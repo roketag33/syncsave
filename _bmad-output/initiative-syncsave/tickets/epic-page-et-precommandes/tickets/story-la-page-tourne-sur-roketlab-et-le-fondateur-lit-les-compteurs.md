@@ -1,0 +1,63 @@
+---
+id: 3
+type: story
+title: "La page tourne sur roketlab et le fondateur lit les compteurs"
+parent: epic-page-et-precommandes
+covers: [E01-REQ-25, E01-REQ-27, E01-REQ-28, E01-REQ-29, E01-REQ-30]
+okrs: [OKR-1]
+invariants: [INV-10, INV-12]
+context:
+  - _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md
+  - _bmad-output/initiative-syncsave/contexte-infra-et-usage.md
+after: [1]
+refined: true
+hitl: true
+risk: high
+---
+
+# La page tourne sur roketlab et le fondateur lit les compteurs
+
+## Description
+
+La pile `syncsave` (Service et Postgres) tourne sur roketlab comme stack Portainer, derrière Traefik et CrowdSec, avec ses limites ; le fondateur lit par la ligne de commande les compteurs d'OKR-1 qu'il relèvera à J+28 ; la story 2 y ajoute ensuite le compteur de précommandes. Une personne intervient : le fondateur fournit le domaine (OQ-4), crée l'entrée DNS et déploie la stack dans Portainer sur roketlab.
+
+## Requirements
+
+- **E01-REQ-25 (OKR-1) — Compteurs d'inscrits :** WHEN le fondateur lance la commande des compteurs, le Service doit afficher les inscrits par communauté, famille d'appareils et variante de titre.
+- **E01-REQ-27 — Administration privée :** Le Service doit offrir l'administration seulement par sa ligne de commande, sans route publique.
+- **E01-REQ-28 — Pile sur roketlab :** La pile Docker `syncsave` doit faire tourner le Service et Postgres sur roketlab.
+- **E01-REQ-29 — Exposition :** Le Service doit être joignable en HTTPS seulement par Traefik, derrière le middleware CrowdSec.
+- **E01-REQ-30 — Postgres interne :** Postgres doit écouter seulement sur le réseau interne `syncsave-internal`.
+
+## Invariants & Boundaries
+
+- Binding invariants : `INV-10` (auto-hébergé), `INV-12` (ressources bornées).
+- Must not change : la somme des limites de processeur de la pile reste sous 1 cœur, place gardée pour MinIO et la copie de E02 (AD-19).
+- Hors de cette story : le compteur de précommandes (story 2) et l'ouverture publique de la page, décidée par l'utilisateur à la porte 2 une fois la story 2 livrée.
+
+## Verification
+
+| Case / ID | Input / Condition | Expected Observable Output | Check Method |
+| --- | --- | --- | --- |
+| E01-REQ-25 | 3 inscriptions de test (2 communautés, 2 familles d'appareils) | `docker exec … syncsave-server admin counters` affiche les comptes par communauté, famille et variante | commande en production |
+| E01-REQ-27 | balayage des routes publiques | aucune route d'administration ; la sonde interne `/healthz`, créée ici pour le healthcheck Compose, injoignable de l'extérieur | test HTTP depuis Internet |
+| E01-REQ-28 | stack Portainer `syncsave` | conteneurs `syncsave-server` et `syncsave-postgres` en bonne santé, limites déclarées | inspection Portainer |
+| E01-REQ-29 | HTTP et HTTPS sur le domaine | redirection vers HTTPS ; certificat valide ; CrowdSec actif sur la route | test depuis Internet |
+| INV-12 | fichier Compose de production | somme des limites de processeur ≤ 0,70 cœur, place gardée pour MinIO et la copie (AD-19) | contrôle automatisé du fichier |
+| E01-REQ-30 | port Postgres depuis l'hôte et depuis Internet | injoignable hors du réseau `syncsave-internal` | test de port |
+
+Verify: sur le domaine retenu, en HTTPS depuis un téléphone, s'inscrire sur `/en?c=essai`, puis lancer la commande des compteurs par `docker exec` et y voir cette inscription sous la communauté `essai`.
+
+## References
+
+- parent — _bmad-output/initiative-syncsave/tickets/epic-page-et-precommandes/epic-page-et-precommandes.md, section Requirements
+- architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-18, AD-19 ; Déploiement sur roketlab ; Enveloppe d'exploitation)
+- context — _bmad-output/initiative-syncsave/contexte-infra-et-usage.md (Traefik v3, CrowdSec, Portainer, processeur chargé)
+
+## Notes
+
+- Unknown: OQ-4 — quel domaine ou sous-domaine sert la page et l'API ? La story ne démarre pas sans lui.
+- Open question: OQ-15 — obligations de protection des données pour les e-mails stockés sur roketlab dès E01 (page de confidentialité, durée de conservation). (utilisateur)
+- Assumption: Cette story crée la sonde interne `/healthz` pour le healthcheck Compose ; E02-REQ-62 (story 2.4) ajoute `/readyz` et `/metrics`.
+- Assumption: Un seul nom d'hôte sert `/`, `/v1` et `/account` (AD-19) ; les données des inscrits n'ont pas de copie hors machine avant E02 (AD-20, OQ-5).
+- Contrôle en plus (risque élevé) : roketlab tourne à 97 % de processeur ; vérifier après déploiement que la pile reste sous ses limites au p95 (CM-3).

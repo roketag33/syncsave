@@ -1,0 +1,91 @@
+# Epics de l'initiative SyncSave, repris tels quels de la Carte des epics du PRD v1.6.0.
+# Ordre des tables = ordre de construction. id = numéro du PRD (1 = E01 ... 10 = E10).
+
+[[epic]]
+id = 1
+slug = "epic-page-et-precommandes"
+title = "Page de présentation et précommandes"
+description = "Un visiteur s'inscrit ou précommande sur une page en trois langues servie par le Service né sur roketlab, et le fondateur lit les compteurs à J+28."
+covers = ["E01", "CAP-1", "CAP-3", "CAP-8"]
+okrs = ["OKR-1", "OKR-2"]
+
+[[epic]]
+id = 2
+slug = "epic-synchro-switch-sur-pc"
+title = "Synchro de bout en bout des sauvegardes Switch sur PC"
+description = "Une sauvegarde faite dans Eden reprend dans Lichii sur le même PC, même hors réseau, puis dans Eden sur un second appareil, sans chemin saisi ; un conflit garde les deux versions."
+covers = ["E02", "CAP-2", "CAP-3", "CAP-4"]
+okrs = ["OKR-3", "OKR-4", "OKR-6"]
+after = [{ epic = 1, needs = "le squelette du Service (binaire, Postgres, pile Compose) créé par la story 1.1 (AD-18)" }]
+
+[[epic]]
+id = 3
+slug = "epic-catalogue-et-identite-des-jeux"
+title = "Catalogue d'adaptateurs et identité des jeux"
+description = "Sur un appareil neuf, les émulateurs installés du catalogue sont trouvés et reliés au bon jeu, sans chemin saisi, avec un catalogue mis à jour à distance."
+covers = ["E03", "CAP-4"]
+okrs = ["OKR-5", "OKR-6"]
+after = [{ epic = 2, needs = "le format v0 des Adaptateurs et le moteur de synchro" }]
+
+[[epic]]
+id = 7
+slug = "epic-comptes-appareils-licences"
+title = "Comptes, appareils et licences"
+description = "Un acheteur paie, active sa licence sur trois appareils, puis retrouve son compte sur un appareil neuf, sans mot de passe."
+covers = ["E07", "CAP-8"]
+okrs = ["OKR-2", "OKR-5", "OKR-7"]
+after = [{ epic = 1, needs = "le fournisseur de paiement intégré et le Service" }, { epic = 2, needs = "le Démon et la reprise sur un second appareil (2.3)" }]
+
+[[epic]]
+id = 4
+slug = "epic-application-de-bureau"
+title = "Application de bureau Windows et Linux"
+description = "Un joueur installe l'application de bureau et réussit sa première synchro en moins de 10 minutes."
+covers = ["E04", "CAP-5"]
+okrs = ["OKR-3", "OKR-4", "OKR-5"]
+after = [{ epic = 2, needs = "le Démon, son API locale et le moteur" }, { epic = 3, needs = "le catalogue de départ" }, { epic = 7, needs = "le compte sans mot de passe et l'appairage" }]
+
+[[epic]]
+id = 5
+slug = "epic-steam-deck-mode-jeu"
+title = "Steam Deck en mode Jeu"
+description = "Un jeu lancé depuis un raccourci non-Steam en mode Jeu démarre sur la dernière version, et sa sauvegarde part après la sortie ou au réveil."
+covers = ["E05", "CAP-6"]
+okrs = ["OKR-3", "OKR-4", "OKR-5"]
+after = [{ epic = 4, needs = "le cœur Linux et le Démon empaqueté" }, { epic = 3, needs = "les adaptateurs du Steam Deck" }]
+
+[[epic]]
+id = 6
+slug = "epic-client-firmwares-alternatifs"
+title = "Client des consoles portables Linux à firmware alternatif"
+description = "Une sauvegarde RetroArch faite sur la console reprend sur le PC, et l'inverse, sans chemin saisi."
+covers = ["E06", "CAP-7"]
+okrs = ["OKR-3", "OKR-4", "OKR-5"]
+after = [{ epic = 2, needs = "le Cœur et le Démon" }, { epic = 3, needs = "l'adaptateur RetroArch" }, { epic = 7, needs = "le code d'appairage" }, { epic = 4, needs = "le Démon Linux et la distribution signée (AD-24)" }]
+
+[[epic]]
+id = 8
+slug = "epic-stockage-du-joueur"
+title = "Stockage du joueur"
+description = "Un joueur avec un seul compte Nextcloud synchronise son PC et son Steam Deck, sans que roketlab garde ses sauvegardes."
+covers = ["E08", "CAP-2", "CAP-9"]
+okrs = ["OKR-3", "OKR-5"]
+after = [{ epic = 2, needs = "l'interface de stockage et la validation conditionnelle" }, { epic = 7, needs = "le compte et l'espace compte web" }, { epic = 4, needs = "le Démon Linux empaqueté (Steam Deck)" }]
+
+[[epic]]
+id = 9
+slug = "epic-option-hebergee"
+title = "Option hébergée ouverte aux joueurs"
+description = "Un joueur sans stockage synchronise ses appareils sur roketlab, et une restauration depuis la copie hors machine réussit à l'essai."
+covers = ["E09", "CAP-3"]
+okrs = ["OKR-3", "OKR-4"]
+after = [{ epic = 2, needs = "l'API de synchro et le stockage MinIO" }, { epic = 7, needs = "l'achat de l'option à l'année" }]
+
+[[epic]]
+id = 10
+slug = "epic-application-android"
+title = "Application Android"
+description = "Une sauvegarde Eden ou RetroArch faite sur PC reprend sur une console Android, après le MVP."
+covers = ["E10", "CAP-10"]
+okrs = ["OKR-3", "OKR-5"]
+after = [{ epic = 2, needs = "le Cœur" }, { epic = 3, needs = "les adaptateurs Eden et RetroArch" }, { epic = 7, needs = "l'appairage" }]

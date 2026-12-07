@@ -1,0 +1,45 @@
+# Entrées prévues de E07, à affiner (epic refined: false).
+[[entry]]
+id = 1
+type = "story"
+title = "Le premier appareil crée le compte et les suivants le rejoignent par un code"
+description = "Le compte naît sans saisie sur le premier appareil ; chaque appareil suivant affiche un code d'appairage saisi sur un appareil relié ou dans l'espace compte web."
+verify = "Un second PC affiche un code ; saisi sur le premier PC, il relie le second PC au même compte sans mot de passe."
+covers = []
+okrs = ["OKR-5"]
+invariants = ["INV-13", "INV-20"]
+after = ["2.3"]
+hitl = false
+risk = "high"
+refine = true
+unknown = "OQ-26 : la clé de licence du marchand suffit-elle pour retrouver un compte, ou faut-il un code par e-mail ?"
+
+[[entry]]
+id = 2
+type = "story"
+title = "Un acheteur paie sa licence ou convertit sa précommande, vérifiable hors ligne"
+description = "Achat de la licence et de l'option à l'année, conversion d'une précommande par la clé du marchand, essai, et jeton de licence signé vérifié hors ligne."
+verify = "Un achat en mode test active la licence sur trois appareils ; un appareil hors ligne au-delà de la validité suspend l'envoi et garde la récupération."
+covers = []
+okrs = ["OKR-2", "OKR-7"]
+invariants = ["INV-15", "INV-16"]
+after = [1, "1.2"]
+hitl = true
+risk = "high"
+refine = true
+unknown = "OQ-1, OQ-3, OQ-30 : prix et essai, canaux de vente, validité hors ligne de la licence."
+notes = ["hitl : clés du fournisseur de paiement en mode test et configuration des produits chez le marchand."]
+
+[[entry]]
+id = 3
+type = "story"
+title = "Le joueur gère son compte sur le web et le retrouve sur un appareil neuf"
+description = "L'espace compte web montre licence, essai et appareils, accepte un code d'appairage et l'export ; la clé de licence retrouve le compte sur un appareil neuf."
+verify = "Sur un appareil neuf, la clé de licence retrouve le compte ; dans l'espace web, un appareil est renommé puis retiré sans perte de sauvegarde."
+covers = []
+okrs = ["OKR-7"]
+invariants = ["INV-13", "INV-15", "INV-20"]
+after = [2]
+hitl = false
+risk = "medium"
+refine = true

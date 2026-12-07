@@ -1,0 +1,59 @@
+# Entrées prévues de E03, à affiner (epic refined: false).
+[[entry]]
+id = 1
+type = "story"
+title = "Le catalogue signé arrive sur un Démon installé sans nouvelle version"
+description = "Le fondateur signe et publie le catalogue hors de roketlab ; chaque Démon le vérifie et l'applique, avec un catalogue de base embarqué hors réseau."
+verify = "Un nouvel adaptateur publié est utilisé par un Démon déjà installé ; un catalogue à la signature fausse est refusé."
+covers = []
+okrs = ["OKR-6"]
+invariants = ["INV-14"]
+after = ["2.1"]
+hitl = true
+risk = "high"
+refine = true
+notes = ["hitl : la clé privée Ed25519 du catalogue reste sur le poste du fondateur (AD-09)."]
+
+[[entry]]
+id = 2
+type = "story"
+title = "Les sauvegardes des forks de Ryujinx suivent le joueur malgré l'index imkvdb"
+description = "Les adaptateurs des forks de Ryujinx et la seconde disposition d'Eden traduisent l'identifiant de sauvegarde propre à l'appareil, sans corrompre l'index imkvdb."
+verify = "Une sauvegarde Eden reprend dans un fork de Ryujinx sur un autre appareil, l'index imkvdb restant lisible par l'émulateur."
+covers = []
+okrs = ["OKR-6"]
+invariants = ["INV-3", "INV-14"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+unknown = "OQ-18 : comment écrire l'index imkvdb sans le corrompre ? Spike de lecture du code de Lichii et d'Eden avant toute création."
+
+[[entry]]
+id = 3
+type = "story"
+title = "Chaque sauvegarde est reliée au bon jeu, ou présentée à confirmer"
+description = "L'identité à trois niveaux (identifiant interne, empreinte normalisée de la ROM, liaison confirmée) relie chaque sauvegarde au bon jeu et signale les jeux à confirmer."
+verify = "Une sauvegarde RetroArch sans serial est reliée par l'empreinte de sa ROM ; une sauvegarde ambiguë apparaît « à confirmer »."
+covers = []
+okrs = ["OKR-6"]
+invariants = ["INV-1", "INV-2", "INV-6"]
+after = [1]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "Les émulateurs et portages de la liste de départ hors Switch sont trouvés seuls"
+description = "Adaptateurs RetroArch (srm deflate et Zstandard), Dolphin, PCSX2, PPSSPP et trois portages, liens d'EmuDeck suivis, chaque région traitée comme un jeu distinct."
+verify = "Sur un appareil neuf, chaque émulateur de la liste installé à son emplacement par défaut est trouvé sans chemin saisi."
+covers = []
+okrs = ["OKR-5", "OKR-6"]
+invariants = ["INV-1", "INV-2", "INV-14"]
+after = [3]
+hitl = false
+risk = "medium"
+refine = true
+unknown = "OQ-13 : quelle liste de départ hors Switch l'utilisateur retient-il ?"

@@ -1,0 +1,30 @@
+# Entrées prévues de E10, à affiner (epic refined: false ; reste mince jusqu'à son lancement).
+[[entry]]
+id = 1
+type = "spike"
+title = "Prouver l'accès aux sauvegardes des émulateurs Android"
+description = "Prototype d'accès par DocumentsProvider et SAF chez Dolphin, Eden et RetroArch ; choix entre gomobile et réécriture partielle du Cœur."
+verify = "Le prototype lit et écrit une sauvegarde de chaque émulateur retenu sur une console Android, et le choix gomobile ou réécriture est écrit."
+covers = []
+okrs = []
+invariants = ["INV-7"]
+after = []
+hitl = true
+risk = "high"
+refine = true
+notes = ["hitl : console Android physique (OQ-21)."]
+
+[[entry]]
+id = 2
+type = "story"
+title = "Une sauvegarde Eden ou RetroArch du PC reprend sur une console Android"
+description = "L'application Kotlin récupère avant le jeu et envoie après, émulateur par émulateur, selon le résultat du prototype."
+verify = "Une sauvegarde Eden faite sur PC reprend sur une console Android, puis l'inverse."
+covers = []
+okrs = ["OKR-3", "OKR-5"]
+invariants = ["INV-3", "INV-7", "INV-9", "INV-14", "INV-16"]
+after = [1, "3.4", "7.1"]
+hitl = true
+risk = "high"
+refine = true
+notes = ["hitl : console Android physique."]

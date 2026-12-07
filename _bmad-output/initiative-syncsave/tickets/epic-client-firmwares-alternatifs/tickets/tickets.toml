@@ -1,0 +1,31 @@
+# Entrées prévues de E06, à affiner (epic refined: false).
+[[entry]]
+id = 1
+type = "story"
+title = "Le joueur appaire sa console et reprend la partie RetroArch du PC"
+description = "Binaire ARM statique empaqueté pour le firmware retenu, appairage par code affiché sur la console, porte de lancement RetroArch."
+verify = "Sur une console sous le firmware retenu, une sauvegarde RetroArch du PC est récupérée au lancement, sans chemin saisi."
+covers = []
+okrs = ["OKR-5"]
+invariants = ["INV-14", "INV-16", "INV-20"]
+after = ["3.4", "7.1", "4.1"]
+hitl = true
+risk = "high"
+refine = true
+unknown = "OQ-12 : quels firmwares de départ (muOS, KNULLI, ROCKNIX) ?"
+notes = ["hitl : console physique sous le firmware retenu (OQ-7)."]
+
+[[entry]]
+id = 2
+type = "story"
+title = "La console joue hors réseau, envoie à l'extinction et rattrape au retour du Wi-Fi"
+description = "Envoi en attente à l'extinction, rattrapage au retour du Wi-Fi, conflits à la croix directionnelle, aide sur le save state automatique."
+verify = "Une session hors réseau sur la console reprend sur le PC après le retour du Wi-Fi ; un conflit se tranche par maintien de A."
+covers = []
+okrs = ["OKR-3", "OKR-4"]
+invariants = ["INV-3", "INV-5", "INV-7", "INV-9", "INV-18"]
+after = [1]
+hitl = true
+risk = "high"
+refine = true
+notes = ["hitl : console physique."]
