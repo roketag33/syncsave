@@ -6,10 +6,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -293,30 +295,97 @@ type member struct {
 	content string
 }
 
-// craft writes an arbitrary zstd(tar) archive.
+// craft writes a zstd(tar) archive of canonical members.
 func craft(t *testing.T, members ...member) []byte {
+	t.Helper()
+	return craftTar(t, func(tw *tar.Writer) error {
+		for _, m := range members {
+			if err := writeMember(tw, memberHeader(m.name, int64(len(m.content))), m.content); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func writeMember(tw *tar.Writer, h *tar.Header, content string) error {
+	if err := tw.WriteHeader(h); err != nil {
+		return err
+	}
+	_, err := tw.Write([]byte(content))
+	return err
+}
+
+// craftTar compresses the tar archive that write produces.
+func craftTar(t *testing.T, write func(tw *tar.Writer) error) []byte {
+	t.Helper()
+	var raw bytes.Buffer
+	tw := tar.NewWriter(&raw)
+	if err := write(tw); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return compress(t, raw.Bytes())
+}
+
+func compress(t *testing.T, raw []byte) []byte {
 	t.Helper()
 	var buf bytes.Buffer
 	zw, err := zstd.NewWriter(&buf)
 	if err != nil {
 		t.Fatal(err)
 	}
-	tw := tar.NewWriter(zw)
-	for _, m := range members {
-		if err := tw.WriteHeader(memberHeader(m.name, int64(len(m.content)))); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := tw.Write([]byte(m.content)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := tw.Close(); err != nil {
+	if _, err := zw.Write(raw); err != nil {
 		t.Fatal(err)
 	}
 	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
+}
+
+// ustarBlock builds a USTAR header block by hand, with the canonical
+// attributes, for the archives archive/tar refuses to write.
+func ustarBlock(name string, typeflag byte, size int) []byte {
+	b := make([]byte, tarBlock)
+	copy(b[0:], name)
+	copy(b[100:], "0000644\x00")
+	copy(b[108:], "0000000\x00")
+	copy(b[116:], "0000000\x00")
+	copy(b[124:], fmt.Sprintf("%011o\x00", size))
+	copy(b[136:], "00000000000\x00")
+	b[156] = typeflag
+	copy(b[257:], "ustar\x00")
+	copy(b[263:], "00")
+	copy(b[148:], "        ")
+	sum := 0
+	for _, c := range b {
+		sum += int(c)
+	}
+	copy(b[148:], fmt.Sprintf("%06o\x00 ", sum))
+	return b
+}
+
+// padded returns s padded with zeros to a whole number of tar blocks.
+func padded(s string) []byte {
+	b := []byte(s)
+	if r := len(b) % tarBlock; r != 0 {
+		b = append(b, make([]byte, tarBlock-r)...)
+	}
+	return b
+}
+
+// paxRecord formats a PAX record as archive/tar does.
+func paxRecord(k, v string) string {
+	size := len(k) + len(v) + 3
+	size += len(strconv.Itoa(size))
+	rec := strconv.Itoa(size) + " " + k + "=" + v + "\n"
+	if len(rec) != size {
+		rec = strconv.Itoa(len(rec)) + " " + k + "=" + v + "\n"
+	}
+	return rec
 }
 
 func manifestOf(t *testing.T, files map[string]string) string {
@@ -376,6 +445,123 @@ func TestVerifyArchiveRejects(t *testing.T) {
 		raw := rawManifest(bad, "v")
 		check("path "+bad, craft(t, member{ManifestName, raw}, member{"files/" + bad, "v"}), idOf([]byte(raw)), ErrMismatch)
 	}
+
+	// Long and non-ASCII paths: a USTAR header with a prefix, or a PAX
+	// header holding only the path, as WriteArchive writes them.
+	for _, p := range []string{
+		"été.bin",
+		strings.Repeat("d", 120) + "/x.bin",
+		strings.Repeat("n", 130) + ".bin",
+		strings.Repeat("folder/", 40) + "save.bin",
+	} {
+		m := manifestOf(t, map[string]string{p: "v"})
+		check("long or non-ASCII path "+p[:5], craft(t, member{ManifestName, m}, member{"files/" + p, "v"}), idOf([]byte(m)), nil)
+	}
+}
+
+// INV-1, INV-2: VerifyArchive refuses what is not in the canonical form of
+// the contract, even when the members carry the right names and contents:
+// skippable or empty zstd frames, data after the archive, headers that are
+// not canonical USTAR (PAX records, GNU, sparse, links, attributes).
+func TestVerifyArchiveRejectsNonCanonical(t *testing.T) {
+	good := manifestOf(t, map[string]string{"save.bin": "data"})
+	goodID := idOf([]byte(good))
+	check := func(name string, archive []byte, id string, want error) {
+		t.Helper()
+		if _, err := VerifyArchive(bytes.NewReader(archive), id, 1<<20); !errors.Is(err, want) {
+			t.Errorf("%s: err = %v, want %v", name, err, want)
+		}
+	}
+	valid := craft(t, member{ManifestName, good}, member{"files/save.bin", "data"})
+	check("valid", valid, goodID, nil)
+
+	// zstd frames.
+	skippable := []byte{0x5A, 0x2A, 0x4D, 0x18, 4, 0, 0, 0, 'j', 'u', 'n', 'k'}
+	check("skippable frame first", append(slices.Clone(skippable), valid...), goodID, ErrMismatch)
+	check("skippable frame last", append(slices.Clone(valid), skippable...), goodID, ErrMismatch)
+	enc, err := zstd.NewWriter(nil, zstd.WithZeroFrames(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyFrame := enc.EncodeAll(nil, nil)
+	if len(emptyFrame) == 0 {
+		t.Fatal("no empty frame")
+	}
+	flood := bytes.Repeat(emptyFrame, (2<<20)/len(emptyFrame))
+	check("empty frames after the archive", append(slices.Clone(valid), flood...), goodID, ErrMismatch)
+	check("two frames", append(slices.Clone(valid), emptyFrame...), goodID, nil)
+
+	// Hand-made tar streams.
+	plain := slices.Concat(ustarBlock(ManifestName, '0', len(good)), padded(good),
+		ustarBlock("files/save.bin", '0', 4), padded("data"))
+	end := make([]byte, 2*tarBlock)
+	check("hand-made valid", compress(t, slices.Concat(plain, end)), goodID, nil)
+	check("record padding", compress(t, slices.Concat(plain, end, make([]byte, 9*tarBlock))), goodID, nil)
+	check("data after the end", compress(t, slices.Concat(plain, end, padded("hidden payload"))), goodID, ErrMismatch)
+	pax := paxRecord("GNU.sparse.major", "0") + paxRecord("GNU.sparse.minor", "1") +
+		paxRecord("GNU.sparse.name", "files/save.bin") + paxRecord("GNU.sparse.numblocks", "1") +
+		paxRecord("GNU.sparse.map", "0,4") + paxRecord("GNU.sparse.size", "4")
+	sparse := slices.Concat(ustarBlock(ManifestName, '0', len(good)), padded(good),
+		ustarBlock("PaxHeaders.0/save.bin", 'x', len(pax)), padded(pax),
+		ustarBlock("files/GNUSparseFile.0/save.bin", '0', 4), padded("data"), end)
+	check("sparse member", compress(t, sparse), goodID, ErrMismatch)
+
+	// Headers archive/tar writes, with the right name, size and content.
+	withHeader := func(content string, edit func(h *tar.Header)) []byte {
+		return craftTar(t, func(tw *tar.Writer) error {
+			if err := writeMember(tw, memberHeader(ManifestName, int64(len(good))), good); err != nil {
+				return err
+			}
+			h := memberHeader("files/save.bin", int64(len(content)))
+			edit(h)
+			return writeMember(tw, h, content)
+		})
+	}
+	for name, edit := range map[string]func(h *tar.Header){
+		"mode 0600":      func(h *tar.Header) { h.Mode = 0o600 },
+		"mode with type": func(h *tar.Header) { h.Mode = 0o100644 },
+		"mtime":          func(h *tar.Header) { h.ModTime = time.Unix(1, 0) },
+		"uid":            func(h *tar.Header) { h.Uid = 1000 },
+		"gid":            func(h *tar.Header) { h.Gid = 1000 },
+		"user name":      func(h *tar.Header) { h.Uname = "player" },
+		"group name":     func(h *tar.Header) { h.Gname = "players" },
+		"GNU header":     func(h *tar.Header) { h.Format = tar.FormatGNU },
+		"PAX record": func(h *tar.Header) {
+			h.Format = tar.FormatPAX
+			h.PAXRecords = map[string]string{"comment": "hidden"}
+		},
+		"PAX mtime": func(h *tar.Header) {
+			h.Format = tar.FormatPAX
+			h.ModTime = time.Unix(0, 5)
+		},
+		"huge PAX header": func(h *tar.Header) {
+			h.Format = tar.FormatPAX
+			h.PAXRecords = map[string]string{"comment": strings.Repeat("x", 64<<10)}
+		},
+	} {
+		check(name, withHeader("data", edit), goodID, ErrMismatch)
+	}
+	for name, edit := range map[string]func(h *tar.Header){
+		"symbolic link": func(h *tar.Header) { h.Typeflag, h.Linkname, h.Size = tar.TypeSymlink, "save.bin", 0 },
+		"hard link":     func(h *tar.Header) { h.Typeflag, h.Linkname, h.Size = tar.TypeLink, "files/save.bin", 0 },
+		"directory":     func(h *tar.Header) { h.Typeflag, h.Size = tar.TypeDir, 0 },
+	} {
+		check(name, withHeader("", edit), goodID, ErrMismatch)
+	}
+
+	// A GNU long name in place of a USTAR prefix.
+	long := strings.Repeat("d/", 55) + "save.bin"
+	longManifest := manifestOf(t, map[string]string{long: "v"})
+	gnu := craftTar(t, func(tw *tar.Writer) error {
+		if err := writeMember(tw, memberHeader(ManifestName, int64(len(longManifest))), longManifest); err != nil {
+			return err
+		}
+		h := memberHeader("files/"+long, 1)
+		h.Format = tar.FormatGNU
+		return writeMember(tw, h, "v")
+	})
+	check("GNU long name", gnu, idOf([]byte(longManifest)), ErrMismatch)
+	check("USTAR prefix", craft(t, member{ManifestName, longManifest}, member{"files/" + long, "v"}), idOf([]byte(longManifest)), nil)
 }
 
 func TestBlobKey(t *testing.T) {

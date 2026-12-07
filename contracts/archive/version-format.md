@@ -29,21 +29,40 @@ L'identifiant est `sha256:` suivi de l'empreinte SHA-256, en hexadécimal minusc
 Le blob d'une Version est une archive tar compressée en zstd :
 
 1. premier membre `manifest.json` : les octets du manifeste canonique, au plus 4 Mio ;
-2. puis un membre `files/<chemin>` par fichier, dans l'ordre du manifeste.
+2. puis un membre `files/<chemin>` par fichier, dans l'ordre du manifeste ;
+3. puis la fin d'archive tar (deux blocs de 512 octets nuls), éventuellement suivie d'octets nuls de remplissage, 64 Kio au plus.
 
-Chaque membre est un fichier régulier, mode `0644`, date de modification 0 (époque Unix), uid et gid 0. L'écrivain hache de nouveau chaque fichier pendant la copie et échoue si un fichier a changé depuis le manifeste.
+L'archive ne porte rien d'autre que le manifeste et les fichiers qu'il liste. L'écrivain hache de nouveau chaque fichier pendant la copie et échoue si un fichier a changé depuis le manifeste.
+
+### En-têtes tar
+
+Chaque membre a un en-tête USTAR canonique (magic `ustar\0`, version `00`) :
+
+- type `0`, fichier régulier ; aucun dossier, lien symbolique, lien dur, périphérique ni fichier creux (sparse) ;
+- mode `0644`, date de modification 0 (époque Unix), uid et gid 0, noms d'utilisateur et de groupe vides, nom de lien vide, numéros de périphérique 0 ;
+- le nom tient dans les champs `name` et `prefix` quand il est en ASCII et fait au plus 100 octets, ou se coupe au dernier `/` des 156 premiers octets en un préfixe d'au plus 155 octets et un nom de 1 à 100 octets (règle de `archive/tar`) ;
+- sinon (nom non ASCII ou trop long), un seul en-tête étendu PAX `x` précède l'en-tête USTAR, avec un seul enregistrement, `path`, qui porte le nom complet.
+
+Aucun autre en-tête n'est admis : ni enregistrement PAX autre que `path` (dates, `GNU.sparse.*`, attributs étendus), ni en-tête PAX global `g`, ni format GNU (nom long `L`, lien long `K`, sparse `S`), ni STAR, ni V7. La taille d'un fichier tient donc dans le champ USTAR (moins de 8 Gio).
+
+### Flux zstd
+
+Une ou plusieurs trames zstd standard (magic `0xFD2FB528`, RFC 8878), fenêtre d'au plus 8 Mio, blocs d'au plus 128 Kio. Aucune trame sautable (magic `0x184D2A50` à `0x184D2A5F`) : le lecteur la refuse avant de la décoder.
 
 ## Vérification
 
 Le Service vérifie chaque archive reçue avant de l'engager, et un client fait de même avant d'écrire une Version reçue (story 2.2). Une archive est acceptée seulement si :
 
-- le premier membre est `manifest.json`, d'au plus 4 Mio, et son empreinte égale l'identifiant annoncé ;
+- le flux zstd ne contient que des trames standard, sans trame sautable, et il est lu jusqu'au bout, en s'arrêtant entre deux trames ;
+- le premier membre est `manifest.json`, d'au plus 4 Mio, avec un en-tête canonique, et son empreinte égale l'identifiant annoncé ;
 - le manifeste se relit sans champ inconnu et se réencode à l'identique en forme canonique ;
 - tous les chemins sont valides et aucun n'est sur la liste de refus du Cœur (ROM, images disque, BIOS, clés, firmware, dossiers système, save states : INV-1, INV-2) ;
 - il contient au moins un fichier ;
 - la somme des tailles ne dépasse pas le plafond (512 Mio par défaut, AD-11) ;
-- chaque membre suit le manifeste : même nom, même taille, même empreinte ; aucun membre ne manque ni n'est en trop ;
-- le flux zstd est lu jusqu'au bout.
+- chaque membre suit le manifeste : même nom, même taille, même empreinte, en-tête canonique ; aucun membre ne manque ni n'est en trop ;
+- seuls des octets nuls suivent la fin de l'archive tar, 64 Kio au plus.
+
+Le travail du lecteur est borné par le manifeste : chaque en-tête (remplissage du membre précédent, en-tête PAX éventuel et en-tête USTAR) occupe au plus 6 143 octets du flux tar, chaque membre sa taille déclarée, la fin 64 Kio ; les octets compressés lus restent sous 1 Mio plus 9/8 des octets tar produits, ce qui écarte les trames vides en série.
 
 Codes d'erreur de l'API `/v1` qui correspondent : `version_mismatch`, `forbidden_file`, `empty_version`, `version_too_large`.
 
@@ -55,4 +74,4 @@ La clé d'une archive est la même dans tous les stockages :
 syncsave/<uuid du Joueur>/v/<2 premiers hex>/<64 hex>.tar.zst
 ```
 
-Le pilote fichiers du Service la range sous sa racine (`SYNCSAVE_BLOB_DIR`), en écrivant un fichier temporaire voisin, puis en le renommant.
+Une clé est immuable (AD-12) : une fois écrite, elle n'est jamais réécrite. Écrire une clé qui existe déjà laisse le contenu en place ; comme la clé dérive de l'identifiant de Version, ce contenu est une archive de la même Version. Le pilote fichiers du Service la range sous sa racine (`SYNCSAVE_BLOB_DIR`) : il écrit un fichier temporaire voisin, le synchronise, puis le lie sous la clé par un lien dur, qui échoue si la clé existe, et supprime le temporaire.

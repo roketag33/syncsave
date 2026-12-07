@@ -283,14 +283,75 @@ func BlobKey(player, id string) (string, error) {
 	return "syncsave/" + player + "/v/" + digest[:2] + "/" + digest + ".tar.zst", nil
 }
 
+// memberHeader returns the canonical header of a member: a USTAR header,
+// with a PAX extended header holding only the path when USTAR cannot hold
+// the name (see contracts/archive/version-format.md).
 func memberHeader(name string, size int64) *tar.Header {
+	format := tar.FormatUSTAR
+	if !fitsUSTAR(name) {
+		format = tar.FormatPAX
+	}
 	return &tar.Header{
 		Typeflag: tar.TypeReg,
 		Name:     name,
 		Size:     size,
 		Mode:     0o644,
 		ModTime:  time.Unix(0, 0),
+		Format:   format,
 	}
+}
+
+// fitsUSTAR reports whether the name and prefix fields of a USTAR header
+// hold name, by the rule archive/tar applies: ASCII without NUL, and at
+// most 100 bytes or split at the last '/' among the first 156 bytes into a
+// prefix of at most 155 bytes and a name of 1 to 100 bytes.
+func fitsUSTAR(name string) bool {
+	for i := 0; i < len(name); i++ {
+		if name[i] == 0 || name[i] >= 0x80 {
+			return false
+		}
+	}
+	if len(name) <= 100 {
+		return true
+	}
+	i := strings.LastIndexByte(name[:min(len(name), 156)], '/')
+	rest := len(name) - i - 1
+	return i > 0 && rest > 0 && rest <= 100
+}
+
+// checkHeader checks that a member header is canonical: a regular file of
+// the expected name and size, mode 0644, modification time 0, uid and gid 0,
+// no user or group name, no link, no device number, no other date; a USTAR
+// header, or a PAX one whose only record is the path when USTAR cannot hold
+// the name. GNU, STAR and V7 headers, PAX records other than that path
+// (sparse files among them) and every other member type are refused.
+func checkHeader(hdr *tar.Header, name string, size int64) error {
+	switch {
+	case hdr.Name != name:
+		return fmt.Errorf("member %q where %q is expected", hdr.Name, name)
+	case hdr.Typeflag != tar.TypeReg:
+		return fmt.Errorf("member %q is not a regular file", name)
+	case hdr.Size != size:
+		return fmt.Errorf("member %q has size %d, not %d", name, hdr.Size, size)
+	case hdr.Mode != 0o644 || hdr.Uid != 0 || hdr.Gid != 0 || hdr.Uname != "" || hdr.Gname != "" ||
+		hdr.Linkname != "" || hdr.Devmajor != 0 || hdr.Devminor != 0:
+		return fmt.Errorf("member %q has non-canonical attributes", name)
+	case !hdr.ModTime.Equal(time.Unix(0, 0)) || !hdr.AccessTime.IsZero() || !hdr.ChangeTime.IsZero():
+		return fmt.Errorf("member %q carries a date", name)
+	}
+	switch hdr.Format {
+	case tar.FormatUSTAR:
+		if len(hdr.PAXRecords) != 0 {
+			return fmt.Errorf("member %q has PAX records", name)
+		}
+	case tar.FormatPAX:
+		if fitsUSTAR(name) || len(hdr.PAXRecords) != 1 || hdr.PAXRecords["path"] != name {
+			return fmt.Errorf("member %q has a non-canonical PAX header", name)
+		}
+	default:
+		return fmt.Errorf("member %q is not a USTAR or PAX header", name)
+	}
+	return nil
 }
 
 // WriteArchive writes the archive of a Version: zstd(tar) with the
@@ -371,29 +432,45 @@ type Info struct {
 	SizeBytes int64
 }
 
-// VerifyArchive checks that r is the archive of Version id: the first member
-// is the canonical manifest whose digest is id; every path is valid and not
-// denied (INV-1, INV-2); there is at least one file; the sizes add up to
-// maxSize at most; each member matches its manifest entry, none is missing
-// or extra; the zstd stream is read to its end.
+// VerifyArchive checks that r is the archive of Version id, and nothing
+// more (contracts/archive/version-format.md): the zstd stream holds
+// standard frames only, no skippable frame; the first member is the
+// canonical manifest whose digest is id; every path is valid and not denied
+// (INV-1, INV-2); there is at least one file; the sizes add up to maxSize at
+// most; each member has the canonical header of its manifest entry and its
+// content, none is missing or extra; only zero bytes follow the end of the
+// tar archive, and the zstd stream is read to its end.
+//
+// The work is bounded by the manifest: each header may take maxHeaderBytes
+// of the tar stream, each member its declared size, the end
+// maxTrailingBytes; and the compressed bytes read stay in proportion to the
+// tar bytes produced.
 func VerifyArchive(r io.Reader, id string, maxSize int64) (Info, error) {
 	if !protocol.ValidVersionID(id) {
 		return Info{}, ErrInvalidID
 	}
-	zr, err := zstd.NewReader(r, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(maxWindow))
+	stream := &budgetReader{}
+	guard := &zstdGuard{r: r, produced: func() int64 { return stream.total }}
+	zr, err := zstd.NewReader(guard, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(maxWindow))
 	if err != nil {
 		return Info{}, fmt.Errorf("%w: %w", ErrMismatch, err)
 	}
 	defer zr.Close()
-	tr := tar.NewReader(zr)
+	stream.r = zr
+	tr := tar.NewReader(stream)
 
+	stream.left = maxHeaderBytes
 	hdr, err := tr.Next()
 	if err != nil {
 		return Info{}, fmt.Errorf("%w: no manifest: %w", ErrMismatch, err)
 	}
-	if hdr.Name != ManifestName || hdr.Typeflag != tar.TypeReg || hdr.Size < 0 || hdr.Size > MaxManifestBytes {
+	if hdr.Name != ManifestName || hdr.Size < 0 || hdr.Size > MaxManifestBytes {
 		return Info{}, fmt.Errorf("%w: the first member must be %s of at most %d bytes", ErrMismatch, ManifestName, MaxManifestBytes)
 	}
+	if err := checkHeader(hdr, ManifestName, hdr.Size); err != nil {
+		return Info{}, fmt.Errorf("%w: %w", ErrMismatch, err)
+	}
+	stream.left = hdr.Size
 	raw, err := io.ReadAll(tr)
 	if err != nil {
 		return Info{}, fmt.Errorf("%w: read manifest: %w", ErrMismatch, err)
@@ -427,13 +504,15 @@ func VerifyArchive(r io.Reader, id string, maxSize int64) (Info, error) {
 	}
 
 	for i, f := range files {
+		stream.left = maxHeaderBytes
 		hdr, err := tr.Next()
 		if err != nil {
 			return Info{}, fmt.Errorf("%w: member %d (%q) is missing: %w", ErrMismatch, i+1, f.Path, err)
 		}
-		if hdr.Name != FilesPrefix+f.Path || hdr.Typeflag != tar.TypeReg || hdr.Size != f.Size {
-			return Info{}, fmt.Errorf("%w: member %d does not match %q", ErrMismatch, i+1, f.Path)
+		if err := checkHeader(hdr, FilesPrefix+f.Path, f.Size); err != nil {
+			return Info{}, fmt.Errorf("%w: member %d: %w", ErrMismatch, i+1, err)
 		}
+		stream.left = f.Size
 		h := sha256.New()
 		n, err := io.Copy(h, tr)
 		if err != nil {
@@ -443,18 +522,19 @@ func VerifyArchive(r io.Reader, id string, maxSize int64) (Info, error) {
 			return Info{}, fmt.Errorf("%w: content of %q does not match", ErrMismatch, f.Path)
 		}
 	}
+	stream.left = maxHeaderBytes
 	if _, err := tr.Next(); !errors.Is(err, io.EOF) {
 		if err == nil {
 			return Info{}, fmt.Errorf("%w: unexpected extra member", ErrMismatch)
 		}
 		return Info{}, fmt.Errorf("%w: after the last member: %w", ErrMismatch, err)
 	}
-	n, err := io.Copy(io.Discard, io.LimitReader(zr, maxTrailingBytes+1))
-	if err != nil {
+	stream.left = maxTrailingBytes
+	if _, err := io.Copy(zeroOnly{}, stream); err != nil {
 		return Info{}, fmt.Errorf("%w: end of stream: %w", ErrMismatch, err)
 	}
-	if n > maxTrailingBytes {
-		return Info{}, fmt.Errorf("%w: unexpected data after the archive", ErrMismatch)
+	if !guard.ended() {
+		return Info{}, errUnfinished
 	}
 	return Info{FileCount: len(files), SizeBytes: total}, nil
 }
