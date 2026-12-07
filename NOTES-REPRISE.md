@@ -19,7 +19,7 @@ Le projet est piloté avec la BMad Method 7.2.0 (modules Core Tools et Method), 
 | Expérience utilisateur (Sally) | faite, v1.1.0, en brouillon (ECR, PARC, CONF) | `ux-system-syncsave/` (`EXPERIENCE.md`, `DESIGN.md`) |
 | Découpage en epics et stories (Sofia) | fait : 10 epics, 27 stories ; E01 et E02 affinés, E03 à E10 en `refined: false` | `initiative-syncsave.md`, `tickets/` |
 | AGENTS.md (`bmad-project-context`) | fait, avec un `CLAUDE.md` qui l'importe | `AGENTS.md` à la racine |
-| Code | aucun ; première story prête : 1.1 (page, liste d'attente, pile du service) | — |
+| Story 1.1 (`bmad-build-auto`) | construite et relue (`built`) ; CI verte (runs 1 et 2) ; le Verify avec Docker Compose n'a jamais tourné | code à la racine (`cmd/`, `internal/`, `i18n/`, `web/`, `deploy/roketlab/`), plan à côté de la story |
 
 Les hypothèses prises à la place de l'utilisateur sont marquées `[HYPOTHÈSE : …]` dans chaque document. Toutes les questions ouvertes sont regroupées dans le PRD (OQ-1 à OQ-30, UXQ-1 à UXQ-3), plus UXQ-4 à UXQ-10 dans l'UX.
 
@@ -51,6 +51,8 @@ Le dépôt GitHub est **privé** : `roketag33/syncsave`, branche `main`. Il n'y 
 - `uv python install` affiche « Missing expected target directory for Python minor version link » alors que Python est bien installé : relancer la commande suffit. Python 3.13 est fixé pour uv avec `uv python pin --global 3.13`.
 - git n'avait pas d'identité : `user.name` et `user.email` sont réglés au niveau du dépôt, comme sur les commits précédents.
 - BMad 7.2.1 est sorti ; l'installation est en 7.2.0 (saine, mais `current: false`). Mise à jour à décider par l'utilisateur (`npx skills update -p -y`).
+- **Aucun programme compilé ne peut tourner sur ce PC.** Une règle Defender (ASR 01443614-CD74-433A-B99E-2ECDC07BFC25), gérée par l'informatique de l'utilisateur, bloque les exécutables récents : binaires de `go test`, serveur, outils construits localement. Ne jamais chercher à la contourner. On peut seulement compiler (`go build`, `go vet`, `gofmt`) ; les tests tournent dans la CI GitHub après un push. Go 1.27.4 est installé (winget). Il n'y a ni Docker ni WSL.
+- `gh` n'est pas connecté : la CI se lit dans le Chrome de l'utilisateur (page Actions du dépôt), ou après un `gh auth login` fait par l'utilisateur.
 
 ## 3. Décisions déjà prises par l'utilisateur
 
@@ -103,7 +105,7 @@ Les étapes 1 à 4 de la liste précédente (PRD, architecture et UX, epics et s
 
 1. **Les réponses de l'utilisateur** aux questions ouvertes, surtout celles qui bloquent des stories : OQ-4 (domaine, story 1.3), OQ-1 et UXQ-3 (prix et test de prix, story 1.2), OQ-7 (second appareil de test, story 2.3), OQ-28 (GlitchTip, story 2.4), OQ-26 (connexion et récupération du compte, E07).
 2. **Une passe courte de nettoyage** des écarts restants (section 1) : Winston aligne les états de sauvegarde ; John précise la portée d'INV-16.
-3. **`bmad-build`** construit la story 1.1, la seule prête (monorepo, `syncsave-server`, Postgres, CI, pile Compose, page et liste d'attente). Puis la story 2.1 : le Démon Go qui détecte les sauvegardes d'Eden et de Lichii et envoie une Version au Service.
+3. **La story 1.1 est construite** (2026-12-07). Restent : le Verify avec `deploy/roketlab/compose.dev.yaml` sur une machine qui a Docker ; les textes à trancher par l'utilisateur (confidentialité et durée de conservation, OQ-15 ; identité de l'éditeur dans les mentions légales ; typographie face à DESIGN.md) ; une protection contre les inscriptions scriptées, avant le lancement ou dans la story 1.3. Prochaine story constructible sans l'utilisateur : **2.1**, le Démon Go qui détecte les sauvegardes d'Eden et de Lichii et envoie une Version au Service (ses tests aussi ne tourneront que dans la CI).
 4. Facultatif, recommandé par Sofia : Winston fait un `arch-epic` pour E02 (charges utiles `/v1`, API locale) ; Sally fait le `website-design` de la page.
 
 ## Annexe A — Prompt du sous-agent PRD (John)
