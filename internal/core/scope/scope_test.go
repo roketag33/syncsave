@@ -15,6 +15,13 @@ func TestDenied(t *testing.T) {
 		"bios.bin", "BIOS_CD_U.bin", "scph1001.bin", "SCPH-70012",
 		"game.state", "game.state1", "game.state.auto", "game.ss0", "game.ss9", "game.st0", "game.st9",
 		"dir\\prod.keys",
+		// Switch tickets.
+		"title.tik", "0100000000001000.TIK",
+		// BIOS by name prefix or in a bios folder.
+		"bios7.rom", "bios/anything.bin", "BIOS/x.rom", "sub/bios/x.bin",
+		// Names Windows reads without their final dots and spaces.
+		"prod.keys.", "prod.keys ", "PROD.KEYS. .", "title.keys...", "game.nsp.", "x.tik ",
+		"keys./x.bin", "firmware /a.bin", "bios.bin.", "game.state1 ",
 	}
 	for _, rel := range denied {
 		if !Denied(rel) {
@@ -25,6 +32,9 @@ func TestDenied(t *testing.T) {
 		"save.bin", "data.dat", "0000000000000001/save.dat", "system.bin", "nand.bin",
 		"keyset.txt", "mykeys/x.bin", "biosave.dat", "a.st", "a.sta", "statement.txt",
 		"nand/user/save/x.bin",
+		// "bios" inside a name is not a BIOS.
+		"symbiosis.bin", "Symbiosis.BIN", "mybios.bin", "save/symbiosis/x.bin", "bios.dat",
+		"save.bin.", "data.dat ",
 	}
 	for _, rel := range allowed {
 		if Denied(rel) {

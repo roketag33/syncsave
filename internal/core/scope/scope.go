@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -39,6 +40,8 @@ var deniedSegments = map[string]bool{
 // deniedExtensions are ROM, disc image, executable and key extensions.
 var deniedExtensions = map[string]bool{
 	".keys": true,
+	// Switch tickets: each one carries the key of a title.
+	".tik": true,
 	// Switch content and executables.
 	".nsp": true, ".nsz": true, ".xci": true, ".xcz": true, ".nca": true, ".ncz": true,
 	".nro": true, ".nso": true, ".kip": true,
@@ -55,11 +58,15 @@ var deniedExtensions = map[string]bool{
 var saveStatePattern = regexp.MustCompile(`\.(state[0-9]*|ss[0-9]|st[0-9])$`)
 
 // Denied reports whether the relative path rel is on the global deny list.
-// The check ignores letter case. ".bin" and ".dat" stay allowed: many Switch
-// saves use them.
+// The check ignores letter case and the dots and spaces that end a name:
+// Windows drops them, so "prod.keys." and "prod.keys " open prod.keys.
+// ".bin" and ".dat" stay allowed: many Switch saves use them.
 func Denied(rel string) bool {
 	lower := strings.ToLower(strings.ReplaceAll(rel, "\\", "/"))
 	segments := strings.Split(lower, "/")
+	for i, seg := range segments {
+		segments[i] = strings.TrimRight(seg, ". ")
+	}
 	for i, seg := range segments {
 		if deniedSegments[seg] {
 			return true
@@ -75,7 +82,7 @@ func Denied(rel string) bool {
 	if deniedExtensions[path.Ext(name)] {
 		return true
 	}
-	if strings.Contains(name, "bios") && (strings.HasSuffix(name, ".bin") || strings.HasSuffix(name, ".rom")) {
+	if isBIOSImage(name, segments[:len(segments)-1]) {
 		return true
 	}
 	if strings.HasPrefix(name, "scph") {
@@ -159,4 +166,14 @@ func Included(patterns []string, rel string) bool {
 		}
 	}
 	return false
+}
+
+// isBIOSImage reports whether a ".bin" or ".rom" file is a BIOS image: its
+// name starts with "bios" (bios.bin, BIOS_CD_U.bin) or it lies in a folder
+// named "bios". A name that only contains "bios" (symbiosis.bin) is not one.
+func isBIOSImage(name string, folders []string) bool {
+	if !strings.HasSuffix(name, ".bin") && !strings.HasSuffix(name, ".rom") {
+		return false
+	}
+	return strings.HasPrefix(name, "bios") || slices.Contains(folders, "bios")
 }

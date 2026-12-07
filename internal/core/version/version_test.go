@@ -73,6 +73,10 @@ func TestManifestExcludesKeysAndROMs(t *testing.T) {
 	if m.Files[0].Size != int64(len("progress")) || m.Files[0].SHA256 != digest("progress") {
 		t.Errorf("save.bin entry = %+v", m.Files[0])
 	}
+	// Every denied file is counted, those of denied folders too.
+	if m.Excluded() != 8 {
+		t.Errorf("Excluded() = %d, want 8", m.Excluded())
+	}
 }
 
 // E02-REQ-06: only the files that match the Adapter patterns enter.

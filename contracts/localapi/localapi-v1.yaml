@@ -185,7 +185,7 @@ paths:
       summary: Send a Version of every Binding that changed
       description: |
         For each Binding: builds the manifest of its save folder (keys,
-        firmware, ROMs and BIOS never enter it), skips it when nothing is
+        firmware, ROMs and BIOS never enter it; `excluded_files` counts them), skips it when nothing is
         left (`empty`) or when the Version is its base already
         (`up_to_date`), else uploads the archive once per push and commits
         it with the base of the Binding. A 200 commit moves the base
@@ -415,7 +415,7 @@ components:
             $ref: '#/components/schemas/PushItem'
     PushItem:
       type: object
-      required: [key, adapter, profile_id, status]
+      required: [key, adapter, profile_id, status, excluded_files]
       properties:
         key:
           $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
@@ -438,3 +438,10 @@ components:
         error:
           type: string
           description: Cause of a `failed` outcome, for the player.
+        excluded_files:
+          type: integer
+          minimum: 0
+          description: |
+            Number of files of the save folder that the deny list of the Core
+            kept out of the Version (keys, ROMs, BIOS, firmware, save states).
+            Their paths are never reported.

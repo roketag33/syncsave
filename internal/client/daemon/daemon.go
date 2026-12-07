@@ -145,6 +145,10 @@ type PushItem struct {
 	Head       string           `json:"head,omitempty"`
 	ConflictID string           `json:"conflict_id,omitempty"`
 	Error      string           `json:"error,omitempty"`
+	// ExcludedFiles counts the files of the save folder that the deny list
+	// of the Core kept out of the Version (keys, ROMs, BIOS, firmware, save
+	// states). Their paths are never reported.
+	ExcludedFiles int `json:"excluded_files"`
 }
 
 // Config is what Ops needs from the device. Tests inject it.
@@ -551,6 +555,7 @@ func (o *Ops) pushOne(ctx context.Context, c *service.Client, a *adapters.Adapte
 		item.Status, item.Error = StatusFailed, err.Error()
 		return item
 	}
+	item.ExcludedFiles = m.Excluded()
 	if len(m.Files) == 0 {
 		item.Status = StatusEmpty
 		return item

@@ -451,8 +451,10 @@ func printPush(w io.Writer, res daemon.PushResult) bool {
 		return false
 	}
 	counts := map[string]int{}
+	excluded := 0
 	for _, it := range res.Items {
 		counts[it.Status]++
+		excluded += it.ExcludedFiles
 		line := fmt.Sprintf("  %s, %s: ", describeKey(it.Key), it.Adapter)
 		switch it.Status {
 		case daemon.StatusPushed:
@@ -468,11 +470,25 @@ func printPush(w io.Writer, res daemon.PushResult) bool {
 		default:
 			line += "failed: " + it.Error
 		}
+		if it.ExcludedFiles > 0 {
+			line += fmt.Sprintf("; %s left out", fileCount(it.ExcludedFiles))
+		}
 		fmt.Fprintln(w, line)
 	}
 	fmt.Fprintf(w, "%d pushed, %d up to date, %d conflicts, %d failed.\n",
 		counts[daemon.StatusPushed], counts[daemon.StatusUpToDate], counts[daemon.StatusConflict], counts[daemon.StatusFailed])
+	if excluded > 0 {
+		// Counts only: the paths of the device are never printed.
+		fmt.Fprintf(w, "%s left out by the deny list (keys, ROMs, BIOS, firmware, save states): they never leave this device.\n", fileCount(excluded))
+	}
 	return counts[daemon.StatusFailed] > 0
+}
+
+func fileCount(n int) string {
+	if n == 1 {
+		return "1 file"
+	}
+	return fmt.Sprintf("%d files", n)
 }
 
 func printSaves(w io.Writer, res protocol.SavesResponse) {

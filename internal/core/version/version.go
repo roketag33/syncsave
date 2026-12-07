@@ -86,7 +86,16 @@ type File struct {
 type Manifest struct {
 	Format string `json:"format"`
 	Files  []File `json:"files"`
+
+	// excluded counts the files Build left out because the deny list of
+	// the Core refuses them; it is not part of the manifest.
+	excluded int
 }
+
+// Excluded returns the number of regular files of the save folder that
+// Build left out because the deny list of the Core refuses them (keys,
+// ROMs, BIOS, firmware, save states), whatever the Adapter patterns.
+func (m Manifest) Excluded() int { return m.excluded }
 
 // SizeBytes returns the sum of the file sizes.
 func (m Manifest) SizeBytes() int64 {
@@ -100,32 +109,39 @@ func (m Manifest) SizeBytes() int64 {
 // Build hashes the files of a save folder that are in scope: they match one
 // of patterns and are not on the deny list of the Core (scope.Included).
 // Symbolic links and other non-regular files are skipped. Files are sorted
-// by path; the manifest is empty when no file is in scope.
+// by path; the manifest is empty when no file is in scope. Denied files
+// are counted (Excluded), never opened; a denied folder that cannot be
+// read is skipped.
 func Build(dir string, patterns []string) (Manifest, error) {
 	m := Manifest{Format: Format, Files: []File{}}
 	seen := map[string]bool{}
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, walkErr error) error {
 		if p == dir {
-			return nil
+			return walkErr
 		}
 		rel, err := filepath.Rel(dir, p)
 		if err != nil {
 			return err
 		}
 		slash := filepath.ToSlash(rel)
-		if d.IsDir() {
-			if scope.Denied(slash) {
+		name := norm.NFC.String(slash)
+		denied := scope.Denied(name)
+		if walkErr != nil {
+			if denied && d != nil && d.IsDir() {
 				return fs.SkipDir
 			}
+			if denied {
+				return nil
+			}
+			return walkErr
+		}
+		if d.IsDir() || !d.Type().IsRegular() {
 			return nil
 		}
-		if !d.Type().IsRegular() {
+		if denied {
+			m.excluded++
 			return nil
 		}
-		name := norm.NFC.String(slash)
 		if !scope.Included(patterns, name) {
 			return nil
 		}

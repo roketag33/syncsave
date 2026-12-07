@@ -238,6 +238,31 @@ func TestEnrollPushSaves(t *testing.T) {
 	}
 }
 
+// INV-1, INV-2: push tells how many files the deny list kept on the device,
+// never their paths.
+func TestPushReportsExcludedFiles(t *testing.T) {
+	svc := servicetest.New(t)
+	dv := newDevice(t)
+	synthtest.SwitchSave(t, dv.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{
+		"save.bin": "progress", "prod.keys": "secret", "jeu.nsp": "rom",
+	})
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte(servicetest.Token), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := dv.run("", "enroll", "--server", svc.URL, "--token-file", tokenFile); r.code != 0 {
+		t.Fatalf("enroll (code %d): %s", r.code, r.stderr)
+	}
+	dv.run("", "scan")
+	r := dv.run("", "push")
+	if r.code != 0 || !strings.Contains(r.stdout, "; 2 files left out") || !strings.Contains(r.stdout, "2 files left out by the deny list") {
+		t.Errorf("push (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if out := r.stdout + r.stderr; strings.Contains(out, "prod.keys") || strings.Contains(out, "jeu.nsp") {
+		t.Errorf("push printed the path of a denied file:\n%s", out)
+	}
+}
+
 // E02-REQ-20: while a daemon holds the state folder, the commands go
 // through its local API and give the same answers; the daemon removes its
 // files when it stops.

@@ -415,11 +415,11 @@ func TestPushScopeEmptyAndAbsent(t *testing.T) {
 	f.scan()
 
 	items := f.push()
-	if it := items["eden/"+synthtest.TitleA]; it.Status != daemon.StatusPushed {
-		t.Errorf("save with keys and a ROM: %+v", it)
+	if it := items["eden/"+synthtest.TitleA]; it.Status != daemon.StatusPushed || it.ExcludedFiles != 2 {
+		t.Errorf("save with keys and a ROM: %+v, want pushed with 2 files left out", it)
 	}
-	if it := items["eden/"+synthtest.TitleB]; it.Status != daemon.StatusEmpty {
-		t.Errorf("only keys: %+v", it)
+	if it := items["eden/"+synthtest.TitleB]; it.Status != daemon.StatusEmpty || it.ExcludedFiles != 1 {
+		t.Errorf("only keys: %+v, want empty with 1 file left out", it)
 	}
 	if err := os.RemoveAll(onlyKeys); err != nil {
 		t.Fatal(err)
