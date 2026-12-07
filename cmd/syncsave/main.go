@@ -5,14 +5,18 @@
 //	syncsave profile <emulator> <profile>        choose the profile of an emulator
 //	syncsave link <emulator> <folder>            link the root folder of an emulator
 //	syncsave enroll --server URL --token-file F  enrol this device (F or - for stdin)
-//	syncsave push                                send the saves that changed
+//	syncsave sync                                synchronise every save (push is an alias)
+//	syncsave finish [<emulator>]                 synchronise after an emulator closed
+//	syncsave status                              state of every save, without the Service
+//	syncsave confirm <emulator> <title-id>       send a save much smaller than before
 //	syncsave saves                               list the Saves on the Service
 //
 // Every command takes --state-dir (default: SYNCSAVE_STATE_DIR, then
 // %LOCALAPPDATA%\SyncSave on Windows, $XDG_STATE_HOME/syncsave or
 // ~/.local/state/syncsave elsewhere). While a Daemon holds the state folder,
 // the commands go through its local API; otherwise they take the lock and
-// run in this process (E02-REQ-20).
+// run in this process (E02-REQ-20). sync, push, finish, status and confirm
+// exit with 1 when a save is in the failed state.
 package main
 
 import (
@@ -30,6 +34,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -38,6 +43,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/localapi"
 	"github.com/roketag33/syncsave/internal/client/lock"
 	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
@@ -52,7 +58,10 @@ Usage:
   syncsave profile <emulator> <profile>         choose the profile of an emulator
   syncsave link <emulator> <folder>             link the root folder of an emulator
   syncsave enroll --server URL --token-file F   enrol this device (F, or - for stdin)
-  syncsave push                                 send the saves that changed
+  syncsave sync                                 synchronise every save (push is an alias)
+  syncsave finish [<emulator>]                  synchronise after an emulator closed
+  syncsave status                               state of every save, without the Service
+  syncsave confirm <emulator> <title-id>        send a save much smaller than before
   syncsave saves                                list the Saves on the Service
   syncsave help                                 show this help
 
@@ -72,6 +81,12 @@ type deps struct {
 	Context context.Context
 	// HTTPClient calls the Service; nil means http.DefaultClient.
 	HTTPClient *http.Client
+	// Clock and Processes go to the operations; nil means the monotonic
+	// clock and the process list of this process.
+	Clock     daemon.Clock
+	Processes func() (map[string]bool, error)
+	// TickEvery is the period of the Daemon loop; 0 means 5 s.
+	TickEvery time.Duration
 }
 
 func main() {
@@ -107,7 +122,7 @@ func run(args []string, d deps) int {
 		return 0
 	case "daemon":
 		return runDaemon(args[1:], d)
-	case "scan", "profile", "link", "enroll", "push", "saves":
+	case "scan", "profile", "link", "enroll", "push", "sync", "finish", "status", "confirm", "saves":
 		return runCommand(args[0], args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
@@ -145,7 +160,7 @@ func runDaemon(args []string, d deps) int {
 	}
 	defer l.Release()
 
-	ops, err := daemon.New(daemon.Config{StateDir: dir, GOOS: d.GOOS, Getenv: d.Getenv, HTTPClient: d.HTTPClient})
+	ops, err := daemon.New(opsConfig(dir, d))
 	if err != nil {
 		fmt.Fprintf(d.Stderr, "syncsave daemon: %v\n", err)
 		return 1
@@ -167,12 +182,68 @@ func runDaemon(args []string, d deps) int {
 		logger.Info("startup detection done", "emulators", len(res.Emulators), "saves", len(res.Saves),
 			"profile_choices", len(res.ProfileChoices))
 	}
-	if err := localapi.Serve(d.Context, ln, ops, dir, logger); err != nil {
+	// The local API listens already: the loop starts with a catch-up sync
+	// (E02-REQ-38), then ticks (E02-REQ-36).
+	loopCtx, stopLoop := context.WithCancel(d.Context)
+	var loop sync.WaitGroup
+	loop.Add(1)
+	go func() {
+		defer loop.Done()
+		runLoop(loopCtx, ops, d.TickEvery, logger)
+	}()
+	err = localapi.Serve(d.Context, ln, ops, dir, logger)
+	stopLoop()
+	loop.Wait()
+	if err != nil {
 		logger.Error("daemon stopped", "error", err.Error())
 		return 1
 	}
 	logger.Info("daemon stopped")
 	return 0
+}
+
+// runLoop is the loop of the Daemon: one catch-up sync, then a tick every
+// period (5 s by default) until ctx ends. Logs hold codes and counts only,
+// never a path nor a token.
+func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, logger *slog.Logger) {
+	if every <= 0 {
+		every = 5 * time.Second
+	}
+	res, err := ops.Sync(ctx)
+	var opErr *daemon.OpError
+	switch {
+	case errors.As(err, &opErr):
+		logger.Info("catch-up sync skipped", "code", opErr.Code)
+	case err != nil:
+		logger.Warn("catch-up sync failed")
+	default:
+		counts := map[string]int{}
+		for _, it := range res.Items {
+			counts[it.State]++
+		}
+		logger.Info("catch-up sync done", "saves", len(res.Items), "failed", counts[daemon.StateFailed],
+			"upload_pending", counts[daemon.StateUploadPending], "conflict", counts[daemon.StateConflict])
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := ops.Tick(ctx); err != nil && ctx.Err() == nil {
+				logger.Warn("loop turn failed")
+			}
+		}
+	}
+}
+
+// opsConfig is the configuration of the operations in this process.
+func opsConfig(dir string, d deps) daemon.Config {
+	return daemon.Config{
+		StateDir: dir, GOOS: d.GOOS, Getenv: d.Getenv, HTTPClient: d.HTTPClient,
+		Clock: d.Clock, Processes: d.Processes,
+	}
 }
 
 // newLogger returns the JSON logger of the Daemon, with the keys of the
@@ -213,6 +284,14 @@ func stateDir(flagValue string, d deps) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("create the state folder: %w", err)
 	}
+	// A folder chosen by the player may be outside the user profile, where
+	// it inherits wider rights: it is made readable by its owner only
+	// (AD-03). The default folder is in the profile already.
+	if flagValue != "" || d.Getenv(state.EnvStateDir) != "" {
+		if err := state.Protect(dir, d.Getenv("USERPROFILE")); err != nil {
+			return "", fmt.Errorf("restrict the state folder to its owner: %w", err)
+		}
+	}
 	return dir, nil
 }
 
@@ -222,7 +301,7 @@ func executor(dir string, d deps) (daemon.Executor, func(), error) {
 	l, err := lock.Acquire(filepath.Join(dir, LockFile))
 	switch {
 	case err == nil:
-		ops, err := daemon.New(daemon.Config{StateDir: dir, GOOS: d.GOOS, Getenv: d.Getenv, HTTPClient: d.HTTPClient})
+		ops, err := daemon.New(opsConfig(dir, d))
 		if err != nil {
 			_ = l.Release()
 			return nil, nil, err
@@ -248,11 +327,14 @@ func runCommand(name string, args []string, d deps) int {
 		fs.StringVar(&server, "server", "", "address of the Service, https://… (http only towards a loopback address)")
 		fs.StringVar(&tokenFile, "token-file", "", "file holding the device token, or - to read it from standard input")
 	}
-	nargs := 0
-	if name == "profile" || name == "link" {
-		nargs = 2
+	minArgs, maxArgs := 0, 0
+	switch name {
+	case "profile", "link", "confirm":
+		minArgs, maxArgs = 2, 2
+	case "finish":
+		maxArgs = 1
 	}
-	if code, ok := parse(fs, args, nargs, nargs, d); !ok {
+	if code, ok := parse(fs, args, minArgs, maxArgs, d); !ok {
 		return code
 	}
 	pos := fs.Args()
@@ -321,12 +403,45 @@ func runCommand(name string, args []string, d deps) int {
 			return fail(d, name, err)
 		}
 		fmt.Fprintf(d.Stdout, "Enrolled device %q (%s) of player %s with %s.\n", res.DeviceName, res.DeviceID, res.PlayerID, res.ServerURL)
-	case "push":
-		res, err := exec.Push(ctx)
+	case "push", "sync":
+		res, err := exec.Sync(ctx)
 		if err != nil {
 			return fail(d, name, err)
 		}
-		if printPush(d.Stdout, res) {
+		if printSync(d.Stdout, res) {
+			return 1
+		}
+	case "finish":
+		adapter := ""
+		if len(pos) == 1 {
+			adapter = pos[0]
+		}
+		res, err := exec.Finish(ctx, adapter)
+		if err != nil {
+			return fail(d, name, err)
+		}
+		if printSync(d.Stdout, res) {
+			return 1
+		}
+	case "status":
+		res, err := exec.Status(ctx)
+		if err != nil {
+			return fail(d, name, err)
+		}
+		if printStatus(d.Stdout, res) {
+			return 1
+		}
+	case "confirm":
+		conf, err := exec.ConfirmShrink(ctx, pos[0], pos[1])
+		if err != nil {
+			return fail(d, name, err)
+		}
+		fmt.Fprintf(d.Stdout, "Confirmed Version %s of %s for %s; synchronising.\n", shortID(conf.VersionID), conf.TitleID, origin(conf.Adapter))
+		res, err := exec.Sync(ctx)
+		if err != nil {
+			return fail(d, name, err)
+		}
+		if printSync(d.Stdout, res) {
 			return 1
 		}
 	case "saves":
@@ -459,45 +574,178 @@ func printScan(w io.Writer, res daemon.ScanResult) {
 	}
 }
 
-// printPush prints the outcome of each Binding and reports whether one
-// failed.
-func printPush(w io.Writer, res daemon.PushResult) bool {
+// displayNames maps the adapter ids of the catalogue to their names.
+var displayNames = func() map[string]string {
+	names := map[string]string{}
+	if c, err := adapters.Embedded(); err == nil {
+		for _, a := range c.Adapters {
+			names[a.ID] = a.DisplayName
+		}
+	}
+	return names
+}()
+
+// displayName is the name of an emulator, its id when unknown.
+func displayName(adapter string) string {
+	if n := displayNames[adapter]; n != "" {
+		return n
+	}
+	return adapter
+}
+
+// origin names where a Version or a Binding is: an emulator of this
+// device, or another device.
+func origin(adapter string) string {
+	if adapter == "" {
+		return "another device"
+	}
+	return displayName(adapter) + " on this PC"
+}
+
+// printSync prints the outcome of each Binding and reports whether one
+// failed. No path of the device and no token is printed.
+func printSync(w io.Writer, res daemon.SyncResult) bool {
 	if len(res.Items) == 0 {
-		fmt.Fprintln(w, "Nothing to push: run syncsave scan first.")
+		fmt.Fprintln(w, "Nothing to synchronise: run syncsave scan first.")
 		return false
 	}
 	counts := map[string]int{}
-	excluded := 0
+	sent, written, excluded := 0, 0, 0
 	for _, it := range res.Items {
-		counts[it.Status]++
+		counts[it.State]++
 		excluded += it.ExcludedFiles
-		line := fmt.Sprintf("  %s, %s: ", describeKey(it.Key), it.Adapter)
-		switch it.Status {
-		case daemon.StatusPushed:
-			line += "pushed, Head " + shortID(it.Head)
-		case daemon.StatusUpToDate:
-			line += "up to date"
-		case daemon.StatusEmpty:
-			line += "nothing to send (no file passes the scope)"
-		case daemon.StatusAbsent:
-			line += "save folder not found"
-		case daemon.StatusConflict:
-			line += fmt.Sprintf("conflict: the Head moved to %s; both Versions are kept (conflict %s)", shortID(it.Head), it.ConflictID)
-		default:
-			line += "failed: " + it.Error
+		if it.Action == daemon.ActionUpload && it.State == daemon.StateUpToDate {
+			sent++
 		}
+		if it.Written {
+			written++
+		}
+		line := fmt.Sprintf("  %s, %s: %s", describeKey(it.Key), origin(it.Adapter), describeItem(it))
 		if it.ExcludedFiles > 0 {
 			line += fmt.Sprintf("; %s left out", fileCount(it.ExcludedFiles))
 		}
 		fmt.Fprintln(w, line)
 	}
-	fmt.Fprintf(w, "%d pushed, %d up to date, %d conflicts, %d failed.\n",
-		counts[daemon.StatusPushed], counts[daemon.StatusUpToDate], counts[daemon.StatusConflict], counts[daemon.StatusFailed])
+	fmt.Fprintf(w, "%d sent, %d written; %d up to date, %d local changes, %d behind, %d conflicts, %d waiting to be sent, %d failed.\n",
+		sent, written, counts[daemon.StateUpToDate], counts[daemon.StateLocalChanges], counts[daemon.StateBehind],
+		counts[daemon.StateConflict], counts[daemon.StateUploadPending], counts[daemon.StateFailed])
 	if excluded > 0 {
 		// Counts only: the paths of the device are never printed.
 		fmt.Fprintf(w, "%s left out by the deny list (keys, ROMs, BIOS, firmware, save states): they never leave this device.\n", fileCount(excluded))
 	}
-	return counts[daemon.StatusFailed] > 0
+	return counts[daemon.StateFailed] > 0
+}
+
+// describeItem tells the player the state of a Binding after a sync.
+func describeItem(it daemon.SyncItem) string {
+	switch it.State {
+	case daemon.StateUpToDate:
+		switch {
+		case it.Written:
+			return "received " + shortID(it.Head) + ", up to date"
+		case it.Action == daemon.ActionUpload:
+			return "sent, Head " + shortID(it.Head)
+		case it.Cause == daemon.CauseEmpty:
+			return "up to date, nothing to send (no file passes the scope)"
+		default:
+			return "up to date"
+		}
+	case daemon.StateLocalChanges:
+		if it.Cause == daemon.CauseUnstable {
+			return "local changes, not sent: the save was still changing; it is sent once stable"
+		}
+		return "local changes, not sent yet"
+	case daemon.StateBehind:
+		s := "behind"
+		if it.Head != "" {
+			s += " the Head " + shortID(it.Head)
+		}
+		switch it.Cause {
+		case daemon.CauseEmulatorRunning:
+			s += "; written when " + displayName(it.Adapter) + " is closed"
+		case daemon.CauseFetchUnavailable:
+			s += "; this Version comes from another device and cannot be downloaded yet"
+		case daemon.CauseHeadUnknown:
+			s += "; the Head of the Service is not known yet"
+		}
+		return s
+	case daemon.StateConflict:
+		s := "conflict: both Versions are kept, nothing is written"
+		if it.ConflictID != "" {
+			s += " (conflict " + it.ConflictID + ")"
+		}
+		return s
+	case daemon.StateUploadPending:
+		s := "waiting to be sent: the Service cannot be reached"
+		if it.Written {
+			s = "received " + shortID(it.VersionID) + "; " + s
+		}
+		return s
+	case daemon.StateFailed:
+		s := "failed (" + it.Cause + ")"
+		if it.Error != "" {
+			s += ": " + it.Error
+		}
+		return s
+	default:
+		return it.State
+	}
+}
+
+// printStatus prints one of the seven states of every Binding, with its
+// cause, the open Conflicts and the queue; it reports whether a Binding
+// failed.
+func printStatus(w io.Writer, res daemon.StatusResult) bool {
+	if len(res.Saves) == 0 {
+		fmt.Fprintln(w, "No save linked: run syncsave scan first.")
+	}
+	failed := false
+	for _, s := range res.Saves {
+		fmt.Fprintf(w, "%s:\n", describeKey(s.Key))
+		for _, b := range s.Bindings {
+			line := fmt.Sprintf("  %s: %s", origin(b.Adapter), b.State)
+			if b.Cause != "" {
+				line += " (" + b.Cause + ")"
+			}
+			if b.PendingWrite != nil {
+				line += fmt.Sprintf("; %s is written when %s is closed", shortID(*b.PendingWrite), displayName(b.Adapter))
+			}
+			if b.State == daemon.StateFailed {
+				failed = true
+			}
+			fmt.Fprintln(w, line)
+		}
+		if c := s.Conflict; c != nil {
+			head := "  conflict"
+			if c.ConflictID != "" {
+				head += " " + c.ConflictID
+			}
+			fmt.Fprintf(w, "%s, %d Versions kept:\n", head, len(c.Versions))
+			for _, v := range c.Versions {
+				fmt.Fprintf(w, "    %s from %s\n", shortID(v.VersionID), origin(v.Adapter))
+			}
+		}
+	}
+	switch res.QueueLength {
+	case 0:
+		fmt.Fprintln(w, "Nothing waits to be sent.")
+	case 1:
+		fmt.Fprintln(w, "1 Version waits to be sent.")
+	default:
+		fmt.Fprintf(w, "%d Versions wait to be sent.\n", res.QueueLength)
+	}
+	if n := len(res.UploadDelays); n > 0 {
+		var parts []string
+		for _, dl := range res.UploadDelays[max(0, n-5):] {
+			if dl.Interrupted {
+				parts = append(parts, "unknown (the daemon restarted)")
+			} else {
+				parts = append(parts, fmt.Sprintf("%.1f s", float64(dl.DelayMS)/1000))
+			}
+		}
+		fmt.Fprintf(w, "Last upload delays after an emulator closed: %s.\n", strings.Join(parts, ", "))
+	}
+	return failed
 }
 
 func fileCount(n int) string {

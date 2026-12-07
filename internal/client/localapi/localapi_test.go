@@ -104,6 +104,38 @@ func TestLocalAPIToken(t *testing.T) {
 	if _, err := c.Push(context.Background()); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
 		t.Errorf("push without enrolment: %v", err)
 	}
+	if _, err := c.Sync(context.Background()); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
+		t.Errorf("sync without enrolment: %v", err)
+	}
+	if _, err := c.Finish(context.Background(), "eden"); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
+		t.Errorf("finish without enrolment: %v", err)
+	}
+	if _, err := c.Finish(context.Background(), "yuzu"); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
+		t.Errorf("finish of an unknown emulator: %v", err)
+	}
+
+	// Status needs no Service: the same result through the API.
+	if _, err := ops.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	statusAPI, err := c.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	statusDirect, err := ops.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(statusAPI, statusDirect) || len(statusAPI.Saves) != 2 {
+		t.Errorf("local API status differs:\n%+v\n%+v", statusAPI, statusDirect)
+	}
+	confirmed, err := c.ConfirmShrink(context.Background(), "eden", synthtest.TitleA)
+	if err != nil || confirmed.Adapter != "eden" || confirmed.TitleID != synthtest.TitleA || confirmed.VersionID == "" {
+		t.Errorf("confirm through the API: %+v, %v", confirmed, err)
+	}
+	if _, err := c.ConfirmShrink(context.Background(), "eden", "0400000000FFFFFF"); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownSave {
+		t.Errorf("confirm of an unknown save: %v", err)
+	}
 }
 
 func TestLocalAPIErrorsAreProblems(t *testing.T) {
@@ -125,6 +157,15 @@ func TestLocalAPIErrorsAreProblems(t *testing.T) {
 		{http.MethodPost, "/v1/links", `{"adapter":"eden","path":"` + strings.Repeat("a", 70<<10) + `"}`, "", http.StatusRequestEntityTooLarge, localapi.CodeRequestTooLarge},
 		{http.MethodPost, "/v1/profiles", `{"adapter":"eden","profile":"nope"}`, "", http.StatusBadRequest, daemon.CodeUnknownProfile},
 		{http.MethodGet, "/v1/saves", "", "", http.StatusConflict, daemon.CodeNotEnrolled},
+		{http.MethodPost, "/v1/sync", "", "", http.StatusConflict, daemon.CodeNotEnrolled},
+		{http.MethodGet, "/v1/sync", "", "", http.StatusMethodNotAllowed, localapi.CodeMethodNotAllowed},
+		{http.MethodPost, "/v1/finish", "", "", http.StatusConflict, daemon.CodeNotEnrolled},
+		{http.MethodPost, "/v1/finish", `{"adapter":"eden"}`, "", http.StatusConflict, daemon.CodeNotEnrolled},
+		{http.MethodPost, "/v1/finish", `{"adapter":"yuzu"}`, "", http.StatusBadRequest, daemon.CodeUnknownAdapter},
+		{http.MethodPost, "/v1/finish", `{"emulator":"eden"}`, "", http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/status", "", "", http.StatusMethodNotAllowed, localapi.CodeMethodNotAllowed},
+		{http.MethodPost, "/v1/confirmations", "", "", http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/confirmations", `{"adapter":"eden","title_id":"0400000000FFFFFF"}`, "", http.StatusNotFound, daemon.CodeUnknownSave},
 		{http.MethodPost, "/v1/scan", "", "evil.example:47820", http.StatusForbidden, localapi.CodeForbiddenHost},
 	}
 	for _, c := range cases {

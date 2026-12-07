@@ -27,6 +27,7 @@ const (
 	CodeInvalidRequest     = "invalid_request"
 	CodeInvalidVersionID   = "invalid_version_id"
 	CodeVersionMismatch    = "version_mismatch"
+	CodeNonPortablePath    = "non_portable_path"
 	CodeForbiddenFile      = "forbidden_file"
 	CodeEmptyVersion       = "empty_version"
 	CodeVersionTooLarge    = "version_too_large"
@@ -106,11 +107,15 @@ type BlobInfo struct {
 // CommitRequest is the body of POST /v1/commits: make VersionID the Head of
 // the Save if the Head is still BaseVersionID (AD-06). A nil base means the
 // Daemon has never synchronised this Save. A nil duration means unknown.
+// ConflictID attaches the commit to an open Conflict of the Save (INV-18):
+// when the incoming Version of that Conflict is BaseVersionID, VersionID
+// takes its place and the Head does not move.
 type CommitRequest struct {
 	Key               SaveKey `json:"key"`
 	VersionID         string  `json:"version_id"`
 	BaseVersionID     *string `json:"base_version_id"`
 	SessionDurationMS *int64  `json:"session_duration_ms"`
+	ConflictID        *string `json:"conflict_id,omitempty"`
 }
 
 // CommitResponse answers a successful commit.

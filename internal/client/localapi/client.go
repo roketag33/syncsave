@@ -119,3 +119,27 @@ func (c *Client) Saves(ctx context.Context) (protocol.SavesResponse, error) {
 	var out protocol.SavesResponse
 	return out, c.call(ctx, http.MethodGet, "/v1/saves", nil, &out)
 }
+
+// Sync runs Ops.Sync in the Daemon.
+func (c *Client) Sync(ctx context.Context) (daemon.SyncResult, error) {
+	var out daemon.SyncResult
+	return out, c.call(ctx, http.MethodPost, "/v1/sync", nil, &out)
+}
+
+// Finish runs Ops.Finish in the Daemon.
+func (c *Client) Finish(ctx context.Context, adapter string) (daemon.SyncResult, error) {
+	var out daemon.SyncResult
+	return out, c.call(ctx, http.MethodPost, "/v1/finish", FinishRequest{Adapter: adapter}, &out)
+}
+
+// Status runs Ops.Status in the Daemon.
+func (c *Client) Status(ctx context.Context) (daemon.StatusResult, error) {
+	var out daemon.StatusResult
+	return out, c.call(ctx, http.MethodGet, "/v1/status", nil, &out)
+}
+
+// ConfirmShrink runs Ops.ConfirmShrink in the Daemon.
+func (c *Client) ConfirmShrink(ctx context.Context, adapter, titleID string) (daemon.ConfirmResult, error) {
+	var out daemon.ConfirmResult
+	return out, c.call(ctx, http.MethodPost, "/v1/confirmations", ConfirmRequest{Adapter: adapter, TitleID: titleID}, &out)
+}

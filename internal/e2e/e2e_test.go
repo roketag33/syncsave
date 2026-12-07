@@ -5,10 +5,15 @@ package e2e
 
 import (
 	"context"
+	"net"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -30,6 +35,9 @@ type service struct {
 	st       *store.Store
 	pool     *pgxpool.Pool
 	blobRoot string
+	h        http.Handler
+	srv      *httptest.Server
+	addr     string
 }
 
 func startService(t *testing.T) *service {
@@ -55,9 +63,35 @@ func startService(t *testing.T) *service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(h)
-	t.Cleanup(srv.Close)
-	return &service{url: srv.URL, st: st, pool: pool, blobRoot: root}
+	s := &service{st: st, pool: pool, blobRoot: root, h: h, srv: httptest.NewServer(h)}
+	s.url, s.addr = s.srv.URL, s.srv.Listener.Addr().String()
+	t.Cleanup(func() { s.srv.Close() })
+	return s
+}
+
+// stop stops the Service: its address refuses every connection, as when
+// roketlab or the network is down.
+func (s *service) stop() { s.srv.Close() }
+
+// restart serves the Service again at the same address.
+func (s *service) restart(t *testing.T) {
+	t.Helper()
+	var ln net.Listener
+	var err error
+	for range 50 {
+		if ln, err = net.Listen("tcp", s.addr); err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if err != nil {
+		t.Fatalf("listen again on %s: %v", s.addr, err)
+	}
+	srv := httptest.NewUnstartedServer(s.h)
+	_ = srv.Listener.Close()
+	srv.Listener = ln
+	srv.Start()
+	s.srv = srv
 }
 
 // enroll creates a Device of player (a new Player when empty) and returns
@@ -82,20 +116,52 @@ func (s *service) blobExists(t *testing.T, player, id string) bool {
 	return err == nil
 }
 
+// fakeClock is a simulated monotonic clock: Sleep moves time forward at
+// once, so no test waits for a stability window.
+type fakeClock struct {
+	mu  sync.Mutex
+	now time.Duration
+}
+
+func (c *fakeClock) Now() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
+	c.advance(d)
+	return ctx.Err()
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now += d
+}
+
 // newDaemon returns the operations of a Windows device whose APPDATA is a
-// temporary folder.
+// temporary folder, with a simulated clock and no emulator running.
 func newDaemon(t *testing.T, appdata string) (*daemon.Ops, string) {
+	ops, dir, _ := newDaemonClock(t, appdata)
+	return ops, dir
+}
+
+func newDaemonClock(t *testing.T, appdata string) (*daemon.Ops, string, *fakeClock) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "SyncSave")
+	clock := &fakeClock{}
 	ops, err := daemon.New(daemon.Config{
-		StateDir: dir,
-		GOOS:     "windows",
-		Getenv:   synthtest.Env(appdata),
+		StateDir:  dir,
+		GOOS:      "windows",
+		Getenv:    synthtest.Env(appdata),
+		Clock:     clock,
+		Processes: func() (map[string]bool, error) { return map[string]bool{}, nil },
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ops, dir
+	return ops, dir, clock
 }
 
 func byKey(res daemon.PushResult) map[string]daemon.PushItem {
@@ -139,7 +205,12 @@ func TestE2EScanPushConflict(t *testing.T) {
 		t.Fatalf("push of A: %+v", resA)
 	}
 	for k, it := range itemsA {
-		if it.Status != daemon.StatusPushed {
+		// Eden sends each Version; Lichii holds the same ones.
+		want := daemon.ActionUpload
+		if it.Adapter == "lichii" {
+			want = daemon.ActionNothing
+		}
+		if it.State != daemon.StateUpToDate || it.Action != want || it.Head != it.VersionID {
 			t.Errorf("push of A, %s: %+v", k, it)
 		}
 	}
@@ -152,7 +223,7 @@ func TestE2EScanPushConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	for k, it := range byKey(resA) {
-		if it.Status != daemon.StatusUpToDate {
+		if it.State != daemon.StateUpToDate || it.Action != daemon.ActionNothing {
 			t.Errorf("second push of A, %s: %+v", k, it)
 		}
 	}
@@ -175,10 +246,11 @@ func TestE2EScanPushConflict(t *testing.T) {
 	}
 	itemsB := byKey(resB)
 	conflictA := itemsB["eden/"+synthtest.TitleA]
-	if conflictA.Status != daemon.StatusConflict || conflictA.Head != headA || conflictA.ConflictID == "" {
+	if conflictA.State != daemon.StateConflict || conflictA.Head != headA || conflictA.ConflictID == "" {
 		t.Fatalf("stale push of B: %+v", conflictA)
 	}
-	if itB := itemsB["eden/"+synthtest.TitleB]; itB.Status != daemon.StatusPushed || itB.VersionID != itemsA["eden/"+synthtest.TitleB].VersionID {
+	// Game B on B is the Head already: nothing to send.
+	if itB := itemsB["eden/"+synthtest.TitleB]; itB.State != daemon.StateUpToDate || itB.VersionID != itemsA["eden/"+synthtest.TitleB].VersionID || itB.Head != itB.VersionID {
 		t.Errorf("identical game B on B: %+v", itB)
 	}
 	if !svc.blobExists(t, player, conflictA.VersionID) || !svc.blobExists(t, player, headA) {
@@ -189,7 +261,7 @@ func TestE2EScanPushConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if it := byKey(again)["eden/"+synthtest.TitleA]; it.Status != daemon.StatusConflict || it.ConflictID != conflictA.ConflictID {
+	if it := byKey(again)["eden/"+synthtest.TitleA]; it.State != daemon.StateConflict || it.ConflictID != conflictA.ConflictID {
 		t.Errorf("repeated push: %+v, want conflict %s", it, conflictA.ConflictID)
 	}
 
@@ -241,6 +313,105 @@ func TestE2EScanPushConflict(t *testing.T) {
 	for _, b := range stB.Bindings {
 		if b.TitleID == synthtest.TitleA && b.BaseVersionID != nil {
 			t.Errorf("the conflict moved the base of B to %s", *b.BaseVersionID)
+		}
+	}
+}
+
+// Verify of story 2.2 with the real Service: the Service is stopped; the
+// player plays in Eden and closes it; finish writes the progress into
+// Lichii at once and keeps the Version in the queue. The Service comes
+// back: the loop of the Daemon sends the queue without a command, and the
+// upload delay is measured on the monotonic clock.
+func TestE2EOfflineFinishThenCatchUp(t *testing.T) {
+	svc := startService(t)
+	ctx := context.Background()
+	token, player := svc.enroll(t, "", "PC")
+	app := t.TempDir()
+	synthtest.EdenAndLichii(t, app)
+	dev, stateDir, clock := newDaemonClock(t, app)
+	if _, err := dev.Enroll(ctx, svc.url, token); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dev.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	first, err := dev.Sync(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, it := range byKey(first) {
+		if it.State != daemon.StateUpToDate {
+			t.Fatalf("first sync %s: %+v", k, it)
+		}
+	}
+
+	svc.stop()
+	synthtest.SwitchSave(t, app, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "progress made offline"})
+	res, err := dev.Finish(ctx, "eden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := byKey(res)
+	eden, lichii := items["eden/"+synthtest.TitleA], items["lichii/"+synthtest.TitleA]
+	if eden.State != daemon.StateUploadPending || eden.Action != daemon.ActionUpload {
+		t.Errorf("eden offline: %+v", eden)
+	}
+	if !lichii.Written || lichii.State != daemon.StateUploadPending || lichii.VersionID != eden.VersionID {
+		t.Errorf("lichii offline: %+v", lichii)
+	}
+	lichiiSave := filepath.Join(app, "lichii", filepath.FromSlash(synthtest.SaveRoot), synthtest.ProfileA, synthtest.TitleA, "save.bin")
+	if b, err := os.ReadFile(lichiiSave); err != nil || string(b) != "progress made offline" {
+		t.Errorf("Lichii save.bin = %q, %v", b, err)
+	}
+	if svc.blobExists(t, player, eden.VersionID) {
+		t.Error("the archive reached the stopped Service")
+	}
+
+	svc.restart(t)
+	clock.advance(30 * time.Second)
+	if err := dev.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !svc.blobExists(t, player, eden.VersionID) {
+		t.Fatal("the queue was not sent once the Service came back")
+	}
+	saves, err := dev.Saves(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range saves.Saves {
+		if s.Key.TitleID == synthtest.TitleA && (s.Head == nil || *s.Head != eden.VersionID) {
+			t.Errorf("Head of A %v, want %s", s.Head, eden.VersionID)
+		}
+	}
+	st, err := state.Load(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Queue) != 0 {
+		t.Errorf("queue %+v", st.Queue)
+	}
+	// 10 s of stability window, then 30 s until the next try.
+	if n := len(st.UploadDelays); n != 1 || st.UploadDelays[0] != (state.UploadDelay{VersionID: eden.VersionID, DelayMS: 40_000}) {
+		t.Errorf("delays %+v", st.UploadDelays)
+	}
+	status, err := dev.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range status.Saves {
+		for _, b := range s.Bindings {
+			if b.State != daemon.StateUpToDate {
+				t.Errorf("%s/%s: %+v", b.Adapter, s.Key.TitleID, b)
+			}
+		}
+	}
+	// No vault archive is named after a path of the device.
+	for _, b := range st.Bindings {
+		for _, v := range b.Vault {
+			if strings.Contains(v, app) {
+				t.Errorf("vault entry %q holds a path of the device", v)
+			}
 		}
 	}
 }

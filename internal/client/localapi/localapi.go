@@ -6,6 +6,7 @@
 package localapi
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -64,6 +65,10 @@ var routes = []Route{
 	{http.MethodPost, "/v1/links"},
 	{http.MethodPost, "/v1/enroll"},
 	{http.MethodPost, "/v1/push"},
+	{http.MethodPost, "/v1/sync"},
+	{http.MethodPost, "/v1/finish"},
+	{http.MethodGet, "/v1/status"},
+	{http.MethodPost, "/v1/confirmations"},
 	{http.MethodGet, "/v1/saves"},
 }
 
@@ -80,6 +85,20 @@ type ProfileRequest struct {
 type LinkRequest struct {
 	Adapter string `json:"adapter"`
 	Path    string `json:"path"`
+}
+
+// FinishRequest is the body of POST /v1/finish, which may be empty: no
+// adapter means every emulator.
+type FinishRequest struct {
+	Adapter string `json:"adapter"`
+}
+
+// ConfirmRequest is the body of POST /v1/confirmations: the player confirms
+// that the current Version of a save much smaller than before is to be
+// sent.
+type ConfirmRequest struct {
+	Adapter string `json:"adapter"`
+	TitleID string `json:"title_id"`
 }
 
 // EnrollRequest is the body of POST /v1/enroll.
@@ -133,6 +152,10 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/links", s.method(http.MethodPost, s.links))
 	mux.HandleFunc("/v1/enroll", s.method(http.MethodPost, s.enroll))
 	mux.HandleFunc("/v1/push", s.method(http.MethodPost, s.push))
+	mux.HandleFunc("/v1/sync", s.method(http.MethodPost, s.sync))
+	mux.HandleFunc("/v1/finish", s.method(http.MethodPost, s.finish))
+	mux.HandleFunc("/v1/status", s.method(http.MethodGet, s.status))
+	mux.HandleFunc("/v1/confirmations", s.method(http.MethodPost, s.confirm))
 	mux.HandleFunc("/v1/saves", s.method(http.MethodGet, s.saves))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, CodeNotFound, "")
@@ -243,6 +266,34 @@ func (s *server) push(w http.ResponseWriter, r *http.Request) {
 	s.answer(w, res, err)
 }
 
+func (s *server) sync(w http.ResponseWriter, r *http.Request) {
+	res, err := s.exec.Sync(r.Context())
+	s.answer(w, res, err)
+}
+
+func (s *server) finish(w http.ResponseWriter, r *http.Request) {
+	var req FinishRequest
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	res, err := s.exec.Finish(r.Context(), req.Adapter)
+	s.answer(w, res, err)
+}
+
+func (s *server) status(w http.ResponseWriter, r *http.Request) {
+	res, err := s.exec.Status(r.Context())
+	s.answer(w, res, err)
+}
+
+func (s *server) confirm(w http.ResponseWriter, r *http.Request) {
+	var req ConfirmRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	res, err := s.exec.ConfirmShrink(r.Context(), req.Adapter, req.TitleID)
+	s.answer(w, res, err)
+}
+
 func (s *server) saves(w http.ResponseWriter, r *http.Request) {
 	res, err := s.exec.Saves(r.Context())
 	s.answer(w, res, err)
@@ -267,13 +318,34 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// decodeOptional is decode for a body that may be empty.
+func decodeOptional(w http.ResponseWriter, r *http.Request, v any) bool {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeProblem(w, http.StatusRequestEntityTooLarge, CodeRequestTooLarge, "")
+			return false
+		}
+		writeProblem(w, http.StatusBadRequest, daemon.CodeInvalidRequest, "the body cannot be read")
+		return false
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return true
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	return decode(w, r, v)
+}
+
 // statusOf maps an operation error code to an HTTP status.
 func statusOf(code string) int {
 	switch code {
 	case daemon.CodeNotEnrolled:
 		return http.StatusConflict
-	case daemon.CodeEmulatorNotFound:
+	case daemon.CodeEmulatorNotFound, daemon.CodeUnknownSave:
 		return http.StatusNotFound
+	case daemon.CodeEmptyVersion:
+		return http.StatusUnprocessableEntity
 	case daemon.CodeServiceError:
 		return http.StatusBadGateway
 	default:

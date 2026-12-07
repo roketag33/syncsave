@@ -1,28 +1,32 @@
 // Package daemon holds the operations of the Daemon: scan the device, choose
-// a profile, link a root by hand, enrol with a Service, push Versions and
-// list the Saves. The CLI and the local API both call Ops (E02-REQ-20).
+// a profile, link a root by hand, enrol with a Service, synchronise the
+// saves, report their states and list the Saves. The CLI and the local API
+// both call Ops (E02-REQ-20).
 //
-// Operations never write into an emulator folder: they read save folders
-// and write only in the state folder (story 2.2 writes received Versions).
+// Only Sync and Finish write into an emulator folder, through package fsx:
+// a received Version replaces a folder that still holds its base, while the
+// emulator is closed, after the local Version went to the vault (INV-3,
+// INV-7). Every other operation reads save folders and writes only in the
+// state folder.
 package daemon
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/roketag33/syncsave/internal/client/procs"
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/detect"
-	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
@@ -52,23 +56,6 @@ func opErr(code, format string, args ...any) *OpError {
 	return &OpError{Code: code, Message: fmt.Sprintf(format, args...)}
 }
 
-// Push statuses of one Binding.
-const (
-	// StatusPushed: the Version is the Head of its Save.
-	StatusPushed = "pushed"
-	// StatusUpToDate: the content is the base already; nothing sent.
-	StatusUpToDate = "up_to_date"
-	// StatusEmpty: no file of the folder passes the scope; nothing sent.
-	StatusEmpty = "empty"
-	// StatusAbsent: the save folder is not on the device now.
-	StatusAbsent = "absent"
-	// StatusConflict: the Head moved since the base; the Service kept the
-	// Version and opened a Conflict (INV-4). The base is unchanged.
-	StatusConflict = "conflict"
-	// StatusFailed: see Error.
-	StatusFailed = "failed"
-)
-
 // Executor runs the operations, in process (Ops) or through the local API
 // of a running Daemon (localapi.Client).
 type Executor interface {
@@ -76,7 +63,12 @@ type Executor interface {
 	SetProfile(ctx context.Context, adapter, profile string) (ScanResult, error)
 	Link(ctx context.Context, adapter, path string) (ScanResult, error)
 	Enroll(ctx context.Context, serverURL, token string) (EnrollResult, error)
+	// Push is an alias of Sync, kept from story 2.1.
 	Push(ctx context.Context) (PushResult, error)
+	Sync(ctx context.Context) (SyncResult, error)
+	Finish(ctx context.Context, adapter string) (SyncResult, error)
+	Status(ctx context.Context) (StatusResult, error)
+	ConfirmShrink(ctx context.Context, adapter, titleID string) (ConfirmResult, error)
 	Saves(ctx context.Context) (protocol.SavesResponse, error)
 }
 
@@ -130,27 +122,6 @@ type EnrollResult struct {
 	PlayerID   string `json:"player_id"`
 }
 
-// PushResult lists the outcome of every Binding.
-type PushResult struct {
-	Items []PushItem `json:"items"`
-}
-
-// PushItem is the outcome of one Binding.
-type PushItem struct {
-	Key        protocol.SaveKey `json:"key"`
-	Adapter    string           `json:"adapter"`
-	ProfileID  string           `json:"profile_id"`
-	Status     string           `json:"status"`
-	VersionID  string           `json:"version_id,omitempty"`
-	Head       string           `json:"head,omitempty"`
-	ConflictID string           `json:"conflict_id,omitempty"`
-	Error      string           `json:"error,omitempty"`
-	// ExcludedFiles counts the files of the save folder that the deny list
-	// of the Core kept out of the Version (keys, ROMs, BIOS, firmware, save
-	// states). Their paths are never reported.
-	ExcludedFiles int `json:"excluded_files"`
-}
-
 // Config is what Ops needs from the device. Tests inject it.
 type Config struct {
 	// StateDir is the state folder (absolute).
@@ -163,12 +134,28 @@ type Config struct {
 	Catalog *adapters.Catalog
 	// HTTPClient defaults to http.DefaultClient.
 	HTTPClient *http.Client
+	// Clock measures the stability window and the upload delays on a
+	// monotonic clock (INV-16); it defaults to the clock of the process.
+	Clock Clock
+	// Processes lists the running executables in lower case; it defaults
+	// to procs.Running. An error counts as "an emulator may run".
+	Processes func() (map[string]bool, error)
 }
 
 // Ops runs the operations on one state folder, one at a time.
 type Ops struct {
 	cfg Config
 	mu  sync.Mutex
+
+	// marks holds, by Version id, the monotonic time at which the emulator
+	// closed, for the Versions that Finish queued in this process (OKR-4).
+	marks map[string]time.Duration
+	// lastRun is when Sync or Finish last ran; ran is false before.
+	lastRun time.Duration
+	ran     bool
+	// running holds the adapters whose emulator ran at the previous Tick;
+	// nil before the first one.
+	running map[string]bool
 }
 
 var _ Executor = (*Ops)(nil)
@@ -188,7 +175,13 @@ func New(cfg Config) (*Ops, error) {
 		}
 		cfg.Catalog = c
 	}
-	return &Ops{cfg: cfg}, nil
+	if cfg.Clock == nil {
+		cfg.Clock = newProcessClock()
+	}
+	if cfg.Processes == nil {
+		cfg.Processes = procs.Running
+	}
+	return &Ops{cfg: cfg, marks: map[string]time.Duration{}}, nil
 }
 
 func (o *Ops) detect(st *state.State) (detect.Result, error) {
@@ -230,6 +223,13 @@ func (o *Ops) scan(st *state.State) (ScanResult, error) {
 	if err != nil {
 		return ScanResult{}, err
 	}
+	return o.bind(st, found), nil
+}
+
+// bind updates st from what detection found (detections, profiles,
+// Bindings, each Binding keeping what the state knew of it) and describes
+// it.
+func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 	res := ScanResult{Emulators: []EmulatorResult{}, Saves: []SaveResult{}, ProfileChoices: []ProfileChoice{}}
 	detected := map[string]detect.Emulator{}
 	selected := map[string]string{}
@@ -252,6 +252,8 @@ func (o *Ops) scan(st *state.State) (ScanResult, error) {
 
 	saveIndex := map[protocol.SaveKey]int{}
 	addSave := func(key protocol.SaveKey, b state.Binding) {
+		// Compatible families name one Save (E02-REQ-32).
+		key.FormatFamily = o.cfg.Catalog.SaveFamily(key.FormatFamily)
 		i, ok := saveIndex[key]
 		if !ok {
 			i = len(res.Saves)
@@ -308,7 +310,7 @@ func (o *Ops) scan(st *state.State) (ScanResult, error) {
 		for _, s := range emu.SavesOf(profile) {
 			b := state.Binding{Adapter: id, ProfileID: profile, TitleID: s.TitleID}
 			if prev, ok := previous[keyOf(b)]; ok {
-				b.BaseVersionID = prev.BaseVersionID
+				b = prev // its base and what story 2.2 keeps of it
 			}
 			next = append(next, b)
 			addSave(s.Key, b)
@@ -330,7 +332,7 @@ func (o *Ops) scan(st *state.State) (ScanResult, error) {
 	}
 	st.Bindings = next
 	st.KeptBases = kept
-	return res, nil
+	return res
 }
 
 // chooseProfile returns the profile of an emulator: the stored choice while
@@ -476,9 +478,12 @@ func (o *Ops) Enroll(ctx context.Context, serverURL, token string) (EnrollResult
 	}
 	if st.PlayerID != "" && st.PlayerID != dev.PlayerID {
 		for i := range st.Bindings {
-			st.Bindings[i].BaseVersionID = nil
+			b := &st.Bindings[i]
+			*b = state.Binding{Adapter: b.Adapter, ProfileID: b.ProfileID, TitleID: b.TitleID, Vault: b.Vault}
 		}
 		st.KeptBases = nil
+		// The queue and the Saves named Versions of the former Player.
+		st.Saves, st.Queue = nil, nil
 	}
 	st.ServerURL, st.DeviceToken, st.DeviceID, st.PlayerID = base, token, dev.DeviceID, dev.PlayerID
 	if err := o.save(st); err != nil {
@@ -492,134 +497,6 @@ func (o *Ops) client(st *state.State) (*service.Client, error) {
 		return nil, opErr(CodeNotEnrolled, "this device is not enrolled: run syncsave enroll --server <url> --token-file <file>")
 	}
 	return service.New(st.ServerURL, st.DeviceToken, o.cfg.HTTPClient)
-}
-
-// Push sends a Version of every Binding whose content differs from its
-// base, and commits it with that base (E02-REQ-10, E02-REQ-11). A Version
-// is uploaded once per push even when several Bindings hold it.
-func (o *Ops) Push(ctx context.Context) (PushResult, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	st, err := state.Load(o.cfg.StateDir)
-	if err != nil {
-		return PushResult{}, err
-	}
-	c, err := o.client(st)
-	if err != nil {
-		return PushResult{}, err
-	}
-	found, err := o.detect(st)
-	if err != nil {
-		return PushResult{}, err
-	}
-	tmpDir := filepath.Join(o.cfg.StateDir, "tmp")
-	if err := os.MkdirAll(tmpDir, 0o700); err != nil {
-		return PushResult{}, err
-	}
-	res := PushResult{Items: []PushItem{}}
-	uploaded := map[string]bool{}
-	for i := range st.Bindings {
-		b := &st.Bindings[i]
-		a, ok := o.cfg.Catalog.Lookup(b.Adapter)
-		if !ok {
-			res.Items = append(res.Items, PushItem{Adapter: b.Adapter, ProfileID: b.ProfileID, Status: StatusFailed,
-				Error: "this emulator is no longer in the catalogue"})
-			continue
-		}
-		item := PushItem{
-			Key:     protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: a.FormatFamily, Slot: a.Slot},
-			Adapter: a.ID, ProfileID: b.ProfileID,
-		}
-		dir, ok := saveDir(found, *b)
-		if !ok {
-			item.Status = StatusAbsent
-			res.Items = append(res.Items, item)
-			continue
-		}
-		before := b.BaseVersionID
-		item = o.pushOne(ctx, c, a, b, dir, tmpDir, uploaded, item)
-		res.Items = append(res.Items, item)
-		if b.BaseVersionID != before {
-			// Keep each new base at once: a later failure must not lose it.
-			if err := o.save(st); err != nil {
-				return res, err
-			}
-		}
-	}
-	return res, nil
-}
-
-func (o *Ops) pushOne(ctx context.Context, c *service.Client, a *adapters.Adapter, b *state.Binding, dir, tmpDir string, uploaded map[string]bool, item PushItem) PushItem {
-	m, err := version.Build(dir, a.SavePatterns)
-	if err != nil {
-		item.Status, item.Error = StatusFailed, err.Error()
-		return item
-	}
-	item.ExcludedFiles = m.Excluded()
-	if len(m.Files) == 0 {
-		item.Status = StatusEmpty
-		return item
-	}
-	id, err := m.ID()
-	if err != nil {
-		item.Status, item.Error = StatusFailed, err.Error()
-		return item
-	}
-	item.VersionID = id
-	if b.BaseVersionID != nil && *b.BaseVersionID == id {
-		item.Status = StatusUpToDate
-		return item
-	}
-	if !uploaded[id] {
-		if err := upload(ctx, c, tmpDir, dir, m, id); err != nil {
-			item.Status, item.Error = StatusFailed, err.Error()
-			return item
-		}
-		uploaded[id] = true
-	}
-	resp, err := c.Commit(ctx, protocol.CommitRequest{Key: item.Key, VersionID: id, BaseVersionID: b.BaseVersionID})
-	var pe *service.ProblemError
-	switch {
-	case err == nil:
-		head := resp.Head
-		b.BaseVersionID = &head
-		item.Status, item.Head = StatusPushed, head
-	case errors.As(err, &pe) && pe.Problem.Code == protocol.CodeHeadChanged:
-		item.Status, item.ConflictID = StatusConflict, pe.Problem.ConflictID
-		if pe.Problem.Head != nil {
-			item.Head = *pe.Problem.Head
-		}
-	default:
-		item.Status, item.Error = StatusFailed, err.Error()
-	}
-	return item
-}
-
-// upload writes the archive in the state folder, then sends it.
-func upload(ctx context.Context, c *service.Client, tmpDir, dir string, m version.Manifest, id string) error {
-	f, err := os.CreateTemp(tmpDir, "version-*.tar.zst")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		_ = f.Close()
-		_ = os.Remove(f.Name())
-	}()
-	if err := version.WriteArchive(f, dir, m); err != nil {
-		if errors.Is(err, version.ErrChanged) {
-			return errors.New("the save changed while it was read; push again once the game has saved")
-		}
-		return err
-	}
-	size, err := f.Seek(0, io.SeekCurrent)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	_, err = c.PutBlob(ctx, id, f, size)
-	return err
 }
 
 // Saves lists the Saves of the Player on the Service.

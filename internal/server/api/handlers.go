@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/blob"
@@ -61,6 +63,12 @@ func (s *server) handleCommit(w http.ResponseWriter, r *http.Request, dev store.
 		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "session_duration_ms must not be negative")
 		return
 	}
+	if req.ConflictID != nil {
+		if _, err := uuid.Parse(*req.ConflictID); err != nil || len(*req.ConflictID) != 36 {
+			s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "conflict_id must be a UUID")
+			return
+		}
+	}
 
 	res, err := s.store.Commit(r.Context(), store.CommitInput{
 		PlayerID:          dev.PlayerID,
@@ -69,6 +77,7 @@ func (s *server) handleCommit(w http.ResponseWriter, r *http.Request, dev store.
 		VersionID:         req.VersionID,
 		BaseVersionID:     req.BaseVersionID,
 		SessionDurationMS: req.SessionDurationMS,
+		ConflictID:        req.ConflictID,
 	})
 	var changed *store.HeadChangedError
 	switch {
@@ -204,6 +213,8 @@ func (s *server) uploadError(w http.ResponseWriter, r *http.Request, err error) 
 		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeForbiddenFile, err.Error())
 	case errors.Is(err, version.ErrEmpty):
 		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeEmptyVersion, "a version holds at least one file")
+	case errors.Is(err, version.ErrNotPortable):
+		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeNonPortablePath, err.Error())
 	case errors.Is(err, version.ErrMismatch):
 		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeVersionMismatch, err.Error())
 	case errors.Is(err, version.ErrInvalidID):

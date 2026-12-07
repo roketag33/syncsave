@@ -461,7 +461,61 @@ type Info struct {
 // of the tar stream, each member its declared size, the end
 // maxTrailingBytes; and the compressed bytes read stay in proportion to the
 // tar bytes produced.
+//
+// Every path must also be portable (CheckPortable): an archive that one
+// system of the Player could not write as it is fails with ErrNotPortable.
 func VerifyArchive(r io.Reader, id string, maxSize int64) (Info, error) {
+	return verify(r, id, maxSize, nil)
+}
+
+// Extract checks r exactly as VerifyArchive does and writes the files of
+// the Version under dst, a folder it creates and that must not exist yet.
+// On any error dst is removed: it holds the whole Version or nothing. The
+// files are synced to disk before Extract returns.
+func Extract(r io.Reader, id string, maxSize int64, dst string) (Info, error) {
+	if err := os.Mkdir(dst, 0o755); err != nil {
+		return Info{}, err
+	}
+	info, err := verify(r, id, maxSize, func(f File) (io.WriteCloser, error) {
+		local := filepath.FromSlash(f.Path)
+		if !filepath.IsLocal(local) {
+			return nil, fmt.Errorf("%w: %q leaves the folder", ErrInvalidPath, f.Path)
+		}
+		target := filepath.Join(dst, local)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return nil, err
+		}
+		fh, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if err != nil {
+			return nil, err
+		}
+		return syncedFile{fh}, nil
+	})
+	if err != nil {
+		_ = os.RemoveAll(dst)
+		return Info{}, err
+	}
+	return info, nil
+}
+
+// syncedFile flushes the file to disk before closing it.
+type syncedFile struct{ f *os.File }
+
+func (s syncedFile) Write(p []byte) (int, error) { return s.f.Write(p) }
+
+func (s syncedFile) Close() error {
+	if err := s.f.Sync(); err != nil {
+		_ = s.f.Close()
+		return err
+	}
+	return s.f.Close()
+}
+
+// verify checks the archive; for each file of the manifest, when open is
+// not nil, the content is also copied to what open returns, which verify
+// closes. The content is hashed on the way: a writer may hold bytes that
+// turn out not to match, and the caller must then drop them.
+func verify(r io.Reader, id string, maxSize int64, open func(File) (io.WriteCloser, error)) (Info, error) {
 	if !protocol.ValidVersionID(id) {
 		return Info{}, ErrInvalidID
 	}
@@ -530,9 +584,9 @@ func VerifyArchive(r io.Reader, id string, maxSize int64) (Info, error) {
 		}
 		stream.left = f.Size
 		h := sha256.New()
-		n, err := io.Copy(h, tr)
+		n, err := copyMember(h, tr, f, open)
 		if err != nil {
-			return Info{}, fmt.Errorf("%w: read %q: %w", ErrMismatch, f.Path, err)
+			return Info{}, err
 		}
 		if n != f.Size || hex.EncodeToString(h.Sum(nil)) != f.SHA256 {
 			return Info{}, fmt.Errorf("%w: content of %q does not match", ErrMismatch, f.Path)
@@ -555,7 +609,31 @@ func VerifyArchive(r io.Reader, id string, maxSize int64) (Info, error) {
 	return Info{FileCount: len(files), SizeBytes: total}, nil
 }
 
-// decodeManifest parses a manifest and checks that it is canonical.
+// copyMember hashes the content of one member into h and, when open is not
+// nil, copies it to the writer open returns.
+func copyMember(h io.Writer, tr io.Reader, f File, open func(File) (io.WriteCloser, error)) (int64, error) {
+	if open == nil {
+		n, err := io.Copy(h, tr)
+		if err != nil {
+			return n, fmt.Errorf("%w: read %q: %w", ErrMismatch, f.Path, err)
+		}
+		return n, nil
+	}
+	w, err := open(f)
+	if err != nil {
+		return 0, err
+	}
+	n, err := io.Copy(io.MultiWriter(h, w), tr)
+	cerr := w.Close()
+	if err != nil {
+		return n, fmt.Errorf("%w: read %q: %w", ErrMismatch, f.Path, err)
+	}
+	return n, cerr
+}
+
+// decodeManifest parses a manifest and checks that it is portable, then
+// canonical. Portability comes first so that a path such as "a:b", which
+// ValidPath also refuses as a drive, is reported as not portable.
 func decodeManifest(raw []byte) (Manifest, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -565,6 +643,13 @@ func decodeManifest(raw []byte) (Manifest, error) {
 	}
 	if dec.More() {
 		return Manifest{}, fmt.Errorf("%w: data after the manifest", ErrMismatch)
+	}
+	ps := make([]string, len(m.Files))
+	for i, f := range m.Files {
+		ps[i] = f.Path
+	}
+	if err := CheckPortable(ps); err != nil {
+		return Manifest{}, err
 	}
 	canonical, err := m.Canonical()
 	if err != nil {

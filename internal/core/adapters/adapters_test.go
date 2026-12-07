@@ -128,6 +128,14 @@ func TestParseRejectsInvalidCatalogues(t *testing.T) {
 		"root without var":    func(m map[string]any) { first(m)["roots"] = map[string]any{"windows": []any{"C:/eden"}} },
 		"negative stability":  func(m map[string]any) { first(m)["stability_seconds"] = -1 },
 		"missing displayname": func(m map[string]any) { delete(first(m), "display_name") },
+		"family group of one": func(m map[string]any) { m["compatible_format_families"] = []any{[]any{"switch-save-fs"}} },
+		"family in two groups": func(m map[string]any) {
+			m["compatible_format_families"] = []any{[]any{"switch-save-fs", "switch-other"}, []any{"switch-save-fs", "switch-third"}}
+		},
+		"family twice": func(m map[string]any) {
+			m["compatible_format_families"] = []any{[]any{"switch-save-fs", "switch-save-fs"}}
+		},
+		"bad family in group": func(m map[string]any) { m["compatible_format_families"] = []any{[]any{"switch-save-fs", "Switch"}} },
 	}
 	for name, change := range cases {
 		if _, err := Parse(mutate(t, change)); err == nil {
@@ -139,6 +147,46 @@ func TestParseRejectsInvalidCatalogues(t *testing.T) {
 	}
 	if _, err := Parse([]byte(`not json`)); err == nil {
 		t.Error("not JSON: expected an error")
+	}
+}
+
+// E02-REQ-32: compatible format families name one Save; the embedded
+// catalogue declares none, and a family outside every group is its own.
+func TestSaveFamily(t *testing.T) {
+	c, err := Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.CompatibleFormatFamilies) != 0 {
+		t.Errorf("embedded catalogue declares compatible families: %v", c.CompatibleFormatFamilies)
+	}
+	if got := c.SaveFamily("switch-save-fs"); got != "switch-save-fs" {
+		t.Errorf("SaveFamily without group = %q", got)
+	}
+	grouped := mutate(t, func(m map[string]any) {
+		m["compatible_format_families"] = []any{[]any{"switch-save-fs", "switch-raw-fs"}, []any{"psp-x", "psp-a"}}
+	})
+	sch := compileSchema(t)
+	if err := validateAgainstSchema(t, sch, grouped); err != nil {
+		t.Fatalf("catalogue with compatible families does not match the schema: %v", err)
+	}
+	g, err := Parse(grouped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for f, want := range map[string]string{
+		"switch-save-fs": "switch-raw-fs",
+		"switch-raw-fs":  "switch-raw-fs",
+		"psp-x":          "psp-a",
+		"switch-other":   "switch-other",
+	} {
+		if got := g.SaveFamily(f); got != want {
+			t.Errorf("SaveFamily(%q) = %q, want %q", f, got, want)
+		}
+	}
+	lone := mutate(t, func(m map[string]any) { m["compatible_format_families"] = []any{[]any{"switch-save-fs"}} })
+	if err := validateAgainstSchema(t, sch, lone); err == nil {
+		t.Error("a group of one family must not match the schema")
 	}
 }
 

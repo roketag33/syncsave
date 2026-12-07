@@ -205,6 +205,13 @@ func craft(t *testing.T, files map[string]string) (string, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return craftRaw(t, canonical, files)
+}
+
+// craftRaw writes an archive whose manifest member holds canonical as it
+// is, for a manifest that Canonical refuses to write.
+func craftRaw(t *testing.T, canonical []byte, files map[string]string) (string, []byte) {
+	t.Helper()
 	var buf bytes.Buffer
 	zw, _ := zstd.NewWriter(&buf)
 	tw := tar.NewWriter(zw)
@@ -392,6 +399,63 @@ func TestAPIRejectsForbiddenFile(t *testing.T) {
 	id, arc = craft(t, map[string]string{})
 	problem(t, e.putBlob(e.token, id, arc), http.StatusUnprocessableEntity, protocol.CodeEmptyVersion)
 	e.nothingWritten(id)
+}
+
+// Follow-up (1) of the 2.1 review: a path that Windows or Linux cannot hold
+// as it is answers 422 non_portable_path and nothing is stored.
+func TestAPIRejectsNonPortablePath(t *testing.T) {
+	e := newEnv(t, 0)
+	for _, files := range []map[string]string{
+		{"CON.txt": "v"},
+		{"x.": "v"},
+		{"save.bin": "a", "SAVE.BIN": "b"},
+		{"dir/aux.dat": "v", "save.bin": "s"},
+	} {
+		id, arc := craft(t, files)
+		problem(t, e.putBlob(e.token, id, arc), http.StatusUnprocessableEntity, protocol.CodeNonPortablePath)
+		e.nothingWritten(id)
+	}
+	sum := sha256.Sum256([]byte("v"))
+	raw := `{"format":"syncsave-manifest-v1","files":[{"path":"a:b","size":1,"sha256":"` + hex.EncodeToString(sum[:]) + `"}]}`
+	id, arc := craftRaw(t, []byte(raw), map[string]string{"a:b": "v"})
+	problem(t, e.putBlob(e.token, id, arc), http.StatusUnprocessableEntity, protocol.CodeNonPortablePath)
+	e.nothingWritten(id)
+}
+
+// Follow-up (3) of the 2.1 review, INV-18: a commit attached to an open
+// Conflict whose incoming Version is its base replaces that Version and
+// answers 409 with the same Conflict; the Head does not move.
+func TestAPICommitAttachesToOpenConflict(t *testing.T) {
+	e := newEnv(t, 0)
+	v1, a1 := archive(t, map[string]string{"save.bin": "one"})
+	v2, a2 := archive(t, map[string]string{"save.bin": "two"})
+	v3, a3 := archive(t, map[string]string{"save.bin": "three"})
+	v4, a4 := archive(t, map[string]string{"save.bin": "four"})
+	for id, arc := range map[string][]byte{v1: a1, v2: a2, v3: a3, v4: a4} {
+		decode[protocol.BlobInfo](t, e.putBlob(e.token, id, arc), http.StatusCreated)
+	}
+	decode[protocol.CommitResponse](t, e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: v1}), http.StatusOK)
+	decode[protocol.CommitResponse](t, e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: v2, BaseVersionID: &v1}), http.StatusOK)
+	p := problem(t, e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: v3, BaseVersionID: &v1}), http.StatusConflict, protocol.CodeHeadChanged)
+
+	p2 := problem(t, e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: v4, BaseVersionID: &v3, ConflictID: &p.ConflictID}), http.StatusConflict, protocol.CodeHeadChanged)
+	if p2.ConflictID != p.ConflictID || p2.Head == nil || *p2.Head != v2 {
+		t.Fatalf("attached commit = %+v, want conflict %s and head %s", p2, p.ConflictID, v2)
+	}
+	saves := decode[protocol.SavesResponse](t, e.do(http.MethodGet, "/v1/saves", e.token, nil), http.StatusOK)
+	if len(saves.Saves) != 1 || saves.Saves[0].Head == nil || *saves.Saves[0].Head != v2 || len(saves.Saves[0].OpenConflicts) != 1 {
+		t.Fatalf("saves = %+v", saves)
+	}
+	got := map[string]bool{}
+	for _, v := range saves.Saves[0].OpenConflicts[0].Versions {
+		got[v.VersionID] = true
+	}
+	if len(got) != 2 || !got[v2] || !got[v4] {
+		t.Errorf("conflict versions = %v, want %s and %s", got, v2, v4)
+	}
+
+	bad := "not-a-uuid"
+	problem(t, e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: v4, BaseVersionID: &v3, ConflictID: &bad}), http.StatusBadRequest, protocol.CodeInvalidRequest)
 }
 
 // E02-REQ-13: an archive that is not the announced Version is refused and

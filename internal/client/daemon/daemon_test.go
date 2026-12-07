@@ -6,12 +6,17 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/client/servicetest"
 	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/synthtest"
 )
@@ -20,20 +25,199 @@ type fixture struct {
 	t        *testing.T
 	appdata  string
 	stateDir string
+	cat      *adapters.Catalog
+	clock    *fakeClock
+	procs    *fakeProcs
 	ops      *daemon.Ops
 }
 
-// newFixture runs the operations as on Windows, with APPDATA in a
-// temporary folder (synthetic data only).
-func newFixture(t *testing.T) *fixture {
-	t.Helper()
-	appdata := t.TempDir()
-	stateDir := filepath.Join(t.TempDir(), "SyncSave")
-	ops, err := daemon.New(daemon.Config{StateDir: stateDir, GOOS: "windows", Getenv: synthtest.Env(appdata)})
-	if err != nil {
-		t.Fatal(err)
+// fakeClock is a simulated monotonic clock: Sleep moves time forward at
+// once and calls onSleep, so that a test can change a save during the
+// stability window. No test waits for real.
+type fakeClock struct {
+	mu      sync.Mutex
+	now     time.Duration
+	slept   []time.Duration
+	onSleep func()
+}
+
+func (c *fakeClock) Now() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *fakeClock) Sleep(ctx context.Context, d time.Duration) error {
+	c.mu.Lock()
+	c.now += d
+	c.slept = append(c.slept, d)
+	hook := c.onSleep
+	c.mu.Unlock()
+	if hook != nil {
+		hook()
 	}
-	return &fixture{t: t, appdata: appdata, stateDir: stateDir, ops: ops}
+	return ctx.Err()
+}
+
+func (c *fakeClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now += d
+}
+
+// fakeProcs is the list of running executables.
+type fakeProcs struct {
+	mu      sync.Mutex
+	running map[string]bool
+	err     error
+}
+
+func (p *fakeProcs) list() (map[string]bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.err != nil {
+		return nil, p.err
+	}
+	out := map[string]bool{}
+	for k, v := range p.running {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (p *fakeProcs) set(names ...string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.running = map[string]bool{}
+	for _, n := range names {
+		p.running[n] = true
+	}
+}
+
+func (p *fakeProcs) fail(err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.err = err
+}
+
+// newFixture runs the operations as on Windows, with APPDATA in a
+// temporary folder (synthetic data only), a simulated clock and a
+// simulated process list where no emulator runs.
+func newFixture(t *testing.T) *fixture { return newFixtureWith(t, nil) }
+
+// newFixtureWith uses cat as the catalogue (nil: the embedded one).
+func newFixtureWith(t *testing.T, cat *adapters.Catalog) *fixture {
+	t.Helper()
+	f := &fixture{
+		t: t, appdata: t.TempDir(), stateDir: filepath.Join(t.TempDir(), "SyncSave"),
+		cat: cat, procs: &fakeProcs{running: map[string]bool{}},
+	}
+	f.reopen()
+	return f
+}
+
+// reopen starts the operations again on the same folders, as a Daemon
+// that restarted: a new process, a new monotonic clock.
+func (f *fixture) reopen() {
+	f.t.Helper()
+	f.clock = &fakeClock{}
+	ops, err := daemon.New(daemon.Config{
+		StateDir: f.stateDir, GOOS: "windows", Getenv: synthtest.Env(f.appdata),
+		Catalog: f.cat, Clock: f.clock, Processes: f.procs.list,
+	})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.ops = ops
+}
+
+// dir is the save folder of an emulator for a title, profile A.
+func (f *fixture) dir(emulator, title string) string {
+	return filepath.Join(f.appdata, emulator, filepath.FromSlash(synthtest.SaveRoot), synthtest.ProfileA, title)
+}
+
+// idOf is the Version id of a save folder.
+func (f *fixture) idOf(emulator, title string) string {
+	f.t.Helper()
+	m, err := version.Build(f.dir(emulator, title), []string{"**"})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	id, err := m.ID()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return id
+}
+
+// binding returns the stored Binding of an emulator for a title.
+func (f *fixture) binding(adapter, title string) state.Binding {
+	f.t.Helper()
+	for _, b := range f.state().Bindings {
+		if b.Adapter == adapter && b.TitleID == title {
+			return b
+		}
+	}
+	f.t.Fatalf("no Binding %s/%s", adapter, title)
+	return state.Binding{}
+}
+
+// items indexes a result by adapter/title and checks the rule of every
+// item: one of the seven states, and a cause and a message for failed.
+func (f *fixture) items(res daemon.SyncResult) map[string]daemon.SyncItem {
+	f.t.Helper()
+	out := map[string]daemon.SyncItem{}
+	for _, it := range res.Items {
+		if !slices.Contains(daemon.States, it.State) {
+			f.t.Errorf("%s/%s: state %q is not one of the seven", it.Adapter, it.Key.TitleID, it.State)
+		}
+		if it.State == daemon.StateFailed && (it.Cause == "" || it.Error == "") {
+			f.t.Errorf("%s/%s: failed without a cause or a message: %+v", it.Adapter, it.Key.TitleID, it)
+		}
+		out[it.Adapter+"/"+it.Key.TitleID] = it
+	}
+	return out
+}
+
+func (f *fixture) sync() map[string]daemon.SyncItem {
+	f.t.Helper()
+	res, err := f.ops.Sync(context.Background())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return f.items(res)
+}
+
+func (f *fixture) finish(adapter string) map[string]daemon.SyncItem {
+	f.t.Helper()
+	res, err := f.ops.Finish(context.Background(), adapter)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return f.items(res)
+}
+
+func (f *fixture) tick() {
+	f.t.Helper()
+	if err := f.ops.Tick(context.Background()); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) status() daemon.StatusResult {
+	f.t.Helper()
+	res, err := f.ops.Status(context.Background())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	for _, s := range res.Saves {
+		for _, b := range s.Bindings {
+			if !slices.Contains(daemon.States, b.State) || (b.State == daemon.StateFailed && b.Cause == "") {
+				f.t.Errorf("status of %s/%s: %+v", b.Adapter, s.Key.TitleID, b)
+			}
+		}
+	}
+	return res
 }
 
 func (f *fixture) state() *state.State {
@@ -61,17 +245,20 @@ func (f *fixture) enroll(svc *servicetest.Service) {
 	}
 }
 
+// push runs the name of story 2.1, an alias of sync.
 func (f *fixture) push() map[string]daemon.PushItem {
 	f.t.Helper()
 	res, err := f.ops.Push(context.Background())
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	out := map[string]daemon.PushItem{}
-	for _, it := range res.Items {
-		out[it.Adapter+"/"+it.Key.TitleID] = it
-	}
-	return out
+	return f.items(res)
+}
+
+// sent reports whether a sync sent the Version and the Service made it the
+// Head (the "pushed" of story 2.1).
+func sent(it daemon.SyncItem) bool {
+	return it.Action == daemon.ActionUpload && it.State == daemon.StateUpToDate && it.VersionID != "" && it.Head == it.VersionID
 }
 
 // snapshot records every path, mode and content under dir.
@@ -217,7 +404,7 @@ func TestSecondProfileKeepsTheBases(t *testing.T) {
 	f.enroll(svc)
 	f.scan()
 	first := f.push()["eden/"+synthtest.TitleA]
-	if first.Status != daemon.StatusPushed {
+	if !sent(first) {
 		t.Fatalf("first push: %+v", first)
 	}
 
@@ -245,7 +432,7 @@ func TestSecondProfileKeepsTheBases(t *testing.T) {
 	}
 	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "v2"})
 	second := f.push()["eden/"+synthtest.TitleA]
-	if second.Status != daemon.StatusPushed || second.Head != second.VersionID {
+	if !sent(second) {
 		t.Fatalf("push after choosing the same profile: %+v, want pushed (no conflict)", second)
 	}
 
@@ -253,7 +440,7 @@ func TestSecondProfileKeepsTheBases(t *testing.T) {
 	if _, err := f.ops.SetProfile(context.Background(), "eden", synthtest.ProfileB); err != nil {
 		t.Fatal(err)
 	}
-	if it := f.push()["eden/"+synthtest.TitleB]; it.Status != daemon.StatusPushed {
+	if it := f.push()["eden/"+synthtest.TitleB]; !sent(it) {
 		t.Fatalf("push of Q: %+v", it)
 	}
 	if baseOf(synthtest.ProfileA, synthtest.TitleA) != nil {
@@ -266,7 +453,7 @@ func TestSecondProfileKeepsTheBases(t *testing.T) {
 		t.Fatalf("base of P after P -> Q -> P: %v, want %s", base, second.Head)
 	}
 	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "v3"})
-	if third := f.push()["eden/"+synthtest.TitleA]; third.Status != daemon.StatusPushed {
+	if third := f.push()["eden/"+synthtest.TitleA]; !sent(third) {
 		t.Fatalf("push after P -> Q -> P: %+v, want pushed (no conflict)", third)
 	}
 }
@@ -308,8 +495,22 @@ func TestPushRequiresEnrolment(t *testing.T) {
 	if _, err := f.ops.Push(context.Background()); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
 		t.Errorf("push: %v", err)
 	}
+	if _, err := f.ops.Sync(context.Background()); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
+		t.Errorf("sync: %v", err)
+	}
+	if _, err := f.ops.Finish(context.Background(), ""); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
+		t.Errorf("finish: %v", err)
+	}
+	if _, err := f.ops.Finish(context.Background(), "yuzu"); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
+		t.Errorf("finish of an unknown emulator: %v", err)
+	}
 	if _, err := f.ops.Saves(context.Background()); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
 		t.Errorf("saves: %v", err)
+	}
+	// The loop of the Daemon does nothing before enrolment.
+	f.tick()
+	if _, err := os.Stat(filepath.Join(f.stateDir, "versions")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a tick before enrolment wrote archives: %v", err)
 	}
 }
 
@@ -342,9 +543,9 @@ func TestEnroll(t *testing.T) {
 	}
 }
 
-// E02-REQ-10, E02-REQ-11, E02-REQ-14: first push sets the Heads, each
-// Version is uploaded once; a second push sends nothing; a stale base gives
-// a conflict and keeps the base.
+// E02-REQ-10, E02-REQ-11, E02-REQ-14: first sync sets the Heads, each
+// Version is uploaded once; a second sync sends nothing; a stale base gives
+// a conflict and keeps the base; the conflict is the same at the next sync.
 func TestPushAndConflict(t *testing.T) {
 	svc := servicetest.New(t)
 	f := newFixture(t)
@@ -357,12 +558,17 @@ func TestPushAndConflict(t *testing.T) {
 		t.Fatalf("items %+v", items)
 	}
 	for k, it := range items {
-		if it.Status != daemon.StatusPushed || it.Head != it.VersionID {
+		// Eden sends each Version; Lichii holds the same ones: nothing to do.
+		wantAction := daemon.ActionUpload
+		if it.Adapter == "lichii" {
+			wantAction = daemon.ActionNothing
+		}
+		if it.State != daemon.StateUpToDate || it.Action != wantAction || it.VersionID == "" || it.Head != it.VersionID {
 			t.Errorf("%s: %+v", k, it)
 		}
 	}
-	if svc.Puts() != 2 {
-		t.Errorf("%d archives uploaded, want 2 (one per distinct Version)", svc.Puts())
+	if svc.Puts() != 2 || svc.Commits() != 2 {
+		t.Errorf("%d archives uploaded and %d commits, want 2 (one per distinct Version)", svc.Puts(), svc.Commits())
 	}
 	headA, _ := svc.Head(keyA())
 	if headA != items["eden/"+synthtest.TitleA].VersionID {
@@ -370,40 +576,53 @@ func TestPushAndConflict(t *testing.T) {
 	}
 
 	for k, it := range f.push() {
-		if it.Status != daemon.StatusUpToDate {
+		if it.State != daemon.StateUpToDate || it.Action != daemon.ActionNothing {
 			t.Errorf("second push %s: %+v", k, it)
 		}
 	}
-	if svc.Puts() != 2 {
-		t.Errorf("second push uploaded again (%d)", svc.Puts())
+	if svc.Puts() != 2 || svc.Commits() != 2 {
+		t.Errorf("second push sent again (%d archives, %d commits)", svc.Puts(), svc.Commits())
 	}
 
 	// Another Device moves the Head of A; Eden then saves new progress.
 	other := "sha256:" + strings.Repeat("c", 64)
 	svc.SetHead(keyA(), other)
 	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "new progress"})
+	edenBefore := snapshot(t, f.dir("eden", synthtest.TitleA))
+	lichiiBefore := snapshot(t, f.dir("lichii", synthtest.TitleA))
 	items = f.push()
 	eden := items["eden/"+synthtest.TitleA]
-	if eden.Status != daemon.StatusConflict || eden.Head != other || eden.ConflictID == "" {
+	if eden.State != daemon.StateConflict || eden.Action != daemon.ActionConflict || eden.Head != other || eden.ConflictID == "" {
 		t.Errorf("stale base: %+v", eden)
 	}
-	if lichii := items["lichii/"+synthtest.TitleA]; lichii.Status != daemon.StatusUpToDate {
+	// The whole Save is in conflict; nothing is written in either folder.
+	if lichii := items["lichii/"+synthtest.TitleA]; lichii.State != daemon.StateConflict || lichii.Written {
 		t.Errorf("unchanged Lichii save: %+v", lichii)
 	}
+	if lichii := items["lichii/"+synthtest.TitleB]; lichii.State != daemon.StateUpToDate {
+		t.Errorf("save B: %+v", lichii)
+	}
+	sameTree(t, edenBefore, snapshot(t, f.dir("eden", synthtest.TitleA)))
+	sameTree(t, lichiiBefore, snapshot(t, f.dir("lichii", synthtest.TitleA)))
 	for _, b := range f.state().Bindings {
-		if b.Adapter == "eden" && b.TitleID == synthtest.TitleA && (b.BaseVersionID == nil || *b.BaseVersionID != headA) {
-			t.Errorf("a conflict changed the base: %v", b.BaseVersionID)
+		if b.TitleID == synthtest.TitleA && (b.BaseVersionID == nil || *b.BaseVersionID != headA) {
+			t.Errorf("a conflict changed the base of %s: %v", b.Adapter, b.BaseVersionID)
 		}
 	}
+	puts := svc.Puts()
 	again := f.push()["eden/"+synthtest.TitleA]
-	if again.Status != daemon.StatusConflict || again.ConflictID != eden.ConflictID {
+	if again.State != daemon.StateConflict || again.ConflictID != eden.ConflictID {
 		t.Errorf("repeated push: %+v, want the same conflict %s", again, eden.ConflictID)
+	}
+	if svc.Puts() != puts || len(svc.Conflicts(keyA())) != 1 {
+		t.Errorf("repeated push: %d archives (want %d), conflicts %+v", svc.Puts(), puts, svc.Conflicts(keyA()))
 	}
 }
 
 // E02-REQ-06, E02-REQ-07, INV-1, INV-2: keys and ROMs never leave the
-// device; a folder with nothing to send is "empty"; a vanished folder is
-// "absent".
+// device; a folder with nothing to send is up to date ("empty"); a
+// vanished folder fails with save_absent; the versions folder keeps only
+// the archive of the known Head.
 func TestPushScopeEmptyAndAbsent(t *testing.T) {
 	svc := servicetest.New(t)
 	f := newFixture(t)
@@ -415,23 +634,48 @@ func TestPushScopeEmptyAndAbsent(t *testing.T) {
 	f.scan()
 
 	items := f.push()
-	if it := items["eden/"+synthtest.TitleA]; it.Status != daemon.StatusPushed || it.ExcludedFiles != 2 {
-		t.Errorf("save with keys and a ROM: %+v, want pushed with 2 files left out", it)
+	a := items["eden/"+synthtest.TitleA]
+	if !sent(a) || a.ExcludedFiles != 2 {
+		t.Errorf("save with keys and a ROM: %+v, want sent with 2 files left out", a)
 	}
-	if it := items["eden/"+synthtest.TitleB]; it.Status != daemon.StatusEmpty || it.ExcludedFiles != 1 {
-		t.Errorf("only keys: %+v, want empty with 1 file left out", it)
+	if it := items["eden/"+synthtest.TitleB]; it.State != daemon.StateUpToDate || it.Cause != daemon.CauseEmpty || it.VersionID != "" || it.ExcludedFiles != 1 {
+		t.Errorf("only keys: %+v, want up_to_date (empty) with 1 file left out", it)
+	}
+	if svc.Puts() != 1 {
+		t.Errorf("%d archives uploaded, want 1", svc.Puts())
 	}
 	if err := os.RemoveAll(onlyKeys); err != nil {
 		t.Fatal(err)
 	}
-	if it := f.push()["eden/"+synthtest.TitleB]; it.Status != daemon.StatusAbsent {
+	if it := f.push()["eden/"+synthtest.TitleB]; it.State != daemon.StateFailed || it.Cause != daemon.CauseSaveAbsent {
 		t.Errorf("removed folder: %+v", it)
 	}
-	if _, err := os.Stat(filepath.Join(f.stateDir, "tmp")); err != nil {
+	if _, err := os.Stat(onlyKeys); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the removed folder came back: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(f.stateDir, "versions"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if entries, _ := os.ReadDir(filepath.Join(f.stateDir, "tmp")); len(entries) != 0 {
-		t.Errorf("temporary archives left: %v", entries)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if want := strings.TrimPrefix(a.VersionID, "sha256:") + ".tar.zst"; len(names) != 1 || names[0] != want {
+		t.Errorf("versions folder %v, want only the known Head %s", names, want)
+	}
+}
+
+// sameTree reports every difference between two snapshots.
+func sameTree(t *testing.T, before, after map[string]string) {
+	t.Helper()
+	if len(after) != len(before) {
+		t.Errorf("the folder changed: %d entries before, %d after", len(before), len(after))
+	}
+	for p, v := range before {
+		if after[p] != v {
+			t.Errorf("%s changed", p)
+		}
 	}
 }
 

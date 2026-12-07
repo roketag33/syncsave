@@ -20,6 +20,18 @@ Forme canonique : JSON sans espace ni retour à la ligne final, sans échappemen
 
 Un manifeste sans fichier a pour forme `{"format":"syncsave-manifest-v1","files":[]}`. Le Démon n'envoie pas de Version vide, et le Service la refuse (`empty_version`).
 
+### Portabilité des chemins
+
+Une Version doit pouvoir s'écrire telle quelle sous Windows comme sous Linux. Un chemin est portable si aucun de ses segments :
+
+- n'est un nom de périphérique réservé de Windows : `CON`, `PRN`, `AUX`, `NUL`, `COM1` à `COM9`, `LPT1` à `LPT9` (et `COM¹`, `COM²`, `COM³`, `LPT¹`, `LPT²`, `LPT³`, réservés aussi par les Windows récents), seul ou suivi d'une extension, casse ignorée et espaces finaux de la partie avant le premier point ignorés (`CON.txt`, `con`, `Nul.tar.gz`, `CON .txt` sont refusés ; `CONSOLE.bin`, `COM10` sont admis) ;
+- ne contient `:`, `<`, `>`, `"`, `|`, `?`, `*` ni caractère de contrôle (catégorie Unicode Cc) ;
+- ne finit par un point ou une espace.
+
+De plus, deux chemins d'un même manifeste, ou deux de leurs dossiers, ne peuvent pas être égaux à la casse près (`save.bin` et `SAVE.BIN`, ou `Dir/a.bin` et `dir/b.bin`) : la comparaison passe chaque caractère en majuscule, caractère par caractère, comme le fait NTFS.
+
+La règle s'applique au manifeste décodé, avant le contrôle de forme canonique : un chemin `a:b`, que la règle des lecteurs refuse aussi, est donc signalé comme non portable. Le Service l'applique à chaque archive reçue (`non_portable_path`, rien d'engagé) et le Démon l'applique avant d'écrire une Version reçue dans un dossier de sauvegarde. Le Démon ne bâtit pas de Version non portable : une Sauvegarde dont un chemin ne l'est pas reste en échec, cause `non_portable_path`.
+
 ## Identifiant de Version
 
 L'identifiant est `sha256:` suivi de l'empreinte SHA-256, en hexadécimal minuscule, des octets du manifeste canonique. Deux contenus identiques ont le même identifiant, quel que soit l'ordre de parcours du dossier ou la date des fichiers.
@@ -56,7 +68,7 @@ Le Service vérifie chaque archive reçue avant de l'engager, et un client fait 
 - le flux zstd ne contient que des trames standard, sans trame sautable, et il est lu jusqu'au bout, en s'arrêtant entre deux trames ;
 - le premier membre est `manifest.json`, d'au plus 4 Mio, avec un en-tête canonique, et son empreinte égale l'identifiant annoncé ;
 - le manifeste se relit sans champ inconnu et se réencode à l'identique en forme canonique ;
-- tous les chemins sont valides et aucun n'est sur la liste de refus du Cœur (ROM, images disque, BIOS, clés, firmware, dossiers système, save states : INV-1, INV-2) ;
+- tous les chemins sont valides, portables (section Portabilité des chemins), et aucun n'est sur la liste de refus du Cœur (ROM, images disque, BIOS, clés, firmware, dossiers système, save states : INV-1, INV-2) ;
 - il contient au moins un fichier ;
 - la somme des tailles ne dépasse pas le plafond (512 Mio par défaut, AD-11) ;
 - chaque membre suit le manifeste : même nom, même taille, même empreinte, en-tête canonique ; aucun membre ne manque ni n'est en trop ;
@@ -64,7 +76,7 @@ Le Service vérifie chaque archive reçue avant de l'engager, et un client fait 
 
 Le travail du lecteur est borné par le manifeste : chaque en-tête (remplissage du membre précédent, en-tête PAX éventuel et en-tête USTAR) occupe au plus 6 143 octets du flux tar, chaque membre sa taille déclarée, la fin 64 Kio ; les octets compressés lus restent sous 1 Mio plus 9/8 des octets tar produits, ce qui écarte les trames vides en série.
 
-Codes d'erreur de l'API `/v1` qui correspondent : `version_mismatch`, `forbidden_file`, `empty_version`, `version_too_large`.
+Codes d'erreur de l'API `/v1` qui correspondent : `version_mismatch`, `non_portable_path`, `forbidden_file`, `empty_version`, `version_too_large`.
 
 ## Clé de blob
 

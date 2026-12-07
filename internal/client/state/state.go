@@ -2,8 +2,10 @@
 // the state folder: enrolment, chosen profiles, linked roots, Bindings and
 // how each emulator was found.
 //
-// Assumption, to be confirmed by the user: JSON instead of SQLite (AD-02) while the state stays small;
-// SQLite comes with the upload queue of story 2.2.
+// Assumption, to be confirmed by the user: JSON instead of SQLite (AD-02)
+// while the state stays small (a few Bindings, one queue entry per Binding
+// at most, the archives in their own folder); state.json is rewritten
+// through a temporary file and a rename, so every update is atomic.
 package state
 
 import (
@@ -16,6 +18,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/roketag33/syncsave/internal/protocol"
 )
 
 // FileName is the name of the state file in the state folder.
@@ -26,13 +30,90 @@ const EnvStateDir = "SYNCSAVE_STATE_DIR"
 
 // Binding ties a save folder of an emulator to a Save (a Liaison). Its base
 // is the last Version this Binding committed or met as the Head; nil means
-// none yet.
+// none yet. The fields after the base come with story 2.2; all are optional
+// so that a state.json of story 2.1 reads as it is.
 type Binding struct {
 	Adapter       string  `json:"adapter"`
 	ProfileID     string  `json:"profile_id"`
 	TitleID       string  `json:"title_id"`
 	BaseVersionID *string `json:"base_version_id"`
+
+	// State is one of the seven states of the last synchronisation
+	// (INV-9); Cause explains it, always set for "failed".
+	State string `json:"state,omitempty"`
+	Cause string `json:"cause,omitempty"`
+	// LocalVersionID is the id of the content found by the last
+	// synchronisation; nil when no file was in scope.
+	LocalVersionID *string `json:"local_version_id,omitempty"`
+	// BaseSizeBytes is the size of the base, to notice a save that shrinks.
+	BaseSizeBytes *int64 `json:"base_size_bytes,omitempty"`
+	// PendingWrite is a Version waiting for the emulator to close before it
+	// is written into this folder.
+	PendingWrite *string `json:"pending_write,omitempty"`
+	// ShrinkConfirmed is the Version the player confirmed with syncsave
+	// confirm although it is much smaller than the base.
+	ShrinkConfirmed *string `json:"shrink_confirmed,omitempty"`
+	// ConflictID is the open Conflict of the Service that holds the Version
+	// ConflictVersionID of this Binding; a later Version of this Binding is
+	// committed attached to it.
+	ConflictID        string  `json:"conflict_id,omitempty"`
+	ConflictVersionID *string `json:"conflict_version_id,omitempty"`
+	// Vault lists the archives of the local Versions replaced in this
+	// folder, oldest first, relative to the state folder (INV-7).
+	Vault []string `json:"vault,omitempty"`
 }
+
+// SaveState is what the Daemon knows of a Save.
+type SaveState struct {
+	Key protocol.SaveKey `json:"key"`
+	// ServiceHead is the last Head seen at the Service: answer of a commit,
+	// of a 409, or of GET /v1/saves.
+	ServiceHead *string `json:"service_head,omitempty"`
+	// ServiceConflictID is the open Conflict of the Save at the Service.
+	ServiceConflictID string `json:"service_conflict_id,omitempty"`
+	// LocalConflict holds the Versions in conflict found on this device.
+	LocalConflict *LocalConflict `json:"local_conflict,omitempty"`
+}
+
+// LocalConflict lists Versions of a Save in conflict and the Adapter of
+// this device that holds each one ("" for a Version of another Device).
+type LocalConflict struct {
+	Versions []ConflictVersion `json:"versions"`
+}
+
+// ConflictVersion is a Version in a Conflict and where it comes from.
+type ConflictVersion struct {
+	VersionID string `json:"version_id"`
+	Adapter   string `json:"adapter"`
+}
+
+// QueueEntry is a Version waiting to be sent; its archive is
+// <state>/versions/<64 hex>.tar.zst. There is one entry per Binding at most.
+type QueueEntry struct {
+	Key           protocol.SaveKey `json:"key"`
+	Adapter       string           `json:"adapter"`
+	ProfileID     string           `json:"profile_id"`
+	TitleID       string           `json:"title_id"`
+	VersionID     string           `json:"version_id"`
+	BaseVersionID *string          `json:"base_version_id"`
+	ConflictID    string           `json:"conflict_id,omitempty"`
+	SizeBytes     int64            `json:"size_bytes"`
+	// FromFinish marks a Version found when an emulator closed: its upload
+	// delay is measured (OKR-4).
+	FromFinish bool `json:"from_finish,omitempty"`
+}
+
+// UploadDelay is the time between an emulator closing and the Service
+// accepting the Version, on a monotonic clock (OKR-4, INV-16).
+// Interrupted means the Daemon restarted in between: no delay is known.
+type UploadDelay struct {
+	VersionID   string `json:"version_id"`
+	DelayMS     int64  `json:"delay_ms"`
+	Interrupted bool   `json:"interrupted,omitempty"`
+}
+
+// MaxUploadDelays bounds the delays kept in the state.
+const MaxUploadDelays = 100
 
 // State is the content of state.json.
 type State struct {
@@ -52,6 +133,21 @@ type State struct {
 	KeptBases []Binding `json:"kept_bases"`
 	// Detections maps an adapter id to "auto" or "manual" (OKR-6).
 	Detections map[string]string `json:"detections"`
+	// Saves, Queue and UploadDelays come with story 2.2.
+	Saves        []SaveState   `json:"saves,omitempty"`
+	Queue        []QueueEntry  `json:"queue,omitempty"`
+	UploadDelays []UploadDelay `json:"upload_delays,omitempty"`
+}
+
+// SaveOf returns the entry of the Save of key, added when missing.
+func (s *State) SaveOf(key protocol.SaveKey) *SaveState {
+	for i := range s.Saves {
+		if s.Saves[i].Key == key {
+			return &s.Saves[i]
+		}
+	}
+	s.Saves = append(s.Saves, SaveState{Key: key})
+	return &s.Saves[len(s.Saves)-1]
 }
 
 // Enrolled reports whether the Device has a Service and a token.
@@ -75,6 +171,9 @@ func (s *State) normalize() {
 	}
 	sortBindings(s.Bindings)
 	sortBindings(s.KeptBases)
+	if len(s.UploadDelays) > MaxUploadDelays {
+		s.UploadDelays = s.UploadDelays[len(s.UploadDelays)-MaxUploadDelays:]
+	}
 }
 
 func sortBindings(bs []Binding) {

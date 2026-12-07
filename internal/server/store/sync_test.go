@@ -203,6 +203,131 @@ func TestCommitStaleBaseOpensConflict(t *testing.T) {
 	}
 }
 
+// Follow-up (3) of the 2.1 review, INV-18: a commit that names an open
+// Conflict whose incoming Version is its base takes the place of that
+// incoming Version, parent = base, and the Head does not move; a different
+// base changes nothing; a closed or unknown Conflict leaves the usual
+// conditional path.
+func TestCommitAttachesToOpenConflict(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	dev := enroll(t, st, "", "PC")
+	other := enroll(t, st, dev.PlayerID, "Laptop")
+	v1, v2, v3, v4, v5 := vid("one"), vid("two"), vid("three"), vid("four"), vid("five")
+	for _, v := range []string{v1, v2, v3, v4, v5} {
+		recordBlob(t, st, dev.PlayerID, v)
+	}
+	commit := func(in store.CommitInput) (store.CommitResult, error) {
+		in.PlayerID, in.Key = dev.PlayerID, testKey
+		if in.DeviceID == "" {
+			in.DeviceID = dev.ID
+		}
+		return st.Commit(ctx, in)
+	}
+	if _, err := commit(store.CommitInput{VersionID: v1}); err != nil {
+		t.Fatal(err)
+	}
+	first, err := commit(store.CommitInput{VersionID: v2, BaseVersionID: ptr(v1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = commit(store.CommitInput{DeviceID: other.ID, VersionID: v3, BaseVersionID: ptr(v1)})
+	var hc *store.HeadChangedError
+	if !errors.As(err, &hc) {
+		t.Fatalf("stale commit: %v", err)
+	}
+	headOf := func() string {
+		t.Helper()
+		var h string
+		if err := pool.QueryRow(ctx, `SELECT head_version_id FROM saves WHERE id = $1`, first.SaveID).Scan(&h); err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	incomingOf := func(id string) string {
+		t.Helper()
+		var v string
+		if err := pool.QueryRow(ctx, `SELECT incoming_version_id FROM conflicts WHERE id = $1`, id).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+
+	// The Laptop played on from v3 while the Conflict is open: v4 replaces v3.
+	_, err = commit(store.CommitInput{DeviceID: other.ID, VersionID: v4, BaseVersionID: ptr(v3), ConflictID: ptr(hc.ConflictID)})
+	var attached *store.HeadChangedError
+	if !errors.As(err, &attached) || attached.ConflictID != hc.ConflictID || attached.Head != v2 || attached.SaveID != first.SaveID {
+		t.Fatalf("attached commit: err = %v, want the conflict %s with head %s", err, hc.ConflictID, v2)
+	}
+	if got := incomingOf(hc.ConflictID); got != v4 {
+		t.Errorf("incoming version = %s, want %s", got, v4)
+	}
+	if h := headOf(); h != v2 {
+		t.Errorf("head moved to %s", h)
+	}
+	var parent *string
+	if err := pool.QueryRow(ctx, `SELECT parent_version_id FROM versions WHERE save_id = $1 AND version_id = $2`, first.SaveID, v4).Scan(&parent); err != nil || parent == nil || *parent != v3 {
+		t.Errorf("parent of v4 = %v, %v; want %s", parent, err, v3)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM conflicts WHERE status = 'open'`); n != 1 {
+		t.Errorf("%d open conflicts, want 1", n)
+	}
+	saves, err := st.Saves(ctx, dev.PlayerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saves) != 1 || len(saves[0].OpenConflicts) != 1 || len(saves[0].OpenConflicts[0].Versions) != 2 {
+		t.Fatalf("saves = %+v", saves)
+	}
+	got := map[string]bool{}
+	for _, v := range saves[0].OpenConflicts[0].Versions {
+		got[v.VersionID] = true
+	}
+	if !got[v2] || !got[v4] {
+		t.Errorf("conflict versions = %v, want %s and %s", got, v2, v4)
+	}
+
+	// A repeat changes nothing and answers the same Conflict.
+	_, err = commit(store.CommitInput{DeviceID: other.ID, VersionID: v4, BaseVersionID: ptr(v3), ConflictID: ptr(hc.ConflictID)})
+	if !errors.As(err, &attached) || attached.ConflictID != hc.ConflictID {
+		t.Fatalf("repeated attached commit: %v", err)
+	}
+
+	// A base that is not the incoming Version: the Version is kept, 409,
+	// nothing else changes.
+	_, err = commit(store.CommitInput{DeviceID: other.ID, VersionID: v5, BaseVersionID: ptr(v1), ConflictID: ptr(hc.ConflictID)})
+	if !errors.As(err, &attached) || attached.ConflictID != hc.ConflictID {
+		t.Fatalf("other base: err = %v, want the conflict %s", err, hc.ConflictID)
+	}
+	if got := incomingOf(hc.ConflictID); got != v4 {
+		t.Errorf("incoming version = %s after another base, want %s", got, v4)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM versions WHERE save_id = $1 AND version_id = $2`, first.SaveID, v5); n != 1 {
+		t.Errorf("v5 not kept")
+	}
+	if h := headOf(); h != v2 {
+		t.Errorf("head moved to %s", h)
+	}
+
+	// A closed Conflict, or an unknown one: the usual conditional path.
+	if _, err := pool.Exec(ctx, `UPDATE conflicts SET status = 'resolved' WHERE id = $1`, hc.ConflictID); err != nil {
+		t.Fatal(err)
+	}
+	res, err := commit(store.CommitInput{VersionID: v5, BaseVersionID: ptr(v2), ConflictID: ptr(hc.ConflictID)})
+	if err != nil || !res.Changed || res.Head != v5 {
+		t.Fatalf("closed conflict: %+v, %v; want v5 as Head", res, err)
+	}
+	res, err = commit(store.CommitInput{VersionID: v1, BaseVersionID: ptr(v5), ConflictID: ptr("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b")})
+	if err != nil || res.Head != v1 {
+		t.Fatalf("unknown conflict: %+v, %v; want v1 as Head", res, err)
+	}
+	_, err = commit(store.CommitInput{VersionID: v3, BaseVersionID: ptr(v5), ConflictID: ptr("not-a-uuid")})
+	var stale *store.HeadChangedError
+	if !errors.As(err, &stale) || stale.Head != v1 {
+		t.Fatalf("malformed conflict id with a stale base: err = %v, want a new conflict", err)
+	}
+}
+
 // AD-06: two Devices creating the same Save at once end with one Save and
 // one Conflict.
 func TestCommitConcurrentCreation(t *testing.T) {

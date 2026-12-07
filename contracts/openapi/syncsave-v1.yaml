@@ -199,6 +199,14 @@ paths:
               the Core (ROM, disc image, BIOS, key, firmware, system folder,
               save state; INV-1, INV-2); `detail` names the path;
             - `empty_version`: the manifest lists no file;
+            - `non_portable_path`: a path of the manifest cannot be written as
+              it is on Windows or Linux (contracts/archive/version-format.md,
+              "Portabilité des chemins"): a segment is a reserved Windows name
+              (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`, with or
+              without extension), holds `:`, `<`, `>`, `"`, `|`, `?`, `*` or a
+              control character, or ends with a dot or a space; or two paths,
+              or two of their folders, differ only by case. Checked before the
+              canonical form of the manifest; `detail` names the path;
             - `version_mismatch`: the archive is not exactly the Version
               `version_id`: missing or non-canonical manifest, manifest digest
               other than `version_id`, invalid path, member missing, extra,
@@ -218,7 +226,7 @@ paths:
                       status:
                         const: 422
                       code:
-                        enum: [forbidden_file, empty_version, version_mismatch]
+                        enum: [forbidden_file, empty_version, non_portable_path, version_mismatch]
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -265,6 +273,22 @@ paths:
           Conflict opposes it to the current Head (409 `head_changed`).
           Repeating the same commit reuses the Conflict already open.
 
+        A commit may name an open Conflict of the Save in `conflict_id`
+        (INV-18), when the Device played on from the Version it sent in that
+        Conflict. Once the Version is recorded, with `base_version_id` as its
+        parent, and unless it already is the Head, before the rules above:
+
+        - if `conflict_id` is an open Conflict of this Save and Player whose
+          incoming Version is `base_version_id`, `version_id` becomes the
+          incoming Version of that Conflict (unless that pair of Versions is
+          already open in another Conflict, which then answers); the Head
+          does not change (409 `head_changed` with that Conflict);
+        - if it is an open Conflict of this Save and Player whose incoming
+          Version is another one, nothing else changes (409 `head_changed`
+          with that Conflict);
+        - if it is closed, unknown or of another Save, the commit follows the
+          rules above as if `conflict_id` were absent.
+
         The decision compares Version ids only, never dates (INV-6, INV-16),
         and a Conflict keeps both Versions (INV-4).
       parameters:
@@ -298,7 +322,8 @@ paths:
             - `invalid_request`: the body is not a JSON commit request (empty,
               malformed, wrong field types, or data after the object), a part
               of `key` does not match its pattern (`detail` names it), or
-              `session_duration_ms` is negative;
+              `session_duration_ms` is negative, or `conflict_id` is not a
+              UUID;
             - `invalid_version_id`: `version_id`, or a non-null
               `base_version_id`, is not `sha256:` followed by 64 lower-case hex
               digits.
@@ -320,8 +345,9 @@ paths:
         '409':
           description: |
             `head_changed`: the Save has a Head that is neither `version_id`
-            nor `base_version_id`. The Head does not change; the Version is
-            kept and an open Conflict opposes it to the current Head. The
+            nor `base_version_id`, or the commit names an open Conflict in
+            `conflict_id`. The Head does not change; the Version is kept and
+            an open Conflict opposes a Version to the current Head. The
             problem carries the extensions `head` (current Head), `save_id`
             and `conflict_id`.
           headers:
@@ -629,7 +655,8 @@ components:
             open so that the local API of the Daemon reuses this schema with
             its own codes. Codes of /v1: invalid_device_token, not_found,
             method_not_allowed, invalid_request, invalid_version_id,
-            version_mismatch, forbidden_file, empty_version, version_too_large,
+            version_mismatch, non_portable_path, forbidden_file, empty_version,
+            version_too_large,
             request_too_large, blob_missing, head_changed, sync_disabled,
             too_many_uploads, internal_error.
         detail:
@@ -743,6 +770,14 @@ components:
             Duration of the play session behind this Version, in whole
             milliseconds measured on a monotonic clock (AD-16); null when
             unknown. An absent field counts as null.
+        conflict_id:
+          type: string
+          format: uuid
+          description: |
+            Open Conflict of the Save that this commit continues (INV-18):
+            the Device played on from the Version it sent in that Conflict,
+            which is `base_version_id`. Absent for a plain conditional
+            commit; see `POST /v1/commits`.
     CommitResponse:
       type: object
       description: Answer of a successful `POST /v1/commits`.

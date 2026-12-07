@@ -31,13 +31,16 @@ info:
     `method_not_allowed`, `request_too_large`, `internal_error`. Operation
     errors keep the codes of package `daemon`: `invalid_request`,
     `not_enrolled` (409), `unknown_adapter`, `emulator_not_found` (404),
-    `unknown_profile`, `invalid_path`, `invalid_server_url`,
-    `invalid_device_token`, `service_error` (502); the others answer 400.
+    `unknown_save` (404), `empty_version` (422), `unknown_profile`,
+    `invalid_path`, `invalid_server_url`, `invalid_device_token`,
+    `service_error` (502); the others answer 400. A synchronisation that
+    reaches the Service and gets an error does not fail as a request: each
+    Binding reports `failed` with its cause in the answer.
     The `detail` of an operation error is a message for the player; it
     never holds a token.
 
     **Bodies.** JSON request bodies are at most 64 KiB, hold one object and
-    no unknown field.
+    no unknown field. The body of `POST /v1/finish` may be empty.
 servers:
   - url: http://127.0.0.1:{port}
     description: Address of the local API, as written in `localapi.addr`.
@@ -185,32 +188,169 @@ paths:
           $ref: '#/components/responses/InternalError'
         '502':
           $ref: '#/components/responses/ServiceError'
-  /v1/push:
+  /v1/sync:
     post:
-      operationId: push
-      summary: Send a Version of every Binding that changed
+      operationId: sync
+      summary: Synchronise every Binding
       description: |
-        For each Binding: builds the manifest of its save folder (keys,
-        firmware, ROMs and BIOS never enter it; `excluded_files` counts them), skips it when nothing is
-        left (`empty`) or when the Version is its base already
-        (`up_to_date`), else uploads the archive once per push and commits
-        it with the base of the Binding. A 200 commit moves the base
-        (`pushed`); a 409 leaves it unchanged (`conflict`, the Service kept
-        the Version and opened a Conflict); any other error gives `failed`
-        with its cause. A save folder not on the device now is `absent`.
+        Runs the synchronisation of `daemon.Ops.Sync` (E02-REQ-39). It
+        detects and binds again, reads the Heads and the open Conflicts of
+        the Service (`GET /v1/saves`; a Service that cannot be reached is
+        not an error: the Device is offline), waits one stability window
+        for the saves that changed, decides each Binding from the content
+        hashes only (base, local Version, known Head; never a date), queues
+        what changed, writes the known Head into the Bindings that still
+        hold their base (never over a local change, never while a Conflict
+        is open, never while the emulator runs; the local Version goes to
+        the vault first), sends the queue in order, then reports one of the
+        seven states of each Binding. A `failed` Binding always carries its
+        cause.
       responses:
         '200':
           description: The outcome of every Binding.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PushResult'
+                $ref: '#/components/schemas/SyncResult'
         '401':
           $ref: '#/components/responses/InvalidLocalToken'
         '403':
           $ref: '#/components/responses/ForbiddenHost'
         '409':
           $ref: '#/components/responses/NotEnrolled'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/push:
+    post:
+      operationId: push
+      summary: Alias of sync, kept from story 2.1
+      description: Same operation and same answer as `POST /v1/sync`.
+      responses:
+        '200':
+          description: The outcome of every Binding.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/finish:
+    post:
+      operationId: finish
+      summary: Synchronise after an emulator closed
+      description: |
+        The synchronisation of `POST /v1/sync` when an emulator has just
+        closed (E02-REQ-29, E02-REQ-36): only the Bindings of `adapter`
+        (every emulator when it is empty or the body is empty) are sources
+        of new Versions; the other Bindings still receive the known Head.
+        The delay until the Service accepts the Versions is measured from
+        now on a monotonic clock (OKR-4). The Daemon runs it by itself when
+        the process of an emulator disappears.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FinishRequest'
+      responses:
+        '200':
+          description: The outcome of every Binding.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '400':
+          description: '`invalid_request` or `unknown_adapter`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/status:
+    get:
+      operationId: status
+      summary: State of every Binding, without calling the Service
+      description: |
+        The states of the last synchronisation (E02-REQ-40), measured again
+        for a save folder that changed since or was never synchronised; the
+        open Conflict of each Save with the Versions and the emulator of
+        this Device that holds each one; the length of the queue; the last
+        upload delays (OKR-4). Works before enrolment and offline.
+      responses:
+        '200':
+          description: The state of every Save of this Device.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusResult'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/confirmations:
+    post:
+      operationId: confirmShrink
+      summary: Confirm a save much smaller than before
+      description: |
+        A save whose size falls under half the size of its base is not sent
+        (`failed`, cause `shrink_unconfirmed`, E02-REQ-35). This records
+        that the player wants to send its current Version; the next
+        synchronisation sends it. A save that holds no file is never sent
+        and cannot be confirmed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmRequest'
+      responses:
+        '200':
+          description: The confirmed Version.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfirmResult'
+        '400':
+          description: '`invalid_request` or `unknown_adapter`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`unknown_save`: no Binding of this emulator for this title, or its folder is not on this device.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          description: '`empty_version`: the save holds no file.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
         '500':
           $ref: '#/components/responses/InternalError'
   /v1/saves:
@@ -411,17 +551,54 @@ components:
         player_id:
           type: string
           format: uuid
-    PushResult:
+    FinishRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        adapter:
+          type: string
+          description: Emulator that closed; empty or absent for every emulator.
+          examples: [eden]
+    ConfirmRequest:
+      type: object
+      additionalProperties: false
+      required: [adapter, title_id]
+      properties:
+        adapter:
+          type: string
+          examples: [eden]
+        title_id:
+          type: string
+          description: Title id of the save (matched without regard to case).
+          examples: ['0100000000010000']
+    State:
+      type: string
+      description: |
+        State of a Binding (INV-9, E02-REQ-40). `unverified` is produced by
+        story 2.3 only.
+      enum: [up_to_date, local_changes, behind, conflict, unverified, upload_pending, failed]
+    Cause:
+      type: string
+      description: |
+        Why a Binding is in its state; always set for `failed`. Causes of
+        the Daemon: `save_absent`, `format_family_incompatible`, `unstable`,
+        `shrink_unconfirmed`, `emulator_running`, `fetch_unavailable`,
+        `storage_error` (a 5xx of the Service without a known code),
+        `non_portable_path`, `unknown_adapter`, `invalid_path`,
+        `read_error`, `write_error`, `archive_missing`, `head_unknown`,
+        `empty` (up to date, no file in scope); otherwise the code of the
+        Service (`invalid_device_token`, `sync_disabled`, `version_mismatch`...).
+    SyncResult:
       type: object
       required: [items]
       properties:
         items:
           type: array
           items:
-            $ref: '#/components/schemas/PushItem'
-    PushItem:
+            $ref: '#/components/schemas/SyncItem'
+    SyncItem:
       type: object
-      required: [key, adapter, profile_id, status, excluded_files]
+      required: [key, adapter, profile_id, state, action, written, excluded_files]
       properties:
         key:
           $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
@@ -429,21 +606,34 @@ components:
           type: string
         profile_id:
           type: string
-        status:
+        state:
+          $ref: '#/components/schemas/State'
+        cause:
+          $ref: '#/components/schemas/Cause'
+        action:
           type: string
-          enum: [pushed, up_to_date, empty, absent, conflict, failed]
+          description: |
+            The decision for the Binding: `upload` (queued, and sent when the
+            Service is reachable), `fetch` (the known Head goes into the
+            folder), `conflict` (both Versions kept), `nothing`, or `none`
+            (no decision: the Binding failed, its content was not stable, or
+            it was not a source of this finish).
+          enum: [nothing, upload, fetch, conflict, none]
         version_id:
           type: string
           pattern: '^sha256:[0-9a-f]{64}$'
+          description: Local Version; absent when no file is in scope.
         head:
           type: string
-          description: Head of the Save after the commit, or the Head that made the conflict.
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: Known Head of the Save after the synchronisation.
         conflict_id:
           type: string
           format: uuid
-        error:
-          type: string
-          description: Cause of a `failed` outcome, for the player.
+          description: Open Conflict of the Service on the Save.
+        written:
+          type: boolean
+          description: True when a received Version was written in the save folder.
         excluded_files:
           type: integer
           minimum: 0
@@ -451,3 +641,103 @@ components:
             Number of files of the save folder that the deny list of the Core
             kept out of the Version (keys, ROMs, BIOS, firmware, save states).
             Their paths are never reported.
+        error:
+          type: string
+          description: Explanation of a `failed` state for the player; never a path nor a token.
+    StatusResult:
+      type: object
+      required: [saves, queue_length, upload_delays]
+      properties:
+        saves:
+          type: array
+          items:
+            $ref: '#/components/schemas/StatusSave'
+        queue_length:
+          type: integer
+          minimum: 0
+          description: Versions waiting to be sent.
+        upload_delays:
+          type: array
+          description: The last measured delays (100 at most), oldest first.
+          items:
+            $ref: '#/components/schemas/UploadDelay'
+    StatusSave:
+      type: object
+      required: [key, bindings]
+      properties:
+        key:
+          $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+        bindings:
+          type: array
+          items:
+            $ref: '#/components/schemas/StatusBinding'
+        conflict:
+          $ref: '#/components/schemas/StatusConflict'
+    StatusBinding:
+      type: object
+      required: [adapter, profile_id, state, base_version_id, pending_write]
+      properties:
+        adapter:
+          type: string
+        profile_id:
+          type: string
+        state:
+          $ref: '#/components/schemas/State'
+        cause:
+          $ref: '#/components/schemas/Cause'
+        base_version_id:
+          type: [string, 'null']
+          pattern: '^sha256:[0-9a-f]{64}$'
+        pending_write:
+          type: [string, 'null']
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: Version waiting for the emulator to close before it is written.
+    StatusConflict:
+      type: object
+      required: [versions]
+      properties:
+        conflict_id:
+          type: string
+          format: uuid
+          description: Id of the Conflict at the Service; absent while only this Device knows it.
+        versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConflictVersion'
+    ConflictVersion:
+      type: object
+      required: [version_id, adapter]
+      properties:
+        version_id:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+        adapter:
+          type: string
+          description: Emulator of this Device that holds the Version; empty for another Device.
+    UploadDelay:
+      type: object
+      required: [version_id, delay_ms]
+      properties:
+        version_id:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+        delay_ms:
+          type: integer
+          minimum: 0
+          description: Monotonic time from the emulator closing to the Service accepting the Version.
+        interrupted:
+          type: boolean
+          description: The Daemon restarted in between; no delay is known.
+    ConfirmResult:
+      type: object
+      required: [adapter, profile_id, title_id, version_id]
+      properties:
+        adapter:
+          type: string
+        profile_id:
+          type: string
+        title_id:
+          type: string
+        version_id:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'

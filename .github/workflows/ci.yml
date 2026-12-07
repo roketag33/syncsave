@@ -57,6 +57,18 @@ jobs:
       - name: go test
         run: go test -count=1 ./...
 
+      # INV-3, CM-1: the no-overwrite tests pass, and at least 4 of them ran.
+      - name: no-overwrite (CM-1)
+        shell: bash
+        run: |
+          go test -count=1 -v -run 'NoOverwrite' ./internal/core/... ./internal/client/... | tee no-overwrite.log
+          passed="$(grep -c -- '--- PASS: TestNoOverwrite' no-overwrite.log || true)"
+          echo "no-overwrite tests passed: $passed"
+          if [ "$passed" -lt 4 ]; then
+            echo "CM-1: fewer than 4 TestNoOverwrite tests passed"
+            exit 1
+          fi
+
       - name: build (CGO_ENABLED=0)
         env:
           CGO_ENABLED: "0"
@@ -82,6 +94,19 @@ jobs:
       - name: go test
         shell: bash
         run: go test -count=1 ./catalog/... ./internal/core/... ./internal/protocol/... ./internal/client/... ./cmd/syncsave/...
+
+      # INV-3, CM-1: the no-overwrite tests pass on Windows too, and at least
+      # 4 of them ran.
+      - name: no-overwrite (CM-1)
+        shell: bash
+        run: |
+          go test -count=1 -v -run 'NoOverwrite' ./internal/core/... ./internal/client/... | tee no-overwrite.log
+          passed="$(grep -c -- '--- PASS: TestNoOverwrite' no-overwrite.log || true)"
+          echo "no-overwrite tests passed: $passed"
+          if [ "$passed" -lt 4 ]; then
+            echo "CM-1: fewer than 4 TestNoOverwrite tests passed"
+            exit 1
+          fi
 
   docker:
     name: Compose config and image build

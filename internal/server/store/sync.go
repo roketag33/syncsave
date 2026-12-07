@@ -153,6 +153,9 @@ type CommitInput struct {
 	VersionID         string
 	BaseVersionID     *string
 	SessionDurationMS *int64
+	// ConflictID attaches the commit to an open Conflict of the Save
+	// (INV-18); nil for a plain conditional commit.
+	ConflictID *string
 }
 
 // CommitResult is a successful commit.
@@ -171,6 +174,13 @@ type CommitResult struct {
 //   - if it already is the Head, nothing changes;
 //   - if the Head is the expected base, a single conditional update makes the
 //     Version the Head: it is the only statement that writes a Head;
+//   - with a ConflictID naming an open Conflict of this Save and Player
+//     whose incoming Version is BaseVersionID, the Version takes the place
+//     of that incoming Version (the Player played on from it) and the Head
+//     does not move; with an open Conflict whose incoming Version is another
+//     one, nothing changes; both answer *HeadChangedError with that Conflict
+//     (INV-18). A closed or unknown Conflict leaves the commit to the usual
+//     path below;
 //   - otherwise the Version stays, a Conflict opposes it to the Head (reused
 //     if already open) and Commit returns *HeadChangedError after COMMIT.
 //
@@ -225,6 +235,17 @@ func (s *Store) Commit(ctx context.Context, in CommitInput) (CommitResult, error
 			return fmt.Errorf("insert version: %w", err)
 		}
 
+		if head != nil && *head != in.VersionID {
+			attached, err := attachToConflict(ctx, tx, in, res.SaveID)
+			if err != nil {
+				return err
+			}
+			if attached != "" {
+				conflict = &HeadChangedError{SaveID: res.SaveID, Head: *head, ConflictID: attached}
+				return nil
+			}
+		}
+
 		switch {
 		case head != nil && *head == in.VersionID:
 			res.Head, res.Changed = in.VersionID, false
@@ -265,6 +286,58 @@ func sameVersion(a, b *string) bool {
 		return a == nil && b == nil
 	}
 	return *a == *b
+}
+
+// attachToConflict handles the ConflictID of a commit (INV-18). It returns
+// the id of the open Conflict the commit answers with, or "" when the
+// Conflict is not open for this Save and Player (the usual path applies).
+// When the incoming Version of the Conflict is the base of the commit, the
+// Version becomes the incoming Version, unless that pair is already open in
+// another Conflict, which is then returned unchanged.
+func attachToConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID string) (string, error) {
+	if in.ConflictID == nil {
+		return "", nil
+	}
+	id, err := uuid.Parse(*in.ConflictID)
+	if err != nil {
+		return "", nil
+	}
+	var head, incoming string
+	err = tx.QueryRow(ctx, `
+		SELECT head_version_id, incoming_version_id FROM conflicts
+		WHERE id = $1 AND player_id = $2 AND save_id = $3 AND status = 'open'
+		FOR UPDATE`,
+		id.String(), in.PlayerID, saveID,
+	).Scan(&head, &incoming)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("find conflict: %w", err)
+	}
+	if in.BaseVersionID == nil || *in.BaseVersionID != incoming || in.VersionID == incoming {
+		return id.String(), nil
+	}
+	var other string
+	err = tx.QueryRow(ctx, `
+		SELECT id::text FROM conflicts
+		WHERE save_id = $1 AND head_version_id = $2 AND incoming_version_id = $3 AND status = 'open'`,
+		saveID, head, in.VersionID,
+	).Scan(&other)
+	if err == nil {
+		return other, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", fmt.Errorf("find open conflict: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE conflicts SET incoming_version_id = $2
+		WHERE id = $1 AND status = 'open'`,
+		id.String(), in.VersionID,
+	); err != nil {
+		return "", fmt.Errorf("attach to conflict: %w", err)
+	}
+	return id.String(), nil
 }
 
 // openConflict opens the Conflict between head and the incoming Version, or

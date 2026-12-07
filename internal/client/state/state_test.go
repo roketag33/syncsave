@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -106,5 +107,73 @@ func TestDefaultDir(t *testing.T) {
 	}
 	if got, _ := Dir("", "linux", env(map[string]string{EnvStateDir: envDir})); got != envDir {
 		t.Errorf("then SYNCSAVE_STATE_DIR: %q", got)
+	}
+}
+
+// A state.json written by the Daemon of story 2.1 reads without error: the
+// fields of story 2.2 are optional.
+func TestLoadReadsAStateOfStory21(t *testing.T) {
+	dir := t.TempDir()
+	const v21 = `{
+  "server_url": "http://127.0.0.1:8080",
+  "device_token": "ssd_FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfake123",
+  "device_id": "0190a1b2-c3d4-7e5f-8a9b-000000000002",
+  "player_id": "0190a1b2-c3d4-7e5f-8a9b-000000000001",
+  "profiles": {},
+  "manual_roots": {
+    "lichii": "D:\Games\lichii"
+  },
+  "bindings": [
+    {
+      "adapter": "eden",
+      "profile_id": "6A0F3C2E9B1D4E7F8A5C3B2D1E0F9A8B",
+      "title_id": "0400000000AB1000",
+      "base_version_id": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    },
+    {
+      "adapter": "lichii",
+      "profile_id": "6A0F3C2E9B1D4E7F8A5C3B2D1E0F9A8B",
+      "title_id": "0400000000AB1000",
+      "base_version_id": null
+    }
+  ],
+  "kept_bases": [],
+  "detections": {
+    "eden": "auto",
+    "lichii": "manual"
+  }
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(v21), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load of a 2.1 state: %v", err)
+	}
+	if !s.Enrolled() || len(s.Bindings) != 2 || s.Bindings[0].BaseVersionID == nil || s.Bindings[1].BaseVersionID != nil {
+		t.Fatalf("state = %+v", s)
+	}
+	if s.Bindings[0].State != "" || len(s.Queue) != 0 || len(s.Saves) != 0 || len(s.UploadDelays) != 0 {
+		t.Errorf("new fields not empty: %+v", s)
+	}
+	// Saved again, it reads back with its new fields.
+	s.Queue = []QueueEntry{{Adapter: "eden", VersionID: "sha256:" + strings.Repeat("a", 64), FromFinish: true}}
+	s.Bindings[0].State, s.Bindings[0].Cause = "failed", "save_absent"
+	for i := 0; i < MaxUploadDelays+5; i++ {
+		s.UploadDelays = append(s.UploadDelays, UploadDelay{VersionID: "v", DelayMS: int64(i)})
+	}
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(again.Queue) != 1 || !again.Queue[0].FromFinish || again.Bindings[0].Cause != "save_absent" {
+		t.Errorf("round trip lost the new fields: %+v", again)
+	}
+	if len(again.UploadDelays) != MaxUploadDelays || again.UploadDelays[0].DelayMS != 5 {
+		t.Errorf("%d delays kept, first %d; want the last %d", len(again.UploadDelays), again.UploadDelays[0].DelayMS, MaxUploadDelays)
 	}
 }

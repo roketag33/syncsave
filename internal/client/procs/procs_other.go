@@ -1,0 +1,12 @@
+//go:build !windows && !linux
+
+package procs
+
+import (
+	"errors"
+	"fmt"
+)
+
+func running() (map[string]bool, error) {
+	return nil, fmt.Errorf("procs: %w", errors.ErrUnsupported)
+}

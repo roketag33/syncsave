@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/roketag33/syncsave/catalog"
@@ -57,6 +58,10 @@ type Catalog struct {
 	CatalogVersion   int       `json:"catalog_version"`
 	MinDaemonVersion string    `json:"min_daemon_version"`
 	Adapters         []Adapter `json:"adapters"`
+	// CompatibleFormatFamilies groups format families whose saves are the
+	// same Save (E02-REQ-32); each family is in one group at most. Empty in
+	// the embedded catalogue.
+	CompatibleFormatFamilies [][]string `json:"compatible_format_families,omitempty"`
 }
 
 // Adapter describes one emulator.
@@ -101,6 +106,18 @@ func Parse(data []byte) (*Catalog, error) {
 // Embedded returns the base catalogue embedded in the binary.
 func Embedded() (*Catalog, error) { return Parse(catalog.V0()) }
 
+// SaveFamily returns the format family that names the Save of a family in
+// a Save key: the smallest family, in byte order, of its group of
+// compatible families, or the family itself when no group holds it.
+func (c *Catalog) SaveFamily(f string) string {
+	for _, group := range c.CompatibleFormatFamilies {
+		if slices.Contains(group, f) {
+			return slices.Min(group)
+		}
+	}
+	return f
+}
+
 // Lookup returns the Adapter with the given id.
 func (c *Catalog) Lookup(id string) (*Adapter, bool) {
 	for i := range c.Adapters {
@@ -123,6 +140,9 @@ func (c *Catalog) validate() error {
 	}
 	if len(c.Adapters) == 0 {
 		return errors.New("no adapter")
+	}
+	if err := validateFamilies(c.CompatibleFormatFamilies); err != nil {
+		return err
 	}
 	seen := map[string]bool{}
 	for i := range c.Adapters {
@@ -186,6 +206,27 @@ func (a *Adapter) validate() error {
 			if strings.TrimSpace(n) == "" {
 				return fmt.Errorf("processes[%s]: empty process name", goos)
 			}
+		}
+	}
+	return nil
+}
+
+// validateFamilies checks the groups of compatible format families: at
+// least two valid families each, and no family in two groups.
+func validateFamilies(groups [][]string) error {
+	seen := map[string]bool{}
+	for i, group := range groups {
+		if len(group) < 2 {
+			return fmt.Errorf("compatible_format_families[%d]: a group holds at least two families", i)
+		}
+		for _, f := range group {
+			if !familyPattern.MatchString(f) || len(f) > 64 {
+				return fmt.Errorf("compatible_format_families[%d]: %q is not <system>-<format>", i, f)
+			}
+			if seen[f] {
+				return fmt.Errorf("compatible_format_families: %q is in two groups or twice in one", f)
+			}
+			seen[f] = true
 		}
 	}
 	return nil

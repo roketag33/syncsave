@@ -7,6 +7,7 @@ package servicetest
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -44,11 +45,20 @@ type save struct {
 type Service struct {
 	URL string
 
-	mu    sync.Mutex
-	blobs map[string]version.Info
-	puts  int
-	saves map[protocol.SaveKey]*save
-	seq   int
+	mu      sync.Mutex
+	blobs   map[string]version.Info
+	puts    int
+	commits int
+	saves   map[protocol.SaveKey]*save
+	seq     int
+	down    bool
+	// failNext is the answer of the next commit, when set.
+	failNext *failure
+}
+
+type failure struct {
+	status int
+	code   string
 }
 
 // New starts a fake Service, stopped at the end of the test.
@@ -61,7 +71,7 @@ func New(t testing.TB) *Service {
 	mux.HandleFunc("PUT /v1/blobs/{version_id}", s.auth(s.putBlob))
 	mux.HandleFunc("POST /v1/commits", s.auth(s.commit))
 	mux.HandleFunc("GET /v1/saves", s.auth(s.list))
-	srv := httptest.NewServer(mux)
+	srv := httptest.NewServer(s.reachable(mux))
 	t.Cleanup(srv.Close)
 	s.URL = srv.URL
 	return s
@@ -72,6 +82,74 @@ func (s *Service) Puts() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.puts
+}
+
+// Commits returns the number of commits answered (200, 409 or an error).
+func (s *Service) Commits() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.commits
+}
+
+// Down makes the Service unreachable: every connection is closed without
+// an answer, as when the network or roketlab is down. Up undoes it.
+func (s *Service) Down() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.down = true
+}
+
+// Up makes the Service reachable again.
+func (s *Service) Up() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.down = false
+}
+
+// FailNextCommit makes the next commit answer status with a problem of
+// code; an empty code answers a body that is not JSON, as a proxy would.
+func (s *Service) FailNextCommit(status int, code string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failNext = &failure{status: status, code: code}
+}
+
+// Conflict is an open Conflict of the fake Service.
+type Conflict struct {
+	ID, Head, Incoming string
+}
+
+// Conflicts returns the open Conflicts of a Save.
+func (s *Service) Conflicts(key protocol.SaveKey) []Conflict {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Conflict
+	if sv, ok := s.saves[key]; ok {
+		for _, c := range sv.conflicts {
+			out = append(out, Conflict{ID: c.id, Head: c.head, Incoming: c.incoming})
+		}
+	}
+	return out
+}
+
+// reachable closes the connection of every request while the Service is
+// down.
+func (s *Service) reachable(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		down := s.down
+		s.mu.Unlock()
+		if down {
+			if hj, ok := w.(http.Hijacker); ok {
+				if conn, _, err := hj.Hijack(); err == nil {
+					_ = conn.Close()
+					return
+				}
+			}
+			panic(http.ErrAbortHandler)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Head returns the Head of a Save.
@@ -122,6 +200,9 @@ func (s *Service) putBlob(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, version.ErrEmpty):
 		problem(w, http.StatusUnprocessableEntity, protocol.CodeEmptyVersion)
 		return
+	case errors.Is(err, version.ErrNotPortable):
+		problem(w, http.StatusUnprocessableEntity, protocol.CodeNonPortablePath)
+		return
 	case err != nil:
 		problem(w, http.StatusUnprocessableEntity, protocol.CodeVersionMismatch)
 		return
@@ -141,12 +222,49 @@ func (s *Service) commit(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.commits++
+	if f := s.failNext; f != nil {
+		s.failNext = nil
+		if f.code == "" {
+			w.Header().Set("Content-Type", "text/html")
+			w.WriteHeader(f.status)
+			_, _ = w.Write([]byte("<html>proxy error</html>"))
+			return
+		}
+		problem(w, f.status, f.code)
+		return
+	}
 	if _, ok := s.blobs[req.VersionID]; !ok {
 		problem(w, http.StatusUnprocessableEntity, protocol.CodeBlobMissing)
 		return
 	}
 	sv := s.saveOf(req.Key)
 	same := func(a, b *string) bool { return (a == nil && b == nil) || (a != nil && b != nil && *a == *b) }
+	if sv.head != nil && *sv.head != req.VersionID && req.ConflictID != nil {
+		// Same rule as store.attachToConflict (INV-18).
+		for i := range sv.conflicts {
+			c := &sv.conflicts[i]
+			if c.id != *req.ConflictID {
+				continue
+			}
+			id := c.id
+			if req.BaseVersionID != nil && *req.BaseVersionID == c.incoming && req.VersionID != c.incoming {
+				other := ""
+				for _, o := range sv.conflicts {
+					if o.head == c.head && o.incoming == req.VersionID {
+						other = o.id
+					}
+				}
+				if other != "" {
+					id = other
+				} else {
+					c.incoming = req.VersionID
+				}
+			}
+			headChanged(w, sv, id)
+			return
+		}
+	}
 	switch {
 	case sv.head != nil && *sv.head == req.VersionID:
 	case sv.head == nil || same(sv.head, req.BaseVersionID): // same rule as store.Commit
@@ -161,19 +279,24 @@ func (s *Service) commit(w http.ResponseWriter, r *http.Request) {
 		}
 		if c == nil {
 			s.seq++
-			sv.conflicts = append(sv.conflicts, conflict{id: "conflict-" + strconv.Itoa(s.seq), head: *sv.head, incoming: req.VersionID, base: req.BaseVersionID})
+			sv.conflicts = append(sv.conflicts, conflict{id: fmt.Sprintf("0190a1b2-c3d4-7e5f-8a9b-%012d", s.seq), head: *sv.head, incoming: req.VersionID, base: req.BaseVersionID})
 			c = &sv.conflicts[len(sv.conflicts)-1]
 		}
-		head := *sv.head
-		w.Header().Set("Content-Type", protocol.MediaTypeProblem)
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(protocol.Problem{
-			Type: "about:blank", Title: http.StatusText(http.StatusConflict), Status: http.StatusConflict,
-			Code: protocol.CodeHeadChanged, Head: &head, SaveID: sv.id, ConflictID: c.id,
-		})
+		headChanged(w, sv, c.id)
 		return
 	}
 	writeJSON(w, http.StatusOK, protocol.CommitResponse{SaveID: sv.id, Head: *sv.head})
+}
+
+// headChanged answers 409 head_changed with the Head and a Conflict.
+func headChanged(w http.ResponseWriter, sv *save, conflictID string) {
+	head := *sv.head
+	w.Header().Set("Content-Type", protocol.MediaTypeProblem)
+	w.WriteHeader(http.StatusConflict)
+	_ = json.NewEncoder(w).Encode(protocol.Problem{
+		Type: "about:blank", Title: http.StatusText(http.StatusConflict), Status: http.StatusConflict,
+		Code: protocol.CodeHeadChanged, Head: &head, SaveID: sv.id, ConflictID: conflictID,
+	})
 }
 
 func (s *Service) list(w http.ResponseWriter, _ *http.Request) {

@@ -1,0 +1,1351 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/roketag33/syncsave/internal/client/service"
+	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/detect"
+	"github.com/roketag33/syncsave/internal/core/engine"
+	"github.com/roketag33/syncsave/internal/core/fsx"
+	"github.com/roketag33/syncsave/internal/core/version"
+	"github.com/roketag33/syncsave/internal/protocol"
+)
+
+// States of a Binding (INV-9, E02-REQ-40). Unverified exists for story
+// 2.3, which produces it; this Daemon never does.
+const (
+	StateUpToDate      = "up_to_date"
+	StateLocalChanges  = "local_changes"
+	StateBehind        = "behind"
+	StateConflict      = "conflict"
+	StateUnverified    = "unverified"
+	StateUploadPending = "upload_pending"
+	StateFailed        = "failed"
+)
+
+// States lists the seven states.
+var States = []string{StateUpToDate, StateLocalChanges, StateBehind, StateConflict, StateUnverified, StateUploadPending, StateFailed}
+
+// Causes of a state. A failed Binding always carries one; the Service codes
+// (invalid_device_token, sync_disabled, a refused archive...) are causes as
+// well.
+const (
+	CauseSaveAbsent         = "save_absent"
+	CauseFamilyIncompatible = "format_family_incompatible"
+	CauseUnstable           = "unstable"
+	CauseShrinkUnconfirmed  = "shrink_unconfirmed"
+	CauseEmulatorRunning    = "emulator_running"
+	CauseFetchUnavailable   = "fetch_unavailable"
+	CauseStorageError       = "storage_error"
+	CauseNonPortablePath    = "non_portable_path"
+	CauseUnknownAdapter     = "unknown_adapter"
+	CauseInvalidPath        = "invalid_path"
+	CauseReadError          = "read_error"
+	CauseWriteError         = "write_error"
+	CauseArchiveMissing     = "archive_missing"
+	CauseHeadUnknown        = "head_unknown"
+	// CauseEmpty explains an up_to_date Binding that holds no file in scope
+	// and never held one: there is nothing to synchronise.
+	CauseEmpty = "empty"
+)
+
+// Actions of a sync item: what the decision was for the Binding.
+const (
+	ActionNothing  = "nothing"
+	ActionUpload   = "upload"
+	ActionFetch    = "fetch"
+	ActionConflict = "conflict"
+	// ActionNone: no decision (the Binding failed before, or its content
+	// was not stable, or it was not a source of this finish).
+	ActionNone = "none"
+)
+
+// More error codes of the operations.
+const (
+	CodeUnknownSave  = "unknown_save"
+	CodeEmptyVersion = "empty_version"
+)
+
+const (
+	// maxVersionBytes bounds a Version (AD-11).
+	maxVersionBytes = 512 << 20
+	// vaultKeep is the number of vault archives kept per Binding.
+	vaultKeep = 10
+	// retryEvery is the delay between two tries of a queue that waits.
+	retryEvery = 30 * time.Second
+	// versionsDir holds the archives of the queue and of the known Heads.
+	versionsDir = "versions"
+	vaultDir    = "vault"
+)
+
+// Clock is a monotonic clock (INV-16): Now is the time elapsed since a
+// fixed start, never a wall-clock date. Tests pass a simulated clock whose
+// Sleep moves time forward.
+type Clock interface {
+	Now() time.Duration
+	Sleep(ctx context.Context, d time.Duration) error
+}
+
+type processClock struct{ start time.Time }
+
+func newProcessClock() Clock { return processClock{start: time.Now()} }
+
+// Now uses the monotonic reading of time.Now, which wall-clock changes do
+// not move.
+func (c processClock) Now() time.Duration { return time.Since(c.start) }
+
+func (processClock) Sleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// SyncResult lists the outcome of every Binding.
+type SyncResult struct {
+	Items []SyncItem `json:"items"`
+}
+
+// SyncItem is the outcome of one Binding.
+type SyncItem struct {
+	Key       protocol.SaveKey `json:"key"`
+	Adapter   string           `json:"adapter"`
+	ProfileID string           `json:"profile_id"`
+	// State is one of the seven states; Cause explains it.
+	State string `json:"state"`
+	Cause string `json:"cause,omitempty"`
+	// Action is the decision: nothing, upload, fetch, conflict or none.
+	Action string `json:"action"`
+	// VersionID is the local content, "" when no file is in scope.
+	VersionID string `json:"version_id,omitempty"`
+	// Head is the known Head of the Save after the synchronisation.
+	Head       string `json:"head,omitempty"`
+	ConflictID string `json:"conflict_id,omitempty"`
+	// Written is true when a received Version was written in the folder.
+	Written bool `json:"written"`
+	// ExcludedFiles counts the files of the save folder that the deny list
+	// of the Core kept out of the Version (keys, ROMs, BIOS, firmware, save
+	// states). Their paths are never reported.
+	ExcludedFiles int `json:"excluded_files"`
+	// Error explains a failure to the player, without a path or a token.
+	Error string `json:"error,omitempty"`
+}
+
+// PushResult and PushItem are the names of story 2.1: push is sync.
+type (
+	PushResult = SyncResult
+	PushItem   = SyncItem
+)
+
+// StatusResult is the state of every Save of this device.
+type StatusResult struct {
+	Saves []StatusSave `json:"saves"`
+	// QueueLength counts the Versions waiting to be sent.
+	QueueLength int `json:"queue_length"`
+	// UploadDelays are the last measured delays between an emulator
+	// closing and the Service accepting its Version (OKR-4).
+	UploadDelays []state.UploadDelay `json:"upload_delays"`
+}
+
+// StatusSave is a Save, its Bindings and its open Conflict.
+type StatusSave struct {
+	Key      protocol.SaveKey `json:"key"`
+	Bindings []StatusBinding  `json:"bindings"`
+	Conflict *StatusConflict  `json:"conflict,omitempty"`
+}
+
+// StatusBinding is the state of a Binding.
+type StatusBinding struct {
+	Adapter       string  `json:"adapter"`
+	ProfileID     string  `json:"profile_id"`
+	State         string  `json:"state"`
+	Cause         string  `json:"cause,omitempty"`
+	BaseVersionID *string `json:"base_version_id"`
+	PendingWrite  *string `json:"pending_write"`
+}
+
+// StatusConflict is a Conflict of a Save: the Service id once the Service
+// knows it, and the Versions with the Adapter of this device that holds
+// each one ("" for another Device).
+type StatusConflict struct {
+	ConflictID string                  `json:"conflict_id,omitempty"`
+	Versions   []state.ConflictVersion `json:"versions"`
+}
+
+// ConfirmResult names the Version the player confirmed.
+type ConfirmResult struct {
+	Adapter   string `json:"adapter"`
+	ProfileID string `json:"profile_id"`
+	TitleID   string `json:"title_id"`
+	VersionID string `json:"version_id"`
+}
+
+// Push is Sync, under its name of story 2.1.
+func (o *Ops) Push(ctx context.Context) (PushResult, error) { return o.Sync(ctx) }
+
+// Sync decides and synchronises every Binding (E02-REQ-39): it sends what
+// changed, writes what the other emulator saved, keeps what cannot be sent
+// in the queue and reports the state of each Binding.
+func (o *Ops) Sync(ctx context.Context) (SyncResult, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.run(ctx, "", false)
+}
+
+// Finish is Sync when an emulator has just closed (E02-REQ-29, E02-REQ-36):
+// only the Bindings of adapter ("" for every emulator) are sources of new
+// Versions, and the delay until the Service accepts them is measured from
+// now (OKR-4).
+func (o *Ops) Finish(ctx context.Context, adapter string) (SyncResult, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if adapter != "" {
+		a, ok := o.cfg.Catalog.Lookup(adapter)
+		if !ok {
+			return SyncResult{}, o.unknownAdapter(adapter)
+		}
+		adapter = a.ID
+	}
+	return o.run(ctx, adapter, true)
+}
+
+// work is one Binding during a run.
+type work struct {
+	b      *state.Binding
+	a      *adapters.Adapter // nil when the adapter left the catalogue
+	key    protocol.SaveKey
+	dir    string
+	m      version.Manifest
+	local  *string
+	size   int64
+	source bool
+	// candidate: stable new content that this run may send.
+	candidate bool
+	unstable  bool
+	failed    bool
+	// cause explains the state: the failure, or unstable, emulator_running,
+	// fetch_unavailable.
+	cause string
+	item  SyncItem
+}
+
+func (w *work) fail(cause, message string) {
+	w.failed, w.cause, w.item.Error = true, cause, message
+	w.candidate = false
+}
+
+// run is Sync (only == "", finish false) and Finish.
+func (o *Ops) run(ctx context.Context, only string, finish bool) (SyncResult, error) {
+	mark := o.cfg.Clock.Now()
+	o.lastRun, o.ran = mark, true
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	c, err := o.client(st)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	// 1. Detect and bind again, as scan does, without asking anything.
+	found, err := o.detect(st)
+	if err != nil {
+		return SyncResult{}, err
+	}
+	o.bind(st, found)
+	ws := o.collect(st, found, only)
+	for _, w := range ws {
+		if w.a != nil {
+			st.SaveOf(w.key)
+		}
+	}
+	// 2. The Service: Heads and open Conflicts; offline is not an error.
+	online, serviceCause := o.refresh(ctx, c, st, ws)
+	// 3, 4. One stability window for every candidate.
+	if err := o.stabilize(ctx, st, ws); err != nil {
+		return SyncResult{}, err
+	}
+	// 5. Decide.
+	if err := o.decide(st, ws, finish, mark); err != nil {
+		return SyncResult{}, err
+	}
+	if err := o.save(st); err != nil {
+		return SyncResult{}, err
+	}
+	// 6. Write the known Heads into the Bindings that wait for them.
+	o.propagate(st, ws)
+	if err := o.save(st); err != nil {
+		return SyncResult{}, err
+	}
+	// 7. Send the queue.
+	if online && serviceCause == "" {
+		if err := o.flush(ctx, c, st, ws); err != nil {
+			return SyncResult{}, err
+		}
+	}
+	// 8. States; 9. archives no longer needed.
+	res := o.settle(st, ws, serviceCause)
+	o.gc(st)
+	if err := o.save(st); err != nil {
+		return SyncResult{}, err
+	}
+	return res, nil
+}
+
+// collect builds the work of every Binding: its Save key, its folder and
+// its manifest, or the reason it cannot take part.
+func (o *Ops) collect(st *state.State, found detect.Result, only string) []*work {
+	type game struct{ system, title, slot string }
+	type reference struct {
+		family string
+		order  int
+	}
+	order := map[string]int{}
+	for i, a := range o.cfg.Catalog.Adapters {
+		order[a.ID] = i
+	}
+	refs := map[game]reference{}
+	ws := make([]*work, 0, len(st.Bindings))
+	for i := range st.Bindings {
+		b := &st.Bindings[i]
+		w := &work{b: b, source: only == "" || b.Adapter == only}
+		w.item = SyncItem{Adapter: b.Adapter, ProfileID: b.ProfileID, Action: ActionNone}
+		ws = append(ws, w)
+		a, ok := o.cfg.Catalog.Lookup(b.Adapter)
+		if !ok {
+			w.fail(CauseUnknownAdapter, "this emulator is no longer in the catalogue")
+			continue
+		}
+		w.a = a
+		w.key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cfg.Catalog.SaveFamily(a.FormatFamily), Slot: a.Slot}
+		w.item.Key = w.key
+		g := game{a.System, b.TitleID, a.Slot}
+		if r, seen := refs[g]; !seen || order[a.ID] < r.order {
+			refs[g] = reference{family: w.key.FormatFamily, order: order[a.ID]}
+		}
+	}
+	for _, w := range ws {
+		if w.failed {
+			continue
+		}
+		// E02-REQ-32: in one game, a family neither equal nor declared
+		// compatible with the family of the first Binding in catalogue
+		// order is never synchronised with it.
+		if refs[game{w.a.System, w.b.TitleID, w.a.Slot}].family != w.key.FormatFamily {
+			w.fail(CauseFamilyIncompatible, "the save format of this emulator is not compatible with the other emulators of this game")
+			continue
+		}
+		dir, ok := saveDir(found, *w.b)
+		if !ok {
+			w.fail(CauseSaveAbsent, "the save folder is not on this device; nothing is sent nor written for it")
+			continue
+		}
+		w.dir = dir
+		o.measure(w)
+	}
+	return ws
+}
+
+// measure builds the manifest of the folder of w; it reports false when w
+// failed.
+func (o *Ops) measure(w *work) bool {
+	m, err := version.Build(w.dir, w.a.SavePatterns)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		w.fail(CauseSaveAbsent, "the save folder is not on this device; nothing is sent nor written for it")
+		return false
+	case errors.Is(err, version.ErrInvalidPath):
+		w.fail(CauseInvalidPath, "a file name of this save is not valid")
+		return false
+	case err != nil:
+		w.fail(CauseReadError, "the save folder cannot be read")
+		return false
+	}
+	paths := make([]string, len(m.Files))
+	for i, f := range m.Files {
+		paths[i] = f.Path
+	}
+	if err := version.CheckPortable(paths); err != nil {
+		w.fail(CauseNonPortablePath, "a file name of this save cannot be written on every system")
+		return false
+	}
+	w.m, w.size, w.local = m, m.SizeBytes(), nil
+	w.item.ExcludedFiles = m.Excluded()
+	if len(m.Files) > 0 {
+		id, err := m.ID()
+		if err != nil {
+			w.fail(CauseReadError, "the save folder cannot be read")
+			return false
+		}
+		w.local = &id
+	}
+	return true
+}
+
+// refresh reads the Heads and open Conflicts of the Service. It reports
+// whether the Service answered, and the cause of its refusal when it
+// answered with an error.
+func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, ws []*work) (bool, string) {
+	out, err := c.Saves(ctx)
+	var pe *service.ProblemError
+	switch {
+	case errors.As(err, &pe) && pe.Status == 503 && pe.Problem.Code == protocol.CodeTooManyUploads:
+		return false, "" // busy: as offline, the queue waits
+	case errors.As(err, &pe):
+		return true, causeOf(pe)
+	case err != nil:
+		return false, "" // unreachable: offline, the queue waits
+	}
+	infos := map[protocol.SaveKey]protocol.SaveInfo{}
+	for _, si := range out.Saves {
+		infos[si.Key] = si
+	}
+	for i := range st.Saves {
+		key := st.Saves[i].Key
+		info, ok := infos[key]
+		if !ok {
+			st.Saves[i].ServiceHead = nil
+			o.noServiceConflict(st, ws, key)
+			continue
+		}
+		st.Saves[i].ServiceHead = copyID(info.Head)
+		if len(info.OpenConflicts) == 0 {
+			o.noServiceConflict(st, ws, key)
+			continue
+		}
+		chosen := info.OpenConflicts[len(info.OpenConflicts)-1]
+		for _, cf := range info.OpenConflicts {
+			for _, w := range ws {
+				if w.key == key && w.b.ConflictID == cf.ConflictID {
+					chosen = cf
+				}
+			}
+		}
+		sv := &st.Saves[i]
+		sv.ServiceConflictID = chosen.ConflictID
+		if sv.LocalConflict == nil {
+			lc := &state.LocalConflict{Versions: []state.ConflictVersion{}}
+			for _, v := range chosen.Versions {
+				lc.Versions = append(lc.Versions, state.ConflictVersion{VersionID: v.VersionID, Adapter: holder(ws, key, v.VersionID)})
+			}
+			sv.LocalConflict = lc
+		}
+	}
+	return true, ""
+}
+
+// noServiceConflict forgets the Conflict of a Save that the Service no
+// longer has open (closed elsewhere), unless a Version of a local Conflict
+// still waits to be sent.
+func (o *Ops) noServiceConflict(st *state.State, ws []*work, key protocol.SaveKey) {
+	sv := saveState(st, key)
+	sv.ServiceConflictID = ""
+	queued := false
+	for _, e := range st.Queue {
+		if e.Key == key {
+			queued = true
+		}
+	}
+	if !queued {
+		sv.LocalConflict = nil
+	}
+	for _, w := range ws {
+		if w.key == key && !queued {
+			w.b.ConflictID, w.b.ConflictVersionID = "", nil
+		}
+	}
+}
+
+// causeOf is the cause of a Service error: storage_error for a 5xx other
+// than the 503 codes of the Service, else the code of the Service.
+func causeOf(pe *service.ProblemError) string {
+	code := pe.Problem.Code
+	switch {
+	case pe.Status >= 500 && code != protocol.CodeSyncDisabled && code != protocol.CodeTooManyUploads:
+		return CauseStorageError
+	case code == "":
+		return "http_" + strconv.Itoa(pe.Status)
+	default:
+		return code
+	}
+}
+
+// inConflict reports whether a Save has an open Conflict, at the Service
+// or found on this device.
+func inConflict(sv *state.SaveState) bool {
+	return sv != nil && (sv.ServiceConflictID != "" || sv.LocalConflict != nil)
+}
+
+func saveState(st *state.State, key protocol.SaveKey) *state.SaveState {
+	for i := range st.Saves {
+		if st.Saves[i].Key == key {
+			return &st.Saves[i]
+		}
+	}
+	return nil
+}
+
+// knownHead returns the known Head of a Save (AD-08): the most recent
+// Version of this device waiting in the queue, unless it waits as one side
+// of a Conflict, else the last Head seen at the Service.
+func knownHead(st *state.State, key protocol.SaveKey) *string {
+	for i := len(st.Queue) - 1; i >= 0; i-- {
+		e := st.Queue[i]
+		if e.Key == key && !conflictEntry(st, e) {
+			return copyID(&e.VersionID)
+		}
+	}
+	if sv := saveState(st, key); sv != nil {
+		return copyID(sv.ServiceHead)
+	}
+	return nil
+}
+
+// conflictEntry reports whether a queue entry is the incoming side of a
+// Conflict: attached to a Conflict of the Service, or listed after the
+// first Version of the local Conflict of its Save.
+func conflictEntry(st *state.State, e state.QueueEntry) bool {
+	if e.ConflictID != "" {
+		return true
+	}
+	sv := saveState(st, e.Key)
+	if sv == nil || sv.LocalConflict == nil {
+		return false
+	}
+	for i, v := range sv.LocalConflict.Versions {
+		if v.VersionID == e.VersionID {
+			return i > 0
+		}
+	}
+	return false
+}
+
+// holder returns the Adapter of a Binding of the Save that holds a Version,
+// "" when none (a Version of another Device).
+func holder(ws []*work, key protocol.SaveKey, id string) string {
+	for _, match := range []func(b *state.Binding, local *string) bool{
+		func(b *state.Binding, _ *string) bool { return sameID(b.ConflictVersionID, &id) },
+		func(_ *state.Binding, local *string) bool { return sameID(local, &id) },
+		func(b *state.Binding, _ *string) bool { return sameID(b.BaseVersionID, &id) },
+	} {
+		for _, w := range ws {
+			if w.a != nil && w.key == key && match(w.b, w.local) {
+				return w.b.Adapter
+			}
+		}
+	}
+	return ""
+}
+
+// stabilize waits one stability window for every candidate and measures
+// them again (E02-REQ-34); a candidate that changed meanwhile is unstable.
+// A candidate much smaller than its base waits for a confirmation
+// (E02-REQ-35).
+func (o *Ops) stabilize(ctx context.Context, st *state.State, ws []*work) error {
+	var cands []*work
+	wait := 0
+	for _, w := range ws {
+		if !isCandidate(st, w) {
+			continue
+		}
+		cands = append(cands, w)
+		wait = max(wait, w.a.StabilitySeconds)
+	}
+	if len(cands) == 0 {
+		return nil
+	}
+	if err := o.cfg.Clock.Sleep(ctx, time.Duration(wait)*time.Second); err != nil {
+		return err
+	}
+	for _, w := range cands {
+		before := w.local
+		if !o.measure(w) {
+			continue
+		}
+		if !sameID(before, w.local) {
+			w.unstable, w.cause = true, CauseUnstable
+			continue
+		}
+		b := w.b
+		if w.local != nil && b.BaseSizeBytes != nil && *b.BaseSizeBytes > 0 && w.size*2 < *b.BaseSizeBytes && !sameID(b.ShrinkConfirmed, w.local) {
+			w.fail(CauseShrinkUnconfirmed, fmt.Sprintf("this save is much smaller than before; confirm it with: syncsave confirm %s %s", b.Adapter, b.TitleID))
+			continue
+		}
+		w.candidate = true
+	}
+	return nil
+}
+
+// isCandidate reports whether w holds new content this run may send: a
+// source with files, other than its base, in a Save without Conflict, or
+// a later Version of the side it holds in an open Conflict.
+func isCandidate(st *state.State, w *work) bool {
+	if w.failed || !w.source || w.local == nil || sameID(w.local, w.b.BaseVersionID) {
+		return false
+	}
+	if inConflict(saveState(st, w.key)) {
+		return w.b.ConflictVersionID != nil && *w.b.ConflictVersionID != *w.local
+	}
+	return true
+}
+
+// decide applies engine.Decide to every Binding with the known Head of its
+// Save, and queues what must be sent.
+func (o *Ops) decide(st *state.State, ws []*work, finish bool, mark time.Duration) error {
+	headAdapter := map[protocol.SaveKey]string{}
+	for _, w := range ws {
+		if w.failed || w.unstable {
+			continue
+		}
+		b := w.b
+		if inConflict(saveState(st, w.key)) {
+			// INV-3: nothing is written while a Conflict is open; the side this
+			// Binding holds may only move on (INV-18).
+			if w.candidate {
+				if err := o.enqueue(st, w, finish, mark); err != nil {
+					return err
+				}
+				if !w.failed && !w.unstable {
+					w.item.Action = ActionConflict
+					replaceConflictVersion(saveState(st, w.key), b.Adapter, *w.local)
+					b.ConflictVersionID = copyID(w.local)
+				}
+			}
+			continue
+		}
+		if w.local != nil && !sameID(w.local, b.BaseVersionID) && !w.candidate {
+			continue // a change this run does not send (another emulator's finish)
+		}
+		head := knownHead(st, w.key)
+		if head == nil {
+			head = copyID(b.BaseVersionID)
+		}
+		switch engine.Decide(b.BaseVersionID, w.local, head) {
+		case engine.Upload:
+			if err := o.enqueue(st, w, finish, mark); err != nil {
+				return err
+			}
+			if w.failed || w.unstable {
+				continue
+			}
+			w.item.Action = ActionUpload
+			// The Version is the known Head of its Save on this device now: the
+			// Binding met it, so it is its base for the next decisions. The
+			// queue entry keeps the base the Service knows.
+			b.BaseVersionID, b.BaseSizeBytes = copyID(w.local), ptrInt(w.size)
+			headAdapter[w.key] = b.Adapter
+		case engine.Conflict:
+			from := headAdapter[w.key]
+			if from == "" {
+				from = holder(ws, w.key, *head)
+			}
+			if err := o.enqueue(st, w, finish, mark); err != nil {
+				return err
+			}
+			if w.failed || w.unstable {
+				continue
+			}
+			w.item.Action = ActionConflict
+			sv := saveState(st, w.key)
+			addConflictVersion(sv, *head, from)
+			addConflictVersion(sv, *w.local, b.Adapter)
+			b.ConflictVersionID = copyID(w.local)
+		case engine.Fetch:
+			w.item.Action = ActionFetch
+		case engine.Nothing:
+			w.item.Action = ActionNothing
+			if w.local != nil && sameID(w.local, head) && !sameID(b.BaseVersionID, head) {
+				b.BaseVersionID, b.BaseSizeBytes = copyID(head), ptrInt(w.size)
+			}
+		}
+	}
+	return nil
+}
+
+func addConflictVersion(sv *state.SaveState, id, adapter string) {
+	if sv.LocalConflict == nil {
+		sv.LocalConflict = &state.LocalConflict{Versions: []state.ConflictVersion{}}
+	}
+	for _, v := range sv.LocalConflict.Versions {
+		if v.VersionID == id {
+			return
+		}
+	}
+	sv.LocalConflict.Versions = append(sv.LocalConflict.Versions, state.ConflictVersion{VersionID: id, Adapter: adapter})
+}
+
+// replaceConflictVersion records that the side of adapter in the Conflict
+// moved on to id.
+func replaceConflictVersion(sv *state.SaveState, adapter, id string) {
+	if sv.LocalConflict == nil {
+		sv.LocalConflict = &state.LocalConflict{Versions: []state.ConflictVersion{}}
+	}
+	for i, v := range sv.LocalConflict.Versions {
+		if v.Adapter == adapter {
+			sv.LocalConflict.Versions[i].VersionID = id
+			return
+		}
+	}
+	sv.LocalConflict.Versions = append(sv.LocalConflict.Versions, state.ConflictVersion{VersionID: id, Adapter: adapter})
+}
+
+// enqueue writes the archive of the local Version of w in the versions
+// folder, then puts it in the queue: in place of the entry of the same
+// Binding if one waits (never sent, so its base and Conflict stay), else
+// at the end with the base of the Binding, attached to the Conflict whose
+// side the Binding holds.
+func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration) error {
+	id := *w.local
+	path := o.archivePath(id)
+	if _, err := os.Stat(path); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err
+		}
+		if err := fsx.WriteArchiveFile(path, w.dir, w.m); err != nil {
+			if errors.Is(err, version.ErrChanged) {
+				w.unstable, w.cause, w.candidate = true, CauseUnstable, false
+				return nil
+			}
+			w.fail(CauseWriteError, "the archive of this save could not be written in the state folder")
+			return nil
+		}
+	}
+	b := w.b
+	entry := state.QueueEntry{
+		Key: w.key, Adapter: b.Adapter, ProfileID: b.ProfileID, TitleID: b.TitleID,
+		VersionID: id, SizeBytes: w.size, FromFinish: finish,
+	}
+	if i := slices.IndexFunc(st.Queue, func(e state.QueueEntry) bool {
+		return e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID
+	}); i >= 0 {
+		old := st.Queue[i]
+		entry.BaseVersionID, entry.ConflictID = old.BaseVersionID, old.ConflictID
+		delete(o.marks, old.VersionID)
+		st.Queue[i] = entry
+	} else {
+		entry.BaseVersionID = copyID(b.BaseVersionID)
+		if b.ConflictID != "" && b.ConflictVersionID != nil && inConflict(saveState(st, w.key)) {
+			entry.BaseVersionID, entry.ConflictID = copyID(b.ConflictVersionID), b.ConflictID
+		}
+		st.Queue = append(st.Queue, entry)
+	}
+	if finish {
+		o.marks[id] = mark
+	}
+	return nil
+}
+
+func (o *Ops) archivePath(id string) string {
+	return filepath.Join(o.cfg.StateDir, versionsDir, strings.TrimPrefix(id, "sha256:")+".tar.zst")
+}
+
+// isRunning returns the check of the emulator of a: nil when the catalogue
+// declares no process for this system.
+func (o *Ops) isRunning(a *adapters.Adapter) func() (bool, error) {
+	names := a.Processes[o.cfg.GOOS]
+	if len(names) == 0 {
+		return nil
+	}
+	return func() (bool, error) {
+		set, err := o.cfg.Processes()
+		if err != nil {
+			return false, err
+		}
+		for _, n := range names {
+			if set[strings.ToLower(n)] {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+}
+
+// propagate writes the known Head of each Save into its Bindings that
+// still hold their base (E02-REQ-24 to E02-REQ-28): never over a local
+// change, never while a Conflict is open, never while the emulator runs.
+func (o *Ops) propagate(st *state.State, ws []*work) {
+	for _, w := range ws {
+		b := w.b
+		if w.failed || w.unstable {
+			// No write waits for a Binding that cannot take one now: the loop
+			// would otherwise try again at every turn.
+			b.PendingWrite = nil
+			continue
+		}
+		head := knownHead(st, w.key)
+		switch {
+		case inConflict(saveState(st, w.key)),
+			head == nil, sameID(head, b.BaseVersionID), sameID(head, w.local),
+			w.local != nil && !sameID(w.local, b.BaseVersionID):
+			b.PendingWrite = nil
+			continue
+		}
+		archive := o.archivePath(*head)
+		if _, err := os.Stat(archive); err != nil {
+			// A Head of another Device: downloading it comes with story 2.3.
+			b.PendingWrite, w.cause = nil, CauseFetchUnavailable
+			continue
+		}
+		res, err := fsx.Apply(fsx.Params{
+			Dir: w.dir, ArchivePath: archive, TargetID: *head, ExpectID: b.BaseVersionID,
+			Patterns: w.a.SavePatterns, VaultDir: filepath.Join(o.cfg.StateDir, vaultDir, b.Adapter, b.ProfileID, b.TitleID),
+			MaxSize: maxVersionBytes, IsRunning: o.isRunning(w.a),
+		})
+		switch {
+		case err == nil:
+			o.recordVault(b, res.Vaulted)
+			b.PendingWrite = nil
+			if !o.measure(w) {
+				continue
+			}
+			b.BaseVersionID, b.BaseSizeBytes = copyID(head), ptrInt(w.size)
+			w.item.Written = res.Written
+			w.item.Action = ActionFetch
+		case errors.Is(err, fsx.ErrEmulatorRunning):
+			b.PendingWrite, w.cause = copyID(head), CauseEmulatorRunning
+			w.item.Action = ActionFetch
+		case errors.Is(err, fsx.ErrLocalChanged):
+			// Changed between the decision and the write: nothing written,
+			// the state is measured again (local_changes).
+			b.PendingWrite = nil
+			o.measure(w)
+		case errors.Is(err, fsx.ErrAbsent):
+			b.PendingWrite = nil
+			w.fail(CauseSaveAbsent, "the save folder is not on this device; nothing is sent nor written for it")
+		case errors.Is(err, version.ErrNotPortable):
+			b.PendingWrite = nil
+			w.fail(CauseNonPortablePath, "a file name of the received save cannot be written on this system")
+		default:
+			b.PendingWrite = nil
+			w.fail(CauseWriteError, "the received save could not be written; the folder is unchanged")
+		}
+	}
+}
+
+// recordVault keeps the vault archive of a Binding in its list, and the
+// last vaultKeep archives only.
+func (o *Ops) recordVault(b *state.Binding, vaulted string) {
+	if vaulted == "" {
+		return
+	}
+	rel, err := filepath.Rel(o.cfg.StateDir, vaulted)
+	if err != nil {
+		return
+	}
+	rel = filepath.ToSlash(rel)
+	b.Vault = slices.DeleteFunc(b.Vault, func(v string) bool { return v == rel })
+	b.Vault = append(b.Vault, rel)
+	for len(b.Vault) > vaultKeep {
+		_ = os.Remove(filepath.Join(o.cfg.StateDir, filepath.FromSlash(b.Vault[0])))
+		b.Vault = b.Vault[1:]
+	}
+}
+
+type sendOutcome int
+
+const (
+	sentOK sendOutcome = iota
+	sentConflict
+	sendOffline   // unreachable or busy: the entry and the rest wait
+	sendKeepError // refused for now: the entry waits, its Binding fails
+	sendDropError // refused for good: the entry leaves, its Binding fails
+)
+
+// flush sends the queue in order (PutBlob, then Commit); it stops at the
+// first entry the Service cannot take now (unreachable or busy).
+func (o *Ops) flush(ctx context.Context, c *service.Client, st *state.State, ws []*work) error {
+	for i := 0; i < len(st.Queue); {
+		e := st.Queue[i]
+		outcome, cause, head, problem := o.send(ctx, c, e)
+		switch outcome {
+		case sendOffline:
+			return nil
+		case sentOK:
+			st.Queue = slices.Delete(st.Queue, i, i+1)
+			o.accepted(st, e, head)
+			// The Version of this Binding went to the Service in this run, even
+			// when it was queued by an earlier one.
+			for _, w := range ws {
+				if !w.failed && w.b.Adapter == e.Adapter && w.b.ProfileID == e.ProfileID && w.b.TitleID == e.TitleID {
+					w.item.Action = ActionUpload
+				}
+			}
+		case sentConflict:
+			st.Queue = slices.Delete(st.Queue, i, i+1)
+			o.conflicted(st, ws, e, problem)
+		case sendKeepError:
+			failHolders(ws, e, cause)
+			i++
+		case sendDropError:
+			st.Queue = slices.Delete(st.Queue, i, i+1)
+			failHolders(ws, e, cause)
+			o.rejected(st, e)
+		}
+		if err := o.save(st); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// send uploads and commits one entry. For sendOffline, cause is
+// too_many_uploads when the Service is busy, "" when unreachable.
+func (o *Ops) send(ctx context.Context, c *service.Client, e state.QueueEntry) (sendOutcome, string, string, protocol.Problem) {
+	f, err := os.Open(o.archivePath(e.VersionID))
+	if err != nil {
+		return sendDropError, CauseArchiveMissing, "", protocol.Problem{}
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return sendDropError, CauseArchiveMissing, "", protocol.Problem{}
+	}
+	if _, err := c.PutBlob(ctx, e.VersionID, f, info.Size()); err != nil {
+		outcome, cause := classify(err)
+		return outcome, cause, "", protocol.Problem{}
+	}
+	req := protocol.CommitRequest{Key: e.Key, VersionID: e.VersionID, BaseVersionID: e.BaseVersionID}
+	if e.ConflictID != "" {
+		req.ConflictID = &e.ConflictID
+	}
+	resp, err := c.Commit(ctx, req)
+	if err == nil {
+		return sentOK, "", resp.Head, protocol.Problem{}
+	}
+	var pe *service.ProblemError
+	if errors.As(err, &pe) && pe.Status == 409 && pe.Problem.Code == protocol.CodeHeadChanged {
+		return sentConflict, "", "", pe.Problem
+	}
+	outcome, cause := classify(err)
+	return outcome, cause, "", protocol.Problem{}
+}
+
+// classify sorts a failed call: unreachable or busy (the queue waits), an
+// error that may pass later (5xx, 401, sync_disabled: the entry waits), or
+// a refusal of this Version (other 4xx: the entry leaves; the next sync
+// tries again from the save folder).
+func classify(err error) (sendOutcome, string) {
+	var pe *service.ProblemError
+	if !errors.As(err, &pe) {
+		return sendOffline, ""
+	}
+	switch {
+	case pe.Status == 503 && pe.Problem.Code == protocol.CodeTooManyUploads:
+		return sendOffline, protocol.CodeTooManyUploads
+	case pe.Status >= 500, pe.Status == 401, pe.Problem.Code == protocol.CodeSyncDisabled:
+		return sendKeepError, causeOf(pe)
+	default:
+		return sendDropError, causeOf(pe)
+	}
+}
+
+// failHolders fails the Binding of an entry and the Bindings that hold its
+// Version.
+func failHolders(ws []*work, e state.QueueEntry, cause string) {
+	for _, w := range ws {
+		if w.failed || w.a == nil {
+			continue
+		}
+		if (w.b.Adapter == e.Adapter && w.b.ProfileID == e.ProfileID && w.b.TitleID == e.TitleID) || sameID(w.local, &e.VersionID) {
+			w.fail(cause, "the Service did not accept this save ("+cause+")")
+		}
+	}
+}
+
+// accepted records a Version the Service made the Head (200).
+func (o *Ops) accepted(st *state.State, e state.QueueEntry, head string) {
+	sv := st.SaveOf(e.Key)
+	sv.ServiceHead = copyID(&head)
+	for i := range st.Bindings {
+		b := &st.Bindings[i]
+		if b.Adapter != e.Adapter || b.ProfileID != e.ProfileID || b.TitleID != e.TitleID {
+			continue
+		}
+		if sameID(b.BaseVersionID, &e.VersionID) || sameID(b.ConflictVersionID, &e.VersionID) {
+			b.BaseVersionID, b.BaseSizeBytes = copyID(&e.VersionID), ptrInt(e.SizeBytes)
+		}
+		if sameID(b.ConflictVersionID, &e.VersionID) {
+			b.ConflictID, b.ConflictVersionID = "", nil
+		}
+	}
+	// OKR-4: the delay from the emulator closing, on the monotonic clock of
+	// this process; a Version of a finish in an earlier process has none.
+	if m, ok := o.marks[e.VersionID]; ok {
+		st.UploadDelays = append(st.UploadDelays, state.UploadDelay{VersionID: e.VersionID, DelayMS: (o.cfg.Clock.Now() - m).Milliseconds()})
+		delete(o.marks, e.VersionID)
+	} else if e.FromFinish {
+		st.UploadDelays = append(st.UploadDelays, state.UploadDelay{VersionID: e.VersionID, Interrupted: true})
+	}
+}
+
+// conflicted records a 409 head_changed: the Service kept the Version in
+// an open Conflict (INV-4). A Binding whose base had moved to that Version
+// gets back the base the Service knows.
+func (o *Ops) conflicted(st *state.State, ws []*work, e state.QueueEntry, p protocol.Problem) {
+	sv := st.SaveOf(e.Key)
+	sv.ServiceConflictID = p.ConflictID
+	if p.Head != nil {
+		sv.ServiceHead = copyID(p.Head)
+	}
+	for i := range st.Bindings {
+		b := &st.Bindings[i]
+		if sameID(b.BaseVersionID, &e.VersionID) {
+			b.BaseVersionID = copyID(e.BaseVersionID)
+		}
+		if b.Adapter == e.Adapter && b.ProfileID == e.ProfileID && b.TitleID == e.TitleID {
+			b.ConflictID, b.ConflictVersionID = p.ConflictID, copyID(&e.VersionID)
+		}
+	}
+	if p.Head != nil {
+		addConflictVersion(sv, *p.Head, holder(ws, e.Key, *p.Head))
+	}
+	addConflictVersion(sv, e.VersionID, e.Adapter)
+	delete(o.marks, e.VersionID)
+}
+
+// rejected undoes the base moved to a Version the Service refused for
+// good: its Bindings get back the base of the entry, so that the Version
+// is neither lost nor written over.
+func (o *Ops) rejected(st *state.State, e state.QueueEntry) {
+	for i := range st.Bindings {
+		b := &st.Bindings[i]
+		if sameID(b.BaseVersionID, &e.VersionID) {
+			b.BaseVersionID = copyID(e.BaseVersionID)
+		}
+	}
+	delete(o.marks, e.VersionID)
+}
+
+// settle gives every Binding its state (E02-REQ-40), in this order:
+// failed, conflict, upload_pending, local_changes, behind, an emptied
+// folder (failed), up_to_date.
+func (o *Ops) settle(st *state.State, ws []*work, serviceCause string) SyncResult {
+	res := SyncResult{Items: make([]SyncItem, 0, len(ws))}
+	for _, w := range ws {
+		b := w.b
+		sv := saveState(st, w.key)
+		head := knownHead(st, w.key)
+		var s, cause string
+		switch {
+		case w.failed:
+			s, cause = StateFailed, w.cause
+		case serviceCause != "":
+			s, cause = StateFailed, serviceCause
+			w.item.Error = "the Service answered with an error (" + serviceCause + ")"
+		case inConflict(sv):
+			s = StateConflict
+		case queued(st, b, w.local):
+			s = StateUploadPending
+		case w.unstable:
+			s, cause = StateLocalChanges, CauseUnstable
+		case w.local != nil && !sameID(w.local, b.BaseVersionID):
+			s = StateLocalChanges
+		case head != nil && !sameID(head, b.BaseVersionID):
+			s, cause = StateBehind, w.cause
+		case w.local == nil && b.BaseVersionID != nil:
+			// The folder holds no file any more: the deletion is never sent.
+			s, cause = StateFailed, CauseShrinkUnconfirmed
+			w.item.Error = "this save holds no file any more; an empty save is never sent"
+		case b.BaseVersionID == nil && head == nil:
+			s, cause = StateUpToDate, CauseEmpty
+		case sv != nil && sameID(sv.ServiceHead, b.BaseVersionID):
+			s = StateUpToDate
+		default:
+			s, cause = StateBehind, CauseHeadUnknown
+		}
+		if w.a != nil {
+			b.State, b.Cause = s, cause
+			b.LocalVersionID = copyID(w.local)
+		}
+		it := w.item
+		it.State, it.Cause = s, cause
+		if w.local != nil {
+			it.VersionID = *w.local
+		}
+		if head != nil {
+			it.Head = *head
+		}
+		it.ConflictID = b.ConflictID
+		if it.ConflictID == "" && sv != nil {
+			it.ConflictID = sv.ServiceConflictID
+		}
+		res.Items = append(res.Items, it)
+	}
+	return res
+}
+
+// queued reports whether an entry of the queue belongs to b or carries the
+// Version it holds.
+func queued(st *state.State, b *state.Binding, local *string) bool {
+	for _, e := range st.Queue {
+		if (e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID) || sameID(local, &e.VersionID) {
+			return true
+		}
+	}
+	return false
+}
+
+// gc removes the archives of the versions folder that neither the queue,
+// nor a known Head, nor a pending write needs.
+func (o *Ops) gc(st *state.State) {
+	dir := filepath.Join(o.cfg.StateDir, versionsDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	keep := map[string]bool{}
+	add := func(id *string) {
+		if id != nil {
+			keep[strings.TrimPrefix(*id, "sha256:")+".tar.zst"] = true
+		}
+	}
+	for _, e := range st.Queue {
+		add(&e.VersionID)
+	}
+	for _, sv := range st.Saves {
+		add(knownHead(st, sv.Key))
+	}
+	for _, b := range st.Bindings {
+		add(b.PendingWrite)
+	}
+	for _, e := range entries {
+		if !keep[e.Name()] {
+			_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+// Status reports the state of every Binding without calling the Service:
+// the states of the last synchronisation, measured again for a folder that
+// changed since or that was never synchronised.
+func (o *Ops) Status(_ context.Context) (StatusResult, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return StatusResult{}, err
+	}
+	found, err := o.detect(st)
+	if err != nil {
+		return StatusResult{}, err
+	}
+	res := StatusResult{Saves: []StatusSave{}, QueueLength: len(st.Queue), UploadDelays: slices.Clone(st.UploadDelays)}
+	if res.UploadDelays == nil {
+		res.UploadDelays = []state.UploadDelay{}
+	}
+	index := map[protocol.SaveKey]int{}
+	for _, b := range st.Bindings {
+		sb := StatusBinding{Adapter: b.Adapter, ProfileID: b.ProfileID, State: b.State, Cause: b.Cause,
+			BaseVersionID: copyID(b.BaseVersionID), PendingWrite: copyID(b.PendingWrite)}
+		var key protocol.SaveKey
+		if a, ok := o.cfg.Catalog.Lookup(b.Adapter); ok {
+			key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cfg.Catalog.SaveFamily(a.FormatFamily), Slot: a.Slot}
+			o.statusOf(&sb, b, a, found, saveState(st, key))
+		} else {
+			key = protocol.SaveKey{TitleID: b.TitleID}
+			sb.State, sb.Cause = StateFailed, CauseUnknownAdapter
+		}
+		i, ok := index[key]
+		if !ok {
+			i = len(res.Saves)
+			index[key] = i
+			res.Saves = append(res.Saves, StatusSave{Key: key, Bindings: []StatusBinding{}})
+			if sv := saveState(st, key); inConflict(sv) {
+				c := &StatusConflict{ConflictID: sv.ServiceConflictID, Versions: []state.ConflictVersion{}}
+				if sv.LocalConflict != nil {
+					c.Versions = append(c.Versions, sv.LocalConflict.Versions...)
+				}
+				res.Saves[i].Conflict = c
+			}
+		}
+		res.Saves[i].Bindings = append(res.Saves[i].Bindings, sb)
+	}
+	slices.SortStableFunc(res.Saves, func(a, b StatusSave) int {
+		if c := strings.Compare(a.Key.TitleID, b.Key.TitleID); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Key.FormatFamily, b.Key.FormatFamily)
+	})
+	return res, nil
+}
+
+// statusOf measures a Binding again when its folder changed since the last
+// synchronisation or was never synchronised.
+func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, found detect.Result, sv *state.SaveState) {
+	dir, ok := saveDir(found, b)
+	if !ok {
+		sb.State, sb.Cause = StateFailed, CauseSaveAbsent
+		return
+	}
+	m, err := version.Build(dir, a.SavePatterns)
+	if err != nil {
+		if sb.State == "" {
+			sb.State, sb.Cause = StateFailed, CauseReadError
+		}
+		return
+	}
+	var local *string
+	if len(m.Files) > 0 {
+		if id, err := m.ID(); err == nil {
+			local = &id
+		}
+	}
+	if sb.State != "" && sameID(local, b.LocalVersionID) {
+		return
+	}
+	sb.Cause = ""
+	switch {
+	case inConflict(sv):
+		sb.State = StateConflict
+	case local != nil && !sameID(local, b.BaseVersionID):
+		sb.State = StateLocalChanges
+	case local == nil && b.BaseVersionID != nil:
+		sb.State, sb.Cause = StateFailed, CauseShrinkUnconfirmed
+	case local == nil:
+		sb.State, sb.Cause = StateUpToDate, CauseEmpty
+	case sv != nil && sameID(sv.ServiceHead, b.BaseVersionID):
+		sb.State = StateUpToDate
+	default:
+		sb.State, sb.Cause = StateBehind, CauseHeadUnknown
+	}
+}
+
+// ConfirmShrink records that the player wants to send the current Version
+// of a save although it is much smaller than its base (E02-REQ-35); the
+// next synchronisation sends it.
+func (o *Ops) ConfirmShrink(_ context.Context, adapter, titleID string) (ConfirmResult, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	a, ok := o.cfg.Catalog.Lookup(adapter)
+	if !ok {
+		return ConfirmResult{}, o.unknownAdapter(adapter)
+	}
+	title := a.CanonicalTitle(strings.TrimSpace(titleID))
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return ConfirmResult{}, err
+	}
+	found, err := o.detect(st)
+	if err != nil {
+		return ConfirmResult{}, err
+	}
+	for i := range st.Bindings {
+		b := &st.Bindings[i]
+		if b.Adapter != a.ID || b.TitleID != title {
+			continue
+		}
+		dir, ok := saveDir(found, *b)
+		if !ok {
+			return ConfirmResult{}, opErr(CodeUnknownSave, "the save %s of %s is not on this device", title, a.DisplayName)
+		}
+		m, err := version.Build(dir, a.SavePatterns)
+		if err != nil {
+			return ConfirmResult{}, err
+		}
+		if len(m.Files) == 0 {
+			return ConfirmResult{}, opErr(CodeEmptyVersion, "the save %s of %s holds no file: an empty save is never sent", title, a.DisplayName)
+		}
+		id, err := m.ID()
+		if err != nil {
+			return ConfirmResult{}, err
+		}
+		b.ShrinkConfirmed = &id
+		if err := o.save(st); err != nil {
+			return ConfirmResult{}, err
+		}
+		return ConfirmResult{Adapter: a.ID, ProfileID: b.ProfileID, TitleID: title, VersionID: id}, nil
+	}
+	return ConfirmResult{}, opErr(CodeUnknownSave, "%s has no linked save %s; run syncsave scan", a.DisplayName, title)
+}
+
+// Tick is one turn of the Daemon loop (E02-REQ-36, E02-REQ-38), every few
+// seconds: an emulator that ran at the previous turn and runs no more gets
+// a finish; else a Binding whose pending write may now happen, or a queue
+// that waited retryEvery since the last synchronisation, gets a sync.
+// Nothing happens before enrolment.
+func (o *Ops) Tick(ctx context.Context) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	if !st.Enrolled() {
+		return nil
+	}
+	set, perr := o.cfg.Processes()
+	if perr == nil {
+		now := map[string]bool{}
+		for _, a := range o.cfg.Catalog.Adapters {
+			for _, n := range a.Processes[o.cfg.GOOS] {
+				if set[strings.ToLower(n)] {
+					now[a.ID] = true
+				}
+			}
+		}
+		var closed []string
+		if o.running != nil {
+			for id := range o.running {
+				if !now[id] {
+					closed = append(closed, id)
+				}
+			}
+		}
+		o.running = now
+		if len(closed) > 0 {
+			slices.Sort(closed)
+			var errs []error
+			for _, id := range closed {
+				if _, err := o.run(ctx, id, true); err != nil {
+					errs = append(errs, err)
+				}
+			}
+			return errors.Join(errs...)
+		}
+		for _, b := range st.Bindings {
+			if b.PendingWrite != nil && !now[b.Adapter] {
+				_, err := o.run(ctx, "", false)
+				return err
+			}
+		}
+	}
+	if len(st.Queue) > 0 && (!o.ran || o.cfg.Clock.Now()-o.lastRun >= retryEvery) {
+		_, err := o.run(ctx, "", false)
+		return err
+	}
+	return nil
+}
+
+func sameID(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
+}
+
+func copyID(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func ptrInt(v int64) *int64 { return &v }
