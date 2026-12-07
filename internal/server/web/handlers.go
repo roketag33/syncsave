@@ -37,6 +37,19 @@ func (s *server) handleLanguageSlash(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusMovedPermanently)
 }
 
+// handleFormAddress answers a GET on a form address. The address bar shows
+// it after a form post, so a reload, a restored tab or a shared address must
+// lead back to the page rather than to a 404.
+func (s *server) handleFormAddress(w http.ResponseWriter, r *http.Request) {
+	lang := r.PathValue("lang")
+	if !i18n.Supported(lang) {
+		s.renderError(w, r, http.StatusNotFound, errNotFound)
+		return
+	}
+	w.Header().Set("Location", withQuery("/"+lang, r.URL.RawQuery))
+	w.WriteHeader(http.StatusSeeOther)
+}
+
 // handleLanding renders the page (E01-REQ-01 to E01-REQ-05).
 func (s *server) handleLanding(w http.ResponseWriter, r *http.Request) {
 	lang := r.PathValue("lang")

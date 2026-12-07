@@ -89,6 +89,8 @@ func New(opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /{lang}/{$}", s.handleLanguageSlash)
 	mux.HandleFunc("POST /{lang}/waitlist", s.handleSignup)
 	mux.HandleFunc("POST /{lang}/waitlist/survey", s.handleSurvey)
+	mux.HandleFunc("GET /{lang}/waitlist", s.handleFormAddress)
+	mux.HandleFunc("GET /{lang}/waitlist/survey", s.handleFormAddress)
 	for path, page := range infoPages {
 		mux.HandleFunc("GET /{lang}"+path, s.handleInfo(path, page))
 	}

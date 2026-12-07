@@ -56,7 +56,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	switch cmd {
 	case "serve":
-		return serve(stderr)
+		return serve(stdout)
 	case "admin":
 		return admin(args, stdout, stderr)
 	case "healthcheck":
@@ -181,7 +181,7 @@ func admin(args []string, stdout, stderr io.Writer) int {
 	}
 	switch args[0] {
 	case "migrate":
-		return adminMigrate(stderr)
+		return adminMigrate(stdout)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, adminUsage)
 		return 0

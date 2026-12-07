@@ -45,8 +45,9 @@ func TestServeAndMigrateNeedTheDatabaseURL(t *testing.T) {
 		if code := run(args, &stdout, &stderr); code != 1 {
 			t.Errorf("%v: exit code %d, want 1", args, code)
 		}
-		if !strings.Contains(stderr.String(), `"level":"ERROR"`) || !strings.Contains(stderr.String(), "SYNCSAVE_DATABASE_URL") {
-			t.Errorf("%v: expected a JSON error naming the variable, got %q", args, stderr.String())
+		// The Service writes its JSON logs on standard output (AD-21).
+		if !strings.Contains(stdout.String(), `"level":"ERROR"`) || !strings.Contains(stdout.String(), "SYNCSAVE_DATABASE_URL") {
+			t.Errorf("%v: expected a JSON error naming the variable on stdout, got %q", args, stdout.String())
 		}
 	}
 }

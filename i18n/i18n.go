@@ -56,7 +56,8 @@ func LoadFS(fsys fs.FS) (*Catalog, error) {
 }
 
 // Check reports every problem of the catalogue in fsys: unreadable files,
-// duplicate keys, empty messages, a key missing in one language, and
+// a key defined in two files of one language (a key repeated inside one
+// file is not detected: the JSON decoder keeps the last value), empty messages, a key missing in one language, and
 // arguments that differ between languages. It returns nil when the catalogue
 // is complete.
 func Check(fsys fs.FS) error {

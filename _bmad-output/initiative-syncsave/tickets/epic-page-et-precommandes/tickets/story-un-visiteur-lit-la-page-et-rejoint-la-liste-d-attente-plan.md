@@ -3,25 +3,30 @@ title: "Un visiteur lit la page dans sa langue et rejoint la liste d'attente"
 type: feature
 ticket: '1'
 created: '2026-12-07'
-status: blocked
+status: built
 baseline_revision: '505eac3ba64b6fa41a1ad840637c189ee7022498'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md
   - _bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md
   - _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md
   - AGENTS.md
 warnings: [oversized]
-deferred: []
-blocked_at: "2026-12-07"
-blocked_reason: "matrix test audit failed: no test could run on this PC (Defender ASR rule 01443614-CD74-433A-B99E-2ECDC07BFC25 blocks freshly built executables); run CI after push, then re-dispatch for review"
+deferred:
+  - summary: >-
+      The Compose stack (INV-10 acceptance criterion, story Verify) has never been started, so the distroless image, read_only root, healthcheck subcommand and Postgres 19 volume are unproven together.
+    evidence: |-
+      Quick lens, 2026-12-07 review pass, verdict maybe-false. CI run 47823584985 only runs `docker compose -f deploy/roketlab/compose.dev.yaml config -q` and `docker build`; the integration tests use embedded Postgres, not the image or Compose. Inspection found no defect (volume at /var/lib/postgresql as Postgres 18+ images expect, healthcheck calls /syncsave-server healthcheck). Settle with `docker compose -f deploy/roketlab/compose.dev.yaml up -d --wait`, then GET /fr?c=test, a signup, "Passer", and a check that the row has language fr, a variant and community test; or add a CI job doing the same.
+    location: >-
+      deploy/roketlab/compose.dev.yaml
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -82,13 +87,13 @@ Greenfield: no Go code, no CI, no Compose file exist at `505eac3`. Create, per t
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `go.mod`, `go.sum`, `cmd/syncsave-server/main.go`, `internal/server/config/` -- skeleton, subcommands, config -- tracer bullet first: binary builds and serves `/fr`.
-- [ ] `internal/server/store/`, `internal/server/store/migrations/0001_waitlist.sql`, `internal/server/pgtest/` -- schema, migration runner, signup and survey writes, store integration tests -- E01-REQ-06, 09, 10, 12.
-- [ ] `i18n/` -- catalogue (EN/FR/ES, UX strings verbatim where EXPERIENCE.md gives them), loader, checker, tests incl. removed-key case -- E01-REQ-31, INV-13.
-- [ ] `web/landing/` -- templates and CSS for the 9 sections, waitlist form in the hero, survey, confirmation, legal/privacy/contact pages -- E01-REQ-02, 11, 13, 15, 16, 17, 32.
-- [ ] `internal/server/web/` -- handlers and middleware; unit tests for every I/O row without DB; integration tests for E01-REQ-05/06/07/09/10/11/12 on pgtest -- whole matrix.
-- [ ] `deploy/roketlab/` -- Dockerfile (golang:1.27.4-alpine3.24 build, `gcr.io/distroless/static-debian13:nonroot` run), compose.dev.yaml (postgres 0.30 CPU / 512M, server 0.40 / 256M, healthchecks, json-file log rotation 10m x3, Postgres `shared_buffers=128MB`, `max_connections=20`, ports bound to 127.0.0.1), `.env.example` with dev-only values, `compose_test.go` -- INV-12.
-- [ ] `.github/workflows/ci.yml` -- gofmt check, `go vet`, named "i18n completeness" step, `go test ./...` (embedded Postgres on ubuntu), `CGO_ENABLED=0` build; job 2: `docker compose -f deploy/roketlab/compose.dev.yaml config -q` and `docker build` -- E01-REQ-31.
+- [x] `go.mod`, `go.sum`, `cmd/syncsave-server/main.go`, `internal/server/config/` -- skeleton, subcommands, config -- tracer bullet first: binary builds and serves `/fr`.
+- [x] `internal/server/store/`, `internal/server/store/migrations/0001_waitlist.sql`, `internal/server/pgtest/` -- schema, migration runner, signup and survey writes, store integration tests -- E01-REQ-06, 09, 10, 12.
+- [x] `i18n/` -- catalogue (EN/FR/ES, UX strings verbatim where EXPERIENCE.md gives them), loader, checker, tests incl. removed-key case -- E01-REQ-31, INV-13.
+- [x] `web/landing/` -- templates and CSS for the 9 sections, waitlist form in the hero, survey, confirmation, legal/privacy/contact pages -- E01-REQ-02, 11, 13, 15, 16, 17, 32.
+- [x] `internal/server/web/` -- handlers and middleware; unit tests for every I/O row without DB; integration tests for E01-REQ-05/06/07/09/10/11/12 on pgtest -- whole matrix.
+- [x] `deploy/roketlab/` -- Dockerfile (golang:1.27.4-alpine3.24 build, `gcr.io/distroless/static-debian13:nonroot` run), compose.dev.yaml (postgres 0.30 CPU / 512M, server 0.40 / 256M, healthchecks, json-file log rotation 10m x3, Postgres `shared_buffers=128MB`, `max_connections=20`, ports bound to 127.0.0.1), `.env.example` with dev-only values, `compose_test.go` -- INV-12.
+- [x] `.github/workflows/ci.yml` -- gofmt check, `go vet`, named "i18n completeness" step, `go test ./...` (embedded Postgres on ubuntu), `CGO_ENABLED=0` build; job 2: `docker compose -f deploy/roketlab/compose.dev.yaml config -q` and `docker build` -- E01-REQ-31.
 
 **Acceptance Criteria:**
 - E01-REQ-14: The Service shall contain no e-mail sending code and no SMTP or mail-relay dependency in `go.mod`.
@@ -105,10 +110,34 @@ Greenfield: no Go code, no CI, no Compose file exist at `505eac3`. Create, per t
 - Surprise: an IT-managed Defender ASR rule (01443614-CD74-433A-B99E-2ECDC07BFC25) blocks every freshly built executable on this PC, `go test` binaries included; running the tests through another runtime was refused as circumventing it. No test has run locally; `gofmt`, `go vet ./...` (type-checks tests), both `CGO_ENABLED=0` builds, `go mod verify` and `go mod tidy -diff` pass.
 - Notes left with `tickets.py note`: story 3 (ref 1.3) — `/healthz` still public, only `compose.dev.yaml` exists, production `compose.yaml` to create; story 2 (ref 1.2) — no « Précommander » action yet, prices show `pricing.pending`.
 - Step 3 matrix test audit: every matrix row has covering tests (`internal/server/web/web_test.go`, `integration_test.go`, `internal/server/store/store_test.go`, `i18n/i18n_test.go`, `deploy/roketlab/compose_test.go`), but none ran, so the audit fails and the run halts before review.
+- 2026-12-07, CI evidence (resumed run): commit `7f7a2821e2dc58aaeb06f19f2ebc3ba523ca50e0` (implementation `fa2d026f55a186df0c7facdc3a4f08989f12c8ae` plus this plan) was pushed to `main`; GitHub Actions run 47823584985 (workflow `ci`) completed successfully, both jobs. Job "Go checks, tests and build": gofmt, `go vet ./...`, `go mod verify`, i18n completeness step (`ok github.com/roketag33/syncsave/i18n`), `go test -count=1 ./...` -> `ok` for `cmd/syncsave-server`, `deploy/roketlab` (Compose limits), `i18n`, `internal/server/config`, `internal/server/store` (4.458s, embedded Postgres 19.0.0), `internal/server/web` (4.082s, embedded Postgres); `internal/server/pgtest` and `web/landing` have no test files; then `CGO_ENABLED=0 go build ./...` and the linux/amd64 build. Job "Compose config and image build": `docker compose ... config -q` and `docker build` succeeded. 76 test functions, none calls `t.Skip`. The step 3 matrix test audit is satisfied by this CI run: every matrix row's covering tests ran and passed. Status reset from `blocked` to `in-review` with `tickets.py mark 1.1 in-review`; the run resumes at step 4 (review).
+- The story Verify with `compose.dev.yaml` (manual Compose smoke test) was not run anywhere: no Docker on this PC, and CI only checks `config -q` and the image build. Not verified locally.
+- 2026-12-07, review pass (Quick lens), patches applied in the main session (the step 3 subagent of the earlier run could not be re-engaged): GET `/{lang}/waitlist` and `/{lang}/waitlist/survey` now answer 303 to `/{lang}` with the query kept (new test `TestFormAddressesLeadBackToThePage`); JSON logs of `serve` and `admin migrate` go to stdout per AD-21 (`TestServeAndMigrateNeedTheDatabaseURL` now reads stdout); error pages keep `c` from the posted form or the query; the mobile sticky bar uses `button-secondary` (one primary button per screen); `i18n.Check` comment says a key repeated inside one file is not detected; `.env.example` says the dev password must be URL-safe.
+- `[HYPOTHÈSE : le texte de la page Confidentialité (privacy.body_1 à body_4) répond en partie à OQ-15, que l'epic réserve à l'utilisateur : finalités limitées à prévenir du lancement et à savoir quels appareils comptent, aucun service tiers, droits exercés par la page Contact. À valider ou réécrire par l'utilisateur avant la mise en ligne.]`
+- `[HYPOTHÈSE : la typographie de la page s'écarte des jetons de DESIGN.md : --text-body 16px (DESIGN 14px), --text-meta 14px (DESIGN 12px), titre du héros 40px au-delà de 768px (DESIGN display 32px), tailles 28px et 18px hors échelle. Gardé parce qu'un champ sous 16px fait zoomer Safari iOS au focus et que la page vise le mobile ; DESIGN.md donne lui-même sa typographie comme proposition. À trancher par l'utilisateur.]`
 
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-07 — Review pass
+- verdicts: 15 findings — high 0, medium 2, low 9, false 3, maybe-false 1
+- findings:
+  - `[medium]` `[patch]` GET on `/{lang}/waitlist` and `/{lang}/waitlist/survey` (the address bar after each post) gave a 404, so a reload, a restored tab or a mobile share of the address led to a dead page — added `handleFormAddress` (303 to `/{lang}`, query kept, unsupported language 404) on both GET routes, plus `TestFormAddressesLeadBackToThePage`.
+  - `[low]` `[reject]` A duplicate signup returns the existing row's survey token, so someone who knows a signed-up address can answer that person's survey first — the plan's Design Notes chose to read the existing token; abuse needs a known address and a motive, unlikely in everyday use, and the fix adds a branch and changes covered behaviour (`TestIntegrationDuplicate`).
+  - `[low]` `[patch]` `serve` and `admin migrate` wrote JSON logs to stderr while AD-21 says standard output — `run` now passes stdout to both; `TestServeAndMigrateNeedTheDatabaseURL` reads stdout.
+  - `[low]` `[patch]` `renderError` built its view without the community, so links on 404/400/403/413/500 pages dropped `?c=` (a re-signup after a 500 lost attribution) — `renderError` takes `c` from an already parsed form, else from the query, normalised; the body is never parsed there.
+  - `[false]` `[reject]` Notes added to two other ticket files break "Do not edit ticket files" — the workflow's ticket resolution allows exactly this one channel (`tickets.py note` for something a later ticket of the epic must act on); no code defect.
+  - `[medium]` `[patch]` The privacy page copy partly answers OQ-15 (purposes, no third party, rights through Contact), which the epic reserves to the user, without a `[HYPOTHÈSE]` mark — no code change; recorded as `[HYPOTHÈSE]` in Implementation Notes and listed for the user in Auto Run Result.
+  - `[low]` `[patch]` CSS variables named after DESIGN.md tokens carry other values (body 16px vs 14px, meta 14px vs 12px, hero 40px vs display 32px, 28px and 18px off-scale), undocumented — values kept (under 16px, iOS Safari zooms on input focus); deviation recorded as `[HYPOTHÈSE]` in Implementation Notes for the user.
+  - `[low]` `[patch]` On mobile the hero submit and the sticky CTA bar were both `button-primary` on one screen, against DESIGN.md "un seul bouton principal par écran" — sticky bar link now `button-secondary`; the keyboard-covers-the-form sub-claim was not observed (sticky bar sits at the end of `main`), not acted on.
+  - `[false]` `[reject]` Language choice only in the footer breaks EXPERIENCE "Choix de langue toujours visible" — that sentence is item 9, « Pied de page », of the page narrative; the footer on every page carries the EN/FR/ES links (E01-REQ-32); the ECR-01 mock-up is indicative.
+  - `[low]` `[patch]` `i18n.Check`'s comment promised duplicate-key detection, but a key repeated inside one file is silently overwritten by `json.Unmarshal` — comment corrected to say only keys defined in two files of one language are detected.
+  - `[false]` `[reject]` `render` answers a template failure or unknown page with English plain text, breaking INV-13 — both branches need a programming error (templates parsed at startup and rendered by tests, page names are constants); a loud failure there is correct.
+  - `[low]` `[patch]` `compose.dev.yaml` inserts `POSTGRES_PASSWORD` raw into the database URL, so a password with `@:/?#%` breaks it with an unclear error — `.env.example` now says letters, digits, `-` and `_` only.
+  - `[maybe-false]` `[defer]` INV-10 criterion and the story Verify are unproven: no job starts the Compose stack — inspection found no defect; would be medium if the stack fails; settle with `docker compose ... up -d --wait` and the Verify flow (deferred list).
+  - `[low]` `[reject]` Nothing limits scripted signups (no rate limit, honeypot or trace), which could inflate the OKR-1 count — the intent asks for none; abuse of a niche pre-launch waitlist is unlikely in everyday use and the fix adds new mechanisms; listed for the user under residual risks.
+  - `[low]` `[reject]` Plan state inconsistent (tasks unticked, Auto Run Result still `blocked`) — about this plan file, no code defect; Finalize ticks the tasks and rewrites the result.
 
 ## Design Notes
 
@@ -128,19 +157,21 @@ This PC has no Docker, no WSL, no local Postgres, and an IT-managed Microsoft De
 - `go vet ./...` -- expected: exit 0 (type-checks test files too).
 - `CGO_ENABLED=0 go build ./...` and `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o NUL ./cmd/syncsave-server` -- expected: exit 0.
 - `go mod verify` -- expected: all modules verified.
-- `go test ./...` -- expected in CI: all pass; locally blocked by the ASR rule.
+- `go test ./...` -- expected in CI: all pass; locally blocked by the ASR rule. Passed in GitHub Actions run 47823584985 on `7f7a2821e2dc58aaeb06f19f2ebc3ba523ca50e0` (see Implementation Notes); after a review patch, the orchestrator pushes and CI re-runs it.
+- `go mod tidy -diff` -- expected: no output.
 
 **Manual checks (if no CLI):**
 - Read the CI workflow: i18n step, tests, build, compose config and docker build jobs present.
-- Story Verify with `compose.dev.yaml` (`/fr?c=test`, signup, skip, row with `fr`, variant, `test`): not runnable here; covered by the integration tests in CI.
+- Story Verify with `compose.dev.yaml` (`/fr?c=test`, signup, skip, row with `fr`, variant, `test`): not runnable here and not run in CI. The integration tests cover the same flow on embedded Postgres, but not the image or the Compose stack (deferred).
 
 ## Auto Run Result
 
-Status: blocked
-Blocking condition: matrix test audit failed: no test could run on this PC (Defender ASR rule 01443614-CD74-433A-B99E-2ECDC07BFC25 blocks freshly built executables); run CI after push, then re-dispatch for review
+Status: built
 
-- Implementation commit: `fa2d026f55a186df0c7facdc3a4f08989f12c8ae` (all seven tasks; baseline `505eac3ba64b6fa41a1ad840637c189ee7022498`).
-- Passed locally: `gofmt -l .` (empty), `go vet ./...`, `CGO_ENABLED=0 go build ./...`, `GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./cmd/syncsave-server`, `go mod verify`, `go mod tidy -diff`.
-- Not run: `go test ./...` (unit, embedded-Postgres integration, i18n completeness, Compose limits), the local smoke test, `docker compose config`, `docker build`, and the story Verify with `compose.dev.yaml` (no Docker here). Each matrix row has covering tests; CI on push runs them all.
-- Not reached: step 4 review (no review lens ran). Next: push, read the CI result, fix any failure, then re-dispatch this plan; with `status: blocked`, reset it to `in-review` first so the run resumes at review.
-- For the user: legal page lacks the publisher's identity; retention period (OQ-15), FR/ES register (UXQ-1), Switch emulators in the FAQ and survey (UXQ-2), storage providers named on the page (OQ-25) remain open in the catalogue.
+- Summary: the `syncsave-server` Go module renders the EN/FR/ES landing page server-side with the title A/B cookie, community tracking, the waitlist form, the 3-question survey with « Passer » and the confirmation; Postgres via pgx with migrations at startup; `admin migrate`; the `i18n/` catalogue with its completeness check; CI; dev Compose stack with limits. Implementation `fa2d026f55a186df0c7facdc3a4f08989f12c8ae` (baseline `505eac3ba64b6fa41a1ad840637c189ee7022498`), resumed after `blocked` once CI run 47823584985 on `7f7a2821e2dc58aaeb06f19f2ebc3ba523ca50e0` passed every test (matrix test audit satisfied by CI).
+- Files changed: as in the Code Map (46 files from the implementation). Review patches: `internal/server/web/server.go` and `handlers.go` (GET on form addresses → 303 to the page), `internal/server/web/web_test.go` (test for it), `internal/server/web/render.go` (error pages keep `c`), `cmd/syncsave-server/main.go` and `main_test.go` (logs on stdout, AD-21), `web/landing/templates/page.html` (sticky bar secondary button), `i18n/i18n.go` (Check comment), `deploy/roketlab/.env.example` (URL-safe password note).
+- Review (Quick lens only, review pinned to `quick`): 15 findings. Patched 8 (medium 2: form addresses 404, privacy copy marked as hypothesis; low 6: stdout logs, error-page community, sticky-bar button, Check comment, .env note, typography marked as hypothesis). Deferred 1: Compose stack never started (medium, unverified). Rejected 6: duplicate signup reuses the existing survey token (low, plan-chosen, unlikely, fix changes covered behaviour); ticket notes (false, sanctioned `tickets.py note`); language choice in header (false, EXPERIENCE item 9 is the footer); English plain-text render failure (false, needs a programming error); no anti-abuse on signups (low, not in the intent, fix adds mechanisms); plan state inconsistent (low, plan-only, fixed by Finalize).
+- Follow-up review recommended: true (first pass, 2 medium patched, 0 high). Unverified risk: the new GET redirect routes and the stdout logging change ship with tests (`TestFormAddressesLeadBackToThePage`, updated `TestServeAndMigrateNeedTheDatabaseURL`) that have not run yet; the CI run after the orchestrator's push must pass.
+- Verification: locally after the patches, `gofmt -l .` (empty), `go vet ./...` (type-checks tests), `CGO_ENABLED=0 go build ./...`, the linux/amd64 build, `go mod verify`, `go mod tidy -diff` (empty) all pass. `go test ./...` passed in CI run 47823584985 before the patches; after the patches it is pending the orchestrator's push (blocked locally by the Defender ASR rule, not worked around). The story Verify with `compose.dev.yaml` was not run anywhere (no Docker here).
+- Residual risks: Compose stack never started (deferred); nothing limits scripted signups that could inflate the OKR-1 count (decide in story 3 or before launch); duplicate signups receive the existing survey token.
+- For the user: privacy page copy (OQ-15, `[HYPOTHÈSE]`), retention period (OQ-15), typography values versus DESIGN.md (`[HYPOTHÈSE]`), legal page lacks the publisher's identity, FR/ES register (UXQ-1), Switch emulators in the FAQ and survey (UXQ-2), storage providers named on the page (OQ-25).

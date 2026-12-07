@@ -212,7 +212,13 @@ func (s *server) renderError(w http.ResponseWriter, r *http.Request, status int,
 	if !ok {
 		lang = negotiateLanguage(r.Header.Get("Accept-Language"))
 	}
-	v := s.newView(lang, "", "")
+	// Keep the community in the error page's links (E01-REQ-05). The body is
+	// never parsed here: PostForm is set only when a handler already did.
+	community := r.PostForm.Get("c")
+	if community == "" {
+		community = r.URL.Query().Get("c")
+	}
+	v := s.newView(lang, "", normalizeCommunity(community))
 	v.Err = page
 	s.render(w, r, status, pageError, v)
 }

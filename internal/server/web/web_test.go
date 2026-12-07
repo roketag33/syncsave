@@ -87,6 +87,19 @@ func TestLanguageSlashRedirects(t *testing.T) {
 	}
 }
 
+func TestFormAddressesLeadBackToThePage(t *testing.T) {
+	ts := newTestServer(t)
+	for _, path := range []string{"/fr/waitlist", "/fr/waitlist/survey"} {
+		rec := ts.get(path + "?c=test")
+		if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/fr?c=test" {
+			t.Errorf("GET %s: %d %q", path, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	if rec := ts.get("/de/waitlist"); rec.Code != http.StatusNotFound {
+		t.Errorf("GET /de/waitlist: status %d, want 404", rec.Code)
+	}
+}
+
 func TestNegotiateLanguage(t *testing.T) {
 	cases := map[string]string{
 		"":                        "en",
