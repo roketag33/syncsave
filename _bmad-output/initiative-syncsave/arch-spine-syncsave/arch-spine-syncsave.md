@@ -2,12 +2,13 @@
 title: "SyncSave — Architecture spine de l'initiative"
 template: arch-spine
 label: "Architecture Spine"
-version: 1.1.0
+version: 1.2.0
 category: delivery
 status: draft
 created: 2026-12-07
 updated: 2026-12-07
 sources:
+  - _bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md
   - _bmad-output/initiative-syncsave/initiative-syncsave.md
   - _bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md
   - _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md
@@ -24,24 +25,34 @@ sources:
 - [Contexte et invariants hérités](#contexte-et-invariants-hérités) : sources, OKR et invariants à tenir, contraintes fixées par l'utilisateur.
 - [Radar de couplage](#radar-de-couplage) : les signaux des notes « Saved for this epic » qui touchent plusieurs epics.
 - [Paradigme et frontières](#paradigme-et-frontières) : composants, propriété des données, sens des dépendances.
-- [Invariants et décisions](#invariants-et-décisions) : AD-01 à AD-24, réponses à OQ-16…OQ-23, vérification contre les OKR et les INV.
-- [Conventions de cohérence](#conventions-de-cohérence) : noms, formats, erreurs, chemins locaux.
-- [Pile technique](#pile-technique) : langages, bibliothèques et versions à épingler.
-- [Socle structurel et exploitation](#socle-structurel-et-exploitation) : déploiement sur roketlab, limites, copie hors machine, observabilité, monorepo, modèle de données.
+- [Invariants et décisions](#invariants-et-décisions) : AD-01 à AD-24, réponses retenues à OQ-16…OQ-23, vérification contre les OKR et les INV.
+- [Conventions de cohérence](#conventions-de-cohérence) : noms, formats, erreurs, chemins locaux ; les sept états d'une Sauvegarde et leurs transitions.
+- [Pile technique](#pile-technique) : langages, bibliothèques et versions à épingler ; pilote fichiers à la place de MinIO.
+- [Socle structurel et exploitation](#socle-structurel-et-exploitation) : déploiement sur roketlab, limites (0,80 cœur attribué), copie hors machine, recette entre Appareils, monorepo, modèle de données.
 - [Index des contrats](#index-des-contrats) : les contrats partagés, leur epic propriétaire et leur chemin.
 - [Carte des capacités](#carte-des-capacités) : E01 à E10 vers modules et décisions.
 - [Décisions explicitement reportées](#décisions-explicitement-reportées) : ce qui attend un `arch-epic` ou un spike.
-- [Questions ouvertes](#questions-ouvertes) : nouvelles questions, avec qui tranche.
-- [Écarts relevés dans le PRD](#écarts-relevés-dans-le-prd) : points relevés en v1.0, repris par le PRD v1.6.0 ; un nouveau point pour John.
+- [Questions ouvertes](#questions-ouvertes) : ce qui reste à l'utilisateur ; statut des questions tranchées par délégation.
+- [Écarts relevés dans le PRD](#écarts-relevés-dans-le-prd) : points 1 à 6 repris par le PRD v1.6.0 ; point 7 tranché par délégation ; points 8 et 9 de la v1.2.0.
 - [Hypothèses](#hypothèses) : les choix faits sans l'utilisateur, à valider.
 
 ## Contexte et invariants hérités
 
 **Lecteurs.** Le fondateur, la Product Owner (découpage en stories), l'UX et les agents de code. Ce document fixe ce que deux epics construits séparément pourraient faire de façon incompatible. Le reste descend dans les `arch-epic`.
 
-**Sources.** [L'initiative](../initiative-syncsave.md), [le PRD](../prd-syncsave/prd-syncsave.md) (source du périmètre), [la recherche technique](../research-architecture-synchronisation-sauvegardes/research-architecture-synchronisation-sauvegardes.md), [le contexte de roketlab](../contexte-infra-et-usage.md), [le brief](../brief-syncsave/brief-syncsave.md) et [les notes de reprise](../../../NOTES-REPRISE.md) (section 3 = exigences). Aucune `arch-enterprise` parente n'existe. Aucun code n'existe : le projet part de zéro, sans convention à ratifier.
+**Sources.** [L'initiative](../initiative-syncsave.md), [le PRD](../prd-syncsave/prd-syncsave.md) (source du périmètre), [la recherche technique](../research-architecture-synchronisation-sauvegardes/research-architecture-synchronisation-sauvegardes.md), [le contexte de roketlab](../contexte-infra-et-usage.md), [le brief](../brief-syncsave/brief-syncsave.md) et [les notes de reprise](../../../NOTES-REPRISE.md) (section 3 = exigences), plus [le registre des décisions déléguées](../decisions-deleguees-2026-12-07.md). Aucune `arch-enterprise` parente n'existe. Le premier code vient de la story 1.1 (`cmd/syncsave-server`, `internal/server/`, `i18n/`, `web/`, `deploy/roketlab/`), aux emplacements de la section [Monorepo](#monorepo).
 
-**Rédaction.** Ce document a été écrit sans l'utilisateur. Chaque choix fait à sa place porte la marque `[HYPOTHÈSE : …]`. Les décisions reprises des notes de reprise ou de l'infra existante portent `[ADOPTÉ]`. Les versions de logiciels n'ont pas été vérifiées sur le web : elles sont à épingler au début de E01 et E02.
+**Rédaction.** Ce document a été écrit sans l'utilisateur. Chaque choix fait à sa place porte la marque `[HYPOTHÈSE : …]`. Les décisions reprises des notes de reprise ou de l'infra existante portent `[ADOPTÉ]`. Le 2026-12-07, l'utilisateur a demandé « tranche tout toi-même » : les décisions prises sur cette délégation portent `[DÉCISION DÉLÉGUÉE 2026-12-07]`, renvoient au registre, et l'utilisateur peut les reprendre à tout moment. Go et Postgres sont épinglés par le code de la story 1.1 ; les autres versions n'ont pas été vérifiées sur le web et s'épinglent au début de leur epic.
+
+**Version 1.2.0 (2026-12-07).** Report des décisions déléguées du 2026-12-07 qui touchent l'architecture. Changements :
+- **Pas de MinIO** (OQ-29) : AD-12 passe au pilote fichiers de `BlobStore`, sur un volume Docker sauvegardé par restic, avec écriture atomique et une suite de conformité commune. AD-18, AD-19, AD-20, la pile, le schéma de déploiement, les limites (0,80 cœur attribué sur trois conteneurs, 0,20 en réserve), le réseau interne et l'index des contrats suivent.
+- **Sept états de Sauvegarde**, ceux du PRD, avec leurs transitions ; `absent` disparaît (AD-07, conventions).
+- **Exception bornée d'INV-16** écrite explicitement : TLS et licence hors ligne de 30 jours (AD-16, OQ-30).
+- **Recette entre Appareils** (OQ-7) ; **supervision** par GlitchTip et les healthchecks Docker (OQ-27) ; **deux projets GlitchTip** et DSN facultatif (OQ-28, AD-21).
+- **Réponses à OQ-16…OQ-23 retenues** ; **WebDAV seul au MVP** pour le stockage du joueur (OQ-9, AD-13).
+- Autres décisions du registre reportées là où elles touchent une AD : OQ-11 (AD-21), OQ-14 et OQ-15 (AD-04, AD-11), OQ-25 (AD-13), OQ-26 (AD-14), paiement et OQ-30 (AD-15), inscriptions scriptées (AD-19), UXQ-7 (AD-09), OQ-12 et OQ-24 (reports, vérification).
+- Go 1.27.4 et Postgres 19.0 ratifiés depuis le code de la story 1.1.
+- Aucun identifiant AD n'a changé, aucun n'a été ajouté. Aucun emplacement du monorepo n'a bougé.
 
 **Version 1.1.0.** Ce document est aligné sur le PRD v1.6.0 (liste « Suites à reporter dans les autres documents » du PRD). Changements : nouveaux paliers d'OKR-5 (10 / 5 / 3 min) ; AD-16 accordé avec INV-16 et la date de l'Appareil affichée comme simple information (UX, CONF-3) ; AD-14 accordé avec INV-20, avec ce qui change si OQ-26 retient le code par e-mail ; AD-06 et AD-07 précisés pour INV-18 et INV-17 ; AD-21 mesure aussi OKR-5 ; INV-16 à INV-20 ajoutés à la vérification ; écarts 1 à 6 marqués comme repris par le PRD. Aucun identifiant AD n'a changé, aucun n'a été ajouté.
 
@@ -86,7 +97,7 @@ Signaux extraits des notes « Saved for this epic » du PRD qui touchent plus d'
 | Connexion d'un compte de stockage sur une console sans navigateur | E06, E07, E08 | AD-13, AD-14 |
 | Appairage par code | E04, E05, E06, E07, E10 | AD-14 |
 | Paddle ou Polar, clés de licence chez le marchand | E01, E07 | AD-15 |
-| Pile Postgres, Redis, MinIO ; GlitchTip | E01, E02, E09 | AD-18, AD-21 |
+| Pile Postgres, Redis, MinIO ; GlitchTip (signal du PRD ; retenu : Postgres et pilote fichiers, sans Redis ni MinIO, `[DÉCISION DÉLÉGUÉE 2026-12-07]`) | E01, E02, E09 | AD-12, AD-18, AD-21 |
 | Réutiliser le Cœur sur Android (gomobile) | E02, E10 | AD-02, AD-03 |
 | Steam reaper, gameID 64 bits, Flatpak et `~/.var/app` | E05 (seul) | reporté à E05 |
 | Autosave et save state automatique de muOS | E06 (seul) | reporté à E06 |
@@ -105,8 +116,8 @@ Signaux extraits des notes « Saved for this epic » du PRD qui touchent plus d'
 | Application Android | Kotlin, accès SAF et DocumentsProvider | état local Android | E10 |
 | Service `syncsave-server` | API, page, compte web, licences, catalogue, télémétrie | Joueur, Appareil, Licence, Sauvegarde, Version (métadonnées), Conflit, Catalogue | E01, E02, E07, E09 |
 | Postgres | base du Service | toutes les métadonnées du Service | E01, E02 |
-| MinIO (privé) | blobs des Versions de l'option hébergée | contenu des Versions hébergées | E02, E09 |
-| Stockage du joueur | blobs des Versions du mode stockage du joueur | contenu des Versions du joueur | E08 |
+| Volume des blobs `syncsave-blobs` (privé) | blobs des Versions de l'option hébergée, écrits par le Service seul, par le pilote fichiers de `BlobStore` (AD-12) `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-29]` | contenu des Versions hébergées | E02, E09 |
+| Stockage du joueur | blobs des Versions du mode stockage du joueur ; WebDAV (Nextcloud) seul au MVP (AD-13) | contenu des Versions du joueur | E08 |
 
 **Colonne vertébrale transverse.**
 - **Authentification** : jeton d'Appareil porteur, émis par l'appairage (AD-14).
@@ -125,8 +136,8 @@ flowchart TD
   D -->|HTTPS /v1| S[Service syncsave-server]
   D -->|blobs, mode stockage du joueur| BYO[(Stockage du joueur)]
   S --> PG[(Postgres)]
-  S -->|interface BlobStore| M[(MinIO privé)]
-  S -->|erreurs| GT[GlitchTip]
+  S -->|interface BlobStore, pilote fichiers| M[(Volume des blobs privé)]
+  S -->|erreurs, DSN facultatif| GT[GlitchTip]
   S -->|webhooks| PAY[Fournisseur de paiement]
   CAT[catalog/ dans le monorepo] -->|signé, publié| S
 ```
@@ -162,7 +173,8 @@ Les flèches suivent le sens des dépendances. Une Interface ne parle jamais au 
   - L'identifiant d'une Version est `sha256:` suivi de l'empreinte du manifeste canonique (convention de cohérence « Manifeste »).
   - Le blob d'une Version est une archive tar compressée en zstd, rangée sous une clé dérivée de l'identifiant.
   - Chaque Version nomme sa Version parente. Une Version est immuable.
-  - Le Service garde au moins les 10 dernières Versions de chaque Sauvegarde, la Tête et toute Version d'un Conflit ouvert (INV-8). Le nombre exact reste à fixer (OQ-14).
+  - Le Service garde les 10 dernières Versions de chaque Sauvegarde, toutes celles reçues depuis moins de 30 jours (heure de réception du Service, AD-16), la Tête et toute Version d'un Conflit ouvert (INV-8) `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-14]`.
+  - À la fin de l'option hébergée, le Service supprime les Versions hébergées du Joueur 90 jours plus tard, à l'heure du Service ; E09 exécute cette règle `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-15 ; à faire relire avant l'ouverture publique]`.
 - **Why :** une sauvegarde Switch compte plusieurs fichiers (25 fichiers sur le PC du fondateur) ; une archive par Version donne une écriture atomique et une seule requête chez Google Drive ou Dropbox. Les sauvegardes sont petites : la déduplication par fichier ne vaut pas sa complexité.
 
 ### AD-05 — Décision à trois points, sur empreintes seulement
@@ -191,7 +203,7 @@ Les flèches suivent le sens des dépendances. Une Interface ne parle jamais au 
 ```mermaid
 sequenceDiagram
   participant D as Démon
-  participant B as Stockage (MinIO via Service, ou stockage du joueur)
+  participant B as Stockage (volume des blobs via le Service, ou stockage du joueur)
   participant S as Service
   D->>D: empreinte locale ≠ base, Tête connue = base
   D->>B: écrire le blob de la Version (clé = identifiant)
@@ -200,7 +212,7 @@ sequenceDiagram
     S-->>D: 200, nouvelle Tête
   else Tête ≠ base attendue
     S-->>D: 409, Conflit ouvert, Tête courante
-    D->>D: état « En conflit », le joueur choisira (INV-5)
+    D->>D: état « En conflit » (conflict), le joueur choisira (INV-5)
   end
 ```
 
@@ -214,7 +226,8 @@ sequenceDiagram
   - Le Démon attend qu'une Sauvegarde soit stable (durée déclarée par l'Adaptateur) avant de l'envoyer.
   - Le Démon refuse d'envoyer une Version vide, ou plus petite que la moitié de sa base, sans confirmation du joueur `[HYPOTHÈSE : seuil de 50 %, réglable par Adaptateur]`.
   - À la première liaison (INV-17), SI l'Appareil et le Service ont chacun une Version et que leurs identifiants diffèrent, ALORS le Démon ouvre un Conflit, même si la version locale semble neuve. SI les identifiants sont égaux (même contenu), ALORS la Liaison prend cette Version pour base, sans Conflit.
-  - Le Démon ne propage jamais seul une suppression. Une Sauvegarde absente localement passe à l'état « absente » ; seule une action du joueur crée une pierre tombale `[HYPOTHÈSE : pas de suppression automatique au MVP]`.
+  - Le Démon ne propage jamais seul une suppression : des fichiers disparus localement ne sont jamais un changement local à envoyer. Seule une action du joueur crée une pierre tombale `[HYPOTHÈSE : pas de suppression automatique au MVP]`.
+  - Une Sauvegarde absente localement n'a pas d'état propre parmi les sept du PRD `[DÉCISION DÉLÉGUÉE 2026-12-07 : alignement sur le PRD]`. SI une Tête existe et que le dossier de la Liaison existe encore, ALORS elle s'affiche « En retard » et la récupération la restaure. SI le dossier de la Liaison a disparu, ALORS elle s'affiche « Échec » et le Démon ne recrée pas le dossier (AD-08) `[HYPOTHÈSE : la raison affichée et son code sont fixés par E02]`.
 - **Why :** un chemin mal détecté ressemble à une suppression ; la propager effacerait la progression sur tous les Appareils.
 
 ### AD-08 — Identité canonique et Liaisons locales
@@ -238,6 +251,7 @@ sequenceDiagram
   - Une nouvelle stratégie demande une nouvelle version du Démon ; un nouveau chemin ou un nouvel émulateur qui réutilise une stratégie n'en demande pas.
   - Le catalogue porte une version de format et une version minimale du Démon.
   - Le Démon embarque un catalogue de base, pour un premier lancement hors réseau.
+  - Le catalogue embarqué donne aussi le nom des Jeux à partir du TitleID ; sans nom connu, le client montre le TitleID et le joueur confirme `[DÉCISION DÉLÉGUÉE 2026-12-07, UXQ-7]`.
   - Le Démon vérifie la signature Ed25519 du catalogue avant de l'utiliser. La clé privée de signature reste hors de roketlab, sur le poste du fondateur.
 - **Why :** l'écosystème Switch bouge (R-1) ; un catalogue mis à jour sans nouvelle version tient OKR-6 et INV-14.
 
@@ -254,14 +268,23 @@ sequenceDiagram
   - Le Démon inclut un fichier seulement s'il correspond aux motifs de sauvegarde de l'Adaptateur.
   - Le Démon exclut toujours les fichiers de la liste de refus globale du Cœur : extensions de ROM et d'images disque, `prod.keys`, `title.keys`, dossiers système (`nand/system`), firmwares, BIOS, save states.
   - La racine d'un Adaptateur ne contient jamais un dossier système ou de clés.
-  - Le Service refuse une Version au-delà d'un plafond de taille `[HYPOTHÈSE : 512 Mio par Version, plafond par compte selon OQ-14]`.
+  - Le Service refuse une Version au-delà d'un plafond de taille `[HYPOTHÈSE : 512 Mio par Version]`. L'option hébergée est plafonnée à 1 Gio par compte `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-14]`.
 - **Why :** deux filets indépendants ; la liste de refus protège même contre un Adaptateur mal écrit.
 
-### AD-12 — Stockage du Service : interface BlobStore, MinIO privé
+### AD-12 — Stockage du Service : interface BlobStore, pilote fichiers au MVP
 - **Binds :** E02, E09.
-- **Prevents :** un code du Service lié à un fournisseur, ou un MinIO exposé sur Internet.
-- **Rule :** Le Service accède aux blobs par l'interface Go `BlobStore`. Elle a deux pilotes : S3 (MinIO sur roketlab, ou tout service compatible S3) et fichiers (tests, repli). MinIO écoute seulement sur le réseau Docker interne. Les blobs de l'option hébergée passent par l'API du Service, en flux, sans tampon complet en mémoire. `[ADOPTÉ : MinIO, habitude de roketlab]`
-- **Why :** INV-11 ; les sauvegardes pèsent peu, donc le passage par l'API coûte peu, et ne pas exposer MinIO réduit la surface d'attaque. MinIO a réduit son édition communautaire en 2025 (de mémoire, non vérifié) : le pilote S3 garde Garage ou SeaweedFS comme remplaçants, et le pilote fichiers comme repli.
+- **Prevents :** un code du Service lié à un fournisseur, un blob partiel ou réécrit, un pilote futur qui se comporte autrement que le premier, ou un service de stockage exposé sur un réseau.
+- **Remplace** la règle de la v1.1.0, « S3 sur MinIO privé, `[ADOPTÉ : MinIO, habitude de roketlab]` ». MinIO n'est plus utilisé `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-29]`.
+- **Rule :**
+  - Le Service accède aux blobs seulement par l'interface Go `BlobStore` (INV-11).
+  - **Pilote du MVP : fichiers.** Les blobs vivent sur le volume Docker `syncsave-blobs`. Le volume est monté en lecture-écriture dans `syncsave-server` seul, et en lecture seule dans `syncsave-backup` pour la copie (AD-20). Aucun conteneur ni port de stockage n'existe.
+  - **Clé** : la disposition commune, `syncsave/<uuid du Joueur>/v/<2 premiers hex>/<64 hex>.tar.zst`, relative à la racine du volume (convention « Clé de blob »). C'est la même clé que dans le stockage du joueur.
+  - **Écriture atomique** : le pilote écrit dans un fichier temporaire sur le même volume, appelle `fsync`, renomme vers la clé, puis appelle `fsync` sur le dossier. Jamais dans `/tmp` : la racine du conteneur est en lecture seule, et le renommage doit rester sur un seul système de fichiers. Un lecteur voit le blob entier ou rien.
+  - **Immuabilité** : une clé déjà présente n'est jamais réécrite. Une seconde écriture de la même clé est abandonnée et réussit (même Version, AD-13).
+  - Les blobs de l'option hébergée passent par l'API du Service, en flux, sans tampon complet en mémoire.
+  - **Suite de conformité commune** : elle vit avec l'interface dans `internal/server/blob` et tourne en intégration continue sur chaque pilote. Elle vérifie au moins : lecture identique à l'écriture, en flux ; aucun blob partiel visible après une écriture interrompue ; immuabilité d'une clé ; erreur dédiée pour une clé absente ; suppression pour l'élagage. Tout pilote futur doit la passer avant d'être branché.
+  - **Plus tard** : un pilote S3 reste possible derrière la même interface, avec Garage pour cible. Il n'entre que si le volume local ne suffit plus (voir [Décisions explicitement reportées](#décisions-explicitement-reportées)).
+- **Why :** selon le registre, MinIO Community Edition est archivé depuis février 2026 et ne publie plus d'images officielles (constat non revérifié ici). Les sauvegardes pèsent quelques Mo et le Service tourne en une réplique (AD-18) : un seul écrivain, donc aucune concurrence sur le volume. Le pilote fichiers retire un conteneur d'un processeur déjà chargé, et restic copie des fichiers simples. INV-11 tient par l'interface et par la suite de conformité, pas par le protocole S3.
 
 ### AD-13 — Mode stockage du joueur (réponse à OQ-16)
 - **Binds :** E06, E07, E08 ; E02 pour les interfaces.
@@ -271,11 +294,12 @@ sequenceDiagram
   - **Base de chaque Appareil** : le Démon la garde dans l'état local SQLite de l'Appareil.
   - **Blobs** : le Démon écrit le blob directement dans le stockage du joueur, sous une clé dérivée de l'identifiant de Version, avant la validation (AD-06). Un blob est immuable : deux écritures de la même clé portent le même contenu.
   - **Refus d'une écriture concurrente** : le Service refuse d'avancer la Tête par la validation conditionnelle d'AD-06. Aucun verrou ni écriture conditionnelle n'est demandé au fournisseur.
-  - **Connexion au stockage** : le joueur connecte son stockage une fois, sur la page web de son compte ou dans l'application de bureau. Le Service est le client OAuth (Google Drive, portée `drive.file` ; Dropbox, dossier d'application) `[HYPOTHÈSE : portées à confirmer par E08]`. Pour WebDAV, le joueur donne l'URL et un mot de passe d'application.
-  - **Accès d'une console** : le Service garde les jetons de rafraîchissement chiffrés au repos. Un Appareil appairé demande au Service un jeton d'accès court (Google, Dropbox) ou l'identifiant WebDAV. Une console n'a jamais besoin d'un navigateur.
+  - **Fournisseurs du MVP : WebDAV seulement, donc Nextcloud** `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-9]`. Google Drive et Dropbox viennent dans une seconde vague de E08.
+  - **Connexion au stockage** : le joueur connecte son stockage une fois, sur la page web de son compte ou dans l'application de bureau. Pour WebDAV, il donne l'URL et un mot de passe d'application. En seconde vague, le Service sera le client OAuth (Google Drive, portée `drive.file` ; Dropbox, dossier d'application) `[HYPOTHÈSE : portées à confirmer par E08]`.
+  - **Accès d'une console** : le Service garde l'identifiant WebDAV, puis les jetons de rafraîchissement de la seconde vague, chiffrés au repos. Un Appareil appairé demande au Service l'identifiant WebDAV, ou un jeton d'accès court (Google, Dropbox). Une console n'a jamais besoin d'un navigateur.
   - Le Démon parle à chaque fournisseur par un client HTTP Go minimal, sans rclone.
-- **Why :** les blobs immuables n'ont pas besoin de concurrence ; seule la Tête en a besoin, et le Service la tient déjà. Les écritures conditionnelles diffèrent d'un fournisseur à l'autre, et certains serveurs WebDAV ne les gèrent pas.
-- **Conséquence à porter au produit :** en mode stockage du joueur, la synchro dépend aussi de la disponibilité de roketlab. Si le Service s'arrête, le joueur garde ses blobs et l'export, mais plus la synchro automatique (voir [Écarts relevés dans le PRD](#écarts-relevés-dans-le-prd)).
+- **Why :** les blobs immuables n'ont pas besoin de concurrence ; seule la Tête en a besoin, et le Service la tient déjà. Les écritures conditionnelles diffèrent d'un fournisseur à l'autre, et certains serveurs WebDAV ne les gèrent pas. WebDAV seul réduit E08, l'epic au plus gros risque d'intégration.
+- **Conséquence acceptée** `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-25]` : en mode stockage du joueur, la synchro dépend aussi de la disponibilité de roketlab. Si le Service s'arrête, le joueur garde ses blobs et l'export, mais plus la synchro automatique. La promesse devient « vos sauvegardes restent chez vous, et l'export marche toujours ».
 
 ### AD-14 — Comptes, Appareils et appairage
 - **Binds :** E01, E04, E05, E06, E07, E08, E10.
@@ -290,14 +314,15 @@ sequenceDiagram
   - **Aucun e-mail envoyé par SyncSave au MVP.** Le seul e-mail est celui du marchand, qui porte la clé de licence. Le Service ne stocke aucune adresse e-mail liée au Joueur, hors liste d'attente (E01).
   - Un compte en essai se retrouve seulement par un Appareil encore relié (R-10 du PRD).
   - Chaque requête du Service filtre sur le Joueur du jeton.
-- **Si OQ-26 retient la connexion par code envoyé par e-mail** (proposition de l'UX, ECR-10). L'identifiant AD-14 reste ; seule la récupération change :
+  - **OQ-26 tranchée** `[DÉCISION DÉLÉGUÉE 2026-12-07]` : clé de licence et Code d'appairage, sans mot de passe ni e-mail au MVP. La liste d'attente garde une inscription simple avec consentement, sans double confirmation : ECR-02 est abandonnée sur ce point. L'annonce du lancement demandera un relais d'e-mail, à choisir au lancement.
+- **Non retenu au MVP : connexion par code envoyé par e-mail** (proposition de l'UX, ECR-10). Ce bloc reste comme trace de ce qui changerait si l'utilisateur reprenait OQ-26. L'identifiant AD-14 resterait ; seule la récupération changerait :
   - Le Joueur gagne une adresse e-mail vérifiée. C'est une donnée personnelle de plus (OQ-15) ; elle reste hors des journaux et de la télémétrie (AD-21).
   - Un code à usage unique part par e-mail. Il suit les règles du Code d'appairage : court, 10 minutes, une fois, empreinte seule gardée, essais limités. Il s'échange contre un jeton d'Appareil ou une session web. INV-20 tient toujours : un code n'est pas un mot de passe.
   - Le Service gagne un module `mail` derrière une interface `Mailer`, avec un pilote SMTP vers un relais transactionnel. C'est un service tiers, à confirmer par l'utilisateur au regard d'INV-10. Ses identifiants vont dans les secrets Docker ; l'envoi des codes porte une limite de débit, au Service et à Traefik (AD-19).
   - Le même relais sert la double confirmation de la liste d'attente (E01, UX ECR-02).
   - La clé de licence reste un second moyen de récupération ; R-10 disparaît.
   - Epics touchés : E01 (confirmation), E07 (connexion et récupération), E04, E05, E06 et E10 (écran de connexion), E09 (exploitation du relais).
-- **Why :** une console sans navigateur s'appaire avec un code (QT-7) ; envoyer des e-mails depuis une connexion domestique est peu fiable et demande un relais tiers. Le PRD v1.6.0 retient ce choix à titre provisoire (Périmètre, « Connexion et récupération du compte » ; INV-20).
+- **Why :** une console sans navigateur s'appaire avec un code (QT-7) ; envoyer des e-mails depuis une connexion domestique est peu fiable et demande un relais tiers. Le PRD v1.6.0 retenait ce choix à titre provisoire (Périmètre, « Connexion et récupération du compte » ; INV-20) ; la délégation du 2026-12-07 le confirme.
 
 ### AD-15 — Licence vérifiable hors ligne (réponse à OQ-22)
 - **Binds :** E01, E07 ; tous les clients.
@@ -305,10 +330,10 @@ sequenceDiagram
 - **Rule :**
   - Le Service émet pour chaque Appareil un jeton de licence signé en Ed25519 : Joueur, Appareil, droits, fin de validité.
   - Le Démon vérifie le jeton hors ligne, avec la clé publique embarquée, et le renouvelle à chaque synchro en ligne.
-  - La validité hors ligne dure 30 jours `[HYPOTHÈSE]`.
+  - La validité hors ligne dure 30 jours `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-30]`. Le Démon lit la fin de validité avec l'heure murale bornée d'AD-16, seule exception admise à INV-16 avec TLS.
   - SI le jeton a expiré ou ne peut pas être vérifié, ALORS le Démon suspend l'envoi automatique et garde la récupération, la restauration de l'historique et l'export.
   - Le Démon ne supprime jamais une Sauvegarde ni une Version pour une raison de licence.
-  - Le module `billing` du Service isole le fournisseur de paiement ; il vérifie la signature de chaque webhook.
+  - Le module `billing` du Service isole le fournisseur de paiement ; il vérifie la signature de chaque webhook. Fournisseurs : Paddle en principal, Polar en secours, derrière le même module `[DÉCISION DÉLÉGUÉE 2026-12-07, porte 1 ; les comptes restent à ouvrir par l'utilisateur]`.
 - **Why :** une console sans Wi-Fi doit continuer de jouer ; la signature hors ligne évite un appel réseau à chaque lancement.
 
 ### AD-16 — Le temps : aucune horloge d'Appareil
@@ -319,14 +344,18 @@ sequenceDiagram
   - Les heures présentées comme sûres pour une Version sont les heures de réception du Service. Elles seules fixent l'ordre de présentation des Versions.
   - **Date de l'Appareil, simple information** : le Démon joint à chaque Version la date donnée par l'Appareil et un indicateur « horloge douteuse ». Un client peut afficher cette date au joueur comme métadonnée (UX, CONF-3), signalée si l'horloge est douteuse (UX, CONF-4). Elle ne sert jamais de critère de tri, de choix par défaut ni de conseil. Dans l'API, elle porte le préfixe `device_` (convention « Dates dans l'API ») `[HYPOTHÈSE : le Démon calcule l'indicateur en comparant l'heure système à l'heure du Service vue au dernier contact ; seuil de l'UX, 5 min ; E02 fixe les champs]`.
   - Le Démon mesure les durées en horloge monotone : délai d'envoi (OKR-4), première synchro (OKR-5), porte avant le jeu, durée de session. SI l'Appareil redémarre pendant une mesure, ALORS le Démon marque la mesure « interrompue » et ne la complète jamais par l'heure système `[HYPOTHÈSE : une mesure interrompue sort du calcul du palier et reste comptée à part]`.
-  - **Seule exception, hors du moteur de synchro** : valider un certificat TLS ou un jeton de licence demande une heure murale. Le Démon prend alors la plus grande de trois heures : l'heure système, la date de construction du binaire, la dernière heure du Service vue. Cette heure ne décide, ne trie et ne mesure aucune Sauvegarde `[HYPOTHÈSE : exception compatible avec INV-16 ; voir l'écart 7]`.
+  - **Exception bornée, admise par INV-16** `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Deux usages, et deux seulement, lisent une heure murale sur un Appareil, hors du moteur de synchro :
+    - valider un certificat TLS ;
+    - vérifier la fin de validité du jeton de licence hors ligne, 30 jours (AD-15, OQ-30).
+  - Pour ces deux usages, le Démon prend la plus grande de trois heures : l'heure système, la date de construction du binaire, la dernière heure du Service vue. Cette heure ne décide, ne trie, ne présente et ne mesure aucune Sauvegarde ni aucune Version. SI elle fait expirer le jeton de licence, ALORS seule la règle d'AD-15 s'applique : envoi automatique suspendu ; récupération, restauration et export gardés ; aucune Sauvegarde touchée. Toute autre lecture de l'heure murale d'un Appareil viole INV-16.
 - **Why :** une console sans horloge temps réel démarre parfois en 1970 ; sans ce plancher, TLS échoue et la synchro s'arrête. Le PRD v1.6.0 étend INV-6 aux affichages et aux mesures (INV-16) ; la date de l'Appareil reste utile au joueur pour reconnaître sa partie, à condition de ne jamais trancher à sa place.
 
 ### AD-17 — Déclencheurs et flux de changements
 - **Binds :** E02, E04, E05, E06, E08, E09, E10.
 - **Prevents :** un client qui sonde le stockage, ou un canal temps réel qui charge roketlab.
 - **Rule :**
-  - **Porte avant le jeu** : l'opération `prepare` récupère la Version, et bloque au plus 10 secondes `[HYPOTHÈSE]`. Ensuite, le jeu démarre avec l'état « non vérifiée », signalé au joueur (INV-9).
+  - **Porte avant le jeu** : l'opération `prepare` récupère la Version, et bloque au plus 10 secondes `[HYPOTHÈSE]`. Ensuite, le jeu démarre avec l'état « Non vérifiée » (`unverified`), signalé au joueur (INV-9).
+  - Sans réseau à la sortie, la Sauvegarde passe à « Envoi en attente » (`upload_pending`) jusqu'au rattrapage ([États d'une Sauvegarde](#états-dune-sauvegarde-sur-un-appareil)).
   - **Envoi à la sortie** : l'opération `finish` envoie la nouvelle Version.
   - **Rattrapage** : le Démon reprend la file au démarrage, au réveil et au retour du réseau.
   - **Synchroniser maintenant** : le joueur le déclenche à la main.
@@ -334,16 +363,17 @@ sequenceDiagram
   - Aucun client ne liste le stockage. Le MVP n'a pas de canal temps réel.
 - **Why :** OKR-4 mesure la disponibilité sur le Service, pas l'arrivée sur les autres Appareils ; la récupération au lancement suffit (recherche, §4 et §6).
 
-### AD-18 — Pile du Service : un binaire, Postgres, MinIO, sans Redis
+### AD-18 — Pile du Service : un binaire et Postgres, sans Redis ni MinIO
 - **Binds :** E01, E02, E07, E09.
 - **Prevents :** une pile qui grossit service par service sur un serveur déjà chargé.
+- **Remplace** le titre et la règle de la v1.1.0, « un binaire, Postgres, MinIO, sans Redis » `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-29]`.
 - **Rule :**
   - Le binaire `syncsave-server` porte la page (E01), l'API, le compte web, les licences, le catalogue et le relais de télémétrie.
   - Le Service tourne en une seule réplique.
   - Les tâches planifiées (élagage de l'historique, expiration des codes) tournent dans le binaire, sous verrou consultatif Postgres.
   - La pile n'a pas de Redis au MVP `[HYPOTHÈSE]`. Redis entre seulement si une file ou un cache mesuré le demande.
   - La page de E01 est servie par le même binaire, sans runtime Node en production.
-  - La pile naît avec E01 : le Service, Postgres et la liste d'attente. E02 ajoute l'API de synchro et MinIO.
+  - La pile naît avec E01 : le Service, Postgres et la liste d'attente. E02 ajoute l'API de synchro, le volume des blobs (AD-12) et le conteneur de copie (AD-20). Aucun conteneur de stockage objet.
 - **Why :** CM-3 et R-3 ; Postgres reste conforme à l'habitude de roketlab `[ADOPTÉ]`. SQLite côté Service retirerait un conteneur, mais sortirait des outils habituels de sauvegarde et d'exploitation.
 
 ### AD-19 — Déploiement sur roketlab
@@ -351,9 +381,11 @@ sequenceDiagram
 - **Prevents :** un conteneur sans limite, un port exposé hors Traefik, ou une interface d'administration publique.
 - **Rule :**
   - La pile `syncsave` est un fichier Docker Compose, déployé comme stack Portainer.
-  - Seul `syncsave-server` rejoint le réseau Traefik. Les autres conteneurs restent sur le réseau interne `syncsave-internal`.
-  - Chaque conteneur déclare une limite de processeur et de mémoire (INV-12). La somme des limites de processeur vaut 1 cœur (voir [le socle](#socle-structurel-et-exploitation)), donc CM-3 tient par construction.
-  - Traefik sert un seul nom d'hôte en HTTPS, avec le middleware CrowdSec existant et une limite de débit sur l'appairage `[HYPOTHÈSE : un seul nom d'hôte, chemins /, /v1, /account]`.
+  - La pile compte trois conteneurs : `syncsave-server`, `syncsave-postgres`, `syncsave-backup` `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-29 : un conteneur de moins]`.
+  - Seul `syncsave-server` rejoint le réseau Traefik. `syncsave-postgres` et `syncsave-backup` restent sur le réseau interne `syncsave-internal`. Le volume des blobs n'est pas un service réseau : il est monté dans `syncsave-server` (lecture-écriture) et `syncsave-backup` (lecture seule), et nulle part ailleurs.
+  - Chaque conteneur déclare une limite de processeur et de mémoire (INV-12). La somme des limites de processeur ne dépasse jamais 1 cœur. Au MVP, elle vaut 0,80 cœur, avec 0,20 cœur de réserve non attribuée (voir [le socle](#socle-structurel-et-exploitation)). CM-3 tient par construction.
+  - Traefik sert un seul nom d'hôte en HTTPS, avec le middleware CrowdSec existant et une limite de débit sur l'appairage `[HYPOTHÈSE : un seul nom d'hôte, chemins /, /v1, /account]`. Le nom d'hôte attend le domaine de l'utilisateur (OQ-4) ; l'adresse publique passe par `SYNCSAVE_PUBLIC_URL`.
+  - La liste d'attente porte un champ piège invisible et une limite d'inscriptions par adresse IP, dans le Service. Aucun CAPTCHA tiers `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
   - L'administration passe par la ligne de commande du binaire (`docker exec`), jamais par une route publique.
 - **Why :** le processeur tournait à 97 % au relevé ; la limite totale protège les 64 autres conteneurs.
 
@@ -361,24 +393,28 @@ sequenceDiagram
 - **Binds :** E02, E09.
 - **Prevents :** une perte définitive si le disque de roketlab ou la maison tombe.
 - **Rule :**
-  - Un conteneur de sauvegarde lance chaque nuit un `pg_dump` et une copie des blobs par l'API S3.
-  - Il pousse le tout dans un dépôt restic chiffré, sur la machine hors site, par Tailscale `[HYPOTHÈSE : restic par SFTP ; machine à choisir, OQ-5]`.
+  - Le conteneur `syncsave-backup` lance chaque nuit un `pg_dump`, puis une copie du volume des blobs, monté en lecture seule `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-29 : plus de copie par l'API S3]`.
+  - **Cohérence** : le dump passe toujours avant les blobs. Un blob est écrit avant la validation de sa Version (AD-06), et l'élagage supprime un blob au plus tôt un jour après la ligne de sa Version `[HYPOTHÈSE : délai d'un jour]`. Chaque Version du dump a donc son blob dans la même copie. Les blobs sont immuables et écrits de façon atomique (AD-12) : restic ne copie jamais un blob à moitié écrit.
+  - Il pousse le tout dans un dépôt restic chiffré, sur la machine hors site, par Tailscale `[HYPOTHÈSE : restic par SFTP]`. La machine reste à choisir par l'utilisateur (OQ-5). Proposition du registre : takehome, une fois sa clé d'hôte SSH vérifiée par l'utilisateur (OQ-6).
   - Rétention : 7 copies quotidiennes, 4 hebdomadaires, 6 mensuelles `[HYPOTHÈSE]`.
   - Objectifs : perte de données du Service au plus 24 h, remise en service en moins de 4 h `[HYPOTHÈSE]`. Une Version récente perdue sur le Service existe encore sur l'Appareil qui l'a créée (coffre local, AD-07).
   - Tant qu'OQ-5 reste ouverte, la copie va sur un autre volume de roketlab, et le Service ne garde que les sauvegardes du fondateur.
-  - L'option hébergée (E09) n'ouvre qu'après une restauration réussie à l'essai.
-- **Why :** R-2 ; restic chiffre, déduplique et accepte SFTP, S3 ou rest-server, donc la cible peut changer sans changer la tâche.
+  - L'option hébergée (E09) n'ouvre qu'après une restauration réussie à l'essai : le dump et le volume sont remis, puis chaque Version de la base doit retrouver son blob.
+- **Why :** R-2 ; restic chiffre, déduplique et accepte SFTP, S3 ou rest-server, donc la cible peut changer sans changer la tâche. Copier un dossier de fichiers immuables est le cas le plus simple pour restic.
 
 ### AD-21 — Erreurs, télémétrie et observabilité légère
 - **Binds :** E02, E04, E05, E06, E09, E10.
 - **Prevents :** un GlitchTip exposé aux clients, une donnée personnelle dans un rapport, ou une pile de supervision lourde.
 - **Rule :**
   - Le Service envoie ses erreurs à GlitchTip par le SDK Sentry pour Go `[ADOPTÉ : GlitchTip existant]`.
-  - Les clients envoient erreurs et événements au relais du Service (`/v1/telemetry`), seulement après l'accord explicite du joueur (INV-19, OQ-11). Aucun client ne joint GlitchTip directement. Le relais retire les chemins personnels et transmet les erreurs à GlitchTip sur le réseau interne.
+  - **Deux projets GlitchTip** `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-28]` : `syncsave-server` reçoit les erreurs du Service ; `syncsave-clients` reçoit les erreurs des clients, transmises par le relais.
+  - **DSN facultatif** : chaque DSN passe par une variable d'environnement facultative du Service `[HYPOTHÈSE : noms SYNCSAVE_GLITCHTIP_SERVER_DSN et SYNCSAVE_GLITCHTIP_CLIENTS_DSN]`. Sans la variable, rien n'est envoyé au projet concerné : le Service garde ses erreurs dans ses journaux, et le relais écarte les erreurs des clients. Aucun client ne reçoit de DSN. Le nom d'hôte de GlitchTip reste à l'utilisateur.
+  - Les clients envoient erreurs et événements au relais du Service (`/v1/telemetry`), seulement après l'accord explicite du joueur (INV-19). Les rapports sont anonymes et désactivés par défaut `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-11]`. Aucun client ne joint GlitchTip directement. Le relais retire les chemins personnels et transmet les erreurs au projet `syncsave-clients`.
   - Le Service range les événements anonymes dans des tables d'agrégats, qui mesurent OKR-3, OKR-4, OKR-5, OKR-6, CM-2 et CM-4. Les durées d'OKR-4 et d'OKR-5 arrivent déjà mesurées par le client en horloge monotone (AD-16).
   - Le Service écrit ses journaux en JSON sur la sortie standard, avec rotation Docker (10 Mo, 3 fichiers).
-  - Le Service expose `/healthz`, `/readyz` et `/metrics` (format Prometheus) sur le réseau interne seulement.
-- **Why :** GlitchTip parle le protocole Sentry ; le relais garde un seul point d'entrée public.
+  - **Supervision : aucune nouvelle pile** `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-27]`. GlitchTip et les healthchecks Docker suffisent au MVP. Chaque conteneur porte un healthcheck : `syncsave-server healthcheck` (sous-commande du binaire, l'image distroless n'a pas de shell), `pg_isready` pour Postgres, et pour `syncsave-backup` l'âge de la dernière copie réussie `[HYPOTHÈSE : en mauvaise santé au-delà de 26 h]`. L'état se lit dans Portainer ; aucune alerte poussée au MVP. À revoir si roketlab a déjà une supervision.
+  - Le Service expose `/healthz`, `/readyz` et `/metrics` (format Prometheus) sur le réseau interne seulement. Aucun collecteur ne lit `/metrics` au MVP.
+- **Why :** GlitchTip parle le protocole Sentry ; le relais garde un seul point d'entrée public. Une pile Prometheus et Grafana chargerait un processeur déjà à 97 %.
 
 ### AD-22 — Langues : un catalogue unique de messages
 - **Binds :** E01, E04, E05, E06, E07, E10 ; le Service pour la page et les erreurs.
@@ -410,16 +446,18 @@ sequenceDiagram
 
 ### Réponses aux questions techniques du PRD
 
+`[DÉCISION DÉLÉGUÉE 2026-12-07]` Les réponses ci-dessous sont retenues (registre : AD-13, AD-15, AD-10 et les spikes nommés). Les spikes restent à faire par leur epic.
+
 | Question | Réponse | Statut |
 |---|---|---|
-| **OQ-16 — Mode stockage du joueur** | métadonnées au Service (Postgres) ; base de chaque Appareil dans l'état local SQLite ; blobs immuables écrits par le Démon chez le fournisseur ; refus d'une écriture concurrente par la validation conditionnelle du Service (AD-06), sans rien demander au fournisseur ; la console reçoit un jeton d'accès court ou l'identifiant WebDAV par le Service, après appairage (AD-13, AD-14) | décidé `[HYPOTHÈSE]` ; spike E08 : portées Google et Dropbox, durée des jetons |
-| **OQ-17 — Accroche au lancement sur le bureau** | toutes les accroches appellent `prepare` et `finish` (AD-17). Penchant : surveillance des processus des émulateurs du catalogue, plus un raccourci `syncsave run -- <commande>` pour une porte bloquante. Eden et Lichii affichent une liste de jeux avant de lire la sauvegarde : la récupération au démarrage de l'émulateur arrive peut-être à temps | reporté à E04 ; spike : écrire pendant que l'émulateur affiche sa liste |
-| **OQ-18 — Écriture de l'index imkvdb** | au MVP, le Démon n'écrit que dans un SaveDataId déjà présent ; il ne crée jamais d'entrée imkvdb. Si le jeu n'a pas de sauvegarde sur l'Appareil, le joueur lance le jeu une fois, puis la première liaison ouvre un Conflit (AD-07). Seconde disposition d'Eden : l'Adaptateur gère les deux, choisies par existence | décidé `[HYPOTHÈSE]` ; spike E03 : lire l'écriture imkvdb de Lichii et d'Eden avant toute création |
-| **OQ-19 — Switch 2** | même famille `switch-save-fs` si la disposition est la même ; réglages `nx2` de Lichii à lire. Aucun travail avant qu'un émulateur gère la Switch 2. Les deux titres `04…` du fondateur servent de premier test | reporté à E03 |
-| **OQ-20 — API Decky** | le plugin appelle `prepare` à `RegisterForGameActionStart` et `finish` à `RegisterForAppLifetimeNotifications` ; le Démon tourne en service systemd utilisateur, hors Flatpak ; rattrapage au réveil par l'événement de reprise de Steam, s'il existe, sinon par le Démon au retour du réseau | reporté à E05 ; spike sur Steam Deck : sortie par le bouton Steam, événement de reprise |
-| **OQ-21 — Accès Android** | Kotlin pour SAF et DocumentsProvider ; le Cœur accède aux fichiers par une interface, pour accepter un pilote SAF ; gomobile ou réécriture partielle se décide au prototype | reporté à E10 ; spike : `ACTION_OPEN_DOCUMENT_TREE` sur Dolphin, Eden, RetroArch |
-| **OQ-22 — Licence hors ligne** | jeton signé vérifié hors ligne, 30 jours de validité, renouvelé en ligne ; à l'expiration, envoi automatique suspendu, récupération et export toujours permis (AD-15) | décidé `[HYPOTHÈSE]` ; durée à confirmer par l'utilisateur avec OQ-1 |
-| **OQ-23 — Compatibilité entre versions et forks** | synchro seulement entre Liaisons de même famille de format, ou de familles déclarées compatibles ; aucune conversion (AD-10) | décidé `[HYPOTHÈSE]` ; spike E02 : une sauvegarde Eden v0.2.x relue par Lichii, puis par un fork de Ryujinx |
+| **OQ-16 — Mode stockage du joueur** | métadonnées au Service (Postgres) ; base de chaque Appareil dans l'état local SQLite ; blobs immuables écrits par le Démon chez le fournisseur ; refus d'une écriture concurrente par la validation conditionnelle du Service (AD-06), sans rien demander au fournisseur ; la console reçoit par le Service, après appairage, l'identifiant WebDAV au MVP, un jeton d'accès court en seconde vague (AD-13, AD-14) | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; WebDAV seul au MVP (OQ-9) ; spike de la seconde vague de E08 : portées Google et Dropbox, durée des jetons |
+| **OQ-17 — Accroche au lancement sur le bureau** | toutes les accroches appellent `prepare` et `finish` (AD-17). Penchant : surveillance des processus des émulateurs du catalogue, plus un raccourci `syncsave run -- <commande>` pour une porte bloquante. Eden et Lichii affichent une liste de jeux avant de lire la sauvegarde : la récupération au démarrage de l'émulateur arrive peut-être à temps | penchant retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; détail reporté à E04 ; spike : écrire pendant que l'émulateur affiche sa liste |
+| **OQ-18 — Écriture de l'index imkvdb** | au MVP, le Démon n'écrit que dans un SaveDataId déjà présent ; il ne crée jamais d'entrée imkvdb. Si le jeu n'a pas de sauvegarde sur l'Appareil, le joueur lance le jeu une fois, puis la première liaison ouvre un Conflit (AD-07). Seconde disposition d'Eden : l'Adaptateur gère les deux, choisies par existence | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; spike E03 : lire l'écriture imkvdb de Lichii et d'Eden avant toute création |
+| **OQ-19 — Switch 2** | même famille `switch-save-fs` si la disposition est la même ; réglages `nx2` de Lichii à lire. Aucun travail avant qu'un émulateur gère la Switch 2. Les deux titres `04…` du fondateur servent de premier test | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; reporté à E03 |
+| **OQ-20 — API Decky** | le plugin appelle `prepare` à `RegisterForGameActionStart` et `finish` à `RegisterForAppLifetimeNotifications` ; le Démon tourne en service systemd utilisateur, hors Flatpak ; rattrapage au réveil par l'événement de reprise de Steam, s'il existe, sinon par le Démon au retour du réseau | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; reporté à E05 ; spike sur Steam Deck : sortie par le bouton Steam, événement de reprise |
+| **OQ-21 — Accès Android** | Kotlin pour SAF et DocumentsProvider ; le Cœur accède aux fichiers par une interface, pour accepter un pilote SAF ; gomobile ou réécriture partielle se décide au prototype | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; reporté à E10 ; spike : `ACTION_OPEN_DOCUMENT_TREE` sur Dolphin, Eden, RetroArch |
+| **OQ-22 — Licence hors ligne** | jeton signé vérifié hors ligne, 30 jours de validité, renouvelé en ligne ; à l'expiration, envoi automatique suspendu, récupération et export toujours permis (AD-15) | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; 30 jours (OQ-30) |
+| **OQ-23 — Compatibilité entre versions et forks** | synchro seulement entre Liaisons de même famille de format, ou de familles déclarées compatibles ; aucune conversion (AD-10) | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; spike E02 : une sauvegarde Eden v0.2.x relue par Lichii, puis par un fork de Ryujinx |
 
 ### Vérification contre les OKR et les invariants
 
@@ -430,23 +468,23 @@ sequenceDiagram
 | INV-4, INV-5 | AD-06 | tenu : la Version perdante reste ; le joueur tranche |
 | INV-6 | AD-05, AD-16 | tenu : aucune date dans une décision ; affichage à l'heure du Service |
 | INV-7 | AD-07 | tenu : coffre local avant écriture |
-| INV-8 | AD-04 | tenu pour l'option hébergée ; en mode stockage du joueur, l'élagage des blobs revient à E08 |
-| INV-9 | AD-17, AD-21 | tenu : état « non vérifiée » et échec affiché |
-| INV-10, INV-12 | AD-18, AD-19 | tenu : Docker sur roketlab, limites partout |
-| INV-11 | AD-12 | tenu : interface `BlobStore` |
+| INV-8 | AD-04 | tenu pour l'option hébergée : 10 dernières Versions et toutes celles de moins de 30 jours (OQ-14) ; en mode stockage du joueur, l'élagage des blobs revient à E08 |
+| INV-9 | AD-17, AD-21 | tenu : états « Non vérifiée », « Envoi en attente » et « Échec » affichés ; healthchecks Docker et GlitchTip côté Service |
+| INV-10, INV-12 | AD-18, AD-19 | tenu : trois conteneurs Docker sur roketlab, aucun stockage tiers, limites partout |
+| INV-11 | AD-12 | tenu : interface `BlobStore`, pilote fichiers au MVP, suite de conformité commune pour tout pilote futur |
 | INV-13 | AD-22 | tenu : contrôle en intégration continue |
 | INV-14 | AD-08, AD-09 | tenu si le catalogue couvre les chemins par défaut |
 | INV-15 | AD-15 | tenu |
-| INV-16 | AD-05, AD-16, AD-21 | tenu : aucune date d'Appareil dans une décision, un tri ou une mesure ; date de l'Appareil affichée comme information seulement ; exception bornée pour TLS et jetons (écart 7) |
+| INV-16 | AD-05, AD-16, AD-21 | tenu : aucune date d'Appareil dans une décision, un tri ou une mesure ; date de l'Appareil affichée comme information seulement ; exception bornée admise pour TLS et la licence hors ligne de 30 jours, sans effet sur une Sauvegarde (AD-16) `[DÉCISION DÉLÉGUÉE 2026-12-07]` |
 | INV-17 | AD-07 | tenu : identifiants différents à la première liaison, Conflit ; même identifiant, rapprochement sans Conflit |
 | INV-18 | AD-06 | tenu : jeu lancé sur la Version de l'Appareil, Conflit gardé ouvert, Tête inchangée ; détail à E02 |
-| INV-19 | AD-21 | tenu : relais `/v1/telemetry` après accord explicite ; aucun accès direct à GlitchTip |
-| INV-20 | AD-14 | tenu : jeton d'Appareil, Code d'appairage, clé de licence ; tient aussi si OQ-26 retient le code par e-mail |
+| INV-19 | AD-21 | tenu : rapports désactivés par défaut, relais `/v1/telemetry` après accord explicite ; aucun accès direct à GlitchTip |
+| INV-20 | AD-14 | tenu : jeton d'Appareil, Code d'appairage, clé de licence (OQ-26 tranchée) |
 | OKR-3 (95 % / 99 %) | AD-17, AD-19, AD-20 | Passable plausible ; Bon dépend de la disponibilité de roketlab (serveur domestique) et de l'accroche du bureau (OQ-17) |
 | OKR-4 (60 s / 15 s au p95) | AD-06, AD-16, AD-17 | tenu : une écriture de blob et une validation ; quelques Mo sur le débit montant de la maison ; durée monotone mesurée par le client |
-| OKR-5 (10 min / 5 min, médiane) | AD-09, AD-13, AD-14, AD-16 | Passable tenu sur le chemin hébergé et en WebDAV : détection seule, compte créé sans saisie, appairage par code. Bon serré : aucune étape de licence ni de connexion avant la première synchro en essai ; la connexion OAuth (Google, Dropbox) et l'alerte SmartScreen sans signature (OQ-24) pèsent sur les 5 min |
+| OKR-5 (10 min / 5 min, médiane) | AD-09, AD-13, AD-14, AD-16 | Passable tenu sur le chemin hébergé et en WebDAV : détection seule, compte créé sans saisie, appairage par code. Bon serré : aucune étape de licence ni de connexion avant la première synchro en essai ; pas de connexion OAuth au MVP (WebDAV seul, OQ-9) ; l'alerte SmartScreen pèse sur les 5 min tant que les binaires ne sont pas signés (pas de signature au prototype, signature avant la bêta publique de E04, OQ-24) |
 | OKR-6 (85 % / 95 %) | AD-09 | dépend de la qualité du catalogue (E03) |
-| CM-3 (< 1 cœur au p95) | AD-18, AD-19 | tenu par construction : somme des limites = 1 cœur |
+| CM-3 (< 1 cœur au p95) | AD-18, AD-19 | tenu par construction : somme des limites = 0,80 cœur, plafond 1 cœur |
 
 ## Conventions de cohérence
 
@@ -456,36 +494,55 @@ sequenceDiagram
 | Identifiants d'entité | UUIDv7, en texte, côté Service |
 | Identifiant de Version | `sha256:<64 hex minuscules>` du manifeste canonique |
 | Manifeste | JSON canonique : fichiers triés par chemin ; chemins relatifs en `/`, normalisés en Unicode NFC ; pas de champ date |
-| Clé de blob | `syncsave/<uuid du Joueur>/v/<2 premiers hex>/<64 hex>.tar.zst`, identique dans MinIO et dans le stockage du joueur |
+| Clé de blob | `syncsave/<uuid du Joueur>/v/<2 premiers hex>/<64 hex>.tar.zst`, identique sur le volume des blobs du Service (relative à sa racine, AD-12) et dans le stockage du joueur |
 | Dates dans l'API | RFC 3339 en UTC, posées par le Service ; elles seules ordonnent les Versions. Une date venue d'un Appareil reste informative, porte le préfixe `device_` et ne sert jamais à trier (AD-16, INV-16) |
 | Durées mesurées | millisecondes entières, horloge monotone (AD-16) |
 | Erreurs | RFC 9457 avec `code` en `snake_case` stable ; jamais de texte traduit dans l'API (AD-23) |
 | Noms d'Adaptateur | `<émulateur>-<variante>` en minuscules, par exemple `eden`, `lichii`, `ryujinx-family`, `retroarch` |
 | Familles de format | `<système>-<format>` en minuscules, par exemple `switch-save-fs`, `gc-gci`, `retroarch-<cœur>` |
 | Codes de système | codes courts en minuscules, par exemple `switch`, `gc`, `wii`, `ps2`, `psp`, `gba` |
-| États de Sauvegarde | `up_to_date`, `local_changes`, `behind`, `conflict`, `unverified`, `absent` ; libellés traduits par `i18n/` |
+| États de Sauvegarde | les sept du PRD : `up_to_date`, `local_changes`, `behind`, `conflict`, `unverified`, `upload_pending`, `failed` ; libellés traduits par `i18n/` ; transitions ci-dessous `[DÉCISION DÉLÉGUÉE 2026-12-07]` |
 | État local du Démon | Windows `%LOCALAPPDATA%\SyncSave\` ; Linux et SteamOS `$XDG_STATE_HOME/syncsave` ; firmware : dossier de l'application sur la carte SD. Coffre dans `vault/` |
 | Configuration du Service | variables d'environnement préfixées `SYNCSAVE_` ; secrets en secrets Docker ou fichiers montés, jamais dans l'image ni dans Git |
 | Journaux | JSON, champs `ts`, `level`, `msg`, `component`, `request_id` ; jamais de jeton, de chemin personnel complet ni de contenu de sauvegarde |
 | Migrations du Service | fichiers SQL numérotés, appliqués au démarrage par le binaire ; uniquement additives au sein d'une version mineure |
 | Mutations | toute écriture de Tête passe par la validation conditionnelle (AD-06) ; aucune mise à jour directe de Tête ailleurs |
 
+### États d'une Sauvegarde sur un Appareil
+
+`[DÉCISION DÉLÉGUÉE 2026-12-07]` Le PRD fait foi : ces sept états et leurs transitions sont ceux de son diagramme ([PRD, Noms partagés et coutures](../prd-syncsave/prd-syncsave.md#noms-partagés-et-coutures)). Ils remplacent la liste à six états de la v1.1.0 : `absent` disparaît (AD-07), `upload_pending` et `failed` arrivent. AD-07 ajoute deux causes d'entrée pour une Sauvegarde absente localement, sans nouvel état ni nouvelle transition entre états.
+
+- Le Démon tient un état par Liaison locale ; deux Liaisons du même Appareil (Eden et Lichii) ont chacune le leur. Le Service ne stocke pas ces états.
+- Les codes sont communs à tous les clients et à l'API locale. E02 décide lesquels sont des états du moteur et lesquels sont dérivés pour l'affichage (PRD).
+
+| État (PRD) | Code | On y entre quand (transitions du PRD) | On en sort vers | Décisions |
+|---|---|---|---|---|
+| À jour | `up_to_date` | première liaison, contenus identiques ou présents d'un seul côté ; envoi accepté ; récupération faite ; vérification faite sans changement ; le joueur choisit dans un Conflit | Modifiée localement, En retard, Non vérifiée | AD-05, AD-06, AD-07 |
+| Modifiée localement | `local_changes` | le jeu écrit (depuis À jour ou Non vérifiée) ; retour du réseau (depuis Envoi en attente) ; nouvel essai (depuis Échec) | À jour, Envoi en attente, Échec, En conflit | AD-05, AD-07 |
+| En retard | `behind` | une autre Version arrive ; vérification faite, une autre Version existe ; fichiers locaux absents avec une Tête (AD-07) | À jour, En conflit | AD-05, AD-17 |
+| En conflit | `conflict` | premier rapprochement à contenus différents (INV-17) ; le Service a aussi changé (409) ; le jeu a aussi écrit pendant « En retard » ; le joueur reporte son choix (INV-18, reste dans l'état) | À jour | AD-06, AD-07 |
+| Non vérifiée | `unverified` | lancement sans réponse du Service dans le délai de la porte | À jour, En retard, Modifiée localement | AD-17 |
+| Envoi en attente | `upload_pending` | pas de réseau à la sortie | Modifiée localement (rattrapage) | AD-17 |
+| Échec | `failed` | envoi refusé hors Conflit, ou stockage en erreur ; dossier de la Liaison disparu (AD-07) | Modifiée localement (nouvel essai) | AD-21 (INV-9) |
+
 ## Pile technique
 
-Versions non vérifiées sur le web pendant cette rédaction : chaque ligne marquée « à épingler » se fixe au premier commit de l'epic indiqué.
+Go et Postgres sont épinglés par le code de la story 1.1. Les autres versions n'ont pas été vérifiées sur le web pendant cette rédaction : chaque ligne marquée « à épingler » se fixe au premier commit de l'epic indiqué.
 
 | Nom | Version | Usage |
 |---|---|---|
-| Go | dernière stable au début de E01, à épingler dans `go.mod` (de mémoire : ligne 1.2x) | Cœur, Démon, Service (AD-02) |
-| Postgres | majeure courante, image alpine, à épingler (E01) | base du Service (AD-18) |
-| MinIO | même image et même étiquette que les piles `hugeworkout-*` et `transcriptmax-*` `[ADOPTÉ]` | blobs hébergés (AD-12) |
+| Go | 1.27.4, épinglé par la story 1.1 dans `go.mod` et l'image de construction | Cœur, Démon, Service (AD-02) |
+| Postgres | 19.0, image `postgres:19.0-alpine3.24`, épinglée par la story 1.1 (`compose.dev.yaml`) | base du Service (AD-18) |
+| Pilote fichiers de `BlobStore` | code du Service, bibliothèque standard de Go ; aucune image `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-29]` | blobs hébergés sur le volume `syncsave-blobs` (AD-12) |
+| MinIO | écarté : Community Edition archivée depuis février 2026, plus d'images officielles (registre, OQ-29) | aucun |
+| Garage | non utilisé au MVP ; cible d'un futur pilote S3 de `BlobStore` | aucun au MVP (AD-12) |
 | SQLite, pilote pur Go | `modernc.org/sqlite`, à épingler (E02) | état local du Démon (AD-02) |
 | zstd pur Go | `github.com/klauspost/compress`, à épingler (E02) | archives de Version (AD-04) |
 | SDK Sentry pour Go | `github.com/getsentry/sentry-go`, à épingler (E02) | erreurs vers GlitchTip (AD-21) |
 | restic | dernière stable, à épingler (E02) | copie hors machine (AD-20) |
 | Traefik | v3, déjà en place `[ADOPTÉ]` | exposition HTTPS (AD-19) |
 | CrowdSec | déjà en place `[ADOPTÉ]` | bouclier devant Traefik |
-| GlitchTip | déjà en place `[ADOPTÉ]` | suivi d'erreurs |
+| GlitchTip | déjà en place `[ADOPTÉ]` ; projets `syncsave-server` et `syncsave-clients` `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-28]` | suivi d'erreurs ; seule supervision avec les healthchecks Docker (AD-21) |
 | TypeScript + React | à épingler (E04, E05) | interfaces bureau et Decky |
 | Decky Loader | version courante sur SteamOS, à épingler (E05) | plugin du mode Jeu |
 | Kotlin | à épingler (E10) | application Android |
@@ -497,9 +554,10 @@ Versions non vérifiées sur le web pendant cette rédaction : chaque ligne marq
 
 | Environnement | Où | Données |
 |---|---|---|
-| Développement | PC Windows du fondateur ; `compose.dev.yaml` avec Postgres et pilote fichiers | données de test |
+| Développement | PC Windows du fondateur ; `compose.dev.yaml` avec Postgres et le Service sur le pilote fichiers (volume des blobs), sans MinIO | données de test |
 | Production | roketlab, stack Portainer `syncsave` | réelles |
-| Recette entre Appareils | dépend d'OQ-7 (VM, second compte Windows, VM Windows de roketlab, console empruntée) | données de test |
+| Recette automatique entre Appareils | intégration continue : deux Démons simulés, chacun avec ses dossiers d'émulateur et son état local, face à un seul Service (Postgres et pilote fichiers) `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-7]` | données de test synthétiques |
+| Recette manuelle entre Appareils | le PC de jeu du fondateur comme premier Appareil, la VM Windows de roketlab comme second `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-7]`. La VM est hors de la pile `syncsave` et de sa limite d'1 cœur ; elle tourne le temps de l'essai `[HYPOTHÈSE]` | sauvegardes du fondateur |
 
 Il n'y a pas d'environnement de préproduction séparé au MVP `[HYPOTHÈSE : un serveur chargé, un développeur seul]`. Les migrations restent additives pour permettre un retour arrière par image.
 
@@ -511,23 +569,25 @@ flowchart LR
   TR -->|réseau traefik| SRV[syncsave-server]
   subgraph syncsave-internal
     SRV --> PG[(syncsave-postgres)]
-    SRV --> MIN[(syncsave-minio)]
     BK[syncsave-backup, nocturne] --> PG
-    BK --> MIN
   end
-  SRV -->|réseau interne| GT[GlitchTip existant]
+  SRV -->|lecture-écriture| VOL[(volume syncsave-blobs)]
+  BK -.->|lecture seule| VOL
+  SRV -->|réseau interne, DSN facultatif| GT[GlitchTip existant]
   BK -->|Tailscale, restic| OFF[(Machine hors site, OQ-5)]
 ```
 
+`[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-29]` Trois conteneurs, un de moins qu'en v1.1.0 : `syncsave-minio` disparaît.
+
 | Conteneur | Image | Limite CPU | Limite mémoire | Volumes |
 |---|---|---|---|---|
-| `syncsave-server` | image maison, binaire statique sur base distroless | 0,40 | 256 Mo | aucun (sans état) |
+| `syncsave-server` | image maison, binaire statique sur base distroless | 0,40 | 256 Mo | `syncsave-blobs` (lecture-écriture) |
 | `syncsave-postgres` | Postgres alpine | 0,30 | 512 Mo | `syncsave-pgdata` |
-| `syncsave-minio` | MinIO | 0,20 | 512 Mo | `syncsave-minio-data` |
-| `syncsave-backup` | restic + client Postgres + client S3 | 0,10 | 256 Mo | cache restic |
-| **Total** | | **1,00** | **1,5 Go** | |
+| `syncsave-backup` | restic + client Postgres | 0,10 | 256 Mo | cache restic ; `syncsave-blobs` (lecture seule) |
+| Réserve non attribuée | aucune | 0,20 | aucune | aucun |
+| **Total** | | **0,80 attribué ; 1,00 au plus avec la réserve** | **1 Go** | |
 
-`[HYPOTHÈSE : répartition des limites ; à mesurer au p95 après E02, en gardant la somme à 1 cœur]`. Postgres tourne avec `shared_buffers` de 128 Mo et 20 connexions au plus. Les limites passent par `deploy.resources.limits` du fichier Compose. Chaque conteneur porte un `healthcheck` et la rotation des journaux.
+`[HYPOTHÈSE : répartition des limites ; à mesurer au p95 après E02]`. La part de MinIO (0,20 cœur, 512 Mo) n'est pas redistribuée : elle reste en réserve. Le Service écrit maintenant les blobs lui-même, en flux ; si la mesure montre qu'il lui faut plus, il prend sur la réserve, et la somme ne dépasse jamais 1 cœur. E01 garde ainsi 0,70 cœur pour le Service et Postgres. Postgres tourne avec `shared_buffers` de 128 Mo et 20 connexions au plus. Les limites passent par `deploy.resources.limits` du fichier Compose. Chaque conteneur porte un `healthcheck` (AD-21) et la rotation des journaux.
 
 ### Enveloppe d'exploitation
 
@@ -537,9 +597,10 @@ flowchart LR
 | Disponibilité visée | celle de roketlab et de la connexion de la maison ; pas de SLO contractuel au MVP |
 | Copie | AD-20 : nocturne, hors machine, restauration testée avant E09 |
 | Coût | aucun service facturé à l'usage ; coût fixe = roketlab, électricité, machine de copie |
-| Plafonds | plafond par Version (AD-11) ; plafond par compte de l'option hébergée (OQ-14) ; limite de débit de l'appairage à Traefik |
-| Secrets | clé de signature des jetons de licence et clé de chiffrement des jetons de stockage dans des secrets Docker ; clés du catalogue et des binaires hors de roketlab |
-| Portes avant livraison | tests du moteur sur un jeu de cas fixes (conflit, rétrécissement, première liaison, hors réseau, deux Liaisons sur un PC) ; contrôle `i18n` ; aucune livraison si un test de non-écrasement échoue (CM-1) |
+| Plafonds | plafond par Version (AD-11) ; 1 Gio par compte de l'option hébergée (OQ-14, AD-11) ; limite de débit de l'appairage à Traefik ; limite d'inscriptions par adresse IP sur la liste d'attente (AD-19) |
+| Secrets | clé de signature des jetons de licence et clé de chiffrement des identifiants de stockage (WebDAV au MVP) dans des secrets Docker ; clés du catalogue et des binaires hors de roketlab |
+| Portes avant livraison | tests du moteur sur un jeu de cas fixes (conflit, rétrécissement, première liaison, hors réseau, deux Liaisons sur un PC) ; deux Démons simulés face à un Service en intégration continue (OQ-7) ; suite de conformité `BlobStore` sur chaque pilote (AD-12) ; contrôle `i18n` ; aucune livraison si un test de non-écrasement échoue (CM-1) |
+| Supervision | GlitchTip et healthchecks Docker, lus dans Portainer ; aucune pile de supervision ni alerte poussée au MVP (OQ-27, AD-21) |
 | Gel | un cas de perte avéré gèle les nouvelles fonctions jusqu'à correction (CM-1) |
 
 ### Monorepo
@@ -553,8 +614,8 @@ syncsave/
 │   └── catalog-tool/          # vérifier, signer, publier le catalogue (E03)
 ├── internal/
 │   ├── core/                  # engine, identity, adapters, fsx (écriture sûre), state (SQLite)
-│   ├── client/                # daemon, localapi, blobtargets/{hosted,webdav,gdrive,dropbox}, hooks
-│   ├── server/                # api, store (Postgres), blob (s3, fs), billing, catalog, web, telemetry
+│   ├── client/                # daemon, localapi, blobtargets/{hosted,webdav,gdrive,dropbox}, hooks ; gdrive et dropbox en seconde vague (OQ-9)
+│   ├── server/                # api, store (Postgres), blob (interface BlobStore, fs = pilote fichiers du MVP, suite de conformité commune ; s3 plus tard), billing, catalog, web, telemetry
 │   └── protocol/              # types partagés client-Service
 ├── catalog/                   # Adaptateurs déclaratifs + schéma (E03)
 ├── contracts/                 # openapi/, localapi/, catalog/, archive/ (voir l'index)
@@ -569,7 +630,7 @@ syncsave/
 └── .github/workflows/         # intégration continue : tests, compilation croisée, contrôle i18n
 ```
 
-L'intégration continue tourne sur GitHub Actions hébergé `[HYPOTHÈSE : pas de runner sur roketlab, pour ne pas charger le processeur]`.
+L'intégration continue tourne sur GitHub Actions hébergé `[HYPOTHÈSE : pas de runner sur roketlab, pour ne pas charger le processeur]`. Elle porte aussi la recette automatique entre Appareils (deux Démons simulés, OQ-7) et la suite de conformité `BlobStore`.
 
 ### Modèle de données du Service
 
@@ -600,17 +661,18 @@ La Liaison locale ne figure pas ici : elle vit dans l'état local de chaque Appa
 
 ## Index des contrats
 
-Tous les chemins sont prévus et n'existent pas encore.
+Seul `i18n/` existe (story 1.1) ; les autres chemins sont prévus.
 
 | Contrat | Statut | Epic propriétaire | Chemin prévu |
 |---|---|---|---|
 | API du Service `/v1` | à créer | E02 (E01 crée la partie liste d'attente ; E07, E08, E09 étendent) | `contracts/openapi/syncsave-v1.yaml` |
-| API locale du Démon | à créer | E02 (E04, E05, E06 consomment) | `contracts/localapi/localapi-v1.yaml` |
+| API locale du Démon (dont les sept codes d'état d'une Sauvegarde) | à créer | E02 (E04, E05, E06 consomment) | `contracts/localapi/localapi-v1.yaml` |
 | Schéma des Adaptateurs et du catalogue | à créer | E02 crée la v0 ; E03 en devient propriétaire | `contracts/catalog/adapter.schema.json` |
 | Format de Version (manifeste, archive, clé de blob) | à créer | E02 | `contracts/archive/version-format.md` |
+| Interface `BlobStore` et sa suite de conformité commune `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-29]` | à créer | E02 crée l'interface, le pilote fichiers et la suite ; tout pilote futur (S3, Garage pour cible) doit passer la suite | `internal/server/blob/` (contrat en code Go, AD-12) |
 | Jeton de licence | à créer | E07 | `contracts/licence/licence-token.md` |
 | Événements de télémétrie | à créer | E02 crée ; E04 complète | `contracts/telemetry/events.schema.json` |
-| Catalogue de messages | à créer | E01 crée ; chaque epic à interface ajoute ses clés | `i18n/{en,fr,es}/` |
+| Catalogue de messages | créé par la story 1.1 | E01 crée ; chaque epic à interface ajoute ses clés | `i18n/{en,fr,es}/` |
 
 ## Carte des capacités
 
@@ -623,7 +685,7 @@ Tous les chemins sont prévus et n'existent pas encore.
 | E05 Steam Deck en mode Jeu | `apps/decky`, `packaging/steamos` | AD-03, AD-14, AD-16, AD-17, AD-22, AD-24 |
 | E06 Client des firmwares | `cmd/syncsave` (ARM), `packaging/cfw/` | AD-02, AD-03, AD-13, AD-14, AD-16, AD-17, AD-24 |
 | E07 Comptes, appareils, licences | `internal/server/billing`, compte web, `contracts/licence` | AD-14, AD-15, AD-23 |
-| E08 Stockage du joueur | `internal/client/blobtargets/{webdav,gdrive,dropbox}`, compte web | AD-04, AD-06, AD-13 |
+| E08 Stockage du joueur | `internal/client/blobtargets/{webdav,gdrive,dropbox}` (WebDAV seul au MVP ; gdrive et dropbox en seconde vague, OQ-9), compte web | AD-04, AD-06, AD-13 |
 | E09 Option hébergée | `internal/server/blob`, `deploy/roketlab/backup` | AD-12, AD-18, AD-19, AD-20, AD-21 |
 | E10 Application Android | `apps/android` (+ Cœur par gomobile, si retenu) | AD-02, AD-03, AD-08, AD-16 ; reste mince jusqu'à son lancement |
 
@@ -635,17 +697,21 @@ Tous les chemins sont prévus et n'existent pas encore.
 | Charges utiles des routes `/v1` et de l'API locale | E02 | ouverture de l'`arch-epic` E02 |
 | Mécanisme d'accroche du bureau (OQ-17) et shell du bureau | E04 | spike d'écriture pendant la liste de jeux d'Eden |
 | Détails Decky : événements, installation, service systemd (OQ-20) | E05 | test sur Steam Deck |
-| Firmwares, paquets, accroches, interface de conflit sur console (OQ-12) | E06 | choix des firmwares par l'utilisateur |
-| Neutraliser le save state automatique de muOS | E06 | si muOS est retenu |
+| Paquets, accroches, interface de conflit sur console ; firmwares : muOS d'abord, KNULLI ensuite, un seul au début de E06 `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-12, OQ-9]` | E06 | ouverture de E06 |
+| Neutraliser le save state automatique de muOS | E06 | ouverture de E06 (muOS vient en premier) |
 | Création d'entrées imkvdb (OQ-18) | E03 | lecture du code d'écriture de Lichii et d'Eden |
 | Adaptateur Switch 2 (OQ-19) | E03 | un émulateur gère la Switch 2 |
 | Hachage des systèmes à disque (CHD, BIN/CUE) | E03 | un système à disque entre dans le catalogue |
 | Élagage des blobs dans le stockage du joueur | E08 | ouverture de E08 |
-| Portées OAuth et durée des jetons d'accès | E08 | spike E08 |
-| Choix du fournisseur de paiement et format de clé de licence | E01, E07 | porte 1 (deux accords obtenus) |
-| Méthode de connexion et de récupération du compte (OQ-26) ; durée de la session web | E07 | réponse de l'utilisateur ; si le code par e-mail est retenu, appliquer le bloc « Si OQ-26 retient… » d'AD-14 |
+| Google Drive et Dropbox : portées OAuth et durée des jetons d'accès | E08, seconde vague (OQ-9) | E08 ouvre sa seconde vague ; spike |
+| Format de clé de licence ; intégration de Paddle (principal) et Polar (secours) | E01, E07 | porte 1 : accords des deux marchands, comptes ouverts par l'utilisateur |
+| Durée de la session web (OQ-26 tranchée : clé de licence et Code d'appairage, AD-14) | E07 | ouverture de E07 |
+| Relais d'e-mail de l'annonce du lancement | E01, au lancement | annonce du lancement ; service tiers à confirmer au regard d'INV-10 |
 | Champs de la date de l'Appareil et de l'indicateur d'horloge douteuse ; Conflit à choix reporté | E02 | ouverture de l'`arch-epic` E02 |
-| Chiffrement de bout en bout des Versions | E09 | réponse à OQ-15 ; aucun chiffrement de bout en bout au MVP, car une clé perdue ferait perdre les sauvegardes `[HYPOTHÈSE]` |
+| Chiffrement de bout en bout des Versions | E09 | aucun au MVP, car une clé perdue ferait perdre les sauvegardes `[HYPOTHÈSE]` ; OQ-15 tranchée sans le demander (aucun tiers, données sur roketlab) ; revenir si la relecture juridique d'OQ-15 le demande |
+| Pilote S3 de `BlobStore` (Garage pour cible) | E09 ou plus tard | le volume local ne suffit plus : plusieurs répliques du Service, ou blobs à déplacer sur un autre disque ou une autre machine ; le pilote passe d'abord la suite de conformité (AD-12) |
+| Supervision avec alertes poussées | E09 ou plus tard | une supervision existe déjà sur roketlab, ou une panne n'a pas été vue à temps (OQ-27) |
+| Raison affichée pour une Sauvegarde absente localement, et son code | E02 | ouverture de l'`arch-epic` E02 (AD-07) |
 | Réutilisation du Cœur sur Android (gomobile ou réécriture) | E10 | prototype d'accès (OQ-21) |
 | Endpoint WebDAV compatible RetroArch | après E10 | décision produit « plus tard » |
 | Profils Switch multiples par Appareil | E03 | demande de joueurs |
@@ -653,57 +719,72 @@ Tous les chemins sont prévus et n'existent pas encore.
 
 ## Questions ouvertes
 
-Questions de l'utilisateur déjà au PRD, qui bloquent ce document : domaine (OQ-4, avant E01), machine de copie (OQ-5, avant de garder les sauvegardes d'autres joueurs), moyen de test entre appareils (OQ-7, avant la fin de E02), télémétrie (OQ-11, avant E04), plafond et historique (OQ-14), protection des données (OQ-15).
+**Restent à l'utilisateur.** Ce sont des faits qu'il est seul à connaître ou des actes à son nom ([registre, « Ce qui reste à l'utilisateur »](../decisions-deleguees-2026-12-07.md#ce-qui-reste-à-lutilisateur)). Ce document ne les tranche pas.
 
-Nouvelles questions de la v1.0, reprises telles quelles par le PRD v1.6.0 (section « Décisions reportées et risques ») :
-
-| ID | Question | Qui tranche | Pour quand |
+| ID | Question | Pour quand | En attendant |
 |---|---|---|---|
-| OQ-24 | **Signature de code Windows** : acheter un certificat pour éviter l'alerte SmartScreen, ou livrer sans signature au MVP | utilisateur (coût) | avant E04 |
-| OQ-25 | **Dépendance au Service en mode stockage du joueur** : accepter que la synchro s'arrête si roketlab s'arrête (AD-13) | utilisateur (promesse produit) | avant E08 |
-| OQ-26 | **Connexion et récupération du compte** : la clé de licence du marchand suffit-elle (choix provisoire du PRD v1.6.0), ou faut-il un code par e-mail (proposition de l'UX), donc un relais d'e-mail tiers ; ce qui change dans ce cas est écrit dans AD-14 | utilisateur | avant E04 et E07 |
-| OQ-27 | **Supervision existante sur roketlab** : Prometheus, Grafana ou une sonde de disponibilité extérieure existent-ils, pour lire `/metrics` et alerter | utilisateur | avant E02 en production |
-| OQ-28 | **GlitchTip** : nom d'hôte interne, projets à créer (Service, clients) | utilisateur | avant E02 |
-| OQ-29 | **Statut de MinIO** : l'édition communautaire reste-t-elle maintenue pour une pile neuve en 2027, ou faut-il passer au pilote fichiers ou à Garage | architecte, vérification web au début de E02 | avant E02 |
-| OQ-30 | **Durée de validité hors ligne de la licence** (30 jours proposés) | utilisateur, avec OQ-1 | avant E07 |
+| OQ-4 | **Domaine** du Service | avant la mise en production de E01 (story 1.3) | adresse publique par `SYNCSAVE_PUBLIC_URL` ; proposition : `syncsave.<le domaine déjà servi par Traefik sur roketlab>` |
+| OQ-5 | **Machine de copie hors site** | avant de garder les sauvegardes d'autres joueurs (AD-20) | copie sur un autre volume de roketlab ; proposition : takehome, par Tailscale |
+| OQ-6 | **Clé d'hôte SSH de takehome**, qui a changé : à vérifier par l'utilisateur | avant d'utiliser takehome comme cible de copie | aucune copie vers takehome |
+| OQ-28 (reste) | **Nom d'hôte de GlitchTip** | avant E02 en production | DSN facultatif : sans lui, rien n'est envoyé (AD-21) |
+
+**Tranchées par délégation le 2026-12-07** `[DÉCISION DÉLÉGUÉE 2026-12-07]`. L'utilisateur peut reprendre chacune à tout moment.
+
+| ID | Décision | Reportée dans |
+|---|---|---|
+| OQ-7 | recette automatique en intégration continue, deux Démons simulés face à un Service ; recette manuelle sur le PC de jeu du fondateur puis la VM Windows de roketlab | [Environnements](#environnements) |
+| OQ-9 | stockage du joueur : WebDAV (Nextcloud) seul au MVP ; Google Drive et Dropbox en seconde vague | AD-13 |
+| OQ-11 | rapports anonymes, désactivés par défaut, envoyés seulement avec l'accord explicite du joueur | AD-21 |
+| OQ-14 | 10 dernières Versions et toutes celles de moins de 30 jours ; 1 Gio par compte hébergé | AD-04, AD-11 |
+| OQ-15 | consentement, aucun tiers, données sur roketlab ; Versions hébergées supprimées 90 jours après la fin de l'option ; à faire relire avant l'ouverture publique | AD-04 |
+| OQ-16 à OQ-23 | réponses de l'architecture retenues ; spikes à faire par leur epic | [Réponses aux questions techniques du PRD](#réponses-aux-questions-techniques-du-prd) |
+| OQ-24 | pas de signature au prototype ; signature avant la bêta publique de E04 | vérification d'OKR-5 |
+| OQ-25 | dépendance au Service acceptée en mode stockage du joueur | AD-13 |
+| OQ-26 | clé de licence et Code d'appairage ; aucun mot de passe ni e-mail au MVP | AD-14 |
+| OQ-27 | aucune nouvelle pile de supervision : GlitchTip et healthchecks Docker | AD-21 |
+| OQ-28 (en partie) | projets `syncsave-server` et `syncsave-clients` ; DSN par variable facultative | AD-21 |
+| OQ-29 | pas de MinIO : pilote fichiers de `BlobStore` sur un volume sauvegardé par restic | AD-12, AD-18, AD-19, AD-20 |
+| OQ-30 | validité hors ligne de la licence : 30 jours | AD-15, AD-16 |
 
 ## Écarts relevés dans le PRD
 
-Ce document ne modifie pas le PRD. Les six points relevés en v1.0 sont repris par le PRD v1.6.0 ; seules les décisions de l'utilisateur qu'ils ont fait naître restent ouvertes.
+Ce document ne modifie pas le PRD. Les six points relevés en v1.0 sont repris par le PRD v1.6.0 ; les décisions qu'ils ont fait naître sont tranchées par délégation le 2026-12-07, sauf l'élagage du point 4.
 
 | # | Écart relevé en v1.0 | Statut au PRD v1.6.0 | Reste ouvert |
 |---|---|---|---|
 | 1 | **E01 crée la pile, pas E02** : la page a besoin du Service dès la liste d'attente (AD-18) | résolu : E01 fait naître le Service, sa base et la liste d'attente | — |
 | 2 | **Mesure d'OKR-4** par différence entre l'heure du client et celle du Service, fausse sans horloge temps réel | résolu : OKR-4 et OKR-5 deviennent des durées monotones mesurées par le client (INV-16) | — |
-| 3 | **Le mode stockage du joueur dépend de roketlab** (AD-13) | résolu : promesse dite honnêtement au Périmètre, risque R-9 | promesse à trancher par l'utilisateur (OQ-25) |
+| 3 | **Le mode stockage du joueur dépend de roketlab** (AD-13) | résolu : promesse dite honnêtement au Périmètre, risque R-9 | — (OQ-25 tranchée par délégation) |
 | 4 | **INV-8 en mode stockage du joueur** : qui élague, qui garantit | résolu : précision v1.6 d'INV-8, SyncSave tient la liste et n'élague aucune des 10 dernières Versions | qui exécute l'élagage : E08 |
-| 5 | **GlitchTip pour les clients** sans chemin d'accès | résolu : relais du Service, seulement avec accord (INV-19) | télémétrie elle-même (OQ-11) |
-| 6 | **Connexion du joueur** non décrite | résolu à titre provisoire : bloc « Connexion et récupération du compte », INV-20, R-10, « Fait quand » de E07 | méthode finale (OQ-26) ; voir AD-14 |
+| 5 | **GlitchTip pour les clients** sans chemin d'accès | résolu : relais du Service, seulement avec accord (INV-19) | — (OQ-11 tranchée par délégation) |
+| 6 | **Connexion du joueur** non décrite | résolu à titre provisoire : bloc « Connexion et récupération du compte », INV-20, R-10, « Fait quand » de E07 | — (OQ-26 tranchée par délégation ; AD-14) |
 
-Nouveau point à reprendre par John :
+Points relevés après la v1.0 :
 
-7. **INV-16 et l'heure murale.** INV-16 interdit toute décision fondée sur l'horloge d'un Appareil. Or valider un certificat TLS ou un jeton de licence hors ligne demande une heure murale. AD-16 borne cet usage par un plancher (plus grande de trois heures) et l'exclut de toute décision sur une Sauvegarde. Proposition : préciser qu'INV-16 vise la synchro, la présentation et les mesures, et nommer cette exception `[HYPOTHÈSE]`.
+7. **INV-16 et l'heure murale** (relevé en v1.1.0). Valider un certificat TLS ou un jeton de licence hors ligne demande une heure murale. **Tranché** `[DÉCISION DÉLÉGUÉE 2026-12-07]` : INV-16 admet cette exception bornée, écrite dans AD-16 (deux usages seulement, plancher à trois heures, aucun effet sur une Sauvegarde). Reste à reporter dans le texte d'INV-16 du PRD (John).
+8. **États d'une Sauvegarde** (relevé dans les notes de reprise). L'architecture en listait six, le PRD sept. **Résolu** en v1.2.0 `[DÉCISION DÉLÉGUÉE 2026-12-07]` : le PRD fait foi ; voir [États d'une Sauvegarde sur un Appareil](#états-dune-sauvegarde-sur-un-appareil). Rien à changer au PRD.
+9. **INV-11 et S3** (nouveau, pour John). L'hypothèse d'INV-11, « compatible S3, comme MinIO sur roketlab », et la ligne « Interface de stockage compatible S3 » des suites du PRD sont dépassées par OQ-29. L'interface reste portable (`BlobStore`, suite de conformité commune) ; le pilote du MVP est le pilote fichiers, et S3 devient un pilote futur (AD-12).
 
 ## Hypothèses
 
-Les choix les plus lourds faits sans l'utilisateur, avec les décisions touchées :
+Les choix les plus lourds faits sans l'utilisateur, avec les décisions touchées. Les décisions déléguées du 2026-12-07 n'y figurent pas : elles sont listées dans [Questions ouvertes](#questions-ouvertes) et dans le registre.
 
 - **Métadonnées au Service en mode stockage du joueur**, blobs chez le fournisseur, refus concurrent par le Service (AD-13, OQ-16).
-- **Le Service est client OAuth** et garde les jetons de rafraîchissement chiffrés ; les consoles reçoivent des jetons courts (AD-13).
+- **Le Service est client OAuth** pour la seconde vague (Google Drive, Dropbox) et garde les jetons de rafraîchissement chiffrés ; les consoles reçoivent des jetons courts (AD-13).
 - **Une archive tar+zstd par Version**, identifiée par l'empreinte du manifeste (AD-04).
-- **Pas de suppression automatique propagée** ; seule une action du joueur crée une pierre tombale (AD-07).
+- **Pas de suppression automatique propagée** ; seule une action du joueur crée une pierre tombale ; une Sauvegarde absente localement s'affiche « En retard » ou « Échec » (AD-07).
 - **Seuil de rétrécissement à 50 %** et **plafond de 512 Mio par Version** (AD-07, AD-11).
 - **Porte avant le jeu de 10 s au plus**, **flux de changements au plus toutes les 15 min** (AD-17).
-- **Pas de Redis, une réplique, pas de préproduction** (AD-18) ; **somme des limites à 1 cœur** et sa répartition (AD-19).
+- **Pas de Redis, une réplique, pas de préproduction** (AD-18) ; **répartition des limites** : 0,80 cœur attribué, 0,20 en réserve, plafond 1 cœur (AD-19).
 - **Un seul nom d'hôte** pour la page, l'API et le compte (AD-19).
-- **restic par SFTP sur Tailscale**, rétention 7/4/6, perte au plus 24 h, remise en service sous 4 h (AD-20).
-- **Pas d'e-mail au MVP** ; la clé de licence retrouve le compte ; code d'appairage de 10 minutes ; session web ouverte comme un Appareil de type « web », hors du compte d'Appareils de la licence (AD-14). L'absence de mot de passe est désormais un invariant du PRD (INV-20).
+- **restic par SFTP sur Tailscale**, rétention 7/4/6, perte au plus 24 h, remise en service sous 4 h ; **dump avant blobs** et **élagage d'un blob un jour après sa ligne** (AD-20).
+- **Noms des variables DSN** `SYNCSAVE_GLITCHTIP_SERVER_DSN` et `SYNCSAVE_GLITCHTIP_CLIENTS_DSN` ; **healthcheck de la copie** en mauvaise santé au-delà de 26 h (AD-21).
+- **Code d'appairage de 10 minutes** ; session web ouverte comme un Appareil de type « web », hors du compte d'Appareils de la licence (AD-14). L'absence de mot de passe est désormais un invariant du PRD (INV-20).
 - **Choix reporté** : la Version jouée sur l'Appareil remplace la Version locale d'origine dans le Conflit ouvert, sans avancer la Tête (AD-06, INV-18).
-- **Date de l'Appareil et horloge douteuse** jointes à chaque Version, calculées contre l'heure du Service vue ; **mesure interrompue** par un redémarrage écartée, jamais complétée par l'heure système ; **exception TLS et jetons** à INV-16 (AD-16, écart 7).
-- **Validité hors ligne de la licence : 30 jours** (AD-15).
+- **Date de l'Appareil et horloge douteuse** jointes à chaque Version, calculées contre l'heure du Service vue ; **mesure interrompue** par un redémarrage écartée, jamais complétée par l'heure système (AD-16).
 - **SQLite pur Go** sur les consoles ARM v7, à prouver par spike (AD-02).
 - **Famille `switch-save-fs` commune** à Eden, Lichii et aux forks de Ryujinx (AD-10).
 - **Un profil Switch par Liaison** au MVP (AD-08).
 - **Aucun chiffrement de bout en bout au MVP** (reporté, OQ-15).
 - **GitHub Actions hébergé** pour l'intégration continue (Monorepo).
-- **Versions de la pile non vérifiées sur le web**, à épingler au début de E01 et E02 (Pile technique).
+- **Versions de la pile non vérifiées sur le web**, hors Go et Postgres épinglés par la story 1.1 ; à épingler au début de leur epic (Pile technique).
