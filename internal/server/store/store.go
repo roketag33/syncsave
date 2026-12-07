@@ -58,6 +58,9 @@ type NewSignup struct {
 	TitleVariant string
 	// Community is the normalised community of the link, or empty.
 	Community string
+	// ConsentVersion identifies the consent text the visitor accepted
+	// (E01-REQ-49): 1 to 64 characters among a-z, 0-9 and '-'. Required.
+	ConsentVersion string
 }
 
 // SurveyAnswers are the answers to the optional survey. Codes are already
@@ -71,16 +74,17 @@ type SurveyAnswers struct {
 
 const insertSignupSQL = `
 INSERT INTO waitlist_signups
-    (id, email, language, title_variant, community, consent_at, created_at, survey_token)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    (id, email, language, title_variant, community, consent_at, consent_version, created_at, survey_token)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT ((lower(email))) DO NOTHING
 RETURNING survey_token`
 
 const existingTokenSQL = `SELECT survey_token FROM waitlist_signups WHERE lower(email) = lower($1)`
 
-// CreateSignup records a signup. If the address is already on the list (in
-// any letter case), it keeps the existing row and returns its survey token
-// with created set to false.
+// CreateSignup records a signup. consent_at and created_at come from the
+// Service clock. If the address is already on the list (in any letter case),
+// it keeps the existing row unchanged, consent version included, and returns
+// its survey token with created set to false.
 func (s *Store) CreateSignup(ctx context.Context, in NewSignup) (token string, created bool, err error) {
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -94,7 +98,7 @@ func (s *Store) CreateSignup(ctx context.Context, in NewSignup) (token string, c
 	}
 
 	err = s.pool.QueryRow(ctx, insertSignupSQL,
-		id.String(), in.Email, in.Language, in.TitleVariant, community, now, now, newToken,
+		id.String(), in.Email, in.Language, in.TitleVariant, community, now, in.ConsentVersion, now, newToken,
 	).Scan(&token)
 	if err == nil {
 		return token, true, nil

@@ -2,9 +2,11 @@ package store_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -21,19 +23,23 @@ func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
 
 var tokenPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
+// testConsentVersion is a valid consent text version (E01-REQ-49).
+const testConsentVersion = "0123456789abcdef"
+
 type signupRow struct {
-	ID           string
-	Email        string
-	Language     string
-	TitleVariant string
-	Community    *string
-	ConsentAt    time.Time
-	CreatedAt    time.Time
-	Token        string
-	Devices      []string
-	Emulators    []string
-	Source       *string
-	AnsweredAt   *time.Time
+	ID             string
+	Email          string
+	Language       string
+	TitleVariant   string
+	Community      *string
+	ConsentAt      time.Time
+	ConsentVersion string
+	CreatedAt      time.Time
+	Token          string
+	Devices        []string
+	Emulators      []string
+	Source         *string
+	AnsweredAt     *time.Time
 }
 
 func setup(t *testing.T) (*store.Store, *pgxpool.Pool) {
@@ -59,7 +65,7 @@ func setup(t *testing.T) (*store.Store, *pgxpool.Pool) {
 func readSignups(t *testing.T, pool *pgxpool.Pool) []signupRow {
 	t.Helper()
 	rows, err := pool.Query(context.Background(), `
-		SELECT id::text, email, language, title_variant, community, consent_at, created_at,
+		SELECT id::text, email, language, title_variant, community, consent_at, consent_version, created_at,
 		       survey_token, survey_devices, survey_emulators, survey_source, survey_answered_at
 		FROM waitlist_signups ORDER BY created_at`)
 	if err != nil {
@@ -67,7 +73,7 @@ func readSignups(t *testing.T, pool *pgxpool.Pool) []signupRow {
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (signupRow, error) {
 		var s signupRow
-		err := r.Scan(&s.ID, &s.Email, &s.Language, &s.TitleVariant, &s.Community, &s.ConsentAt, &s.CreatedAt,
+		err := r.Scan(&s.ID, &s.Email, &s.Language, &s.TitleVariant, &s.Community, &s.ConsentAt, &s.ConsentVersion, &s.CreatedAt,
 			&s.Token, &s.Devices, &s.Emulators, &s.Source, &s.AnsweredAt)
 		return s, err
 	})
@@ -84,6 +90,7 @@ func TestCreateSignupStoresContext(t *testing.T) {
 
 	token, created, err := st.CreateSignup(context.Background(), store.NewSignup{
 		Email: "sam@example.com", Language: "es", TitleVariant: "b", Community: "reddit-sd",
+		ConsentVersion: testConsentVersion,
 	})
 	if err != nil {
 		t.Fatalf("CreateSignup: %v", err)
@@ -119,6 +126,9 @@ func TestCreateSignupStoresContext(t *testing.T) {
 	if !r.ConsentAt.Equal(r.CreatedAt) {
 		t.Errorf("consent_at %v differs from created_at %v", r.ConsentAt, r.CreatedAt)
 	}
+	if r.ConsentVersion != testConsentVersion {
+		t.Errorf("consent_version = %q, want %q", r.ConsentVersion, testConsentVersion)
+	}
 	if r.Devices != nil || r.Emulators != nil || r.Source != nil || r.AnsweredAt != nil {
 		t.Errorf("survey columns should be empty before the survey: %+v", r)
 	}
@@ -128,6 +138,7 @@ func TestCreateSignupWithoutCommunityStoresNull(t *testing.T) {
 	st, pool := setup(t)
 	if _, _, err := st.CreateSignup(context.Background(), store.NewSignup{
 		Email: "a@example.org", Language: "en", TitleVariant: "a",
+		ConsentVersion: testConsentVersion,
 	}); err != nil {
 		t.Fatalf("CreateSignup: %v", err)
 	}
@@ -142,11 +153,11 @@ func TestCreateSignupDuplicateKeepsOneRow(t *testing.T) {
 	st, pool := setup(t)
 	ctx := context.Background()
 
-	first, created, err := st.CreateSignup(ctx, store.NewSignup{Email: "Sam@Example.com", Language: "fr", TitleVariant: "a"})
+	first, created, err := st.CreateSignup(ctx, store.NewSignup{Email: "Sam@Example.com", Language: "fr", TitleVariant: "a", ConsentVersion: testConsentVersion})
 	if err != nil || !created {
 		t.Fatalf("first CreateSignup: created=%v err=%v", created, err)
 	}
-	second, created, err := st.CreateSignup(ctx, store.NewSignup{Email: "sam@example.COM", Language: "en", TitleVariant: "b", Community: "other"})
+	second, created, err := st.CreateSignup(ctx, store.NewSignup{Email: "sam@example.COM", Language: "en", TitleVariant: "b", Community: "other", ConsentVersion: testConsentVersion})
 	if err != nil {
 		t.Fatalf("second CreateSignup: %v", err)
 	}
@@ -177,6 +188,7 @@ func TestCreateSignupConcurrentDuplicates(t *testing.T) {
 			defer wg.Done()
 			tokens[i], _, errs[i] = st.CreateSignup(context.Background(), store.NewSignup{
 				Email: "race@example.com", Language: "en", TitleVariant: "a",
+				ConsentVersion: testConsentVersion,
 			})
 		}()
 	}
@@ -198,9 +210,9 @@ func TestDatabaseRejectsInvalidValues(t *testing.T) {
 	st, _ := setup(t)
 	ctx := context.Background()
 	bad := []store.NewSignup{
-		{Email: "a@example.com", Language: "de", TitleVariant: "a"},
-		{Email: "b@example.com", Language: "en", TitleVariant: "c"},
-		{Email: "c@example.com", Language: "en", TitleVariant: "a", Community: "Not Normalised"},
+		{Email: "a@example.com", Language: "de", TitleVariant: "a", ConsentVersion: testConsentVersion},
+		{Email: "b@example.com", Language: "en", TitleVariant: "c", ConsentVersion: testConsentVersion},
+		{Email: "c@example.com", Language: "en", TitleVariant: "a", Community: "Not Normalised", ConsentVersion: testConsentVersion},
 	}
 	for _, in := range bad {
 		if _, _, err := st.CreateSignup(ctx, in); err == nil {
@@ -209,11 +221,107 @@ func TestDatabaseRejectsInvalidValues(t *testing.T) {
 	}
 }
 
+// E01-REQ-49: the version of the accepted consent text is kept; a duplicate
+// signup with another version changes nothing.
+func TestCreateSignupKeepsConsentVersion(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	if _, _, err := st.CreateSignup(ctx, store.NewSignup{
+		Email: "proof@example.com", Language: "fr", TitleVariant: "a", ConsentVersion: "aaaa1111bbbb2222",
+	}); err != nil {
+		t.Fatalf("CreateSignup: %v", err)
+	}
+	_, created, err := st.CreateSignup(ctx, store.NewSignup{
+		Email: "PROOF@example.com", Language: "en", TitleVariant: "b", ConsentVersion: "cccc3333dddd4444",
+	})
+	if err != nil || created {
+		t.Fatalf("duplicate CreateSignup: created=%v err=%v", created, err)
+	}
+	rows := readSignups(t, pool)
+	if len(rows) != 1 {
+		t.Fatalf("got %d rows, want 1", len(rows))
+	}
+	if rows[0].ConsentVersion != "aaaa1111bbbb2222" {
+		t.Errorf("consent_version = %q: a duplicate must not change the first proof", rows[0].ConsentVersion)
+	}
+	if !rows[0].ConsentAt.Equal(rows[0].CreatedAt) {
+		t.Errorf("consent_at %v differs from created_at %v", rows[0].ConsentAt, rows[0].CreatedAt)
+	}
+}
+
+// E01-REQ-49: the consent version is required and checked by the database.
+func TestDatabaseRejectsBadConsentVersion(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	for i, version := range []string{"", "Not-Lower", "has space", "under_score", strings.Repeat("a", 65)} {
+		in := store.NewSignup{Email: fmt.Sprintf("v%d@example.com", i), Language: "en", TitleVariant: "a", ConsentVersion: version}
+		if _, _, err := st.CreateSignup(ctx, in); err == nil {
+			t.Errorf("consent version %q: expected a constraint error", version)
+		}
+	}
+	if _, _, err := st.CreateSignup(ctx, store.NewSignup{
+		Email: "max@example.com", Language: "en", TitleVariant: "a", ConsentVersion: strings.Repeat("a", 64),
+	}); err != nil {
+		t.Errorf("a 64-character version must be accepted: %v", err)
+	}
+
+	// An insert that names no version is refused: the column has no default.
+	_, err := pool.Exec(ctx, `
+		INSERT INTO waitlist_signups (id, email, language, title_variant, consent_at, created_at, survey_token)
+		VALUES ($1, 'raw@example.com', 'en', 'a', now(), now(), 'ffffffffffffffffffffffffffffffff')`,
+		uuid.Must(uuid.NewV7()).String())
+	if err == nil {
+		t.Error("an insert without consent_version must be refused")
+	}
+	if n := len(readSignups(t, pool)); n != 1 {
+		t.Errorf("got %d rows, want only the valid one", n)
+	}
+}
+
+// E01-REQ-49: on a database of story 1.1, migration 0003 gives the existing
+// signups the version 'unversioned', then requires a version.
+func TestMigrationMarksExistingSignupsUnversioned(t *testing.T) {
+	_, pool := setup(t)
+	ctx := context.Background()
+	waitlist, err := os.ReadFile("migrations/0001_waitlist.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"); err != nil {
+		t.Fatalf("reset schema: %v", err)
+	}
+	if _, err := pool.Exec(ctx, string(waitlist)); err != nil {
+		t.Fatalf("apply 0001: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL);
+		INSERT INTO schema_migrations (version, name, applied_at) VALUES (1, 'waitlist', now());
+		INSERT INTO waitlist_signups (id, email, language, title_variant, consent_at, created_at, survey_token)
+		VALUES ('0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b', 'early@example.com', 'fr', 'a', now(), now(), 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee');`); err != nil {
+		t.Fatalf("seed a story 1.1 database: %v", err)
+	}
+
+	if err := store.Migrate(ctx, pool); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	rows := readSignups(t, pool)
+	if len(rows) != 1 || rows[0].ConsentVersion != "unversioned" {
+		t.Fatalf("rows = %+v, want one row with consent_version 'unversioned'", rows)
+	}
+	_, err = pool.Exec(ctx, `
+		INSERT INTO waitlist_signups (id, email, language, title_variant, consent_at, created_at, survey_token)
+		VALUES ($1, 'late@example.com', 'en', 'b', now(), now(), 'dddddddddddddddddddddddddddddddd')`,
+		uuid.Must(uuid.NewV7()).String())
+	if err == nil {
+		t.Error("after 0003, an insert without consent_version must be refused")
+	}
+}
+
 // E01-REQ-12
 func TestSaveSurveyFirstWriteWins(t *testing.T) {
 	st, pool := setup(t)
 	ctx := context.Background()
-	token, _, err := st.CreateSignup(ctx, store.NewSignup{Email: "inès@example.fr", Language: "fr", TitleVariant: "a"})
+	token, _, err := st.CreateSignup(ctx, store.NewSignup{Email: "inès@example.fr", Language: "fr", TitleVariant: "a", ConsentVersion: testConsentVersion})
 	if err != nil {
 		t.Fatalf("CreateSignup: %v", err)
 	}
@@ -249,7 +357,7 @@ func TestSaveSurveyFirstWriteWins(t *testing.T) {
 func TestSaveSurveyEmptyListsAndSource(t *testing.T) {
 	st, pool := setup(t)
 	ctx := context.Background()
-	token, _, err := st.CreateSignup(ctx, store.NewSignup{Email: "e@example.com", Language: "en", TitleVariant: "b"})
+	token, _, err := st.CreateSignup(ctx, store.NewSignup{Email: "e@example.com", Language: "en", TitleVariant: "b", ConsentVersion: testConsentVersion})
 	if err != nil {
 		t.Fatalf("CreateSignup: %v", err)
 	}
@@ -265,7 +373,7 @@ func TestSaveSurveyEmptyListsAndSource(t *testing.T) {
 func TestSaveSurveyUnknownToken(t *testing.T) {
 	st, pool := setup(t)
 	ctx := context.Background()
-	if _, _, err := st.CreateSignup(ctx, store.NewSignup{Email: "u@example.com", Language: "en", TitleVariant: "a"}); err != nil {
+	if _, _, err := st.CreateSignup(ctx, store.NewSignup{Email: "u@example.com", Language: "en", TitleVariant: "a", ConsentVersion: testConsentVersion}); err != nil {
 		t.Fatalf("CreateSignup: %v", err)
 	}
 	saved, err := st.SaveSurvey(ctx, "00000000000000000000000000000000", store.SurveyAnswers{Devices: []string{"mac"}})
@@ -299,7 +407,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 func TestMigrateConcurrentlyFromScratch(t *testing.T) {
 	_, pool := setup(t)
 	ctx := context.Background()
-	if _, err := pool.Exec(ctx, "DROP TABLE waitlist_signups, schema_migrations"); err != nil {
+	if _, err := pool.Exec(ctx, "DROP SCHEMA public CASCADE; CREATE SCHEMA public;"); err != nil {
 		t.Fatalf("reset schema: %v", err)
 	}
 
@@ -318,12 +426,13 @@ func TestMigrateConcurrentlyFromScratch(t *testing.T) {
 			t.Fatalf("Migrate %d: %v", i, err)
 		}
 	}
-	var count int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM schema_migrations").Scan(&count); err != nil {
+	// Each migration is applied once, whatever their number.
+	var count, latest int
+	if err := pool.QueryRow(ctx, "SELECT count(*), max(version) FROM schema_migrations").Scan(&count, &latest); err != nil {
 		t.Fatalf("read schema_migrations: %v", err)
 	}
-	if count != 1 {
-		t.Errorf("schema_migrations has %d rows, want 1", count)
+	if count != latest || latest < 3 {
+		t.Errorf("schema_migrations has %d rows up to version %d, want one row per version and at least 3", count, latest)
 	}
 	if _, err := pool.Exec(ctx, "SELECT 1 FROM waitlist_signups"); err != nil {
 		t.Errorf("waitlist_signups missing after migration: %v", err)

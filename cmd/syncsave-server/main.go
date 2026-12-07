@@ -48,8 +48,13 @@ Configuration (environment):
   SYNCSAVE_DATABASE_URL or SYNCSAVE_DATABASE_URL_FILE  Postgres connection (required)
   SYNCSAVE_HTTP_ADDR      listen address (default :8080)
   SYNCSAVE_PUBLIC_URL     public base URL of the page, for the share link (optional)
-  SYNCSAVE_CONTACT_EMAIL  address shown on the contact page (optional)
-  SYNCSAVE_BLOB_DIR       folder of the Version archives; empty disables /v1 (optional)
+  SYNCSAVE_CONTACT_EMAIL  address shown on the contact page and the legal notice (optional)
+  SYNCSAVE_PUBLISHER_NAME    publisher of the legal notice; empty shows "to be provided" (optional)
+  SYNCSAVE_HOSTING_PROVIDER  hosting provider of the legal notice; empty shows "to be provided" (optional)
+  SYNCSAVE_SIGNUP_LIMIT_PER_HOUR  waitlist signups per client address and hour (default 20)
+  SYNCSAVE_TRUSTED_PROXIES  comma-separated IPs or CIDRs whose X-Forwarded-For is believed;
+                          empty: the TCP peer is the client (optional)
+  SYNCSAVE_BLOB_DIR      folder of the Version archives; empty disables /v1 (optional)
   SYNCSAVE_MAX_VERSION_BYTES  cap of a Version in bytes (default 536870912)
 `
 
@@ -121,11 +126,15 @@ func serve(logOut io.Writer) int {
 	log.Info("migrations applied")
 
 	page, err := web.New(web.Options{
-		Store:        st,
-		Catalog:      catalog,
-		Logger:       web.NewLogger(logOut),
-		PublicURL:    cfg.PublicURL,
-		ContactEmail: cfg.ContactEmail,
+		Store:              st,
+		Catalog:            catalog,
+		Logger:             web.NewLogger(logOut),
+		PublicURL:          cfg.PublicURL,
+		ContactEmail:       cfg.ContactEmail,
+		PublisherName:      cfg.PublisherName,
+		HostingProvider:    cfg.HostingProvider,
+		SignupLimitPerHour: cfg.SignupLimitPerHour,
+		TrustedProxies:     cfg.TrustedProxies,
 	})
 	if err != nil {
 		log.Error("cannot build the HTTP handler", "error", err.Error())

@@ -114,7 +114,7 @@ func newTestServer(t *testing.T, configure ...func(*Options)) *testServer {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	return &testServer{h: h, store: fs, logs: logs, cat: cat}
+	return &testServer{h: h, store: fs, logs: logs, cat: opts.Catalog}
 }
 
 func (ts *testServer) do(req *http.Request) *httptest.ResponseRecorder {

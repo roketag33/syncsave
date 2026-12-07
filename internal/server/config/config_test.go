@@ -2,6 +2,8 @@ package config
 
 import (
 	"errors"
+	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -23,8 +25,74 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.HTTPAddr != DefaultHTTPAddr {
 		t.Errorf("HTTPAddr = %q, want %q", cfg.HTTPAddr, DefaultHTTPAddr)
 	}
-	if cfg.PublicURL != "" || cfg.ContactEmail != "" {
+	if cfg.PublicURL != "" || cfg.ContactEmail != "" || cfg.PublisherName != "" || cfg.HostingProvider != "" {
 		t.Errorf("optional values should be empty: %+v", cfg)
+	}
+	if cfg.SignupLimitPerHour != DefaultSignupLimitPerHour || DefaultSignupLimitPerHour != 20 {
+		t.Errorf("SignupLimitPerHour = %d, want 20", cfg.SignupLimitPerHour)
+	}
+	if cfg.TrustedProxies != nil {
+		t.Errorf("TrustedProxies = %v, want none", cfg.TrustedProxies)
+	}
+}
+
+// E01-REQ-59: the legal notice values are optional and trimmed.
+func TestLoadLegalValues(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		EnvDatabaseURL:     "postgres://db",
+		EnvPublisherName:   "  Jane Doe ",
+		EnvHostingProvider: " Home server, 1 example street ",
+	}), noFile)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.PublisherName != "Jane Doe" || cfg.HostingProvider != "Home server, 1 example street" {
+		t.Errorf("PublisherName %q, HostingProvider %q", cfg.PublisherName, cfg.HostingProvider)
+	}
+}
+
+// E01-REQ-54: the signup limit is a whole number from 1 to 1,000,000.
+func TestLoadSignupLimit(t *testing.T) {
+	for raw, want := range map[string]int{"1": 1, " 50 ": 50, "1000000": 1_000_000} {
+		cfg, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db", EnvSignupLimitPerHour: raw}), noFile)
+		if err != nil || cfg.SignupLimitPerHour != want {
+			t.Errorf("%q: limit %d, err %v; want %d", raw, cfg.SignupLimitPerHour, err, want)
+		}
+	}
+	for _, raw := range []string{"0", "-1", "1000001", "lots", "2.5"} {
+		_, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db", EnvSignupLimitPerHour: raw}), noFile)
+		if err == nil || !strings.Contains(err.Error(), EnvSignupLimitPerHour) {
+			t.Errorf("%q: expected an error naming %s, got %v", raw, EnvSignupLimitPerHour, err)
+		}
+	}
+}
+
+// E01-REQ-54: trusted proxies are IP addresses or CIDR prefixes; a single
+// address becomes a /32 or /128 prefix; any invalid entry is an error.
+func TestLoadTrustedProxies(t *testing.T) {
+	cfg, err := Load(env(map[string]string{
+		EnvDatabaseURL:    "postgres://db",
+		EnvTrustedProxies: " 10.0.0.0/8, 192.168.1.10 ,2001:db8::/32,::1,172.18.0.9/16,::ffff:10.1.2.3",
+	}), noFile)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	want := []netip.Prefix{
+		netip.MustParsePrefix("10.0.0.0/8"),
+		netip.MustParsePrefix("192.168.1.10/32"),
+		netip.MustParsePrefix("2001:db8::/32"),
+		netip.MustParsePrefix("::1/128"),
+		netip.MustParsePrefix("172.18.0.0/16"),
+		netip.MustParsePrefix("10.1.2.3/32"),
+	}
+	if !slices.Equal(cfg.TrustedProxies, want) {
+		t.Errorf("TrustedProxies = %v, want %v", cfg.TrustedProxies, want)
+	}
+	for _, raw := range []string{"proxy", "10.0.0.0/33", "10.0.0.1,,10.0.0.2", "10.0.0.1,", "fe80::1%eth0", "10.0.0.1:80"} {
+		_, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db", EnvTrustedProxies: raw}), noFile)
+		if err == nil || !strings.Contains(err.Error(), EnvTrustedProxies) {
+			t.Errorf("%q: expected an error naming %s, got %v", raw, EnvTrustedProxies, err)
+		}
 	}
 }
 

@@ -53,13 +53,16 @@ type view struct {
 	Community     string
 	StylesheetURL string
 
-	Variant      string
-	Form         formState
-	Token        string
-	ShareURL     string
-	ContactEmail string
-	Info         *infoPage
-	Err          *errorPage
+	Variant         string
+	Form            formState
+	Token           string
+	ShareURL        string
+	ContactEmail    string
+	PublisherName   string
+	HostingProvider string
+	Pricing         Pricing
+	Info            *infoPage
+	Err             *errorPage
 }
 
 type formState struct {
@@ -67,12 +70,28 @@ type formState struct {
 	Consent      bool
 	EmailError   bool
 	ConsentError bool
+	// LimitError marks a signup refused by the limit per client address
+	// (E01-REQ-55).
+	LimitError bool
 }
 
+// infoPage is a page of the footer: legal notice, privacy or contact.
 type infoPage struct {
-	TitleKey    string
-	BodyKeys    []string
+	TitleKey  string
+	IntroKeys []string
+	Sections  []infoSection
+	// Legal shows the legal notice entries (E01-REQ-59).
+	Legal       bool
 	ShowContact bool
+}
+
+// infoSection is a titled part of an info page, with an optional link to
+// another page of the site.
+type infoSection struct {
+	TitleKey string
+	BodyKeys []string
+	LinkPath string
+	LinkKey  string
 }
 
 type errorPage struct {
@@ -90,16 +109,43 @@ var (
 var infoPages = map[string]*infoPage{
 	"/legal": {
 		TitleKey: "legal.title",
-		BodyKeys: []string{"legal.body_1", "legal.body_2", "legal.body_3", "legal.body_4"},
+		Legal:    true,
 	},
 	"/privacy": {
-		TitleKey: "privacy.title",
-		BodyKeys: []string{"privacy.body_1", "privacy.body_2", "privacy.body_3", "privacy.body_4"},
+		TitleKey:  "privacy.title",
+		IntroKeys: []string{"privacy.intro"},
+		Sections:  privacySections,
 	},
 	"/contact": {
 		TitleKey:    "contact.title",
 		ShowContact: true,
 	},
+}
+
+// privacySections follow the privacy topics of EXPERIENCE.md (E01-REQ-58).
+var privacySections = []infoSection{
+	{TitleKey: "privacy.kept_title", BodyKeys: []string{"privacy.kept_body", "privacy.kept_ip"}},
+	{TitleKey: "privacy.purpose_title", BodyKeys: []string{"privacy.purpose_body"}},
+	{TitleKey: "privacy.basis_title", BodyKeys: []string{"privacy.basis_body"}},
+	{TitleKey: "privacy.where_title", BodyKeys: []string{"privacy.where_body"}},
+	{TitleKey: "privacy.duration_title", BodyKeys: []string{"privacy.duration_body"}},
+	{TitleKey: "privacy.rights_title", BodyKeys: []string{"privacy.rights_body"}, LinkPath: "/contact", LinkKey: "privacy.rights_link"},
+	{TitleKey: "privacy.hosted_title", BodyKeys: []string{"privacy.hosted_body"}},
+	{TitleKey: "privacy.reports_title", BodyKeys: []string{"privacy.reports_body"}},
+	{TitleKey: "privacy.payment_title", BodyKeys: []string{"privacy.payment_body"}},
+	{TitleKey: "privacy.cookie_title", BodyKeys: []string{"privacy.cookie_body"}},
+}
+
+// legalEntry is one line of the legal notice. An empty Value shows a marked
+// "to be provided" placeholder: the page never invents a name, an address or
+// a contact (E01-REQ-59).
+type legalEntry struct {
+	Field        string // publisher, contact or host
+	TitleKey     string
+	BodyKey      string // optional text shown before the value
+	Value        string
+	Href         string // optional link of the value
+	ToProvideKey string
 }
 
 type languageLink struct {
@@ -114,18 +160,22 @@ type option struct {
 	Key  string
 }
 
+// faqItem is one question of the FAQ, with an optional link after the answer.
 type faqItem struct {
 	Question string
 	Answer   string
+	LinkPath string
+	LinkKey  string
 }
 
 var faqItems = []faqItem{
-	{"faq.storage_q", "faq.storage_a"},
-	{"faq.offline_q", "faq.offline_a"},
-	{"faq.emulators_q", "faq.emulators_a"},
-	{"faq.open_q", "faq.open_a"},
-	{"faq.android_q", "faq.android_a"},
-	{"faq.refund_q", "faq.refund_a"},
+	{Question: "faq.storage_q", Answer: "faq.storage_a"},
+	{Question: "faq.offline_q", Answer: "faq.offline_a"},
+	{Question: "faq.emulators_q", Answer: "faq.emulators_a"},
+	{Question: "faq.open_q", Answer: "faq.open_a"},
+	{Question: "faq.android_q", Answer: "faq.android_a"},
+	{Question: "faq.refund_q", Answer: "faq.refund_a"},
+	{Question: "faq.address_q", Answer: "faq.address_a", LinkPath: "/privacy", LinkKey: "faq.address_link"},
 }
 
 // T translates key in the page language.
@@ -152,6 +202,23 @@ func (v *view) Languages() []languageLink {
 // FAQ returns the FAQ entries.
 func (v *view) FAQ() []faqItem { return faqItems }
 
+// LegalEntries returns the publisher, contact and host entries of the legal
+// notice, from the configuration (E01-REQ-59).
+func (v *view) LegalEntries() []legalEntry {
+	entries := []legalEntry{
+		{Field: "publisher", TitleKey: "legal.publisher_title", Value: v.PublisherName},
+		{Field: "contact", TitleKey: "legal.contact_title", Value: v.ContactEmail},
+		{Field: "host", TitleKey: "legal.host_title", BodyKey: "legal.host_body", Value: v.HostingProvider},
+	}
+	for i := range entries {
+		entries[i].ToProvideKey = "legal.to_provide_" + entries[i].Field
+	}
+	if v.ContactEmail != "" {
+		entries[1].Href = "mailto:" + v.ContactEmail
+	}
+	return entries
+}
+
 // DeviceOptions returns the device choices of the survey.
 func (v *view) DeviceOptions() []option { return options(deviceCodes, "survey.device.") }
 
@@ -176,12 +243,15 @@ func pageURL(lang, path, community string) string {
 
 func (s *server) newView(lang, path, community string) *view {
 	return &view{
-		cat:           s.cat,
-		path:          path,
-		Lang:          lang,
-		Community:     community,
-		StylesheetURL: s.stylesheetURL,
-		ContactEmail:  s.contactEmail,
+		cat:             s.cat,
+		path:            path,
+		Lang:            lang,
+		Community:       community,
+		StylesheetURL:   s.stylesheetURL,
+		ContactEmail:    s.contactEmail,
+		PublisherName:   s.publisherName,
+		HostingProvider: s.hostingProvider,
+		Pricing:         s.pricing,
 	}
 }
 
