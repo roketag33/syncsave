@@ -1,6 +1,7 @@
 // Package fsblob is the file driver of blob.Store: each key is a file under
-// a root folder, written to a temporary sibling, synced, then renamed into
-// place, so that a reader never sees a partial blob.
+// a root folder, written to a temporary sibling, synced, then hard-linked
+// into place, so that a reader never sees a partial blob and a key, once
+// written, is never written again (AD-12).
 package fsblob
 
 import (
@@ -56,8 +57,13 @@ func (s *Store) path(key string) (string, error) {
 	return filepath.Join(s.root, filepath.FromSlash(key)), nil
 }
 
-// Put writes r to a temporary file next to the blob, syncs it and renames
-// it into place.
+// Put reads r to its end into a temporary file next to the blob, syncs it
+// and links it under key with a hard link, then removes the temporary
+// name. A hard link never replaces an existing file, unlike a rename
+// (os.Rename replaces on every OS): when key already holds a blob, the
+// link fails, Put keeps the stored blob (AD-12) and returns its size.
+// Hard links work on the file systems of the Service: ext4 and the other
+// Linux file systems of a Docker volume, and NTFS for development.
 func (s *Store) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
 	p, err := s.path(key)
 	if err != nil {
@@ -71,12 +77,13 @@ func (s *Store) Put(ctx context.Context, key string, r io.Reader) (int64, error)
 	if err != nil {
 		return 0, fmt.Errorf("fsblob: create temporary file: %w", err)
 	}
-	committed := false
+	closed := false
 	defer func() {
-		if !committed {
+		if !closed {
 			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
 		}
+		// The blob, when linked, keeps its content under key.
+		_ = os.Remove(tmp.Name())
 	}()
 	n, err := io.Copy(tmp, &ctxReader{ctx: ctx, r: r})
 	if err != nil {
@@ -85,15 +92,24 @@ func (s *Store) Put(ctx context.Context, key string, r io.Reader) (int64, error)
 	if err := tmp.Sync(); err != nil {
 		return 0, fmt.Errorf("fsblob: sync: %w", err)
 	}
+	closed = true
 	if err := tmp.Close(); err != nil {
 		return 0, fmt.Errorf("fsblob: close: %w", err)
 	}
-	if err := os.Rename(tmp.Name(), p); err != nil {
-		return 0, fmt.Errorf("fsblob: rename: %w", err)
+	err = os.Link(tmp.Name(), p)
+	switch {
+	case err == nil:
+		syncDir(dir)
+		return n, nil
+	case errors.Is(err, fs.ErrExist):
+		fi, err := os.Stat(p)
+		if err != nil {
+			return 0, fmt.Errorf("fsblob: %w", err)
+		}
+		return fi.Size(), nil
+	default:
+		return 0, fmt.Errorf("fsblob: link the blob (the blob folder must support hard links): %w", err)
 	}
-	committed = true
-	syncDir(dir)
-	return n, nil
 }
 
 // syncDir makes the rename durable where the OS allows it.

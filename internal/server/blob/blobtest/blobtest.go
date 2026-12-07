@@ -61,6 +61,33 @@ func Run(t *testing.T, newStore func(t *testing.T) blob.Store) {
 		}
 	})
 
+	// AD-12: a key, once written, is never written again; a second Put of
+	// another content still reads its reader to the end (the Service checks
+	// the archive while it streams) and keeps the first content.
+	t.Run("KeysAreImmutable", func(t *testing.T) {
+		s := newStore(t)
+		if _, err := s.Put(ctx, key, bytes.NewReader([]byte("first"))); err != nil {
+			t.Fatal(err)
+		}
+		other := &eofReader{r: bytes.NewReader([]byte("second, longer content"))}
+		n, err := s.Put(ctx, key, other)
+		if err != nil {
+			t.Errorf("Put on an existing key = %v, want nil (the stored blob is kept)", err)
+		}
+		if n != int64(len("first")) {
+			t.Errorf("Put on an existing key returned %d, want the stored size %d", n, len("first"))
+		}
+		if !other.eof {
+			t.Error("Put on an existing key did not read its reader to the end")
+		}
+		if got := read(t, s, key); string(got) != "first" {
+			t.Errorf("Get after a second Put = %q, want %q", got, "first")
+		}
+		if size, err := s.Stat(ctx, key); err != nil || size != int64(len("first")) {
+			t.Errorf("Stat after a second Put = %d, %v", size, err)
+		}
+	})
+
 	t.Run("ReaderFailureLeavesNoTrace", func(t *testing.T) {
 		s := newStore(t)
 		boom := errors.New("connection lost")
@@ -145,22 +172,27 @@ func Run(t *testing.T, newStore func(t *testing.T) blob.Store) {
 		}
 	})
 
+	// Concurrent writers of one key: every Put succeeds, a single content
+	// is stored whole, and every Put returns its size.
 	t.Run("ConcurrentPutsOnTheSameKey", func(t *testing.T) {
 		s := newStore(t)
 		const writers = 8
 		contents := make([][]byte, writers)
 		for i := range contents {
-			contents[i] = bytes.Repeat([]byte(fmt.Sprintf("writer %d ", i)), 5000)
+			contents[i] = bytes.Repeat([]byte(fmt.Sprintf("writer %d ", i)), 5000+i)
 		}
 		var wg sync.WaitGroup
+		sizes := make([]int64, writers)
 		errs := make(chan error, writers)
 		for i := 0; i < writers; i++ {
 			wg.Add(1)
 			go func(i int) {
 				defer wg.Done()
-				if _, err := s.Put(ctx, key, bytes.NewReader(contents[i])); err != nil {
+				n, err := s.Put(ctx, key, bytes.NewReader(contents[i]))
+				if err != nil {
 					errs <- err
 				}
+				sizes[i] = n
 			}(i)
 		}
 		wg.Wait()
@@ -169,6 +201,11 @@ func Run(t *testing.T, newStore func(t *testing.T) blob.Store) {
 			t.Errorf("concurrent Put: %v", err)
 		}
 		got := read(t, s, key)
+		for i, n := range sizes {
+			if n != int64(len(got)) {
+				t.Errorf("Put %d returned %d, want the size of the stored blob %d", i, n, len(got))
+			}
+		}
 		for _, c := range contents {
 			if bytes.Equal(got, c) {
 				return
@@ -176,6 +213,20 @@ func Run(t *testing.T, newStore func(t *testing.T) blob.Store) {
 		}
 		t.Errorf("Get returned %d bytes that match no single writer", len(got))
 	})
+}
+
+// eofReader records whether its reader reached its end.
+type eofReader struct {
+	r   io.Reader
+	eof bool
+}
+
+func (e *eofReader) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if errors.Is(err, io.EOF) {
+		e.eof = true
+	}
+	return n, err
 }
 
 func read(t *testing.T, s blob.Store, k string) []byte {

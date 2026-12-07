@@ -21,9 +21,13 @@ var (
 
 // Store keeps immutable blobs under '/'-separated keys.
 type Store interface {
-	// Put writes the content of r under key and returns its size. It is
-	// atomic: readers see the old content or the whole new one, and an
-	// error (from r or the driver) leaves no trace of the new content.
+	// Put reads r to its end, stores its content under key and returns the
+	// size of the blob under key. Keys are immutable (AD-12): when key
+	// already holds a blob, Put leaves it unchanged and returns its size
+	// with no error; a key names one Version, so the stored blob is an
+	// archive of that Version. Put is atomic: readers see no blob or a
+	// whole one, never a partial one, and an error (from r or the driver)
+	// leaves no trace of the new content.
 	Put(ctx context.Context, key string, r io.Reader) (int64, error)
 	// Get opens the content of key, or returns ErrNotFound.
 	Get(ctx context.Context, key string) (io.ReadCloser, error)
