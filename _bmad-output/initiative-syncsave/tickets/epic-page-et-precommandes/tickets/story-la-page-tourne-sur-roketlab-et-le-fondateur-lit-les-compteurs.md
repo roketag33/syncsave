@@ -61,3 +61,4 @@ Verify: sur le domaine retenu, en HTTPS depuis un téléphone, s'inscrire sur `/
 - Assumption: Cette story crée la sonde interne `/healthz` pour le healthcheck Compose ; E02-REQ-62 (story 2.4) ajoute `/readyz` et `/metrics`.
 - Assumption: Un seul nom d'hôte sert `/`, `/v1` et `/account` (AD-19) ; les données des inscrits n'ont pas de copie hors machine avant E02 (AD-20, OQ-5).
 - Contrôle en plus (risque élevé) : roketlab tourne à 97 % de processeur ; vérifier après déploiement que la pile reste sous ses limites au p95 (CM-3).
+- Story 1 laisse /healthz public (AD-21 : réseau interne seulement) et seulement deploy/roketlab/compose.dev.yaml (services postgres et server) ; créer compose.yaml de production avec syncsave-server et syncsave-postgres, compose_test.go vérifie déjà les limites de tout deploy/**/compose*.yaml.

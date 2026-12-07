@@ -67,3 +67,4 @@ Verify: en mode test du fournisseur retenu, précommander avec une carte de test
 - Unknown: Porte 1 et OQ-1 — quel fournisseur de paiement (deux accords à obtenir), quels prix ; UXQ-3 — un prix tiré au hasard par visiteur, ou deux ou trois formules affichées ensemble. La story ne démarre pas avant la réponse de l'utilisateur.
 - Assumption: Les clés du fournisseur sont des secrets Docker, jamais dans l'image ni dans Git (Conventions de cohérence).
 - Contrôle en plus (risque élevé) : un webhook mal vérifié fausserait OKR-2 ; vérifier aussi qu'un webhook rejoué n'enregistre pas deux précommandes.
+- Story 1 n'affiche pas l'action « Précommander » du héros ni de bouton dans la section Prix ; les montants affichent la clé i18n pricing.pending (« Prix en attente »).
