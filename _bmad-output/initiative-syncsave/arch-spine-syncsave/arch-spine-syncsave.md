@@ -2,7 +2,7 @@
 title: "SyncSave — Architecture spine de l'initiative"
 template: arch-spine
 label: "Architecture Spine"
-version: 1.0.0
+version: 1.1.0
 category: delivery
 status: draft
 created: 2026-12-07
@@ -10,6 +10,7 @@ updated: 2026-12-07
 sources:
   - _bmad-output/initiative-syncsave/initiative-syncsave.md
   - _bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md
+  - _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md
   - _bmad-output/initiative-syncsave/research-architecture-synchronisation-sauvegardes/research-architecture-synchronisation-sauvegardes.md
   - _bmad-output/initiative-syncsave/contexte-infra-et-usage.md
   - _bmad-output/initiative-syncsave/brief-syncsave/brief-syncsave.md
@@ -31,7 +32,7 @@ sources:
 - [Carte des capacités](#carte-des-capacités) : E01 à E10 vers modules et décisions.
 - [Décisions explicitement reportées](#décisions-explicitement-reportées) : ce qui attend un `arch-epic` ou un spike.
 - [Questions ouvertes](#questions-ouvertes) : nouvelles questions, avec qui tranche.
-- [Écarts relevés dans le PRD](#écarts-relevés-dans-le-prd) : points du PRD à corriger, sans le modifier ici.
+- [Écarts relevés dans le PRD](#écarts-relevés-dans-le-prd) : points relevés en v1.0, repris par le PRD v1.6.0 ; un nouveau point pour John.
 - [Hypothèses](#hypothèses) : les choix faits sans l'utilisateur, à valider.
 
 ## Contexte et invariants hérités
@@ -42,17 +43,19 @@ sources:
 
 **Rédaction.** Ce document a été écrit sans l'utilisateur. Chaque choix fait à sa place porte la marque `[HYPOTHÈSE : …]`. Les décisions reprises des notes de reprise ou de l'infra existante portent `[ADOPTÉ]`. Les versions de logiciels n'ont pas été vérifiées sur le web : elles sont à épingler au début de E01 et E02.
 
-**OKR à tenir** (seuils dans [le PRD, section OKR](../prd-syncsave/prd-syncsave.md#okr)).
+**Version 1.1.0.** Ce document est aligné sur le PRD v1.6.0 (liste « Suites à reporter dans les autres documents » du PRD). Changements : nouveaux paliers d'OKR-5 (10 / 5 / 3 min) ; AD-16 accordé avec INV-16 et la date de l'Appareil affichée comme simple information (UX, CONF-3) ; AD-14 accordé avec INV-20, avec ce qui change si OQ-26 retient le code par e-mail ; AD-06 et AD-07 précisés pour INV-18 et INV-17 ; AD-21 mesure aussi OKR-5 ; INV-16 à INV-20 ajoutés à la vérification ; écarts 1 à 6 marqués comme repris par le PRD. Aucun identifiant AD n'a changé, aucun n'a été ajouté.
+
+**OKR à tenir** (seuils dans [le PRD v1.6.0, section OKR](../prd-syncsave/prd-syncsave.md#okr)).
 
 | OKR | Passable | Bon | Ce que l'architecture doit garantir |
 |---|---|---|---|
 | Sessions sans intervention (OKR-3) | 95 % | 99 % | porte avant le jeu, envoi après, rattrapage, service disponible |
-| Délai d'envoi (OKR-4), p95 | 60 s | 15 s | envoi dès la sortie, une seule requête de validation, pas de file d'attente côté service |
-| Première synchro (OKR-5), médiane | 15 min | 10 min | détection seule, appairage par code, aucun chemin saisi |
+| Délai d'envoi (OKR-4), p95 | 60 s | 15 s | envoi dès la sortie, une seule requête de validation, pas de file d'attente côté service ; durée mesurée par le client en horloge monotone (AD-16) |
+| Première synchro (OKR-5), médiane | 10 min | 5 min | détection seule, appairage par code, aucun chemin saisi, aucune saisie avant la première synchro en essai (AD-14) ; durée mesurée par le client en horloge monotone (AD-16). Excellent : 3 min |
 | Détection seule (OKR-6) | 85 % | 95 % | catalogue d'adaptateurs mis à jour à distance |
 | Contre-mesures | CM-1 zéro perte ; CM-2 conflits < 1 % ; CM-3 pile < 1 cœur au p95 ; CM-4 liaisons fausses < 0,5 % | | |
 
-**Invariants hérités** (texte dans [le PRD, section Invariants](../prd-syncsave/prd-syncsave.md#invariants)) : sauvegardes seulement (INV-1), aucun contenu protégé (INV-2), jamais d'écrasement non envoyé (INV-3), conflit à deux versions (INV-4), choix du joueur (INV-5), jamais l'horloge (INV-6), copie avant écriture (INV-7), historique de 10 versions (INV-8), échec visible (INV-9), auto-hébergé (INV-10), stockage portable (INV-11), ressources bornées (INV-12), trois langues (INV-13), aucun chemin à saisir (INV-14), licence jamais otage (INV-15).
+**Invariants hérités** (texte dans [le PRD, section Invariants](../prd-syncsave/prd-syncsave.md#invariants)) : sauvegardes seulement (INV-1), aucun contenu protégé (INV-2), jamais d'écrasement non envoyé (INV-3), conflit à deux versions (INV-4), choix du joueur (INV-5), jamais l'horloge (INV-6), copie avant écriture (INV-7), historique de 10 versions (INV-8), échec visible (INV-9), auto-hébergé (INV-10), stockage portable (INV-11), ressources bornées (INV-12), trois langues (INV-13), aucun chemin à saisir (INV-14), licence jamais otage (INV-15), aucune horloge d'appareil (INV-16), premier rapprochement (INV-17), choix reporté (INV-18), rapports consentis (INV-19), aucun mot de passe SyncSave (INV-20).
 
 **Contraintes fixées par l'utilisateur** `[ADOPTÉ]` : service auto-hébergé sur roketlab en Docker, sans Cloudflare ni cloud tiers ; Traefik v3 et CrowdSec devant ; GlitchTip réutilisé ; une pile par projet ; processeur déjà chargé (97 % au relevé) ; copie hors machine à prévoir ; code fermé, monorepo, dépôt GitHub privé ; Switch au cœur du MVP avec traduction d'identifiants ; deux émulateurs sur un même PC ; EN, FR, ES.
 
@@ -77,6 +80,8 @@ Signaux extraits des notes « Saved for this epic » du PRD qui touchent plus d'
 | Identité à trois niveaux, quatre familles de clés, dossiers de profil énumérés | E02, E03, E10 | AD-08, AD-10 |
 | Catalogue versionné face à l'instabilité Switch (R-1) | E02, E03, tous les clients | AD-09 |
 | Pas d'horloge temps réel sur les consoles | E02, E05, E06 | AD-16 |
+| Date de l'Appareil affichée comme simple information, durées monotones (INV-16) | E02, E04, E05, E06, E10 | AD-16, AD-21 |
+| Choix d'un conflit reporté, jeu lancé sur la version de l'Appareil (INV-18) | E02, E04, E05, E06, E10 | AD-06 |
 | rclone trop lourd pour les consoles | E06, E08 | AD-13 |
 | Connexion d'un compte de stockage sur une console sans navigateur | E06, E07, E08 | AD-13, AD-14 |
 | Appairage par code | E04, E05, E06, E07, E10 | AD-14 |
@@ -179,6 +184,7 @@ Les flèches suivent le sens des dépendances. Une Interface ne parle jamais au 
   - SI la Tête diffère de la base attendue, ALORS le Service garde la Version, ouvre un Conflit et répond 409 avec la Tête courante.
   - Le Service ne supprime jamais une Version d'un Conflit ouvert.
   - Le joueur tranche un Conflit sur un Appareil ; le Démon valide alors la Version choisie comme nouvelle Tête, avec la Tête courante pour base. L'autre Version reste dans l'historique.
+  - **Choix reporté (INV-18)** : SI le joueur reporte son choix, ALORS `prepare` n'écrit rien et le jeu démarre sur la Version de cet Appareil. Le Conflit reste ouvert. À la sortie, `finish` envoie la nouvelle Version locale au Service, rattachée au Conflit ouvert, sans avancer la Tête ; le Conflit oppose alors la Tête et la dernière Version de cet Appareil `[HYPOTHÈSE : la Version jouée remplace la Version locale d'origine dans le Conflit ; les deux restent dans l'historique ; E02 fixe le détail]`.
   - La création concurrente d'une même Sauvegarde par deux Appareils aboutit à une seule Sauvegarde et à un Conflit (contrainte d'unicité sur la clé canonique).
 - **Why :** c'est le refus 409 de RomM, étendu pour garder les deux versions (INV-4). Le même mécanisme sert le mode stockage du joueur (AD-13).
 
@@ -207,7 +213,7 @@ sequenceDiagram
   - Le Démon n'écrit jamais pendant que le processus de l'émulateur déclaré par l'Adaptateur tourne, sauf si l'Adaptateur déclare l'écriture sûre (spike, OQ-17).
   - Le Démon attend qu'une Sauvegarde soit stable (durée déclarée par l'Adaptateur) avant de l'envoyer.
   - Le Démon refuse d'envoyer une Version vide, ou plus petite que la moitié de sa base, sans confirmation du joueur `[HYPOTHÈSE : seuil de 50 %, réglable par Adaptateur]`.
-  - À la première liaison, SI l'Appareil et le Service ont chacun une Version, ALORS le Démon ouvre un Conflit, même si la version locale semble neuve.
+  - À la première liaison (INV-17), SI l'Appareil et le Service ont chacun une Version et que leurs identifiants diffèrent, ALORS le Démon ouvre un Conflit, même si la version locale semble neuve. SI les identifiants sont égaux (même contenu), ALORS la Liaison prend cette Version pour base, sans Conflit.
   - Le Démon ne propage jamais seul une suppression. Une Sauvegarde absente localement passe à l'état « absente » ; seule une action du joueur crée une pierre tombale `[HYPOTHÈSE : pas de suppression automatique au MVP]`.
 - **Why :** un chemin mal détecté ressemble à une suppression ; la propager effacerait la progression sur tous les Appareils.
 
@@ -273,14 +279,25 @@ sequenceDiagram
 
 ### AD-14 — Comptes, Appareils et appairage
 - **Binds :** E01, E04, E05, E06, E07, E08, E10.
-- **Prevents :** deux modèles d'authentification entre clients, ou un mot de passe tapé sur une console.
+- **Prevents :** deux modèles d'authentification entre clients, un mot de passe SyncSave sous une forme ou une autre (INV-20), ou un client qui suppose un e-mail que le MVP n'a pas.
 - **Rule :**
-  - Un Joueur est identifié par un UUID interne. Le premier Appareil crée le compte (état invité ou essai).
+  - Un Joueur est identifié par un UUID interne. Le premier Appareil crée le compte, sans aucune saisie (état essai).
   - Chaque Appareil s'authentifie par un jeton porteur opaque. Le Service garde seulement l'empreinte du jeton.
-  - Un nouvel Appareil affiche un Code d'appairage court ; le joueur le saisit sur un Appareil déjà appairé ou sur la page web du compte (flux du type RFC 8628). Le code expire après 10 minutes et sert une fois `[HYPOTHÈSE]`.
-  - Le MVP n'a pas de mot de passe SyncSave. La clé de licence du marchand sert à retrouver un compte `[HYPOTHÈSE : pas d'e-mail envoyé par roketlab au MVP]`.
+  - Un nouvel Appareil affiche un Code d'appairage court ; le joueur le saisit sur un Appareil déjà appairé ou dans l'espace compte web (flux du type RFC 8628). Le code expire après 10 minutes et sert une fois `[HYPOTHÈSE]`.
+  - **Aucun mot de passe SyncSave (INV-20)**, ni à la connexion, ni à l'ajout d'un Appareil. Le mot de passe d'application WebDAV appartient au stockage du joueur (AD-13) ; il n'authentifie jamais le joueur auprès du Service.
+  - **Clé de licence** : la clé envoyée par le marchand à l'acheteur retrouve le compte sur un Appareil neuf et convertit une précommande. Le Service la vérifie par le module `billing` (AD-15), puis émet un jeton d'Appareil comme pour un appairage.
+  - **Espace compte web** : le navigateur ouvre une session comme un nouvel Appareil, par un code approuvé depuis un Appareil relié ou par la clé de licence `[HYPOTHÈSE : session web rangée comme un Appareil de type « web », qui ne compte pas dans les Appareils de la licence ; durée fixée par E07]`.
+  - **Aucun e-mail envoyé par SyncSave au MVP.** Le seul e-mail est celui du marchand, qui porte la clé de licence. Le Service ne stocke aucune adresse e-mail liée au Joueur, hors liste d'attente (E01).
+  - Un compte en essai se retrouve seulement par un Appareil encore relié (R-10 du PRD).
   - Chaque requête du Service filtre sur le Joueur du jeton.
-- **Why :** une console sans navigateur s'appaire avec un code (QT-7) ; envoyer des e-mails depuis une connexion domestique est peu fiable et demande souvent un relais tiers.
+- **Si OQ-26 retient la connexion par code envoyé par e-mail** (proposition de l'UX, ECR-10). L'identifiant AD-14 reste ; seule la récupération change :
+  - Le Joueur gagne une adresse e-mail vérifiée. C'est une donnée personnelle de plus (OQ-15) ; elle reste hors des journaux et de la télémétrie (AD-21).
+  - Un code à usage unique part par e-mail. Il suit les règles du Code d'appairage : court, 10 minutes, une fois, empreinte seule gardée, essais limités. Il s'échange contre un jeton d'Appareil ou une session web. INV-20 tient toujours : un code n'est pas un mot de passe.
+  - Le Service gagne un module `mail` derrière une interface `Mailer`, avec un pilote SMTP vers un relais transactionnel. C'est un service tiers, à confirmer par l'utilisateur au regard d'INV-10. Ses identifiants vont dans les secrets Docker ; l'envoi des codes porte une limite de débit, au Service et à Traefik (AD-19).
+  - Le même relais sert la double confirmation de la liste d'attente (E01, UX ECR-02).
+  - La clé de licence reste un second moyen de récupération ; R-10 disparaît.
+  - Epics touchés : E01 (confirmation), E07 (connexion et récupération), E04, E05, E06 et E10 (écran de connexion), E09 (exploitation du relais).
+- **Why :** une console sans navigateur s'appaire avec un code (QT-7) ; envoyer des e-mails depuis une connexion domestique est peu fiable et demande un relais tiers. Le PRD v1.6.0 retient ce choix à titre provisoire (Périmètre, « Connexion et récupération du compte » ; INV-20).
 
 ### AD-15 — Licence vérifiable hors ligne (réponse à OQ-22)
 - **Binds :** E01, E07 ; tous les clients.
@@ -296,12 +313,14 @@ sequenceDiagram
 
 ### AD-16 — Le temps : aucune horloge d'Appareil
 - **Binds :** E02, E04, E05, E06, E10, E07 (jetons).
-- **Prevents :** une décision, un affichage ou une mesure fondés sur une horloge d'Appareil fausse.
+- **Prevents :** une décision, un ordre de présentation, un conseil ou une mesure fondés sur une horloge d'Appareil fausse (INV-6, INV-16).
 - **Rule :**
-  - Les dates affichées pour une Version sont les heures de réception du Service.
-  - Le Démon mesure les durées (délai d'envoi, porte avant le jeu) avec une horloge monotone.
-  - Pour valider un certificat TLS ou un jeton, le Démon prend la plus grande de trois heures : l'heure système, la date de construction du binaire, la dernière heure du Service vue.
-- **Why :** une console sans horloge temps réel démarre parfois en 1970 ; sans ce plancher, TLS échoue et la synchro s'arrête.
+  - Aucune horloge d'Appareil ne sert à décider, à trier, à conseiller ou à mesurer.
+  - Les heures présentées comme sûres pour une Version sont les heures de réception du Service. Elles seules fixent l'ordre de présentation des Versions.
+  - **Date de l'Appareil, simple information** : le Démon joint à chaque Version la date donnée par l'Appareil et un indicateur « horloge douteuse ». Un client peut afficher cette date au joueur comme métadonnée (UX, CONF-3), signalée si l'horloge est douteuse (UX, CONF-4). Elle ne sert jamais de critère de tri, de choix par défaut ni de conseil. Dans l'API, elle porte le préfixe `device_` (convention « Dates dans l'API ») `[HYPOTHÈSE : le Démon calcule l'indicateur en comparant l'heure système à l'heure du Service vue au dernier contact ; seuil de l'UX, 5 min ; E02 fixe les champs]`.
+  - Le Démon mesure les durées en horloge monotone : délai d'envoi (OKR-4), première synchro (OKR-5), porte avant le jeu, durée de session. SI l'Appareil redémarre pendant une mesure, ALORS le Démon marque la mesure « interrompue » et ne la complète jamais par l'heure système `[HYPOTHÈSE : une mesure interrompue sort du calcul du palier et reste comptée à part]`.
+  - **Seule exception, hors du moteur de synchro** : valider un certificat TLS ou un jeton de licence demande une heure murale. Le Démon prend alors la plus grande de trois heures : l'heure système, la date de construction du binaire, la dernière heure du Service vue. Cette heure ne décide, ne trie et ne mesure aucune Sauvegarde `[HYPOTHÈSE : exception compatible avec INV-16 ; voir l'écart 7]`.
+- **Why :** une console sans horloge temps réel démarre parfois en 1970 ; sans ce plancher, TLS échoue et la synchro s'arrête. Le PRD v1.6.0 étend INV-6 aux affichages et aux mesures (INV-16) ; la date de l'Appareil reste utile au joueur pour reconnaître sa partie, à condition de ne jamais trancher à sa place.
 
 ### AD-17 — Déclencheurs et flux de changements
 - **Binds :** E02, E04, E05, E06, E08, E09, E10.
@@ -355,8 +374,8 @@ sequenceDiagram
 - **Prevents :** un GlitchTip exposé aux clients, une donnée personnelle dans un rapport, ou une pile de supervision lourde.
 - **Rule :**
   - Le Service envoie ses erreurs à GlitchTip par le SDK Sentry pour Go `[ADOPTÉ : GlitchTip existant]`.
-  - Les clients envoient erreurs et événements au relais du Service (`/v1/telemetry`), seulement après l'accord explicite du joueur (OQ-11). Le relais retire les chemins personnels et transmet les erreurs à GlitchTip sur le réseau interne.
-  - Le Service range les événements anonymes dans des tables d'agrégats, qui mesurent OKR-3, OKR-4, OKR-6, CM-2 et CM-4.
+  - Les clients envoient erreurs et événements au relais du Service (`/v1/telemetry`), seulement après l'accord explicite du joueur (INV-19, OQ-11). Aucun client ne joint GlitchTip directement. Le relais retire les chemins personnels et transmet les erreurs à GlitchTip sur le réseau interne.
+  - Le Service range les événements anonymes dans des tables d'agrégats, qui mesurent OKR-3, OKR-4, OKR-5, OKR-6, CM-2 et CM-4. Les durées d'OKR-4 et d'OKR-5 arrivent déjà mesurées par le client en horloge monotone (AD-16).
   - Le Service écrit ses journaux en JSON sur la sortie standard, avec rotation Docker (10 Mo, 3 fichiers).
   - Le Service expose `/healthz`, `/readyz` et `/metrics` (format Prometheus) sur le réseau interne seulement.
 - **Why :** GlitchTip parle le protocole Sentry ; le relais garde un seul point d'entrée public.
@@ -418,9 +437,14 @@ sequenceDiagram
 | INV-13 | AD-22 | tenu : contrôle en intégration continue |
 | INV-14 | AD-08, AD-09 | tenu si le catalogue couvre les chemins par défaut |
 | INV-15 | AD-15 | tenu |
+| INV-16 | AD-05, AD-16, AD-21 | tenu : aucune date d'Appareil dans une décision, un tri ou une mesure ; date de l'Appareil affichée comme information seulement ; exception bornée pour TLS et jetons (écart 7) |
+| INV-17 | AD-07 | tenu : identifiants différents à la première liaison, Conflit ; même identifiant, rapprochement sans Conflit |
+| INV-18 | AD-06 | tenu : jeu lancé sur la Version de l'Appareil, Conflit gardé ouvert, Tête inchangée ; détail à E02 |
+| INV-19 | AD-21 | tenu : relais `/v1/telemetry` après accord explicite ; aucun accès direct à GlitchTip |
+| INV-20 | AD-14 | tenu : jeton d'Appareil, Code d'appairage, clé de licence ; tient aussi si OQ-26 retient le code par e-mail |
 | OKR-3 (95 % / 99 %) | AD-17, AD-19, AD-20 | Passable plausible ; Bon dépend de la disponibilité de roketlab (serveur domestique) et de l'accroche du bureau (OQ-17) |
-| OKR-4 (60 s / 15 s au p95) | AD-06, AD-17 | tenu : une écriture de blob et une validation ; quelques Mo sur le débit montant de la maison |
-| OKR-5 (15 min / 10 min) | AD-09, AD-13, AD-14 | tenu sur le chemin hébergé ; le mode stockage du joueur ajoute une connexion OAuth |
+| OKR-4 (60 s / 15 s au p95) | AD-06, AD-16, AD-17 | tenu : une écriture de blob et une validation ; quelques Mo sur le débit montant de la maison ; durée monotone mesurée par le client |
+| OKR-5 (10 min / 5 min, médiane) | AD-09, AD-13, AD-14, AD-16 | Passable tenu sur le chemin hébergé et en WebDAV : détection seule, compte créé sans saisie, appairage par code. Bon serré : aucune étape de licence ni de connexion avant la première synchro en essai ; la connexion OAuth (Google, Dropbox) et l'alerte SmartScreen sans signature (OQ-24) pèsent sur les 5 min |
 | OKR-6 (85 % / 95 %) | AD-09 | dépend de la qualité du catalogue (E03) |
 | CM-3 (< 1 cœur au p95) | AD-18, AD-19 | tenu par construction : somme des limites = 1 cœur |
 
@@ -433,7 +457,7 @@ sequenceDiagram
 | Identifiant de Version | `sha256:<64 hex minuscules>` du manifeste canonique |
 | Manifeste | JSON canonique : fichiers triés par chemin ; chemins relatifs en `/`, normalisés en Unicode NFC ; pas de champ date |
 | Clé de blob | `syncsave/<uuid du Joueur>/v/<2 premiers hex>/<64 hex>.tar.zst`, identique dans MinIO et dans le stockage du joueur |
-| Dates dans l'API | RFC 3339 en UTC, posées par le Service ; une date venue d'un Appareil reste informative et porte le préfixe `device_` |
+| Dates dans l'API | RFC 3339 en UTC, posées par le Service ; elles seules ordonnent les Versions. Une date venue d'un Appareil reste informative, porte le préfixe `device_` et ne sert jamais à trier (AD-16, INV-16) |
 | Durées mesurées | millisecondes entières, horloge monotone (AD-16) |
 | Erreurs | RFC 9457 avec `code` en `snake_case` stable ; jamais de texte traduit dans l'API (AD-23) |
 | Noms d'Adaptateur | `<émulateur>-<variante>` en minuscules, par exemple `eden`, `lichii`, `ryujinx-family`, `retroarch` |
@@ -595,9 +619,9 @@ Tous les chemins sont prévus et n'existent pas encore.
 | E01 Page et précommandes | `internal/server/web`, `web/landing`, `deploy/roketlab` | AD-14, AD-15, AD-18, AD-19, AD-22, AD-23 |
 | E02 Synchro de bout en bout Switch sur PC | `internal/core`, `internal/client`, `cmd/syncsave`, `internal/server/{api,store,blob}`, `contracts/` | AD-01 à AD-08, AD-10 à AD-12, AD-16, AD-17, AD-20, AD-21, AD-23 |
 | E03 Catalogue et identité des jeux | `catalog/`, `internal/core/{adapters,identity}`, `cmd/catalog-tool` | AD-08, AD-09, AD-10, AD-11 |
-| E04 Application de bureau | `apps/desktop`, `packaging/{windows,linux}` | AD-03, AD-17, AD-22, AD-24 |
-| E05 Steam Deck en mode Jeu | `apps/decky`, `packaging/steamos` | AD-03, AD-16, AD-17, AD-22, AD-24 |
-| E06 Client des firmwares | `cmd/syncsave` (ARM), `packaging/cfw/` | AD-02, AD-03, AD-13, AD-16, AD-17, AD-24 |
+| E04 Application de bureau | `apps/desktop`, `packaging/{windows,linux}` | AD-03, AD-14, AD-16, AD-17, AD-22, AD-24 |
+| E05 Steam Deck en mode Jeu | `apps/decky`, `packaging/steamos` | AD-03, AD-14, AD-16, AD-17, AD-22, AD-24 |
+| E06 Client des firmwares | `cmd/syncsave` (ARM), `packaging/cfw/` | AD-02, AD-03, AD-13, AD-14, AD-16, AD-17, AD-24 |
 | E07 Comptes, appareils, licences | `internal/server/billing`, compte web, `contracts/licence` | AD-14, AD-15, AD-23 |
 | E08 Stockage du joueur | `internal/client/blobtargets/{webdav,gdrive,dropbox}`, compte web | AD-04, AD-06, AD-13 |
 | E09 Option hébergée | `internal/server/blob`, `deploy/roketlab/backup` | AD-12, AD-18, AD-19, AD-20, AD-21 |
@@ -619,6 +643,8 @@ Tous les chemins sont prévus et n'existent pas encore.
 | Élagage des blobs dans le stockage du joueur | E08 | ouverture de E08 |
 | Portées OAuth et durée des jetons d'accès | E08 | spike E08 |
 | Choix du fournisseur de paiement et format de clé de licence | E01, E07 | porte 1 (deux accords obtenus) |
+| Méthode de connexion et de récupération du compte (OQ-26) ; durée de la session web | E07 | réponse de l'utilisateur ; si le code par e-mail est retenu, appliquer le bloc « Si OQ-26 retient… » d'AD-14 |
+| Champs de la date de l'Appareil et de l'indicateur d'horloge douteuse ; Conflit à choix reporté | E02 | ouverture de l'`arch-epic` E02 |
 | Chiffrement de bout en bout des Versions | E09 | réponse à OQ-15 ; aucun chiffrement de bout en bout au MVP, car une clé perdue ferait perdre les sauvegardes `[HYPOTHÈSE]` |
 | Réutilisation du Cœur sur Android (gomobile ou réécriture) | E10 | prototype d'accès (OQ-21) |
 | Endpoint WebDAV compatible RetroArch | après E10 | décision produit « plus tard » |
@@ -629,13 +655,13 @@ Tous les chemins sont prévus et n'existent pas encore.
 
 Questions de l'utilisateur déjà au PRD, qui bloquent ce document : domaine (OQ-4, avant E01), machine de copie (OQ-5, avant de garder les sauvegardes d'autres joueurs), moyen de test entre appareils (OQ-7, avant la fin de E02), télémétrie (OQ-11, avant E04), plafond et historique (OQ-14), protection des données (OQ-15).
 
-Nouvelles questions :
+Nouvelles questions de la v1.0, reprises telles quelles par le PRD v1.6.0 (section « Décisions reportées et risques ») :
 
 | ID | Question | Qui tranche | Pour quand |
 |---|---|---|---|
 | OQ-24 | **Signature de code Windows** : acheter un certificat pour éviter l'alerte SmartScreen, ou livrer sans signature au MVP | utilisateur (coût) | avant E04 |
 | OQ-25 | **Dépendance au Service en mode stockage du joueur** : accepter que la synchro s'arrête si roketlab s'arrête (AD-13) | utilisateur (promesse produit) | avant E08 |
-| OQ-26 | **Récupération de compte sans e-mail** : la clé de licence du marchand suffit-elle, ou faut-il un relais d'e-mail, donc un service tiers | utilisateur | avant E07 |
+| OQ-26 | **Connexion et récupération du compte** : la clé de licence du marchand suffit-elle (choix provisoire du PRD v1.6.0), ou faut-il un code par e-mail (proposition de l'UX), donc un relais d'e-mail tiers ; ce qui change dans ce cas est écrit dans AD-14 | utilisateur | avant E04 et E07 |
 | OQ-27 | **Supervision existante sur roketlab** : Prometheus, Grafana ou une sonde de disponibilité extérieure existent-ils, pour lire `/metrics` et alerter | utilisateur | avant E02 en production |
 | OQ-28 | **GlitchTip** : nom d'hôte interne, projets à créer (Service, clients) | utilisateur | avant E02 |
 | OQ-29 | **Statut de MinIO** : l'édition communautaire reste-t-elle maintenue pour une pile neuve en 2027, ou faut-il passer au pilote fichiers ou à Garage | architecte, vérification web au début de E02 | avant E02 |
@@ -643,14 +669,20 @@ Nouvelles questions :
 
 ## Écarts relevés dans le PRD
 
-Ce document ne modifie pas le PRD. Points à reprendre par John :
+Ce document ne modifie pas le PRD. Les six points relevés en v1.0 sont repris par le PRD v1.6.0 ; seules les décisions de l'utilisateur qu'ils ont fait naître restent ouvertes.
 
-1. **E01 crée la pile, pas E02.** La page (E01) passe avant le prototype et a besoin d'un service : liste d'attente, sondage, compteurs. La pile naît donc avec E01 (AD-18). Le PRD présente l'API et le stockage en Docker comme une nouveauté de E02.
-2. **Mesure d'OKR-4.** Le PRD calcule le délai par différence entre l'heure du client et l'heure du Service. Sur une console sans horloge temps réel, cette différence ment. Proposition : une durée mesurée par le client en horloge monotone (AD-16).
-3. **Le mode stockage du joueur dépend de roketlab.** Le brief vend ce mode comme rassurant si le service ferme. Avec AD-13, la synchro s'arrête si le Service s'arrête ; seuls les blobs et l'export restent (OQ-25).
-4. **INV-8 en mode stockage du joueur.** « Le stockage de SyncSave doit garder 10 versions » ne dit pas qui élague, ni qui garantit, quand le stockage appartient au joueur. À préciser avec E08.
-5. **GlitchTip pour les clients.** Le PRD fait envoyer aux clients leurs erreurs vers GlitchTip, sans dire comment GlitchTip serait joint. AD-21 passe par un relais du Service.
-6. **Connexion du joueur.** Le PRD ne dit pas comment un joueur retrouve son compte. AD-14 propose la clé de licence, sans mot de passe ni e-mail (OQ-26).
+| # | Écart relevé en v1.0 | Statut au PRD v1.6.0 | Reste ouvert |
+|---|---|---|---|
+| 1 | **E01 crée la pile, pas E02** : la page a besoin du Service dès la liste d'attente (AD-18) | résolu : E01 fait naître le Service, sa base et la liste d'attente | — |
+| 2 | **Mesure d'OKR-4** par différence entre l'heure du client et celle du Service, fausse sans horloge temps réel | résolu : OKR-4 et OKR-5 deviennent des durées monotones mesurées par le client (INV-16) | — |
+| 3 | **Le mode stockage du joueur dépend de roketlab** (AD-13) | résolu : promesse dite honnêtement au Périmètre, risque R-9 | promesse à trancher par l'utilisateur (OQ-25) |
+| 4 | **INV-8 en mode stockage du joueur** : qui élague, qui garantit | résolu : précision v1.6 d'INV-8, SyncSave tient la liste et n'élague aucune des 10 dernières Versions | qui exécute l'élagage : E08 |
+| 5 | **GlitchTip pour les clients** sans chemin d'accès | résolu : relais du Service, seulement avec accord (INV-19) | télémétrie elle-même (OQ-11) |
+| 6 | **Connexion du joueur** non décrite | résolu à titre provisoire : bloc « Connexion et récupération du compte », INV-20, R-10, « Fait quand » de E07 | méthode finale (OQ-26) ; voir AD-14 |
+
+Nouveau point à reprendre par John :
+
+7. **INV-16 et l'heure murale.** INV-16 interdit toute décision fondée sur l'horloge d'un Appareil. Or valider un certificat TLS ou un jeton de licence hors ligne demande une heure murale. AD-16 borne cet usage par un plancher (plus grande de trois heures) et l'exclut de toute décision sur une Sauvegarde. Proposition : préciser qu'INV-16 vise la synchro, la présentation et les mesures, et nommer cette exception `[HYPOTHÈSE]`.
 
 ## Hypothèses
 
@@ -665,7 +697,9 @@ Les choix les plus lourds faits sans l'utilisateur, avec les décisions touchée
 - **Pas de Redis, une réplique, pas de préproduction** (AD-18) ; **somme des limites à 1 cœur** et sa répartition (AD-19).
 - **Un seul nom d'hôte** pour la page, l'API et le compte (AD-19).
 - **restic par SFTP sur Tailscale**, rétention 7/4/6, perte au plus 24 h, remise en service sous 4 h (AD-20).
-- **Pas de mot de passe ni d'e-mail au MVP** ; la clé de licence retrouve le compte ; code d'appairage de 10 minutes (AD-14).
+- **Pas d'e-mail au MVP** ; la clé de licence retrouve le compte ; code d'appairage de 10 minutes ; session web ouverte comme un Appareil de type « web », hors du compte d'Appareils de la licence (AD-14). L'absence de mot de passe est désormais un invariant du PRD (INV-20).
+- **Choix reporté** : la Version jouée sur l'Appareil remplace la Version locale d'origine dans le Conflit ouvert, sans avancer la Tête (AD-06, INV-18).
+- **Date de l'Appareil et horloge douteuse** jointes à chaque Version, calculées contre l'heure du Service vue ; **mesure interrompue** par un redémarrage écartée, jamais complétée par l'heure système ; **exception TLS et jetons** à INV-16 (AD-16, écart 7).
 - **Validité hors ligne de la licence : 30 jours** (AD-15).
 - **SQLite pur Go** sur les consoles ARM v7, à prouver par spike (AD-02).
 - **Famille `switch-save-fs` commune** à Eden, Lichii et aux forks de Ryujinx (AD-10).
