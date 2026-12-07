@@ -14,3 +14,11 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# Sorties de build Go
+/bin/
+/dist/
+/syncsave-server
+*.exe
+*.test
+*.out

@@ -1,0 +1,150 @@
+{{define "content"}}
+<section class="hero" id="waitlist" data-section="hero" aria-labelledby="hero-title">
+  <div class="container hero-inner">
+    <h1 class="hero-title" id="hero-title" data-variant="{{.Variant}}">{{if eq .Variant "b"}}{{.T "hero.title_b"}}{{else}}{{.T "hero.title_a"}}{{end}}</h1>
+    <p class="hero-subtitle">{{.T "hero.subtitle"}}</p>
+    <form class="waitlist-form" method="post" action="/{{.Lang}}/waitlist#waitlist" novalidate aria-label="{{.T "waitlist.title"}}">
+      <input type="hidden" name="variant" value="{{.Variant}}">
+      {{- if .Community}}
+      <input type="hidden" name="c" value="{{.Community}}">
+      {{- end}}
+      <div class="field">
+        <label for="email">{{.T "waitlist.email_label"}}</label>
+        <input id="email" name="email" type="email" inputmode="email" autocomplete="email" maxlength="254" value="{{.Form.Email}}"{{if .Form.EmailError}} aria-invalid="true" aria-describedby="email-error" autofocus{{end}}>
+        {{- if .Form.EmailError}}
+        <p class="field-error" id="email-error">{{.T "waitlist.error_email"}}</p>
+        {{- end}}
+      </div>
+      <div class="field">
+        <div class="check">
+          <input id="consent" name="consent" type="checkbox" value="yes"{{if .Form.Consent}} checked{{end}}{{if .Form.ConsentError}} aria-invalid="true" aria-describedby="consent-error"{{if not .Form.EmailError}} autofocus{{end}}{{end}}>
+          <label for="consent">{{.T "waitlist.consent"}}</label>
+        </div>
+        {{- if .Form.ConsentError}}
+        <p class="field-error" id="consent-error">{{.T "waitlist.error_consent"}}</p>
+        {{- end}}
+      </div>
+      <button type="submit" class="button button-primary">{{.T "hero.cta_waitlist"}}</button>
+      <p class="form-note"><a href="{{.Link "/privacy"}}">{{.T "waitlist.privacy_link"}}</a></p>
+    </form>
+  </div>
+</section>
+
+<section class="section" data-section="problem" aria-labelledby="problem-title">
+  <div class="container">
+    <h2 id="problem-title">{{.T "problem.title"}}</h2>
+    <ul class="pain-list">
+      <li>{{.T "problem.pain_1"}}</li>
+      <li>{{.T "problem.pain_2"}}</li>
+      <li>{{.T "problem.pain_3"}}</li>
+    </ul>
+  </div>
+</section>
+
+<section class="section" data-section="steps" aria-labelledby="steps-title">
+  <div class="container">
+    <h2 id="steps-title">{{.T "steps.title"}}</h2>
+    <ol class="steps">
+      <li><p class="item-title">{{.T "steps.1_title"}}</p><p class="item-body">{{.T "steps.1_body"}}</p></li>
+      <li><p class="item-title">{{.T "steps.2_title"}}</p><p class="item-body">{{.T "steps.2_body"}}</p></li>
+      <li><p class="item-title">{{.T "steps.3_title"}}</p><p class="item-body">{{.T "steps.3_body"}}</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="section" data-section="safety" aria-labelledby="safety-title">
+  <div class="container two-columns">
+    <div>
+      <h2 id="safety-title">{{.T "safety.title"}}</h2>
+      <ul class="rules">
+        <li><p class="item-title">{{.T "safety.rule_1_title"}}</p><p class="item-body">{{.T "safety.rule_1_body"}}</p></li>
+        <li><p class="item-title">{{.T "safety.rule_2_title"}}</p><p class="item-body">{{.T "safety.rule_2_body"}}</p></li>
+        <li><p class="item-title">{{.T "safety.rule_3_title"}}</p><p class="item-body">{{.T "safety.rule_3_body"}}</p></li>
+      </ul>
+    </div>
+    <figure class="conflict-example">
+      <figcaption>{{.T "safety.example_label"}}</figcaption>
+      <div class="conflict-card">
+        <p class="conflict-title">{{.T "conflict.title" "game" (.T "safety.example_game")}}</p>
+        <p class="conflict-body">{{.T "conflict.body"}}</p>
+        <div class="version-cards">
+          <div class="version-card">
+            <p class="version-origin">{{.T "conflict.this_device"}}</p>
+            <p class="version-meta">{{.T "conflict.session" "duration" (.T "safety.example_duration_1")}}</p>
+          </div>
+          <div class="version-card">
+            <p class="version-origin">{{.T "conflict.from_device" "device" (.T "safety.example_device")}}</p>
+            <p class="version-meta">{{.T "conflict.session" "duration" (.T "safety.example_duration_2")}}</p>
+          </div>
+        </div>
+        <p class="conflict-reassure">{{.T "conflict.reassure"}}</p>
+      </div>
+    </figure>
+  </div>
+</section>
+
+<section class="section" data-section="devices" aria-labelledby="devices-title">
+  <div class="container">
+    <h2 id="devices-title">{{.T "devices.title"}}</h2>
+    <ul class="card-grid device-list">
+      <li>{{.T "devices.pc"}}</li>
+      <li>{{.T "devices.deck"}}</li>
+      <li>{{.T "devices.handhelds"}}</li>
+      <li>{{.T "devices.android"}}</li>
+    </ul>
+    <p class="note">{{.T "devices.no_ios"}}</p>
+  </div>
+</section>
+
+<section class="section never-synced" data-section="never-synced" aria-labelledby="never-title">
+  <div class="container">
+    <h2 id="never-title">{{.T "never.title"}}</h2>
+    <p>{{.T "never.intro"}}</p>
+    <ul class="never-list">
+      <li>{{.T "never.games"}}</li>
+      <li>{{.T "never.bios"}}</li>
+      <li>{{.T "never.keys"}}</li>
+      <li>{{.T "never.firmware"}}</li>
+      <li>{{.T "never.states"}}</li>
+    </ul>
+  </div>
+</section>
+
+<section class="section" data-section="pricing" aria-labelledby="pricing-title">
+  <div class="container">
+    <h2 id="pricing-title">{{.T "pricing.title"}}</h2>
+    <p>{{.T "pricing.intro"}}</p>
+    <div class="card-grid">
+      <div class="price-card">
+        <h3>{{.T "pricing.licence_title"}}</h3>
+        <p class="price">{{.T "pricing.pending"}}</p>
+        <p>{{.T "pricing.licence_body"}}</p>
+      </div>
+      <div class="price-card">
+        <h3>{{.T "pricing.hosted_title"}}</h3>
+        <p class="price">{{.T "pricing.pending"}}</p>
+        <p>{{.T "pricing.hosted_body"}}</p>
+      </div>
+    </div>
+    <p class="note">{{.T "pricing.trial"}}</p>
+  </div>
+</section>
+
+<section class="section" data-section="faq" aria-labelledby="faq-title">
+  <div class="container narrow">
+    <h2 id="faq-title">{{.T "faq.title"}}</h2>
+    {{- range .FAQ}}
+    <details class="faq-item">
+      <summary>{{$.T .Question}}</summary>
+      <p>{{$.T .Answer}}</p>
+    </details>
+    {{- end}}
+  </div>
+</section>
+
+<div class="cta-bar">
+  <div class="container">
+    <a class="button button-primary" href="#waitlist">{{.T "hero.cta_waitlist"}}</a>
+  </div>
+</div>
+{{end}}

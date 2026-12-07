@@ -1,0 +1,76 @@
+# Development stack: the Service and Postgres, in containers only (INV-10).
+# Every service declares CPU and memory limits; CPU limits add up to 1 core
+# at most (INV-12, checked by compose_test.go).
+#
+#   cp deploy/roketlab/.env.example deploy/roketlab/.env
+#   docker compose -f deploy/roketlab/compose.dev.yaml up --build
+#   open http://localhost:8080/fr?c=test
+#
+# Not for production: see story 3 for the roketlab stack behind Traefik.
+
+name: syncsave-dev
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:19.0-alpine3.24
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=20"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-syncsave}
+      POSTGRES_USER: ${POSTGRES_USER:-syncsave}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy deploy/roketlab/.env.example to deploy/roketlab/.env}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    deploy:
+      resources:
+        limits:
+          cpus: "0.30"
+          memory: 512M
+    logging: *logging
+
+  server:
+    build:
+      context: ../..
+      dockerfile: deploy/roketlab/Dockerfile
+    image: syncsave-server:dev
+    command: ["serve"]
+    environment:
+      SYNCSAVE_DATABASE_URL: postgres://${POSTGRES_USER:-syncsave}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-syncsave}?sslmode=disable
+      SYNCSAVE_HTTP_ADDR: ":8080"
+      SYNCSAVE_PUBLIC_URL: ${SYNCSAVE_PUBLIC_URL:-http://localhost:8080}
+      SYNCSAVE_CONTACT_EMAIL: ${SYNCSAVE_CONTACT_EMAIL:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/syncsave-server", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.40"
+          memory: 256M
+    logging: *logging
+
+volumes:
+  pgdata:

@@ -1,0 +1,218 @@
+// Package roketlab holds the Compose stacks of the Service. This test checks
+// INV-12: every service of every deploy/**/compose*.yaml declares a CPU and a
+// memory limit, and the CPU limits of a stack add up to 1 core at most.
+package roketlab
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// maxTotalCPUs is the CPU budget of a stack on roketlab (AD-19, CM-3).
+const maxTotalCPUs = 1.0
+
+type composeFile struct {
+	Services map[string]struct {
+		Deploy struct {
+			Resources struct {
+				Limits struct {
+					CPUs   any `yaml:"cpus"`
+					Memory any `yaml:"memory"`
+				} `yaml:"limits"`
+			} `yaml:"resources"`
+		} `yaml:"deploy"`
+	} `yaml:"services"`
+}
+
+var memoryPattern = regexp.MustCompile(`^([0-9]+(\.[0-9]+)?)\s*([bkmgBKMG]|[kmgKMG][bB])?$`)
+
+// checkLimits returns the INV-12 problems of a Compose file, each naming the
+// service at fault.
+func checkLimits(data []byte) ([]string, error) {
+	var f composeFile
+	if err := yaml.Unmarshal(data, &f); err != nil {
+		return nil, err
+	}
+	if len(f.Services) == 0 {
+		return []string{"no service found"}, nil
+	}
+	names := make([]string, 0, len(f.Services))
+	for name := range f.Services {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var problems []string
+	total := 0.0
+	for _, name := range names {
+		limits := f.Services[name].Deploy.Resources.Limits
+		cpus, err := parseCPUs(limits.CPUs)
+		if err != nil {
+			problems = append(problems, fmt.Sprintf("service %q: deploy.resources.limits.cpus %v", name, err))
+		} else {
+			total += cpus
+		}
+		if err := checkMemory(limits.Memory); err != nil {
+			problems = append(problems, fmt.Sprintf("service %q: deploy.resources.limits.memory %v", name, err))
+		}
+	}
+	if total > maxTotalCPUs+1e-9 {
+		problems = append(problems, fmt.Sprintf("CPU limits add up to %.2f, more than %.2f (%s)",
+			total, maxTotalCPUs, strings.Join(names, ", ")))
+	}
+	return problems, nil
+}
+
+func parseCPUs(v any) (float64, error) {
+	var cpus float64
+	switch x := v.(type) {
+	case nil:
+		return 0, errors.New("is missing")
+	case string:
+		f, err := strconv.ParseFloat(strings.TrimSpace(x), 64)
+		if err != nil {
+			return 0, fmt.Errorf("%q is not a number", x)
+		}
+		cpus = f
+	case int:
+		cpus = float64(x)
+	case float64:
+		cpus = x
+	default:
+		return 0, fmt.Errorf("has an unexpected type %T", v)
+	}
+	if cpus <= 0 {
+		return 0, errors.New("must be positive")
+	}
+	return cpus, nil
+}
+
+func checkMemory(v any) error {
+	switch x := v.(type) {
+	case nil:
+		return errors.New("is missing")
+	case string:
+		m := memoryPattern.FindStringSubmatch(strings.TrimSpace(x))
+		if m == nil {
+			return fmt.Errorf("%q is not a size", x)
+		}
+		if n, _ := strconv.ParseFloat(m[1], 64); n <= 0 {
+			return errors.New("must be positive")
+		}
+	case int:
+		if x <= 0 {
+			return errors.New("must be positive")
+		}
+	default:
+		return fmt.Errorf("has an unexpected type %T", v)
+	}
+	return nil
+}
+
+func TestComposeFilesDeclareLimits(t *testing.T) {
+	var files []string
+	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if !d.IsDir() && strings.HasPrefix(name, "compose") &&
+			(strings.HasSuffix(name, ".yaml") || strings.HasSuffix(name, ".yml")) {
+			files = append(files, path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no compose*.yaml file found under deploy/")
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		problems, err := checkLimits(data)
+		if err != nil {
+			t.Errorf("%s: %v", file, err)
+			continue
+		}
+		for _, p := range problems {
+			t.Errorf("%s: %s", file, p)
+		}
+	}
+}
+
+func TestCheckLimitsReportsProblems(t *testing.T) {
+	missing := []byte(`
+services:
+  server:
+    image: x
+    deploy:
+      resources:
+        limits:
+          cpus: "0.40"
+          memory: 256M
+  postgres:
+    image: y
+`)
+	problems, err := checkLimits(missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(problems, "\n")
+	if len(problems) != 2 || !strings.Contains(joined, `service "postgres": deploy.resources.limits.cpus`) ||
+		!strings.Contains(joined, `service "postgres": deploy.resources.limits.memory`) {
+		t.Errorf("expected cpus and memory problems naming postgres, got:\n%s", joined)
+	}
+
+	tooMuch := []byte(`
+services:
+  a:
+    deploy: {resources: {limits: {cpus: "0.60", memory: 128M}}}
+  b:
+    deploy: {resources: {limits: {cpus: 0.5, memory: 1G}}}
+`)
+	problems, err = checkLimits(tooMuch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) != 1 || !strings.Contains(problems[0], "add up to 1.10") {
+		t.Errorf("expected the CPU total problem, got %v", problems)
+	}
+
+	bad := []byte(`
+services:
+  a:
+    deploy: {resources: {limits: {cpus: "lots", memory: "-1M"}}}
+`)
+	problems, err = checkLimits(bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) != 2 {
+		t.Errorf("expected two problems for invalid values, got %v", problems)
+	}
+
+	ok := []byte(`
+services:
+  a:
+    deploy: {resources: {limits: {cpus: "0.30", memory: 512M}}}
+  b:
+    deploy: {resources: {limits: {cpus: "0.70", memory: 256m}}}
+`)
+	if problems, err := checkLimits(ok); err != nil || len(problems) != 0 {
+		t.Errorf("valid stack: problems %v, err %v", problems, err)
+	}
+}

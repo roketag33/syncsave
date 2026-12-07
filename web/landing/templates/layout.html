@@ -1,0 +1,41 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>{{block "title" .}}{{.T "meta.title"}}{{end}}</title>
+<meta name="description" content="{{.T "meta.description"}}">
+<link rel="stylesheet" href="{{.StylesheetURL}}">
+</head>
+<body>
+<a class="skip-link" href="#main">{{.T "nav.skip"}}</a>
+<header class="site-header">
+  <div class="container">
+    <a class="wordmark" href="{{.Link ""}}" aria-label="{{.T "nav.home"}}">{{.T "product.name"}}</a>
+  </div>
+</header>
+<main id="main">
+{{template "content" .}}
+</main>
+<footer class="site-footer" data-section="footer">
+  <div class="container footer-inner">
+    <nav class="footer-nav" aria-label="{{.T "footer.languages"}}">
+      <ul class="language-list">
+        {{- range .Languages}}
+        <li><a href="{{.Href}}" hreflang="{{.Code}}" lang="{{.Code}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a></li>
+        {{- end}}
+      </ul>
+    </nav>
+    <nav class="footer-nav" aria-label="{{.T "footer.site"}}">
+      <ul>
+        <li><a href="{{.Link "/legal"}}">{{.T "footer.legal"}}</a></li>
+        <li><a href="{{.Link "/privacy"}}">{{.T "footer.privacy"}}</a></li>
+        <li><a href="{{.Link "/contact"}}">{{.T "footer.contact"}}</a></li>
+      </ul>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
+{{end}}

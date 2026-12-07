@@ -1,0 +1,41 @@
+{{define "title"}}{{.T "survey.title"}} · {{.T "product.name"}}{{end}}
+
+{{define "content"}}
+<section class="container narrow page" aria-labelledby="survey-title">
+  <h1 id="survey-title">{{.T "survey.title"}}</h1>
+  <p class="lead">{{.T "survey.intro"}}</p>
+  <form class="survey-form" method="post" action="/{{.Lang}}/waitlist/survey">
+    <input type="hidden" name="token" value="{{.Token}}">
+    {{- if .Community}}
+    <input type="hidden" name="c" value="{{.Community}}">
+    {{- end}}
+    <fieldset>
+      <legend>{{.T "survey.devices_q"}}</legend>
+      {{- range .DeviceOptions}}
+      <div class="check">
+        <input type="checkbox" id="device-{{.Code}}" name="devices" value="{{.Code}}">
+        <label for="device-{{.Code}}">{{$.T .Key}}</label>
+      </div>
+      {{- end}}
+    </fieldset>
+    <fieldset>
+      <legend>{{.T "survey.emulators_q"}}</legend>
+      {{- range .EmulatorOptions}}
+      <div class="check">
+        <input type="checkbox" id="emulator-{{.Code}}" name="emulators" value="{{.Code}}">
+        <label for="emulator-{{.Code}}">{{$.T .Key}}</label>
+      </div>
+      {{- end}}
+    </fieldset>
+    <div class="field">
+      <label for="source">{{.T "survey.source_q"}}</label>
+      <input id="source" name="source" type="text" maxlength="200" autocomplete="off" aria-describedby="source-hint">
+      <p class="hint" id="source-hint">{{.T "survey.source_hint"}}</p>
+    </div>
+    <div class="actions">
+      <button type="submit" class="button button-primary">{{.T "survey.submit"}}</button>
+      <button type="submit" name="skip" value="1" class="button button-secondary">{{.T "survey.skip"}}</button>
+    </div>
+  </form>
+</section>
+{{end}}

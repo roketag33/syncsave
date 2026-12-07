@@ -1,0 +1,19 @@
+{{define "title"}}{{.T .Info.TitleKey}} · {{.T "product.name"}}{{end}}
+
+{{define "content"}}
+<section class="container narrow page" aria-labelledby="page-title">
+  <h1 id="page-title">{{.T .Info.TitleKey}}</h1>
+  {{- range .Info.BodyKeys}}
+  <p>{{$.T .}}</p>
+  {{- end}}
+  {{- if .Info.ShowContact}}
+  {{- if .ContactEmail}}
+  <p>{{.T "contact.body"}}</p>
+  <p><a href="mailto:{{.ContactEmail}}">{{.ContactEmail}}</a></p>
+  {{- else}}
+  <p>{{.T "contact.unavailable"}}</p>
+  {{- end}}
+  {{- end}}
+  <p><a href="{{.Link ""}}">{{.T "back.home"}}</a></p>
+</section>
+{{end}}

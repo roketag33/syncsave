@@ -1,0 +1,10 @@
+{{define "title"}}{{.T "confirmation.title"}} · {{.T "product.name"}}{{end}}
+
+{{define "content"}}
+<section class="container narrow page confirmation" aria-labelledby="confirmation-title">
+  <h1 id="confirmation-title">{{.T "confirmation.title"}}</h1>
+  <p class="lead">{{.T "confirmation.next"}}</p>
+  <p>{{.T "confirmation.share"}}</p>
+  <p><a class="share-link" href="{{.ShareURL}}">{{.ShareURL}}</a></p>
+</section>
+{{end}}

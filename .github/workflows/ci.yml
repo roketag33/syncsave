@@ -1,0 +1,73 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go checks, tests and build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Cache embedded Postgres binaries
+        uses: actions/cache@v6
+        with:
+          path: ~/.embedded-postgres-go
+          key: embedded-postgres-${{ runner.os }}-19.0.0
+
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Files not formatted with gofmt:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go mod verify
+        run: go mod verify
+
+      # INV-13, E01-REQ-31: fails when a message key is missing in en, fr or
+      # es, or when a message's arguments differ between languages.
+      - name: i18n completeness
+        run: go test -count=1 -run 'TestEmbeddedCatalog' ./i18n/
+
+      # Integration tests start an embedded Postgres 19.0.0 per test binary.
+      - name: go test
+        run: go test -count=1 ./...
+
+      - name: build (CGO_ENABLED=0)
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build ./...
+          GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/syncsave-server
+
+  docker:
+    name: Compose config and image build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: docker compose config
+        run: docker compose --env-file deploy/roketlab/.env.example -f deploy/roketlab/compose.dev.yaml config -q
+
+      - name: docker build
+        run: docker build -f deploy/roketlab/Dockerfile -t syncsave-server:ci .

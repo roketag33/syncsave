@@ -1,0 +1,17 @@
+# Only the Go module, the catalogue and the page sources go into the build.
+.git
+.github
+.claude
+.vscode
+.idea
+_bmad
+_bmad-output
+Saved
+bin
+dist
+*.md
+**/.env
+**/.env.*
+!**/.env.example
+**/*_test.go
+deploy/**/compose*.yaml
