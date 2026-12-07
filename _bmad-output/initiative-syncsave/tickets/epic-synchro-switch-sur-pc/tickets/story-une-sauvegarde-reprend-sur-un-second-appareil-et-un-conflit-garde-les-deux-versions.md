@@ -20,7 +20,7 @@ risk: high
 
 ## Description
 
-Sur un second appareil de test, le Démon récupère la Tête avant le jeu sous l'UUID de profil local, rapproche ou met en conflit une sauvegarde déjà présente, et le joueur choisit, reporte ou restaure une version de l'historique. Une personne intervient : le fondateur fournit et prépare le second appareil de test (OQ-7).
+Sur un second appareil de test, le Démon récupère la Tête avant le jeu sous l'UUID de profil local, rapproche ou met en conflit une sauvegarde déjà présente, et le joueur choisit, reporte ou restaure une version de l'historique. Le second appareil est d'abord simulé : dans l'intégration continue, deux Démons face à un seul Service ; puis, à la main, la VM Windows de roketlab sert de second appareil face au PC du fondateur `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-7]`. Une personne intervient : le fondateur prépare cette VM et y lance l'essai à la main.
 
 ## Requirements
 
@@ -34,7 +34,7 @@ Sur un second appareil de test, le Démon récupère la Tête avant le jeu sous 
 - **E02-REQ-50 — Choix du joueur :** WHEN le joueur choisit une Version d'un Conflit, le Démon doit la valider comme Tête, avec la Tête courante pour base.
 - **E02-REQ-51 — Choix reporté, version locale :** IF le joueur reporte le choix, THEN le Démon doit laisser en place la version de cet Appareil pour le jeu.
 - **E02-REQ-52 — Choix reporté, conflit ouvert :** IF le joueur reporte le choix, THEN le Service doit garder le Conflit ouvert.
-- **E02-REQ-53 — Historique :** Le Service doit garder les 10 dernières Versions de chaque Sauvegarde, sa Tête et les Versions de tout Conflit ouvert.
+- **E02-REQ-53 — Historique :** Le Service doit garder les 10 dernières Versions de chaque Sauvegarde, celles reçues depuis moins de 30 jours, sa Tête et les Versions de tout Conflit ouvert. [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-14 : ajoute les 30 jours, comptés à la réception]
 - **E02-REQ-54 — Restauration :** WHEN le joueur restaure une Version de l'historique, le Démon doit la valider comme nouvelle Tête.
 - **E02-REQ-55 — Flux de changements :** Le Démon doit apprendre les nouvelles Têtes par le flux de changements du Service, sans lister le stockage.
 - **E02-REQ-56 (OKR-3) — Session mesurée :** WHEN une session de jeu se termine, le Démon doit enregistrer si la récupération et l'envoi ont réussi sans action du joueur.
@@ -48,7 +48,8 @@ Sur un second appareil de test, le Démon récupère la Tête avant le jeu sous 
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| E02-REQ-43, E02-REQ-44 | `syncsave prepare` avec Service joignable ; puis Service injoignable | Tête écrite avant le jeu en moins de 10 s ; sinon état « Non vérifiée » après 10 s au plus | test de bout en bout sur deux appareils |
+| OQ-7 | intégration continue : deux Démons simulés, chacun avec son dossier de profil et son identité d'Appareil, face à un seul Service | le second récupère la Tête du premier sous son propre UUID de profil ; deux modifications hors ligne donnent un Conflit à deux Versions | test de bout en bout dans GitHub Actions |
+| E02-REQ-43, E02-REQ-44 | `syncsave prepare` avec Service joignable ; puis Service injoignable | Tête écrite avant le jeu en moins de 10 s ; sinon état « Non vérifiée » après 10 s au plus | test de bout en bout à deux Démons simulés, puis sur la VM Windows de roketlab |
 | INV-14 | `syncsave scan` sur le second appareil | Eden trouvé sans chemin saisi | test sur le second appareil |
 | E02-REQ-45 | second appareil avec un autre UUID de profil Eden | Version placée sous l'UUID local, aucun dossier de profil créé | test sur le second appareil |
 | E02-REQ-46, E02-REQ-47 | second appareil avec une sauvegarde identique, puis différente, du même jeu | rapprochement sans Conflit ; puis Conflit sans base commune | test d'intégration |
@@ -56,11 +57,12 @@ Sur un second appareil de test, le Démon récupère la Tête avant le jeu sous 
 | E02-REQ-49 | `syncsave conflicts` | deux Versions avec origine, durée de session, heure de réception, taille ; aucune marquée « recommandée » | test d'intégration |
 | E02-REQ-50 | `syncsave resolve --take <version>` | Version choisie devenue Tête ; locale archivée ; l'autre dans l'historique | test d'intégration |
 | E02-REQ-51, E02-REQ-52 | `syncsave resolve --later` puis `prepare` | version de l'Appareil laissée en place ; Conflit toujours ouvert | test d'intégration |
-| E02-REQ-53, E02-REQ-54 | 12 Versions envoyées, puis restauration de la 8e | 10 dernières Versions, Tête et Versions en conflit gardées ; la 8e redevient Tête | test d'intégration |
+| E02-REQ-53 | 12 Versions reçues il y a plus de 30 jours (horloge du Service simulée) ; puis 12 Versions reçues depuis moins de 30 jours | 10 dernières Versions, Tête et Versions en conflit gardées ; dans le second cas, les 12 Versions sont gardées | test d'intégration |
+| E02-REQ-54 | restauration de la 8e Version | la 8e redevient Tête | test d'intégration |
 | E02-REQ-55 | nouvelle Tête créée par l'autre Appareil | apprise par le flux de changements ; aucune liste du stockage | test d'intégration |
 | E02-REQ-56 (OKR-3) | session complète prepare puis finish sans action | session enregistrée « sans intervention » | test d'intégration |
 
-Verify: Sur le second appareil de test retenu (OQ-7), avec une sauvegarde Eden plus ancienne du même jeu : `syncsave prepare` ouvre un Conflit à deux Versions ; le choix de la version du premier PC la place sous le profil local, et la vieille sauvegarde reste dans l'historique, restaurable.
+Verify: Sur la VM Windows de roketlab, second appareil retenu (OQ-7), avec une sauvegarde Eden plus ancienne du même jeu : `syncsave prepare` ouvre un Conflit à deux Versions ; le choix de la version du premier PC la place sous le profil local, et la vieille sauvegarde reste dans l'historique, restaurable.
 
 ## References
 
@@ -72,6 +74,8 @@ Verify: Sur le second appareil de test retenu (OQ-7), avec une sauvegarde Eden p
 
 ## Notes
 
-- Unknown: OQ-7 — quel second appareil de test (VM, second compte Windows, VM Windows de roketlab, console empruntée) ? La story ne démarre pas sans la réponse de l'utilisateur.
+- Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-7 — quel second appareil de test (VM, second compte Windows, VM Windows de roketlab, console empruntée) ? La story ne démarre pas sans la réponse de l'utilisateur. » résolue : deux Démons simulés dans l'intégration continue, puis le PC du fondateur et la VM Windows de roketlab à la main. La story garde `hitl: true` pour l'essai sur la VM.
+- Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — E02-REQ-53 étendue aux Versions de moins de 30 jours (OQ-14, AD-04) ; ligne de vérification séparée de la restauration.
+- Assumption: Les tests à deux Démons tournent dans GitHub Actions ; Defender bloque les binaires compilés sur le PC du fondateur, les tests n'y sont pas lancés.
 - Assumption: La porte bloque au plus 10 secondes (AD-17) ; la Version née hors accroche porte une durée de session « inconnue » (EXPERIENCE, carte de version).
 - Contrôle en plus (risque élevé) : provoquer un conflit pendant que l'émulateur tourne et vérifier qu'aucun fichier ouvert n'est écrit.

@@ -9,7 +9,7 @@ invariants: [INV-10, INV-12]
 context:
   - _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md
   - _bmad-output/initiative-syncsave/contexte-infra-et-usage.md
-after: [1]
+after: [1, 4]
 refined: true
 hitl: true
 risk: high
@@ -32,7 +32,7 @@ La pile `syncsave` (Service et Postgres) tourne sur roketlab comme stack Portain
 ## Invariants & Boundaries
 
 - Binding invariants : `INV-10` (auto-hébergé), `INV-12` (ressources bornées).
-- Must not change : la somme des limites de processeur de la pile reste sous 1 cœur, place gardée pour MinIO et la copie de E02 (AD-19).
+- Must not change : la somme des limites de processeur de la pile reste sous 1 cœur, place gardée pour le conteneur de copie `syncsave-backup` de E02 et la réserve de 0,20 cœur (AD-19). MinIO n'est plus utilisé `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-29 : remplace « place gardée pour MinIO et la copie de E02 »]`.
 - Hors de cette story : le compteur de précommandes (story 2) et l'ouverture publique de la page, décidée par l'utilisateur à la porte 2 une fois la story 2 livrée.
 
 ## Verification
@@ -43,7 +43,7 @@ La pile `syncsave` (Service et Postgres) tourne sur roketlab comme stack Portain
 | E01-REQ-27 | balayage des routes publiques | aucune route d'administration ; la sonde interne `/healthz`, créée ici pour le healthcheck Compose, injoignable de l'extérieur | test HTTP depuis Internet |
 | E01-REQ-28 | stack Portainer `syncsave` | conteneurs `syncsave-server` et `syncsave-postgres` en bonne santé, limites déclarées | inspection Portainer |
 | E01-REQ-29 | HTTP et HTTPS sur le domaine | redirection vers HTTPS ; certificat valide ; CrowdSec actif sur la route | test depuis Internet |
-| INV-12 | fichier Compose de production | somme des limites de processeur ≤ 0,70 cœur, place gardée pour MinIO et la copie (AD-19) | contrôle automatisé du fichier |
+| INV-12 | fichier Compose de production | somme des limites de processeur ≤ 0,70 cœur pour `syncsave-server` et `syncsave-postgres`, place gardée pour `syncsave-backup` (0,10) et la réserve (0,20) (AD-19) | contrôle automatisé du fichier |
 | E01-REQ-30 | port Postgres depuis l'hôte et depuis Internet | injoignable hors du réseau `syncsave-internal` | test de port |
 
 Verify: sur le domaine retenu, en HTTPS depuis un téléphone, s'inscrire sur `/en?c=essai`, puis lancer la commande des compteurs par `docker exec` et y voir cette inscription sous la communauté `essai`.
@@ -56,8 +56,10 @@ Verify: sur le domaine retenu, en HTTPS depuis un téléphone, s'inscrire sur `/
 
 ## Notes
 
-- Unknown: OQ-4 — quel domaine ou sous-domaine sert la page et l'API ? La story ne démarre pas sans lui.
-- Open question: OQ-15 — obligations de protection des données pour les e-mails stockés sur roketlab dès E01 (page de confidentialité, durée de conservation). (utilisateur)
+- Unknown: OQ-4 — quel domaine ou sous-domaine sert la page et l'API ? La story ne démarre pas sans lui. (Toujours ouvert au 2026-12-07 : le registre le laisse à l'utilisateur ; proposition en attendant : `syncsave.<domaine déjà servi par Traefik sur roketlab>`, adresse publique par `SYNCSAVE_PUBLIC_URL`.)
+- Open question: OQ-15 — obligations de protection des données pour les e-mails stockés sur roketlab dès E01 (page de confidentialité, durée de conservation). (utilisateur) → Résolu le 2026-12-07 [DÉCISION DÉLÉGUÉE] : consentement, aucun tiers, données sur roketlab, inscription gardée au plus 12 mois après le lancement, suppression sur simple demande ; la story 4 publie le texte (E01-REQ-58). Relecture avant l'ouverture publique, par l'utilisateur.
+- Decision: 2026-12-07 — Cette story attend la story 4 : la limite d'inscriptions par adresse IP (E01-REQ-54) doit compter, en production, l'adresse du visiteur transmise par Traefik ; les compteurs lisent la table d'inscriptions que la story 4 étend.
+- Contrôle en plus : en production derrière Traefik, deux inscriptions depuis deux connexions différentes ne partagent pas la même limite par adresse IP (la limite ne voit pas l'adresse de Traefik).
 - Assumption: Cette story crée la sonde interne `/healthz` pour le healthcheck Compose ; E02-REQ-62 (story 2.4) ajoute `/readyz` et `/metrics`.
 - Assumption: Un seul nom d'hôte sert `/`, `/v1` et `/account` (AD-19) ; les données des inscrits n'ont pas de copie hors machine avant E02 (AD-20, OQ-5).
 - Contrôle en plus (risque élevé) : roketlab tourne à 97 % de processeur ; vérifier après déploiement que la pile reste sous ses limites au p95 (CM-3).

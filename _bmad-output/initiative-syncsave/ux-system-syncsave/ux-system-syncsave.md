@@ -2,12 +2,13 @@
 title: "SyncSave — système UX de l'initiative"
 template: ux-system
 label: "System UX Design"
-version: 1.1.0
+version: 1.2.0
 status: draft
 created: 2026-12-07
 updated: 2026-12-07
 companions: [DESIGN.md, EXPERIENCE.md]
 sources:
+  - _bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md
   - _bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md
   - _bmad-output/initiative-syncsave/brief-syncsave/brief-syncsave.md
   - _bmad-output/initiative-syncsave/research-synchronisation-des-sauvegardes-de-jeux/research-synchronisation-des-sauvegardes-de-jeux.md
@@ -17,9 +18,9 @@ sources:
 
 # SyncSave — système UX de l'initiative
 
-Index du système UX. Les deux contrats font foi : [DESIGN.md](DESIGN.md) (jetons visuels) et [EXPERIENCE.md](EXPERIENCE.md) (comportement, écrans, parcours, textes). Rédigé par Sally sans l'utilisateur : chaque choix fait à sa place porte `[HYPOTHÈSE : …]` dans les contrats et figure dans [Hypothèses](#hypothèses). Les trois fichiers restent en brouillon tant que le nom (OQ-2), les prix (OQ-1), la connexion (OQ-26) et les questions UXQ-1 à UXQ-3 ne sont pas tranchés par l'utilisateur.
+Index du système UX. Les deux contrats font foi : [DESIGN.md](DESIGN.md) (jetons visuels) et [EXPERIENCE.md](EXPERIENCE.md) (comportement, écrans, parcours, textes). Rédigé par Sally sans l'utilisateur : chaque choix fait à sa place porte `[HYPOTHÈSE : …]` dans les contrats et figure dans [Hypothèses](#hypothèses). Les questions que l'utilisateur a demandé de trancher à sa place le 2026-12-07 portent `[DÉCISION DÉLÉGUÉE 2026-12-07]` là où elles sont reportées ; elles suivent le [registre des décisions déléguées](../decisions-deleguees-2026-12-07.md), et l'utilisateur peut reprendre chacune. Les trois fichiers restent en brouillon tant que le nom (OQ-2), le domaine (OQ-4) et l'identité de l'éditeur pour les mentions légales ne sont pas donnés par l'utilisateur.
 
-**Version 1.1.0.** Alignée sur le [PRD v1.6.0](../prd-syncsave/prd-syncsave.md) : compte sans mot de passe ni e-mail au MVP (premier appareil, code d'appairage, clé de licence ; INV-20, OQ-26) appliqué à ECR-10, ECR-21, ECR-31, ECR-40, PARC-02, PARC-04 et à la conversion des précommandes (PARC-01), variante par code e-mail gardée sous ECR-10 ; écarts EC-1 à EC-8 repris par le PRD ; INV-16 à INV-20 et UJ-8 reportés dans la traçabilité ; états de licence du PRD ajoutés à EXPERIENCE.md. Aucun identifiant ECR, PARC ni CONF n'a changé. DESIGN.md est inchangé.
+**Version 1.2.0.** Reporte les décisions déléguées du 2026-12-07 qui touchent l'expérience : connexion, liste d'attente sans double confirmation (ECR-02), prix et formules, page sans émulateur Switch nommé, stockage du joueur limité à WebDAV et Nextcloud au MVP, protection des inscriptions sans CAPTCHA, registre, télémétrie, confidentialité et mentions légales, UXQ-4 à UXQ-10, typographie, sept états. Détail dans le [journal des versions](#journal-des-versions). Aucun identifiant ECR, PARC ni CONF n'a changé.
 
 ## Table des matières
 
@@ -31,8 +32,9 @@ Index du système UX. Les deux contrats font foi : [DESIGN.md](DESIGN.md) (jeton
 - [Parcours système clés](#parcours-système-clés) : PARC-01 à PARC-11, résolution des conflits CONF-1 à CONF-10.
 - [Artefacts et passations](#artefacts-et-passations) : ce qui est produit, ce qui revient aux `ux-epic`.
 - [Écarts relevés dans le PRD](#écarts-relevés-dans-le-prd) : EC-1 à EC-8, tous repris par le PRD v1.6.0.
-- [Questions ouvertes](#questions-ouvertes) : à l'utilisateur et aux autres rôles.
+- [Questions ouvertes](#questions-ouvertes) : ce qui reste à l'utilisateur, et les questions tranchées par délégation le 2026-12-07.
 - [Hypothèses](#hypothèses) : les choix les plus lourds faits sans l'utilisateur.
+- [Journal des versions](#journal-des-versions) : 1.0.0, 1.1.0, 1.2.0.
 
 ## Brief et fondations
 
@@ -41,11 +43,12 @@ Index du système UX. Les deux contrats font foi : [DESIGN.md](DESIGN.md) (jeton
 - **Posture :** aucun design system existant (`design_system` vide) ; nouveau socle, croissance organique. Decky hérite des composants Steam ; la console dessine des écrans texte sans moteur web.
 - **Modèle mental imposé :** le joueur pense en jeux ; une ligne = un jeu, quels que soient les émulateurs et les appareils ([EXPERIENCE.md#fondations](EXPERIENCE.md#fondations)).
 - **Nom provisoire :** l'interface évite le nom ; les textes utilisent `{produit}` (OQ-2).
-- **Compte :** aucun mot de passe ni e-mail au MVP (INV-20) ; le premier appareil crée le compte, les suivants le rejoignent par un code d'appairage, la clé de licence du vendeur retrouve le compte et convertit une précommande `[HYPOTHÈSE : choix provisoire du PRD, OQ-26]` ([EXPERIENCE.md#fondations](EXPERIENCE.md#fondations)).
+- **Compte :** aucun mot de passe ni e-mail au MVP (INV-20) ; le premier appareil crée le compte, les suivants le rejoignent par un code d'appairage, la clé de licence du vendeur retrouve le compte et convertit une précommande (OQ-26) `[DÉCISION DÉLÉGUÉE 2026-12-07]` ([EXPERIENCE.md#fondations](EXPERIENCE.md#fondations)).
+- **Page :** liste d'attente simple avec consentement explicite, sans double confirmation ; deux formules au même prix pour tous ; aucun émulateur Switch nommé ; textes de confidentialité et mentions légales à emplacements marqués ([EXPERIENCE.md#page-de-présentation-e01](EXPERIENCE.md#page-de-présentation-e01)) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
 
 ## Identité visuelle et jetons
 
-Résumé de [DESIGN.md](DESIGN.md) : thème sombre par défaut (variantes claires pour le bureau), accent provisoire bleu calme en attendant la marque, cinq couleurs d'état. **Un conflit est ambre, jamais rouge** : rien n'est perdu. Contrastes calculés : texte principal 16:1, secondaire 7,7:1, toutes les couleurs d'état au-dessus de 4,5:1 sur les deux fonds. Police du système sur le bureau, police Steam sur Decky, police embarquée avec accents (Latin étendu) sur console, corps 24 px en 640 × 480.
+Résumé de [DESIGN.md](DESIGN.md) : thème sombre par défaut (variantes claires pour le bureau), accent provisoire bleu calme en attendant la marque, cinq couleurs d'état. **Un conflit est ambre, jamais rouge** : rien n'est perdu. Contrastes calculés : texte principal 16:1, secondaire 7,7:1, toutes les couleurs d'état au-dessus de 4,5:1 sur les deux fonds. Police du système sur le bureau, police Steam sur Decky, police embarquée avec accents (Latin étendu) sur console, corps 24 px en 640 × 480. DESIGN.md reste la référence typographique : le code s'y aligne `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
 
 ## Architecture de l'information
 
@@ -62,13 +65,13 @@ Détail dans [EXPERIENCE.md#architecture-de-linformation](EXPERIENCE.md#architec
 
 ## Composants et états
 
-Vocabulaire commun : les sept états de la sauvegarde du PRD v1.6 (À jour, À envoyer, Nouvelle version à récupérer, À trancher, Non vérifiée, Envoi en attente, Échec), chacun avec icône, mot et jeton de couleur ([EXPERIENCE.md#vocabulaire-des-états](EXPERIENCE.md#vocabulaire-des-états)). Composants partagés : pastille d'état, ligne de jeu, carte de version, porte de lancement, maintien pour confirmer, code d'appairage, clé de licence, sélecteur de dossier natif ([EXPERIENCE.md#modèles-de-composants](EXPERIENCE.md#modèles-de-composants)). Tous les états vides, de chargement, hors ligne et d'erreur sont réglés ([EXPERIENCE.md#états-globaux](EXPERIENCE.md#états-globaux)), ainsi que les six états de licence (En essai, Essai terminé, Précommandée, Active, Remboursée, Non vérifiable) ([EXPERIENCE.md#états-de-licence](EXPERIENCE.md#états-de-licence)).
+Vocabulaire commun : les sept états de la sauvegarde du PRD v1.6 (À jour, À envoyer, Nouvelle version à récupérer, À trancher, Non vérifiée, Envoi en attente, Échec), chacun avec icône, mot et jeton de couleur ; sept et non six, le PRD l'emporte sur l'architecture `[DÉCISION DÉLÉGUÉE 2026-12-07]` ([EXPERIENCE.md#vocabulaire-des-états](EXPERIENCE.md#vocabulaire-des-états)). Composants partagés : pastille d'état, ligne de jeu, carte de version, porte de lancement, maintien pour confirmer, code d'appairage, clé de licence, sélecteur de dossier natif ([EXPERIENCE.md#modèles-de-composants](EXPERIENCE.md#modèles-de-composants)). Tous les états vides, de chargement, hors ligne et d'erreur sont réglés ([EXPERIENCE.md#états-globaux](EXPERIENCE.md#états-globaux)), ainsi que les six états de licence (En essai, Essai terminé, Précommandée, Active, Remboursée, Non vérifiable) ([EXPERIENCE.md#états-de-licence](EXPERIENCE.md#états-de-licence)).
 
 ## Interaction et accessibilité
 
 - **Commandes :** bureau entièrement au clavier ; Decky et console entièrement à la manette, barre d'aide des boutons toujours visible ([EXPERIENCE.md#primitives-dinteraction](EXPERIENCE.md#primitives-dinteraction)).
 - **Plancher :** contraste mesuré, jamais la couleur seule, focus toujours visible, tailles minimales par surface, mouvement réduit, alternative au maintien ([EXPERIENCE.md#plancher-daccessibilité](EXPERIENCE.md#plancher-daccessibilité)).
-- **Ton :** calme, factuel, rassurant par des faits, mots de joueur ; table de chaînes clés en anglais, français et espagnol (INV-13) ([EXPERIENCE.md#voix-et-ton](EXPERIENCE.md#voix-et-ton)).
+- **Ton :** calme, factuel, rassurant par des faits, mots de joueur ; vouvoiement en français, tutoiement en espagnol neutre (UXQ-1) `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; table de chaînes clés en anglais, français et espagnol (INV-13) ([EXPERIENCE.md#voix-et-ton](EXPERIENCE.md#voix-et-ton)).
 
 ## Parcours système clés
 
@@ -113,43 +116,65 @@ Relevés sur le PRD v1.5.0 ; **tous repris par le PRD v1.6.0**, qui cite chaque 
 
 ## Questions ouvertes
 
-**Réservées à l'utilisateur** (aucune n'est tranchée ici).
+**Réservées à l'utilisateur.** Ce sont des faits qu'il est seul à connaître ou des actes à son nom ; rien n'est inventé ici.
 
-| Id | Question | Pour quand |
-|---|---|---|
-| OQ-2 (PRD) | Nom définitif : il fixe le mot-symbole, la couleur d'accent et les adresses de la page | avant E01 |
-| OQ-1 (PRD) | Prix, essai, remboursement des précommandes : textes de ECR-01 section Prix, ECR-04 et FAQ | avant E01 |
-| OQ-26 (PRD) | Connexion et récupération : clé de licence et code d'appairage sans e-mail (choix provisoire, appliqué ici), ou code par e-mail (variante gardée sous ECR-10). Décide aussi la double confirmation d'ECR-02, qui demande un relais d'e-mail | avant E04 et E07 |
-| UXQ-1 | Registre : vouvoiement en français et tutoiement en espagnol neutre, à confirmer (reprise par le PRD v1.6) | avant E01 |
-| UXQ-2 | Mention des émulateurs Switch dans la liste de compatibilité de la page (le PRD les veut hors vitrine, alors que la cible 1 est le joueur Switch) (reprise par le PRD v1.6) | avant E01 |
-| UXQ-3 | Test de prix sur la page : un prix tiré au hasard par visiteur, ou deux ou trois formules affichées ensemble (reprise par le PRD v1.6) | avant E01 |
-
-**Pour les autres rôles.**
-
-| Id | Question | Qui | Pour quand |
+| Id | Question | Effet sur l'expérience | Pour quand |
 |---|---|---|---|
-| UXQ-4 | Le plugin Decky peut-il retarder le lancement d'un raccourci non-Steam (porte ECR-32) ? Sinon, mode de repli | E05, architecte (OQ-20) | avant E05 |
-| UXQ-5 | Un second appareil reçoit-il l'accès au stockage du joueur par l'appairage, sans nouvelle saisie (ECR-11, ECR-40) ? | architecte (OQ-16) | avant E08 |
-| UXQ-6 | ~~Durée de session mesurée et heure de réception stockées avec chaque version~~ Close : reprise par le PRD v1.6 (E02, AD-16) | — | — |
-| UXQ-7 | Correspondance TitleID vers nom de jeu : source et repli « Jeu Switch {TitleID} » | E03 | avant E03 |
-| UXQ-8 | ~~Méthode de connexion~~ Transférée à l'utilisateur : OQ-26 du PRD (voir plus haut) | — | — |
-| UXQ-9 | Action groupée sur plusieurs conflits : utile ou trop risquée | E04, à revoir après tests | avant E04 |
-| UXQ-10 | Accès à l'espace compte web (ECR-06) sans mot de passe ni e-mail : lien à usage unique ouvert depuis un appareil relié, ou clé de licence ? | architecte (AD-14), E07 | avant E07 |
+| OQ-2 (PRD) | Nom définitif ; « SyncSave » reste le nom de travail jusqu'à la recherche de marques | mot-symbole, couleur d'accent, `{produit}` dans la table des chaînes | avant l'ouverture publique de E01 |
+| OQ-4 (PRD) | Domaine du service | `{url}` de `pairing.show`, adresses `/en`, `/fr`, `/es` de la page | avant la story 1.3 |
+| Identité de l'éditeur | Nom ou raison sociale, contact, coordonnées de l'hébergeur | emplacements `{éditeur_identité}`, `{éditeur_contact}` et `{hébergeur}` des [mentions légales](EXPERIENCE.md#confidentialité-et-mentions-légales) ; pas d'ouverture publique sans eux | avant l'ouverture publique de E01 |
+| Relecture du texte de confidentialité | Le texte suit OQ-15, mais ce n'est pas un avis juridique : à faire relire | [confidentialité](EXPERIENCE.md#confidentialité-et-mentions-légales) | avant l'ouverture publique de E01 |
+
+**À reprendre plus tard.** Le relais d'e-mail de l'annonce du lancement est choisi au lancement (OQ-26) ; le texte de confidentialité, qui dit « aucun tiers », devra le nommer avant le premier envoi.
+
+**Tranchées par délégation le 2026-12-07** ([registre](../decisions-deleguees-2026-12-07.md)), marquées `[DÉCISION DÉLÉGUÉE 2026-12-07]` dans les contrats.
+
+| Id | Décision | Reportée dans |
+|---|---|---|
+| OQ-26 | Connexion par la clé de licence et le code d'appairage, ni e-mail ni mot de passe au MVP ; variante par code e-mail écartée. Liste d'attente simple avec consentement explicite, sans double confirmation : ECR-02 garde son identifiant, et sa double confirmation est remplacée par le consentement explicite, sa preuve (date posée par le service, version du texte) et la suppression sur simple demande | EXPERIENCE.md : Fondations, ECR-02, ECR-05, ECR-10, PARC-01, PARC-04, PARC-10 |
+| OQ-1, UXQ-3 | Précommande à 9 €, remboursable jusqu'à la livraison ; licence à 12 € au lancement ; option hébergée à 12 € par an ; essai de 14 jours ; pas d'offre « à vie ». Même prix pour tous ; deux formules : la licence seule, et la licence avec un an d'hébergement | page (section 7, FAQ, règles), ECR-04, PARC-01, états de licence |
+| UXQ-2 | Aucun émulateur Switch nommé sur la page publique, ni dans la FAQ, ni dans le sondage ; compatibilité : RetroArch, Dolphin, PCSX2 et PPSSPP, puis « d'autres émulateurs et portages ». Le support Switch se voit dans l'application | page (sections 5 et 8, règles), ECR-03 |
+| OQ-9 | Stockage du joueur au MVP : WebDAV et Nextcloud seulement ; Google Drive et Dropbox affichés « plus tard » | ECR-11, FAQ, `storage.later` ; DESIGN.md (option à venir) |
+| Inscriptions scriptées | Champ piège invisible et limite par adresse IP, dans le service ; pas de CAPTCHA tiers | ECR-02, règles de la page, surfaces |
+| UXQ-1 | Vouvoiement en français, tutoiement en espagnol neutre | Voix et ton |
+| OQ-11 | Télémétrie désactivée par défaut, accord explicite du joueur | ECR-10, ECR-26, confidentialité |
+| OQ-15 | Base légale : le consentement ; données sur roketlab ; aucun tiers ; inscription gardée au plus 12 mois après le lancement ; suppression sur simple demande ; sauvegardes hébergées supprimées 90 jours après la fin de l'option | confidentialité, ECR-02, états globaux, ECR-23, ECR-27, `hosting.ended` |
+| Mentions légales | Emplacement marqué pour l'identité de l'éditeur et son contact ; pas d'ouverture publique sans lui | mentions légales, règles de la page |
+| UXQ-4 | Proposition retenue : porte bloquante si l'API Decky le permet (spike de E05, OQ-20), sinon mode de repli | ECR-32 |
+| UXQ-5 | Proposition retenue : l'appareil appairé reçoit du service l'accès au stockage, sans nouvelle saisie (AD-13) | ECR-11, PARC-04 |
+| UXQ-6 | Déjà close en 1.1.0 (PRD v1.6, E02, AD-16) | — |
+| UXQ-7 | Catalogue embarqué qui donne le nom du jeu à partir du TitleID ; sinon le TitleID est montré au joueur pour qu'il confirme | ECR-16, ECR-25, PARC-11, `catalog.unknown_title` |
+| UXQ-8 | Tranchée avec OQ-26 | — |
+| UXQ-9 | Pas d'action groupée sur les conflits au MVP | cas particuliers des conflits, ECR-19 |
+| UXQ-10 | Proposition retenue : lien à usage unique ouvert depuis un appareil relié, qui porte un code approuvé (AD-14), ou clé de licence | ECR-06 |
+| Typographie | DESIGN.md reste la référence ; le code s'y aligne | DESIGN.md (typographie) |
+| États de sauvegarde | Sept, comme le PRD | vocabulaire des états |
+
+Également reportées parce qu'elles touchent l'expérience : OQ-3 (licence achetée sur le site, plugin Decky gratuit ; ECR-27, PARC-10), porte 1 (Paddle, Polar en secours ; ECR-04), OQ-12 (muOS d'abord, puis KNULLI ; page, section 5), OQ-14 (10 dernières versions et toutes celles de moins de 30 jours, plafond de 1 Gio ; ECR-17, états globaux), OQ-25 (« vos sauvegardes restent chez vous, et l'export marche toujours » ; FAQ), OQ-30 (validité hors ligne de 30 jours ; états de licence).
 
 ## Hypothèses
 
 Les plus lourdes ; toutes les autres sont marquées en ligne dans les contrats.
 
 - **Palette, typographie et accent** neutres et provisoires, en attendant le nom (DESIGN.md).
-- **Compte sans mot de passe ni e-mail** (choix provisoire du PRD, OQ-26) traduit en trois choix sur ECR-10 (commencer ici, rejoindre par un code, clé de licence) et deux sur Decky et console, focus par défaut sur « déjà ailleurs » ; précommande convertie par la clé de licence ; changement de compte depuis les réglages ; rappel `account.trial_hint` contre la perte d'un compte en essai (R-10). Variante code e-mail gardée sous ECR-10.
-- **Accès à ECR-06** par lien à usage unique depuis un appareil relié, ou par la clé de licence (UXQ-10).
+- **Traduction du compte sans mot de passe ni e-mail** (décision déléguée, OQ-26) en trois choix sur ECR-10 (commencer ici, rejoindre par un code, clé de licence) et deux sur Decky et console, focus par défaut sur « déjà ailleurs » ; changement de compte depuis les réglages ; rappel `account.trial_hint` contre la perte d'un compte en essai (R-10).
+- **Liste d'attente (ECR-02) :** preuve du consentement par la date et la version du texte ; champ piège rempli ou adresse déjà inscrite : confirmation habituelle, sans rien révéler ; limite par adresse IP assez haute pour une connexion partagée.
+- **Formules de prix :** la licence avec un an d'hébergement vaut la somme des deux prix (21 € en précommande, 24 € au lancement), sans remise ; deux cartes de même poids, aucune « recommandée » ; part hébergement remboursée si E09 n'ouvre pas.
+- **Fin de l'option hébergée :** rappel 7 jours avant la suppression à 90 jours (ECR-23).
+- **Confidentialité :** mention du paiement chez le marchand, tiers pour l'acheteur ; relais d'e-mail du lancement à nommer avant le premier envoi.
+- **Champs de saisie de la page à 16 px au moins**, contre le zoom automatique des navigateurs mobiles (DESIGN.md).
 - **CONF-6 — maintien de 800 ms** à la manette pour trancher ou restaurer, remplaçable par un appui simple.
 - **CONF-4 — seuil de 5 min** de décalage d'horloge pour signaler une date douteuse.
 - **Porte de lancement :** invisible sous 1 s, « Jouer sans attendre » après 10 s ; sur console, avertissement hors ligne de 3 s.
 - **Code d'appairage** de 8 caractères valable 10 min.
-- **Double confirmation d'ECR-02** gardée, mais dépendante d'un relais d'e-mail (OQ-26).
 - **Propagation locale immédiate** entre Eden et Lichii (PARC-03), désormais aussi hypothèse du PRD (AD-08).
-- *Ne sont plus des hypothèses de l'UX, reprises par le PRD v1.6 :* « Plus tard » (INV-18), premier rapprochement traité comme un conflit (INV-17), espace compte web ECR-06 (périmètre MVP).
+- *Ne sont plus des hypothèses de l'UX, reprises par le PRD v1.6 :* « Plus tard » (INV-18), premier rapprochement traité comme un conflit (INV-17), espace compte web ECR-06 (périmètre MVP). *Tranchées par délégation en 1.2.0 :* accès à ECR-06 (UXQ-10) ; double confirmation d'ECR-02 et action groupée sur les conflits, toutes deux abandonnées.
 - **Pas de bouton de pause** de la synchro au MVP.
-- **Page :** adresses `/en`, `/fr`, `/es`, titres A et B tirés au hasard, mesure d'audience sans cookie, double confirmation de l'e-mail.
+- **Page :** adresses `/en`, `/fr`, `/es`, titres A et B tirés au hasard, mesure d'audience sans cookie.
 - **Linux sans zone de notification :** fenêtre réduite en arrière-plan.
+
+## Journal des versions
+
+- **1.2.0 — 2026-12-07.** Report des [décisions déléguées](../decisions-deleguees-2026-12-07.md) qui touchent l'expérience, chacune marquée `[DÉCISION DÉLÉGUÉE 2026-12-07]` : connexion par clé de licence et code d'appairage (OQ-26) ; ECR-02 sans double confirmation, remplacée par le consentement explicite, sa preuve et la suppression sur demande, plus un champ piège et une limite par adresse IP, sans CAPTCHA ; prix et deux formules au même prix pour tous (OQ-1, UXQ-3) ; aucun émulateur Switch nommé sur la page, dans la FAQ ni dans le sondage (UXQ-2) ; WebDAV et Nextcloud seuls au MVP (OQ-9) ; registre (UXQ-1) ; télémétrie désactivée par défaut (OQ-11) ; nouvelle sous-section « Confidentialité et mentions légales » (OQ-15, emplacements de l'éditeur) ; UXQ-4 à UXQ-10 fermées ; DESIGN.md confirmé comme référence typographique ; sept états. Aussi : OQ-3, porte 1, OQ-12, OQ-14, OQ-25, OQ-30. Nouvelles chaînes : `hosting.ended`, `catalog.unknown_title`, `storage.later`. DESIGN.md : aucun jeton changé ; règles des options à venir et des champs de saisie de la page. Aucun identifiant ECR, PARC ni CONF n'a changé.
+- **1.1.0 — 2026-12-07.** Alignée sur le [PRD v1.6.0](../prd-syncsave/prd-syncsave.md) : compte sans mot de passe ni e-mail au MVP (premier appareil, code d'appairage, clé de licence ; INV-20, OQ-26) appliqué à ECR-10, ECR-21, ECR-31, ECR-40, PARC-02, PARC-04 et à la conversion des précommandes (PARC-01), variante par code e-mail gardée sous ECR-10 ; écarts EC-1 à EC-8 repris par le PRD ; INV-16 à INV-20 et UJ-8 reportés dans la traçabilité ; états de licence du PRD ajoutés à EXPERIENCE.md. Aucun identifiant ECR, PARC ni CONF n'a changé. DESIGN.md inchangé.
+- **1.0.0 — 2026-12-07.** Création du système UX à partir du PRD v1.5.0 ; écarts EC-1 à EC-8 relevés.

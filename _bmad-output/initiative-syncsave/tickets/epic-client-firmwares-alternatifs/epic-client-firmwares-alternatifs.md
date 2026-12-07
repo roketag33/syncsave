@@ -20,7 +20,7 @@ risk: high
 
 ## Description
 
-Un binaire ARM statique, empaqueté pour un ou deux firmwares, appairé par un code saisi ailleurs, avec RetroArch d'abord ([PRD, E06](../../prd-syncsave/prd-syncsave.md#e06-client-des-consoles-portables-linux-à-firmware-alternatif)). C'est l'epic le moins sûr selon le PRD.
+Un binaire ARM statique, empaqueté d'abord pour muOS seul, KNULLI ensuite `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-12, OQ-9 : E06 commence avec un seul firmware]`, appairé par un code saisi ailleurs, avec RetroArch d'abord ; la console est aussi la preuve hors Windows écartée du prototype de E02 (OQ-8) ([PRD, E06](../../prd-syncsave/prd-syncsave.md#e06-client-des-consoles-portables-linux-à-firmware-alternatif)). C'est l'epic le moins sûr selon le PRD.
 
 ## Outcome
 
@@ -60,6 +60,7 @@ Hérités de l'initiative : INV-3, INV-5, INV-7, INV-9, INV-13, INV-14, INV-15, 
 
 ## Notes
 
-- Open question: OQ-12 — firmwares de départ (un ou deux parmi muOS, KNULLI, ROCKNIX), à choisir par l'utilisateur. (utilisateur)
-- Open question: Une console physique est nécessaire pour tester (OQ-7). (utilisateur)
-- Open question: Recommandation : John (`prd-epic`) dans un chat neuf une fois OQ-12 tranchée, vu le risque de l'epic.
+- Open question: OQ-12 — firmwares de départ (un ou deux parmi muOS, KNULLI, ROCKNIX), à choisir par l'utilisateur. (utilisateur) → Résolu le 2026-12-07 [DÉCISION DÉLÉGUÉE] : muOS d'abord, KNULLI ensuite ; ROCKNIX hors du départ. E06 commence avec un seul firmware (OQ-9).
+- Open question: Une console physique est nécessaire pour tester (OQ-7). (utilisateur) → Toujours ouvert au 2026-12-07 : OQ-7 n'a tranché que le second appareil de E02 ; une console sous muOS reste à fournir par l'utilisateur.
+- Open question: Recommandation : John (`prd-epic`) dans un chat neuf une fois OQ-12 tranchée, vu le risque de l'epic. → OQ-12 tranchée le 2026-12-07 : la recommandation s'applique maintenant, à l'ouverture de E06.
+- Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Epic aligné sur PRD v1.7.0 : muOS seul au départ, KNULLI ensuite (OQ-12, OQ-9) ; la console porte la preuve hors Windows (OQ-8).

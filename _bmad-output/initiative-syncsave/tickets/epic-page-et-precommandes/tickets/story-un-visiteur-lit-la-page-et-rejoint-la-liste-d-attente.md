@@ -84,6 +84,6 @@ Verify: avec la pile de développement lancée (`deploy/roketlab/compose.dev.yam
 ## Notes
 
 - Assumption: La racine `/` redirige vers la langue préférée du navigateur, l'anglais par défaut ; le titre tiré est gardé dans un cookie propre au Service, sans tiers.
-- Assumption: Les montants de la section Prix restent « en attente » tant qu'OQ-1 n'est pas tranchée ; leur configuration arrive avec la story 2.
+- Assumption: Les montants de la section Prix restent « en attente » tant qu'OQ-1 n'est pas tranchée ; leur configuration arrive avec la story 2. → OQ-1 tranchée le 2026-12-07 [DÉCISION DÉLÉGUÉE] : la story 4 affiche les montants et les deux formules ; la configuration des prix reste à la story 2.
 - Assumption: Les versions de Go et de Postgres sont épinglées au premier commit (Pile technique de l'architecture).
-- Open question: UXQ-1 (registre FR et ES) et UXQ-2 (émulateurs Switch nommés dans la FAQ) changent des textes, pas la structure ; à trancher par l'utilisateur avant l'ouverture publique.
+- Open question: UXQ-1 (registre FR et ES) et UXQ-2 (émulateurs Switch nommés dans la FAQ) changent des textes, pas la structure ; à trancher par l'utilisateur avant l'ouverture publique. → Résolu le 2026-12-07 [DÉCISION DÉLÉGUÉE] : vouvoiement en français, tutoiement en espagnol neutre ; aucun émulateur Switch nommé sur la page, la FAQ ni le sondage. La story 4 aligne les textes, la confidentialité (OQ-15), les mentions légales et la typographie sur ces décisions.

@@ -20,7 +20,7 @@ risk: high
 
 ## Description
 
-Les versions vivent dans le stockage du joueur (WebDAV dont Nextcloud, Google Drive, Dropbox) avec la même promesse sans perte ; les métadonnées restent sur roketlab (AD-13) ([PRD, E08](../../prd-syncsave/prd-syncsave.md#e08-stockage-du-joueur)).
+Les versions vivent dans le stockage du joueur avec la même promesse sans perte ; les métadonnées restent sur roketlab (AD-13). Au MVP, WebDAV seul, donc Nextcloud ; Google Drive et Dropbox viennent dans une seconde vague, hors MVP `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-9 ; remplace « WebDAV dont Nextcloud, Google Drive, Dropbox »]`. La synchro dépend de roketlab même avec le stockage du joueur ; la promesse devient « vos sauvegardes restent chez vous, et l'export marche toujours » `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-25]` ([PRD, E08](../../prd-syncsave/prd-syncsave.md#e08-stockage-du-joueur)).
 
 ## Outcome
 
@@ -41,11 +41,13 @@ Hérités de l'initiative : INV-3, INV-4, INV-8 (précision v1.6 : SyncSave éla
 
 - Un joueur avec un seul compte Nextcloud synchronise entre PC et Steam Deck ; roketlab ne garde que les métadonnées (PRD, Fait quand).
 - Deux envois concurrents vers le stockage du joueur aboutissent à un conflit à deux versions (AD-06, INV-4).
-- L'élagage ne supprime aucune des 10 dernières versions (INV-8).
+- L'élagage ne supprime aucune des 10 dernières versions ni aucune version de moins de 30 jours (INV-8) `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-14]`.
+- L'export de ses sauvegardes reste possible pour le joueur, même quand roketlab ne répond pas `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-25]`.
 
 ## Boundaries
 
 - Non-goal : rclone sur les clients (AD-13).
+- Non-goal : Google Drive et Dropbox au MVP ; seconde vague, avec leurs examens d'application `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-9]`.
 - Touch point : validation conditionnelle et format de Version — consommés ; owner : epic-synchro-switch-sur-pc.
 - Touch point : compte et espace compte web — consommés ; owner : epic-comptes-appareils-licences ; Démon Linux du Steam Deck ; owner : epic-application-de-bureau.
 
@@ -58,5 +60,6 @@ Hérités de l'initiative : INV-3, INV-4, INV-8 (précision v1.6 : SyncSave éla
 
 ## Notes
 
-- Open question: OQ-25 — l'utilisateur accepte-t-il que la synchro dépende de roketlab en mode stockage du joueur (« vos sauvegardes restent chez vous ») ? (utilisateur)
-- Open question: OQ-9 — Google Drive et Dropbox peuvent attendre une seconde vague (examens d'application). (utilisateur)
+- Open question: OQ-25 — l'utilisateur accepte-t-il que la synchro dépende de roketlab en mode stockage du joueur (« vos sauvegardes restent chez vous ») ? (utilisateur) → Résolu le 2026-12-07 [DÉCISION DÉLÉGUÉE] : accepté ; la promesse devient « vos sauvegardes restent chez vous, et l'export marche toujours ».
+- Open question: OQ-9 — Google Drive et Dropbox peuvent attendre une seconde vague (examens d'application). (utilisateur) → Résolu le 2026-12-07 [DÉCISION DÉLÉGUÉE] : WebDAV, donc Nextcloud, seul au MVP ; Google Drive et Dropbox en seconde vague.
+- Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Epic aligné sur PRD v1.7.0 et arch-spine v1.2.0 : WebDAV seul au MVP, élagage au-delà de 10 versions et de 30 jours, plus de MinIO côté Service (volume `syncsave-blobs`). L'entrée 2 (Google Drive et Dropbox) reste dans le plan, marquée seconde vague hors MVP, pour garder la trace du travail prévu.

@@ -82,6 +82,6 @@ Verify: Sur le PC du fondateur, Service arrêté : jouer dans Eden (ou modifier 
 
 ## Notes
 
-- Open question: OQ-23 — la famille `switch-save-fs` est-elle vraiment commune à Eden et Lichii ? Vérifier sur les sauvegardes du fondateur au début de la story ; sinon, déclarer les familles compatibles dans le catalogue. (E02)
+- Open question: OQ-23 — la famille `switch-save-fs` est-elle vraiment commune à Eden et Lichii ? Vérifier sur les sauvegardes du fondateur au début de la story ; sinon, déclarer les familles compatibles dans le catalogue. (E02) → Résolu en partie le 2026-12-07 [DÉCISION DÉLÉGUÉE] : la réponse de l'architecture est retenue (AD-10, famille commune) ; la vérification sur les sauvegardes du fondateur reste à faire au début de la story, avec le même repli. Les sept états affichés sont confirmés par l'architecture v1.2.0 et l'UX v1.2.0.
 - Assumption: Faute d'accroche (OQ-17), `finish` s'appelle par la ligne de commande et à la fin du processus de l'émulateur déclaré par l'Adaptateur.
 - Contrôle en plus (risque élevé) : rejouer la suite de cas fixes (conflit, rétrécissement, hors réseau, deux Liaisons sur un PC) sur une copie réelle des 25 fichiers du fondateur.

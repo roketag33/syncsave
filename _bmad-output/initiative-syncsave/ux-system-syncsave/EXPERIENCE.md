@@ -1,8 +1,10 @@
 ---
 name: "SyncSave (nom de travail)"
+version: 1.2.0
 status: draft
 updated: 2026-12-07
 sources:
+  - ../decisions-deleguees-2026-12-07.md
   - ../prd-syncsave/prd-syncsave.md
   - ../brief-syncsave/brief-syncsave.md
   - ../research-synchronisation-des-sauvegardes-de-jeux/research-synchronisation-des-sauvegardes-de-jeux.md
@@ -12,13 +14,13 @@ sources:
 
 # EXPERIENCE.md — expérience système (initiative SyncSave)
 
-Contrat de comportement partagé par toutes les surfaces. Les jetons visuels vivent dans [DESIGN.md](DESIGN.md). Les écrans portent des identifiants stables `ECR-nn`, les parcours `PARC-nn`, les règles de conflit `CONF-n`. Ils renvoient aux epics `E01` à `E10`, aux invariants `INV-n` et aux parcours `UJ-n` du [PRD](../prd-syncsave/prd-syncsave.md). Rédigé sans l'utilisateur : chaque choix fait à sa place porte `[HYPOTHÈSE : …]`. Le détail des champs et des textes de chaque écran revient aux runs `ux-epic` de chaque epic ; ce contrat fixe ce qu'ils héritent.
+Contrat de comportement partagé par toutes les surfaces. Les jetons visuels vivent dans [DESIGN.md](DESIGN.md). Les écrans portent des identifiants stables `ECR-nn`, les parcours `PARC-nn`, les règles de conflit `CONF-n`. Ils renvoient aux epics `E01` à `E10`, aux invariants `INV-n` et aux parcours `UJ-n` du [PRD](../prd-syncsave/prd-syncsave.md). Rédigé sans l'utilisateur : chaque choix fait à sa place porte `[HYPOTHÈSE : …]`. Depuis la version 1.2.0, les questions que l'utilisateur a demandé de trancher à sa place le 2026-12-07 portent `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; elles suivent le [registre des décisions déléguées](../decisions-deleguees-2026-12-07.md), et l'utilisateur peut reprendre chacune. Le détail des champs et des textes de chaque écran revient aux runs `ux-epic` de chaque epic ; ce contrat fixe ce qu'ils héritent.
 
 ## Fondations
 
 - **Promesse d'expérience.** On lance un jeu sur un appareil et on reprend là où on s'était arrêté sur un autre, sans ouvrir un dossier. L'interface ne se montre que pour deux raisons : un conflit à trancher, un échec à connaître.
 - **Surfaces.** Page de présentation web (E01) ; application de bureau Windows et Linux dans la zone de notification (E04, aussi en mode Bureau du Steam Deck) ; plugin Decky en mode Jeu (E05) ; client des consoles portables Linux à firmware alternatif (E06) ; plus tard l'application Android (E10). Un espace compte web minimal sert à la licence, à l'appairage et à l'export (ECR-06, repris par le PRD v1.6 dans le périmètre MVP).
-- **Compte sans mot de passe ni e-mail (INV-20).** Le premier appareil crée le compte sans rien saisir ; chaque appareil suivant le rejoint par un code d'appairage ; la clé de licence envoyée par le vendeur retrouve le compte et convertit une précommande. `{produit}` n'envoie aucun e-mail au MVP. `[HYPOTHÈSE : choix provisoire du PRD v1.6, à trancher par l'utilisateur (OQ-26) ; la variante par code e-mail est décrite sous ECR-10]`
+- **Compte sans mot de passe ni e-mail (INV-20).** Le premier appareil crée le compte sans rien saisir ; chaque appareil suivant le rejoint par un code d'appairage ; la clé de licence envoyée par le vendeur retrouve le compte et convertit une précommande. La connexion passe par la clé de licence et le code d'appairage ; ni e-mail ni mot de passe au MVP, et la variante par code e-mail est écartée (OQ-26) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. `{produit}` n'envoie aucun e-mail au MVP ; la seule adresse gardée est celle de la liste d'attente (ECR-02), qui ne sert jamais au compte.
 - **Posture de système.** Aucun design system existant. Croissance organique : on n'extrait un composant que lorsqu'il se répète sur deux surfaces. Le bureau utilise une interface web légère (Tauri, piste de la recherche) ; Decky hérite des composants Steam ; la console dessine des écrans texte simples, sans moteur web.
 - **Modèle mental à imposer partout.** Le joueur pense en **jeux**, pas en émulateurs ni en fichiers. Une ligne = un jeu, même si sa sauvegarde vit dans Eden et Lichii sur le même PC, ou sur trois appareils. Les appareils et les émulateurs sont des métadonnées de la version, jamais l'axe de navigation principal.
 - **Nom provisoire.** Les textes utilisent `{produit}` là où le nom est inévitable, et l'évitent ailleurs (« vos sauvegardes »). Changer le nom ne doit toucher que la table des chaînes (OQ-2).
@@ -85,7 +87,7 @@ Microcopie de l'interface. Le discours persuasif de la page vit dans [Page de pr
 - **Mots de joueur.** Sauvegarde, partie, progression, appareil, jeu. Jamais : fichier, empreinte, hash, 409, conflit de synchronisation, serveur, upload, ROM.
 - **Jamais de reproche.** Le joueur n'a rien « mal fait » en jouant hors ligne.
 - **Court.** Une idée par phrase ; 2 phrases au plus dans un toast ; 3 dans une modale.
-- **Registre.** Français au vouvoiement `[HYPOTHÈSE]` ; espagnol neutre au tutoiement, sans « vosotros » `[HYPOTHÈSE]` ; anglais direct à la deuxième personne.
+- **Registre.** Français au vouvoiement ; espagnol neutre au tutoiement, sans « vosotros » (UXQ-1) `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; anglais direct à la deuxième personne. Vaut pour toutes les surfaces, page comprise.
 
 | Faire | Éviter |
 |---|---|
@@ -135,6 +137,9 @@ Microcopie de l'interface. Le discours persuasif de la page vit dans [Page de pr
 | `detection.never` | Nous ne touchons jamais à vos jeux, BIOS, clés ni firmware. | We never touch your games, BIOS, keys or firmware. | Nunca tocamos tus juegos, BIOS, claves ni firmware. |
 | `first_sync.done` | Vos sauvegardes sont à l'abri. | Your saves are safe. | Tus partidas guardadas están a salvo. |
 | `licence.paused` | Votre essai est terminé. La synchro est en pause, mais vos sauvegardes restent à vous : vous pouvez toujours les récupérer. | Your trial has ended. Syncing is paused, but your saves are still yours: you can always download them. | Tu prueba ha terminado. La sincronización está en pausa, pero tus partidas siguen siendo tuyas: siempre puedes descargarlas. |
+| `hosting.ended` | Votre option hébergée est terminée. Vos sauvegardes hébergées restent récupérables jusqu'au {date}, puis seront supprimées. | Your hosted option has ended. You can download your hosted saves until {date}; after that, they'll be deleted. | Tu opción alojada ha terminado. Puedes descargar tus partidas alojadas hasta el {fecha}; después se borrarán. |
+| `catalog.unknown_title` | Jeu non reconnu (identifiant {titleid}). De quel jeu s'agit-il ? | Unrecognized game (ID {titleid}). Which game is this? | Juego no reconocido (identificador {titleid}). ¿Qué juego es? |
+| `storage.later` | Plus tard | Coming later | Más adelante |
 
 ## Résolution des conflits
 
@@ -192,7 +197,7 @@ stateDiagram-v2
 
 ### Cas particuliers
 
-- **Plusieurs conflits d'un coup** (retour d'un voyage hors ligne) : liste ECR-19, un conflit à la fois. Sur le bureau seulement, action groupée « Pour toutes : reprendre celles de {appareil} » avec récapitulatif et confirmation `[HYPOTHÈSE]`.
+- **Plusieurs conflits d'un coup** (retour d'un voyage hors ligne) : liste ECR-19 sur le bureau, entrée « À trancher ({n}) » sur Decky et console ; un conflit à la fois. Pas d'action groupée au MVP, sur aucune surface : chaque choix reste délibéré (UXQ-9) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
 - **Premier rapprochement** : un nouvel appareil a déjà des sauvegardes d'un jeu que le compte possède, sans base commune. Contenu identique : fusion silencieuse. Contenu différent : même carte, regroupée dans ECR-14 pendant la mise en route. (INV-17, UJ-8, repris par le PRD v1.6 depuis EC-3)
 - **Même PC, deux émulateurs** : les cartes nomment l'émulateur (« Eden sur ce PC » / « Lichii sur ce PC »). Le cas reste rare si la propagation locale fonctionne ([PARC-03](#parc-03--même-pc--eden-puis-lichii)).
 - **Conflit sur un jeu déjà lancé** (accroche trop tardive, OQ-17, OQ-20) : le client ne touche à rien pendant que le jeu tourne ; le conflit s'affiche à la sortie, version jouée envoyée comme branche distincte. (INV-3)
@@ -221,14 +226,14 @@ Comportements partagés. L'aspect vit dans [DESIGN.md](DESIGN.md#components).
 | Toast | bureau, Decky | 2 phrases au plus ; jamais seul porteur d'un échec : un échec reste aussi visible dans ECR-24 ou le panneau |
 | Bandeau d'attention | haut des écrans principaux | « {n} sauvegardes à trancher » ou « {n} problèmes » ; ouvre la liste correspondante |
 | Code d'appairage | affiché : ECR-10, ECR-31, ECR-40 ; saisi : ECR-21, ECR-31, ECR-06 | affiché par l'appareil qui rejoint le compte, saisi sur un appareil déjà relié ou dans ECR-06 (INV-20) ; 8 caractères en deux groupes de 4, alphabet sans 0/O ni 1/I/L ; expire en 10 min avec compte à rebours, puis un nouveau code s'affiche seul ; QR code vers l'URL de saisie `[HYPOTHÈSE : format et durée]` |
-| Clé de licence | ECR-10, ECR-26, ECR-06 | champ unique, collage accepté, espaces et tirets ignorés, casse indifférente ; erreur `licence.key_invalid` ; retrouve le compte de l'acheteur ou fait passer une précommande à « Active » ; pas de saisie à la manette au MVP, la console passe par ECR-06 `[HYPOTHÈSE : OQ-26]` |
+| Clé de licence | ECR-10, ECR-26, ECR-06 | champ unique, collage accepté, espaces et tirets ignorés, casse indifférente ; erreur `licence.key_invalid` ; retrouve le compte de l'acheteur ou fait passer une précommande à « Active » ; pas de saisie à la manette au MVP, la console passe par ECR-06 (OQ-26) `[DÉCISION DÉLÉGUÉE 2026-12-07]` |
 | Sélecteur de dossier | ECR-25 | sélecteur natif du système, jamais un champ de chemin à taper (INV-14) |
 
 ## Modèles d'état
 
 ### Vocabulaire des états
 
-Les sept états du diagramme d'états de la sauvegarde du PRD v1.6 (quatre états moteur, plus Non vérifiée, Envoi en attente et Échec, ajoutés depuis EC-2), que toutes les surfaces doivent montrer. E02 décide s'ils sont des états du moteur ou des états d'affichage dérivés.
+Les sept états du diagramme d'états de la sauvegarde du PRD v1.6 (quatre états moteur, plus Non vérifiée, Envoi en attente et Échec, ajoutés depuis EC-2), que toutes les surfaces doivent montrer. Sept états, comme le PRD : l'écart avec l'architecture, qui en listait six, est tranché en faveur du PRD, et l'architecture les reprend `[DÉCISION DÉLÉGUÉE 2026-12-07]`. E02 décide s'ils sont des états du moteur ou des états d'affichage dérivés.
 
 | État moteur | Libellé (FR) | Icône | Jeton couleur | Ce que le joueur peut faire |
 |---|---|---|---|---|
@@ -251,8 +256,9 @@ Les sept états du diagramme d'états de la sauvegarde du PRD v1.6 (quatre état
 | Hors ligne | toutes | pastille globale « Hors ligne » ; les jeux restent jouables ; aucun message bloquant (sauf ECR-42 qui annonce 3 s le lancement non vérifié) |
 | Stockage en erreur | bureau, Decky, console | bandeau Problèmes ; `failure.storage` ; action « Reconnecter » sur le bureau, renvoi vers le bureau ou ECR-06 sur les surfaces manette |
 | Émulateur ouvert pendant une écriture | bureau | « {émulateur} est ouvert : la sauvegarde sera mise à jour à sa fermeture. » Le client n'écrit jamais dans un fichier ouvert. |
-| Espace plein (option hébergée) | bureau | « Votre espace hébergé est plein. Les nouvelles versions attendent sur cet appareil. » Rien n'est supprimé sans action du joueur. `[HYPOTHÈSE : plafond, OQ-14]` |
+| Espace plein (option hébergée) | bureau | « Votre espace hébergé est plein. Les nouvelles versions attendent sur cet appareil. » Rien n'est supprimé sans action du joueur. Plafond : 1 Gio par compte (OQ-14) `[DÉCISION DÉLÉGUÉE 2026-12-07]` |
 | Essai terminé, licence remboursée, option hébergée expirée, licence non vérifiable | toutes | ECR-27 : envoi automatique suspendu ; récupération, restauration de l'historique et export toujours possibles (INV-15, précision v1.6) |
+| Option hébergée terminée | toutes, plus ECR-06 | ECR-27, variante `hosting.ended` : les sauvegardes hébergées restent récupérables 90 jours après la fin de l'option, puis sont supprimées (OQ-15) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. La date de suppression est posée par le service, jamais par l'horloge de l'appareil (INV-16). Actions : « Récupérer mes sauvegardes » et « Renouveler l'option ». Les sauvegardes déjà présentes dans les dossiers des émulateurs ne sont jamais touchées. |
 | Catalogue mis à jour | bureau | rien à l'écran sauf si un nouvel émulateur est trouvé : toast « Nouveau : {émulateur} est maintenant pris en charge. » |
 
 ### États de licence
@@ -261,12 +267,12 @@ Les sept états du diagramme d'états de la sauvegarde du PRD v1.6 (quatre état
 
 | État | Ce que le joueur voit | Surfaces |
 |---|---|---|
-| En essai | rien qui bloque ; jours restants dans Réglages > Licence ; `account.trial_hint` après le premier envoi tant qu'un seul appareil est relié (R-10) ; notification « essai bientôt terminé » (ECR-23) | bureau, Decky, console, ECR-06 |
+| En essai | essai de 14 jours (OQ-1) `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; rien qui bloque ; jours restants dans Réglages > Licence ; `account.trial_hint` après le premier envoi tant qu'un seul appareil est relié (R-10) ; notification « essai bientôt terminé » (ECR-23) | bureau, Decky, console, ECR-06 |
 | Essai terminé | ECR-27 avec `licence.paused` | toutes |
 | Précommandée | confirmation sur la page (ECR-05) ; au lancement, la clé saisie dans ECR-10, ECR-26 ou ECR-06 fait passer à « Active » | page, bureau, ECR-06 |
 | Active | rien à l'écran | — |
 | Remboursée | ECR-27, variante sans essai à reprendre ; textes détaillés par le run `ux-epic` de E07 | toutes |
-| Non vérifiable (sur un appareil) | rien pendant la validité hors ligne (OQ-30, 30 jours proposés) ; au-delà, ECR-27, variante « Reconnectez cet appareil à Internet » | toutes |
+| Non vérifiable (sur un appareil) | rien pendant la validité hors ligne de 30 jours (OQ-30) `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; au-delà, ECR-27, variante « Reconnectez cet appareil à Internet » | toutes |
 
 ## Primitives d'interaction
 
@@ -304,7 +310,7 @@ Aucun standard formel n'est demandé ; ce plancher de lisibilité s'applique à 
 
 | Surface | Contraintes | Comportement |
 |---|---|---|
-| Page (E01) | mobile d'abord : les liens circulent dans des communautés lues sur téléphone | une colonne sous 768 px ; deux colonnes au-delà pour les sections Appareils et Prix ; aucune dépendance tierce qui exigerait un bandeau de cookies `[HYPOTHÈSE : mesure d'audience sans cookie]` |
+| Page (E01) | mobile d'abord : les liens circulent dans des communautés lues sur téléphone | une colonne sous 768 px ; deux colonnes au-delà pour les sections Appareils et Prix ; aucune dépendance tierce qui exigerait un bandeau de cookies `[HYPOTHÈSE : mesure d'audience sans cookie]` ; aucun CAPTCHA tiers `[DÉCISION DÉLÉGUÉE 2026-12-07]` |
 | Bureau Windows | zone de notification standard | fenêtre de 900 × 600 px par défaut, redimensionnable, minimum 640 × 480 ; démarre avec la session (désactivable dans ECR-26) |
 | Bureau Linux | la zone de notification manque sur certains bureaux (GNOME) | sans zone de notification, l'app garde une fenêtre réduite et tourne en arrière-plan `[HYPOTHÈSE]` ; même interface en mode Bureau du Steam Deck |
 | Decky | panneau étroit du menu d'accès rapide ; modales plein écran 1280 × 800 | listes courtes, pas plus de 5 jeux récents dans le panneau ; le reste via « Tous les jeux » |
@@ -323,16 +329,51 @@ Premier epic à construire (porte de validation : 300 inscrits en 4 semaines, 50
 2. **Le problème, en mots de joueur.** « Une sauvegarde de retard. Un dossier différent par émulateur. Syncthing à régler sur chaque appareil. » (voix des joueurs, recherche D3).
 3. **Comment ça marche, en 3 étapes.** Installer sur chaque appareil ; vos émulateurs sont trouvés seuls ; jouez : la sauvegarde vous suit.
 4. **La promesse de sûreté.** Trois règles : deux versions gardées en cas de conflit, versions précédentes restaurables, jamais l'horloge. Illustration : une carte de conflit simplifiée (texte, pas de marque).
-5. **Appareils.** PC Windows et Linux, Steam Deck, consoles portables Linux (muOS, KNULLI, ROCKNIX), Android bientôt. Pas d'iOS, dit franchement. Aucune image de console de marque.
+5. **Appareils et compatibilité.** PC Windows et Linux, Steam Deck, consoles portables Linux à firmware alternatif (muOS d'abord, puis KNULLI ; OQ-12) `[DÉCISION DÉLÉGUÉE 2026-12-07]`, Android bientôt. Pas d'iOS, dit franchement. Émulateurs : RetroArch, Dolphin, PCSX2 et PPSSPP, puis « d'autres émulateurs et portages » (UXQ-2) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Aucune image de console de marque.
 6. **Ce que nous ne synchronisons jamais.** Jeux, ROM, ISO, BIOS, clés, firmware, save states au lancement. Bloc visible, pas caché en FAQ : il rassure les fournisseurs de paiement et la posture juridique (recherche D6).
-7. **Prix.** Achat unique, sans abonnement ; votre stockage ou l'option hébergée à l'année ; essai gratuit. Montants en attente (OQ-1).
-8. **FAQ.** Où sont mes sauvegardes ? Que se passe-t-il hors ligne ? Quels émulateurs ? Le code est-il ouvert ? (non, mais vos sauvegardes restent lisibles dans votre stockage) Android quand ? Remboursement ?
-9. **Pied de page.** Choix de langue toujours visible, mentions légales, confidentialité, contact.
+7. **Prix** (OQ-1, UXQ-3) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Achat unique, sans abonnement mensuel. Le même prix pour tous les visiteurs. Deux formules, en deux cartes de même poids, sans badge « recommandée » `[HYPOTHÈSE : aucune formule mise en avant]` :
+   - **Licence** : 9 € en précommande, puis 12 € au lancement ; avec votre stockage Nextcloud ou WebDAV.
+   - **Licence avec un an d'hébergement** : la licence plus l'option hébergée à 12 € par an, soit 21 € en précommande et 24 € au lancement `[HYPOTHÈSE : somme des deux prix, sans remise groupée]` ; ensuite, 12 € par an pour garder l'hébergement (le mode de renouvellement revient au run `ux-epic` de E07).
+   - Sous les cartes : « Essai gratuit de 14 jours au lancement. Précommande remboursable jusqu'à la livraison. » Pas d'offre « à vie ».
+   - Si l'option hébergée n'ouvre pas, faute de demande (E09 ; OQ-9), la part hébergement des précommandes est remboursée `[HYPOTHÈSE]`.
+8. **FAQ.**
+   - Où sont mes sauvegardes ? Chez vous, dans votre Nextcloud ou votre serveur WebDAV, ou chez nous avec l'option hébergée ; Google Drive et Dropbox viendront plus tard (OQ-9). Dit honnêtement : avec votre stockage, la synchro passe par notre service, mais vos sauvegardes restent chez vous et l'export marche toujours (OQ-25) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
+   - Que se passe-t-il hors ligne ?
+   - Quels émulateurs ? Même liste qu'en section 5, et rien de plus (UXQ-2).
+   - Le code est-il ouvert ? Non, mais vos sauvegardes restent lisibles dans votre stockage.
+   - Android quand ?
+   - Remboursement ? Précommande remboursable jusqu'à la livraison (OQ-1).
+   - Que faites-vous de mon adresse ? Renvoi vers la [confidentialité](#confidentialité-et-mentions-légales).
+9. **Pied de page.** Choix de langue toujours visible, mentions légales, confidentialité, contact ([textes](#confidentialité-et-mentions-légales)).
 
 **Règles de la page.**
-- Aucune marque, logo, police ou couleur Nintendo ; les émulateurs Switch ne sont pas en vitrine (R-1 du PRD). La liste de compatibilité de la FAQ nomme les émulateurs en texte simple `[HYPOTHÈSE : à confirmer, voir questions ouvertes]`.
+- Aucune marque, logo, police ou couleur Nintendo (R-1 du PRD). Aucun émulateur Switch n'est nommé sur la page publique, ni dans la FAQ, ni dans le sondage (ECR-03) ; la compatibilité cite RetroArch, Dolphin, PCSX2 et PPSSPP, puis « d'autres émulateurs et portages ». Le support Switch se voit dans l'application (ECR-12, ECR-13, ECR-25) (UXQ-2) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
+- Aucun prix tiré au hasard : seul le titre du héros est testé. La mesure du prix est le passage d'inscrit à précommande (UXQ-3) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
 - Les deux titres sont attribués au hasard, une fois par visiteur ; la variante vue est stockée avec l'inscription.
 - La communauté d'origine est relevée par des paramètres de lien (OKR-1 : au moins deux communautés) plus une question facultative du sondage.
+- Inscriptions scriptées : un champ piège invisible et une limite d'inscriptions par adresse IP, tenus par le service ; pas de CAPTCHA tiers (détail dans ECR-02) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
+- **Pas d'ouverture publique** tant que les emplacements des mentions légales ne sont pas remplis par l'utilisateur.
+
+### Confidentialité et mentions légales
+
+Contenu exigé des deux textes du pied de page, en trois langues ; le run `ux-epic` ou `website-design` de E01 rédige le texte complet.
+
+**Confidentialité** (OQ-15, OQ-11) `[DÉCISION DÉLÉGUÉE 2026-12-07]` :
+- Ce que nous gardons d'une inscription : l'adresse e-mail, la langue, la variante de titre vue, la communauté d'origine, les réponses facultatives du sondage, la date d'inscription.
+- Pourquoi : vous écrire au lancement et mesurer l'intérêt pour `{produit}`.
+- Base légale : votre consentement, donné par la case d'ECR-02.
+- Où : sur notre propre serveur (roketlab). Aucun tiers ne reçoit ces données. Seule exception prévue : l'e-mail d'annonce du lancement passera par un relais d'e-mail, choisi au lancement (OQ-26) ; ce texte devra le nommer avant le premier envoi `[HYPOTHÈSE : à revoir quand le relais sera choisi]`.
+- Combien de temps : au plus 12 mois après le lancement, puis suppression.
+- Vos droits : suppression sur simple demande au contact.
+- Option hébergée : les sauvegardes hébergées sont supprimées 90 jours après la fin de l'option.
+- Rapports anonymes des applications : désactivés par défaut, envoyés seulement avec votre accord explicite (INV-19).
+- Paiement des précommandes : chez le marchand, sous sa propre politique ; nous ne voyons aucun moyen de paiement `[HYPOTHÈSE : précision ajoutée ; « aucun tiers » vaut pour les données des inscrits, le marchand de référence (Paddle) traite celles des acheteurs]`.
+- Ce texte n'est pas un avis juridique : il doit être relu avant l'ouverture publique.
+
+**Mentions légales** (emplacements marqués, à remplir par l'utilisateur avant toute ouverture publique) :
+- Éditeur : `{éditeur_identité}` `[À FOURNIR PAR L'UTILISATEUR : nom ou raison sociale]`.
+- Contact : `{éditeur_contact}` `[À FOURNIR PAR L'UTILISATEUR : adresse de contact]`.
+- Hébergement : le serveur de l'éditeur (roketlab) ; `{hébergeur}` `[À FOURNIR PAR L'UTILISATEUR : coordonnées demandées pour l'hébergeur]`.
 
 ## Écrans clés
 
@@ -341,11 +382,15 @@ Spécifications de niveau initiative. Les runs `ux-epic` détaillent champs, err
 ### Web (E01, E07)
 
 - **ECR-01 — Page de présentation.** Sections 1 à 9 ci-dessus. Les deux actions du héros restent accessibles en bas de page et dans un bandeau collant sur mobile.
-- **ECR-02 — Inscription à la liste d'attente.** Un seul champ (e-mail), case de consentement non cochée, langue reprise de la page. Double confirmation par e-mail `[HYPOTHÈSE : demande un relais d'e-mail, alors que le PRD v1.6 n'en prévoit aucun au MVP ; tranché avec OQ-26 ; sans relais, inscription simple avec la case de consentement]`. Erreur : « Cette adresse ne semble pas valide. »
-- **ECR-03 — Sondage court.** Juste après l'inscription, facultatif, 3 questions : appareils possédés (cases multiples : PC Windows, PC Linux, Steam Deck, console Linux à firmware alternatif, console Android, Mac, autre) ; émulateurs utilisés (cases multiples) ; « Où nous avez-vous trouvés ? ». Bouton « Passer » visible. Mesure CS-1 (part par famille d'appareils) et la demande macOS.
-- **ECR-04 — Précommande.** Résumé (ce que vous obtenez, quand, politique de remboursement) puis paiement chez le fournisseur retenu (porte 1), en surcouche. Aucun moyen de paiement saisi chez nous.
-- **ECR-05 — Confirmation.** « Vous êtes sur la liste » ou « Précommande confirmée » ; ce qui arrive ensuite ; lien de partage. Après une précommande : « Le vendeur vous envoie votre clé de licence par e-mail. Gardez-la : elle active {produit} au lancement et retrouve votre compte. » Aucun autre appel à l'action.
-- **ECR-06 — Espace compte web** (E07 ; dans le périmètre MVP du PRD v1.6). Licence et essai, liste des appareils (renommer, retirer), saisie d'un code d'appairage, saisie de la clé de licence, connexion du stockage, export des sauvegardes. Sans mot de passe ni e-mail (INV-20), on y entre par un lien à usage unique ouvert depuis un appareil relié (Réglages du bureau, panneau Decky, QR code de ECR-46), ou par la clé de licence `[HYPOTHÈSE : mode d'accès à confirmer par l'architecte, AD-14 ; UXQ-10]`.
+- **ECR-02 — Inscription à la liste d'attente.** Un seul champ (e-mail), case de consentement non cochée, langue reprise de la page. **Inscription simple, sans double confirmation par e-mail** (OQ-26) `[DÉCISION DÉLÉGUÉE 2026-12-07]` : la double confirmation de la v1.1 est abandonnée, l'identifiant ECR-02 reste. Ce qui la remplace :
+  - le consentement explicite : case non cochée, obligatoire, dont le texte dit l'usage (vous écrire au lancement) et renvoie à la [confidentialité](#confidentialité-et-mentions-légales) ;
+  - la preuve du consentement : le service garde la date d'inscription, qu'il pose lui-même, et la version du texte accepté `[HYPOTHÈSE]` ;
+  - la suppression sur simple demande au contact (OQ-15).
+  Aucun e-mail ne part à l'inscription. Protection contre les inscriptions scriptées, sans CAPTCHA tiers `[DÉCISION DÉLÉGUÉE 2026-12-07]` : un champ piège invisible, masqué aussi aux lecteurs d'écran et hors de l'ordre de tabulation pour ne piéger aucun humain ; une limite d'inscriptions par adresse IP, tenue par le service, assez haute pour une connexion partagée `[HYPOTHÈSE : valeur fixée par le service]`. Champ piège rempli : rien n'est enregistré, la confirmation habituelle s'affiche `[HYPOTHÈSE : ne rien révéler au robot]`. Limite atteinte : « Trop d'inscriptions depuis cette connexion. Réessayez plus tard. » Adresse déjà inscrite : la confirmation habituelle, sans dire qu'elle l'était `[HYPOTHÈSE : ne pas révéler qui est inscrit]`. Erreurs : « Cette adresse ne semble pas valide. » ; case non cochée : « Cochez la case pour vous inscrire. »
+- **ECR-03 — Sondage court.** Juste après l'inscription, facultatif, 3 questions : appareils possédés (cases multiples : PC Windows, PC Linux, Steam Deck, console Linux à firmware alternatif, console Android, Mac, autre) ; émulateurs utilisés (cases multiples : RetroArch, Dolphin, PCSX2, PPSSPP, « D'autres émulateurs ou portages » ; aucun émulateur Switch dans la liste, UXQ-2) `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; « Où nous avez-vous trouvés ? ». Bouton « Passer » visible. Mesure CS-1 (part par famille d'appareils) et la demande macOS.
+- **ECR-04 — Précommande.** Choix de la formule (licence seule à 9 €, ou licence avec un an d'hébergement), résumé (ce que vous obtenez, livraison prévue, remboursement possible jusqu'à la livraison), puis paiement chez le marchand de référence, Paddle, ou Polar en secours (porte 1), en surcouche (OQ-1, OQ-3) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Aucun moyen de paiement saisi chez nous.
+- **ECR-05 — Confirmation.** « Vous êtes sur la liste » ou « Précommande confirmée » ; ce qui arrive ensuite ; lien de partage. Après une inscription : « Nous vous écrirons au lancement. Aucun e-mail de confirmation à attendre : votre inscription est enregistrée. » Après une précommande : « Le vendeur vous envoie votre clé de licence par e-mail. Gardez-la : elle active {produit} au lancement et retrouve votre compte. » Aucun autre appel à l'action.
+- **ECR-06 — Espace compte web** (E07 ; dans le périmètre MVP du PRD v1.6). Licence et essai, liste des appareils (renommer, retirer), saisie d'un code d'appairage, saisie de la clé de licence, connexion du stockage, export des sauvegardes. Sans mot de passe ni e-mail (INV-20), on y entre par un lien à usage unique ouvert depuis un appareil relié (Réglages du bureau, panneau Decky, QR code de ECR-46), qui porte un code approuvé par cet appareil, ou par la clé de licence ; le navigateur ouvre alors une session comme un nouvel appareil (AD-14, UXQ-10) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
 
 ```
 ECR-01 (mobile)
@@ -373,29 +418,29 @@ ECR-01 (mobile)
 
 Mise en route visée : moins de 5 minutes d'effort du joueur, soit le palier Bon d'OKR-5 (Passable 10 min, Bon 5 min, Excellent 3 min, PRD v1.6). Indicateur « Étape n sur 4 » : Compte, Stockage, Détection, Premier envoi.
 
-- **ECR-10 — Bienvenue et compte.** Langue du système, modifiable. Aucun mot de passe, aucun e-mail (INV-20) ; rappel `account.no_password`. Trois choix `[HYPOTHÈSE : choix provisoire du PRD v1.6, OQ-26]` :
+- **ECR-10 — Bienvenue et compte.** Langue du système, modifiable. Aucun mot de passe, aucun e-mail (INV-20) ; rappel `account.no_password`. Trois choix (OQ-26) `[DÉCISION DÉLÉGUÉE 2026-12-07]` :
   - `account.start`, action principale : le compte est créé sans rien saisir, l'essai démarre ;
   - `account.join` : l'écran affiche un code d'appairage à saisir sur un appareil déjà relié (ECR-21, ECR-31) ou dans ECR-06 ; une fois le code saisi, le PC rejoint le compte et le stockage du compte est repris (ECR-11 sauté) ;
   - `account.key` : champ de clé de licence ; la clé retrouve le compte d'un acheteur, ou crée le compte avec la licence active si c'était une précommande (Précommandée vers Active), sans essai.
-  Case « Envoyer des rapports anonymes » non cochée, avec ce qui part et ce qui ne part jamais (aucune sauvegarde, aucun nom de jeu) ; les rapports passent par le service, seulement avec cet accord (INV-19, OQ-11). Un joueur qui a créé un second compte par erreur relie l'appareil au bon compte depuis Réglages > Compte (ECR-26) ; ses sauvegardes locales passent alors par le premier rapprochement (INV-17) `[HYPOTHÈSE]`.
-  - *Variante si OQ-26 retient le code par e-mail :* ECR-10 demande l'e-mail puis un code à 6 chiffres reçu par e-mail ; un autre PC peut rejoindre le compte par e-mail au lieu du code d'appairage (ECR-21, PARC-04) ; une précommande se convertit si l'e-mail correspond ; la clé de licence reste acceptée. Decky et console gardent l'appairage par code dans les deux cas. Toujours sans mot de passe (INV-20).
-- **ECR-11 — Choix du stockage.** Deux cartes : « Hébergé pour vous » (option à l'année, montrée seulement si E09 est ouvert) et « Votre stockage » : Nextcloud ou WebDAV, Google Drive, Dropbox. Google et Dropbox : connexion dans le navigateur. Nextcloud : adresse du serveur puis connexion dans le navigateur `[HYPOTHÈSE : Login Flow de Nextcloud]`. WebDAV générique : adresse, identifiant, mot de passe d'application. Test immédiat, message clair en cas d'échec. Sur un second appareil, le stockage du compte est repris sans nouvelle saisie `[HYPOTHÈSE : dépend de OQ-16]`.
+  Case « Envoyer des rapports anonymes » non cochée, avec ce qui part et ce qui ne part jamais (aucune sauvegarde, aucun nom de jeu) ; télémétrie désactivée par défaut, les rapports passent par le service seulement avec cet accord explicite (INV-19, OQ-11) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Un joueur qui a créé un second compte par erreur relie l'appareil au bon compte depuis Réglages > Compte (ECR-26) ; ses sauvegardes locales passent alors par le premier rapprochement (INV-17) `[HYPOTHÈSE]`.
+  - *Variante par code e-mail :* écartée au MVP (OQ-26) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Elle ne reviendrait qu'avec un relais d'e-mail (AD-14, section « Si OQ-26 retient… ») ; ECR-10 n'a alors qu'un écran à ajouter, sans mot de passe (INV-20).
+- **ECR-11 — Choix du stockage.** Deux cartes : « Hébergé pour vous » (option à l'année, montrée seulement si E09 est ouvert) et « Votre stockage ». Au MVP, « Votre stockage » propose Nextcloud ou WebDAV seulement ; Google Drive et Dropbox restent visibles, non sélectionnables, avec la mention `storage.later` (OQ-9) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Nextcloud : adresse du serveur puis connexion dans le navigateur `[HYPOTHÈSE : Login Flow de Nextcloud]`. WebDAV générique : adresse, identifiant, mot de passe d'application. Test immédiat, message clair en cas d'échec. Sur un second appareil, le stockage du compte est repris sans nouvelle saisie : l'appareil appairé reçoit du service l'accès au stockage (AD-13, UXQ-5) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
 - **ECR-12 — Détection automatique.** Démarre seule. Liste qui se remplit émulateur par émulateur (« Eden… trouvé, 2 jeux »). Rappel `detection.never`. Durée visée : moins de 30 s `[HYPOTHÈSE]`.
 - **ECR-13 — Résultat de la détection.** `detection.found`. Par émulateur : nom, nombre de jeux, emplacement en texte secondaire repliable. Regroupement sur le même PC : « Eden et Lichii ont 2 jeux en commun : ils garderont la même sauvegarde » (activé par défaut, réglable par jeu dans ECR-17) (UJ-2). Jeux non identifiés : « 1 jeu à confirmer » (ECR-25). Action principale : « Continuer ». Lien : « Un émulateur manque ? » (ECR-25).
 - **ECR-14 — Premier rapprochement.** Seulement si des jeux existent déjà sur le compte avec un contenu différent. « Ce PC a déjà des sauvegardes de 2 jeux que vous avez ailleurs. » Une carte de conflit par jeu ([CONF-1 à CONF-10](#règles)).
 - **ECR-15 — Premier envoi et réussite.** Barre de progression par jeu, puis `first_sync.done` avec le nombre de sauvegardes. Action suivante proposée : « Ajouter un autre appareil » (ECR-21), accompagnée de `account.trial_hint` pendant l'essai (R-10). Le temps depuis le premier lancement est mesuré ici, en horloge monotone (OKR-5, INV-16).
-- **ECR-16 — Jeux (fenêtre principale).** Ligne d'état global plus « Synchroniser maintenant » ; bandeaux À trancher et Problèmes ; liste des jeux avec pastilles ; recherche et filtre par état. Nom de jeu inconnu : « Jeu Switch {TitleID} » renommable `[HYPOTHÈSE]`.
-- **ECR-17 — Détail d'une sauvegarde et historique.** Emplacements (émulateur et appareil), état, réglage « Garder ensemble » pour deux émulateurs du même PC, liste des versions (au moins 10, INV-8) en cartes compactes : origine, session, état d'envoi, taille. Action par version : « Reprendre cette version » (ECR-20).
+- **ECR-16 — Jeux (fenêtre principale).** Ligne d'état global plus « Synchroniser maintenant » ; bandeaux À trancher et Problèmes ; liste des jeux avec pastilles ; recherche et filtre par état. Nom des jeux Switch : donné par un catalogue embarqué à partir du TitleID ; un TitleID absent du catalogue est montré au joueur, et le jeu reste « à confirmer » jusqu'à ce qu'il confirme de quel jeu il s'agit (ECR-25, `catalog.unknown_title`) (UXQ-7) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
+- **ECR-17 — Détail d'une sauvegarde et historique.** Emplacements (émulateur et appareil), état, réglage « Garder ensemble » pour deux émulateurs du même PC, liste des versions (les 10 dernières et toutes celles de moins de 30 jours, au-delà du plancher d'INV-8 ; OQ-14 `[DÉCISION DÉLÉGUÉE 2026-12-07]`) en cartes compactes : origine, session, état d'envoi, taille. Action par version : « Reprendre cette version » (ECR-20).
 - **ECR-18 — Conflit (bureau).** Voir [Résolution des conflits](#résolution-des-conflits).
-- **ECR-19 — Sauvegardes à trancher.** Liste des conflits ouverts, un clic ouvre ECR-18 ; action groupée avec récapitulatif.
+- **ECR-19 — Sauvegardes à trancher.** Liste des conflits ouverts, un clic ouvre ECR-18. Pas d'action groupée au MVP : chaque conflit se tranche seul (UXQ-9) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
 - **ECR-20 — Restauration.** Modale `restore.confirm` avec la carte de la version visée ; boutons « Reprendre cette version » et « Annuler », sans bouton par défaut. Si le jeu est ouvert : restauration à la fermeture.
 - **ECR-21 — Appareils et appairage.** Liste : nom (modifiable, sert dans les cartes de conflit), type, dernière activité, état. « Ajouter un appareil » : tout nouvel appareil (PC, Steam Deck, console) affiche un code d'appairage ; le joueur le saisit ici (INV-20). Pendant l'essai avec un seul appareil relié, `account.trial_hint` en tête de liste (R-10). Retirer un appareil ne supprime aucune sauvegarde.
 - **ECR-22 — Menu de la zone de notification.** Ligne d'état, « Synchroniser maintenant », « Ouvrir », « À trancher ({n}) » si besoin, « Quitter ». L'icône change selon l'état global : à jour, synchro en cours, attention (ambre), échec (rouge), hors ligne.
-- **ECR-23 — Notifications système.** Seulement pour : conflit détecté, échec qui dure plus de 15 min `[HYPOTHÈSE]`, stockage déconnecté, essai bientôt terminé. Jamais pour un envoi réussi.
+- **ECR-23 — Notifications système.** Seulement pour : conflit détecté, échec qui dure plus de 15 min `[HYPOTHÈSE]`, stockage déconnecté, essai bientôt terminé, option hébergée terminée puis suppression des sauvegardes hébergées dans 7 jours `[HYPOTHÈSE : rappel 7 jours avant la suppression à 90 jours]`. Jamais pour un envoi réussi.
 - **ECR-24 — Problèmes.** Liste des échecs actifs, chacun avec cause en mots simples, conséquence (« votre sauvegarde locale n'a pas été modifiée ») et action (Réessayer, Reconnecter, Ouvrir le détail). Disparaît quand la cause est réglée (INV-9).
-- **ECR-25 — Liaison manuelle et jeu à confirmer.** Émulateur hors emplacement par défaut (installation portable) : sélecteur de dossier natif, puis vérification de la disposition attendue. Jeu à confirmer : « Cette sauvegarde semble être {jeu}. C'est bien ça ? » Oui / Choisir un autre jeu / Ignorer. Signaler une mauvaise liaison depuis ECR-17 (CM-4).
-- **ECR-26 — Réglages.** Langue, démarrage avec la session, rapports anonymes (INV-19), accessibilité (appui simple au lieu du maintien), compte (ouvrir l'espace compte web, relier cet appareil à un autre compte), licence (état, jours d'essai restants, « Saisir une clé de licence »), stockage, à propos.
-- **ECR-27 — Licence : essai terminé, remboursée ou non vérifiable.** Couvre les états qui déclenchent INV-15 ([États de licence](#états-de-licence)). L'envoi automatique est suspendu ; la récupération, la restauration de l'historique et l'export restent ouverts. Texte `licence.paused` pour l'essai terminé ; variantes Remboursée et Non vérifiable détaillées par le run `ux-epic` de E07. Actions : « Acheter la licence » (ou « Saisir une clé de licence ») et « Récupérer mes sauvegardes » (téléchargement de toutes les dernières versions sur cet appareil ou en archive). Licence non vérifiable hors ligne : la synchro continue pendant la validité hors ligne (OQ-22, OQ-30), sans message tant qu'elle n'expire pas (INV-15).
+- **ECR-25 — Liaison manuelle et jeu à confirmer.** Émulateur hors emplacement par défaut (installation portable) : sélecteur de dossier natif, puis vérification de la disposition attendue. Jeu à confirmer : « Cette sauvegarde semble être {jeu}. C'est bien ça ? » Oui / Choisir un autre jeu / Ignorer. Jeu Switch absent du catalogue embarqué : `catalog.unknown_title` montre le TitleID ; le joueur choisit le jeu dans une liste ou lui donne un nom, ou ignore (UXQ-7) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Signaler une mauvaise liaison depuis ECR-17 (CM-4).
+- **ECR-26 — Réglages.** Langue, démarrage avec la session, rapports anonymes (INV-19 ; désactivés par défaut, OQ-11 `[DÉCISION DÉLÉGUÉE 2026-12-07]`), accessibilité (appui simple au lieu du maintien), compte (ouvrir l'espace compte web, relier cet appareil à un autre compte), licence (état, jours d'essai restants, « Saisir une clé de licence »), stockage, à propos.
+- **ECR-27 — Licence : essai terminé, remboursée ou non vérifiable ; option hébergée terminée.** Couvre les états qui déclenchent INV-15 ([États de licence](#états-de-licence)). L'envoi automatique est suspendu ; la récupération, la restauration de l'historique et l'export restent ouverts. Texte `licence.paused` pour l'essai terminé ; variante `hosting.ended` pour l'option hébergée terminée, avec la date de suppression à 90 jours ([États globaux](#états-globaux)) ; variantes Remboursée et Non vérifiable détaillées par le run `ux-epic` de E07. Actions : « Acheter la licence » (ou « Saisir une clé de licence ») et « Récupérer mes sauvegardes ». La licence s'achète sur le site, chez le marchand : « Acheter la licence » ouvre la page d'achat dans le navigateur ; sur Decky et console, l'écran montre l'adresse et un QR code, sans achat dans le plugin ni boutique d'applications (OQ-3) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. « Récupérer mes sauvegardes » (téléchargement de toutes les dernières versions sur cet appareil ou en archive). Licence non vérifiable hors ligne : la synchro continue pendant la validité hors ligne (OQ-22, OQ-30), sans message tant qu'elle n'expire pas (INV-15).
 
 ```
 ECR-16 Jeux
@@ -437,7 +482,7 @@ ECR-18 Conflit (bureau)
 
 - **ECR-30 — Panneau Decky.** Ligne d'état global, « Synchroniser maintenant », entrée « À trancher ({n}) » si besoin, 5 jeux récents avec pastilles, entrées « Tous les jeux », « Historique », « Appareil et compte ».
 - **ECR-31 — Appairage à la manette.** Sans compte : `account.join` (focus par défaut) affiche un code à saisir sur le PC ou ECR-06, ou `account.start` crée le compte si le Deck est le premier appareil (INV-20) `[HYPOTHÈSE : focus par défaut sur « déjà ailleurs »]`. Déjà relié : saisir avec le clavier Steam un code affiché par un autre appareil. Si le Deck utilise déjà l'app de bureau en mode Bureau, il est déjà appairé : le plugin le détecte et ne demande rien `[HYPOTHÈSE : le plugin pilote le même cœur que l'app de bureau]`.
-- **ECR-32 — Porte de lancement.** Au lancement d'un raccourci non-Steam reconnu : rien si la récupération prend moins d'1 s ; sinon modale courte `gate.fetching` puis le jeu démarre. Conflit : ECR-33 avant le jeu. Hors ligne : toast `gate.offline`, le jeu démarre. Si Decky ne peut pas retarder le lancement (OQ-20), mode de repli : toast seulement, conflit montré à la sortie.
+- **ECR-32 — Porte de lancement.** Au lancement d'un raccourci non-Steam reconnu : rien si la récupération prend moins d'1 s ; sinon modale courte `gate.fetching` puis le jeu démarre. Conflit : ECR-33 avant le jeu. Hors ligne : toast `gate.offline`, le jeu démarre. Retenu : porte bloquante si l'API Decky le permet (l'architecture propose `RegisterForGameActionStart`, à vérifier par le spike de E05, OQ-20) ; sinon, mode de repli : toast seulement, conflit montré à la sortie (UXQ-4) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
 - **ECR-33 — Conflit à la manette.** Voir [Variantes par surface](#variantes-par-surface). Barre d'aide : « Maintenir A : reprendre · B : plus tard · Y : détails ».
 - **ECR-34 — Historique et restauration.** Liste des jeux, puis versions d'un jeu en cartes compactes ; restauration par maintien de A.
 - **ECR-35 — Toasts.** Envoi rattrapé au réveil (« 2 sauvegardes envoyées »), conflit détecté à la sortie, échec. Un succès à la sortie d'un jeu ne produit aucun toast, sauf si l'envoi a pris plus de 30 s `[HYPOTHÈSE]`.
@@ -510,11 +555,11 @@ Protagonistes fictifs, sauf le fondateur (UJ-2). Chaque parcours cite les parcou
 Sam lit un fil sur une communauté de consoles portables, sur son téléphone. (UJ-5, étape 1 ; E01 ; OKR-1, OKR-2)
 1. Sam ouvre le lien `/en` ; il voit le titre B, « Never lose your progress again ».
 2. Il fait défiler jusqu'à « Ce que nous ne synchronisons jamais » et « Appareils » : sa console sous muOS y figure.
-3. Il touche « Rejoindre la liste d'attente », saisit son e-mail, coche le consentement (ECR-02).
+3. Il touche « Rejoindre la liste d'attente », saisit son e-mail, coche le consentement (ECR-02) ; c'est fait, sans e-mail de confirmation à ouvrir.
 4. Il répond au sondage en 20 s : PC Windows, console Linux (ECR-03).
-5. **Point culminant :** sur ECR-05, il voit « Vous êtes sur la liste » et la précommande à côté ; il précommande, paie dans la surcouche du fournisseur (ECR-04) et reçoit sa confirmation ; le vendeur lui envoie sa clé de licence par e-mail.
+5. **Point culminant :** sur ECR-05, il voit « Vous êtes sur la liste » et la précommande à côté ; il précommande la licence à 9 €, remboursable jusqu'à la livraison, paie dans la surcouche du marchand (ECR-04) et reçoit sa confirmation ; le vendeur lui envoie sa clé de licence par e-mail.
 - Échec : paiement refusé par le fournisseur → retour sur ECR-04 avec le message du fournisseur ; l'inscription reste acquise.
-- Suite, au lancement (conversion de la précommande, UJ-5 étape 2 ; E07) : Sam installe l'app ; sur ECR-10, il choisit `account.key` et colle la clé reçue du vendeur ; le compte est créé avec la licence active, sans essai. S'il avait déjà commencé un essai, il saisit la clé dans Réglages > Licence (ECR-26) ou dans ECR-06. `[HYPOTHÈSE : OQ-26]`
+- Suite, au lancement (conversion de la précommande, UJ-5 étape 2 ; E07) : Sam installe l'app ; sur ECR-10, il choisit `account.key` et colle la clé reçue du vendeur ; le compte est créé avec la licence active, sans essai. S'il avait déjà commencé un essai, il saisit la clé dans Réglages > Licence (ECR-26) ou dans ECR-06. (OQ-26) `[DÉCISION DÉLÉGUÉE 2026-12-07]`
 
 ### PARC-02 — Installer et réussir la première synchro sur PC
 
@@ -539,7 +584,7 @@ Le fondateur joue sur Eden, puis ouvre le même jeu dans Lichii. (UJ-2 ; E02, E0
 ### PARC-04 — Second PC : rapprochement et reprise
 
 Malik installe l'app sur son portable, où Eden contient une vieille sauvegarde du même jeu. (UJ-1 étape 4, UJ-8 ; E02, E03, E04, E07 ; INV-17, INV-20)
-1. Sur ECR-10, il choisit « J'utilise déjà {produit} sur un autre appareil » ; un code s'affiche. Sur son PC de bureau, onglet Appareils (ECR-21), il le saisit ; le portable rejoint le compte et le stockage du compte est repris (ECR-11 sauté, UXQ-5). `[HYPOTHÈSE : OQ-26 ; variante par e-mail sous ECR-10]`
+1. Sur ECR-10, il choisit « J'utilise déjà {produit} sur un autre appareil » ; un code s'affiche. Sur son PC de bureau, onglet Appareils (ECR-21), il le saisit ; le portable rejoint le compte et le stockage du compte est repris (ECR-11 sauté, UXQ-5). (OQ-26) `[DÉCISION DÉLÉGUÉE 2026-12-07]`
 2. La détection trouve Eden ; le profil local a un autre UUID, traduit sans qu'il le voie.
 3. ECR-14 : « Ce PC a déjà une sauvegarde de Jeu A que vous avez ailleurs. » Deux cartes : « Sur cet appareil · session inconnue · enregistrée en mars » et « Depuis PC de bureau · session 2 h 40 · envoyée hier ».
 4. Il sélectionne la carte du PC de bureau et clique sur « Reprendre cette version ».
@@ -598,7 +643,7 @@ Le serveur Nextcloud de Malik est hors service pendant un week-end. (INV-9 ; E04
 L'essai de Sam se termine avant qu'il ait acheté. (INV-15 ; E07, E04, E05, E06)
 1. Sur le bureau, ECR-27 s'affiche une fois : `licence.paused`.
 2. Il choisit « Récupérer mes sauvegardes » ; les dernières versions sont écrites sur cet appareil (copie avant écriture).
-3. **Point culminant :** il garde sa progression sans payer ; plus tard, « Acheter la licence » relance la synchro sans nouvelle mise en route : l'achat lancé depuis l'app est rattaché au compte, et la clé reçue du vendeur servira à retrouver le compte sur un appareil neuf `[HYPOTHÈSE : OQ-26]`.
+3. **Point culminant :** il garde sa progression sans payer ; plus tard, « Acheter la licence » ouvre la page d'achat du site (OQ-3) et relance la synchro sans nouvelle mise en route : l'achat lancé depuis l'app est rattaché au compte, et la clé reçue du vendeur servira à retrouver le compte sur un appareil neuf (OQ-26) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
 
 ### PARC-11 — Émulateur hors emplacement par défaut, jeu à confirmer
 
@@ -607,6 +652,7 @@ Malik utilise une version portable de Dolphin dans un dossier à lui. (INV-14 et
 2. ECR-25 : il choisit Dolphin dans la liste, puis son dossier avec le sélecteur natif ; rien à taper.
 3. Le client vérifie la disposition et trouve 2 jeux ; l'un est « à confirmer » : « Cette sauvegarde semble être {jeu}. C'est bien ça ? »
 4. **Point culminant :** il confirme ; les deux jeux passent « À jour ».
+- Variante Switch : un jeu d'Eden absent du catalogue embarqué apparaît avec son TitleID (`catalog.unknown_title`) ; Malik le choisit dans la liste, et la ligne prend son nom (UXQ-7).
 
 ## Traçabilité
 
@@ -624,7 +670,7 @@ Malik utilise une version portable de Dolphin dans un dossier à lui. (INV-14 et
 | ECR-21, ECR-31, ECR-40, PARC-05 | E04, E05, E06, E07 | INV-13, INV-20 | UJ-3, UJ-8 | OKR-5 |
 | ECR-24, PARC-09 | E04, E08 | INV-9 | — | OKR-3 ; CM-1 |
 | ECR-26 | E04, E07 | INV-13, INV-19, INV-20 | — | OKR-3 à OKR-6 (rapports anonymes, OQ-11) |
-| ECR-27, PARC-10, [États de licence](#états-de-licence) | E04, E05, E06, E07 | INV-15 | UJ-5 | CM-5 |
+| ECR-27, PARC-10, [États de licence](#états-de-licence) | E04, E05, E06, E07, E09 (option hébergée terminée) | INV-15, INV-16 | UJ-5 | CM-5 |
 | ECR-30, ECR-32, ECR-35, PARC-06 | E05 | INV-3, INV-9 | UJ-6 | OKR-3, OKR-4, OKR-5 |
 | ECR-41, ECR-42, ECR-45, ECR-46 | E06 | INV-3, INV-9 | UJ-3 | OKR-3, OKR-4 |
 | ECR-5x | E10 | — | UJ-7 | — (après le MVP) |

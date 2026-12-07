@@ -21,7 +21,7 @@ risk: high
 
 ## Description
 
-Une application légère dans la zone de notification, cliente de l'API locale du Démon : mise en route sans mot de passe, code d'appairage, choix du stockage, état de chaque sauvegarde, conflits, historique, « Synchroniser maintenant » ([PRD, E04](../../prd-syncsave/prd-syncsave.md#e04-application-de-bureau-windows-et-linux)).
+Une application légère dans la zone de notification, cliente de l'API locale du Démon : mise en route sans mot de passe ni e-mail, par clé de licence et code d'appairage `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-26]`, choix du stockage (Service ou WebDAV/Nextcloud au MVP, OQ-9), état de chaque sauvegarde parmi les sept états, conflits tranchés un par un sans action groupée (UXQ-9), historique, « Synchroniser maintenant » ([PRD, E04](../../prd-syncsave/prd-syncsave.md#e04-application-de-bureau-windows-et-linux)).
 
 ## Outcome
 
@@ -62,7 +62,8 @@ Hérités de l'initiative : INV-3, INV-4, INV-5, INV-7, INV-8, INV-9, INV-13, IN
 
 ## Notes
 
-- Open question: OQ-17 accroche au lancement (spike d'écriture pendant la liste de jeux d'Eden) ; OQ-24 signature de code Windows (utilisateur, coût) ; OQ-26 méthode de connexion (utilisateur) ; OQ-11 télémétrie (utilisateur).
-- Source conflict: L'UX (ECR-10) connecte par un code e-mail à 6 chiffres ; le PRD v1.6 retient la clé de licence et le code d'appairage. Le PRD l'emporte. → Résolu le 2026-12-07 : l'UX v1.1.0 suit le PRD (clé de licence et code d'appairage ; variante e-mail gardée si OQ-26 la retient).
+- Open question: OQ-17 accroche au lancement (spike d'écriture pendant la liste de jeux d'Eden) ; OQ-24 signature de code Windows (utilisateur, coût) ; OQ-26 méthode de connexion (utilisateur) ; OQ-11 télémétrie (utilisateur). → Résolu le 2026-12-07 [DÉCISION DÉLÉGUÉE] : OQ-17, penchant de l'architecture retenu (surveillance des processus des émulateurs du catalogue, plus `syncsave run -- <commande>` pour une porte bloquante), le spike de la story 3 fixe le détail ; OQ-24, pas de signature au prototype, signer avant la bêta publique de E04 avec le moyen le moins cher auquel l'utilisateur est éligible ; OQ-26, clé de licence et code d'appairage, aucun mot de passe ni e-mail ; OQ-11, rapports anonymes désactivés par défaut, activés seulement par accord explicite.
+- Source conflict: L'UX (ECR-10) connecte par un code e-mail à 6 chiffres ; le PRD v1.6 retient la clé de licence et le code d'appairage. Le PRD l'emporte. → Résolu le 2026-12-07 : l'UX v1.1.0 suit le PRD (clé de licence et code d'appairage ; variante e-mail gardée si OQ-26 la retient). → Mis à jour le 2026-12-07 [DÉCISION DÉLÉGUÉE] : OQ-26 écarte la variante e-mail au MVP.
+- Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Epic aligné sur PRD v1.7.0 et UX v1.2.0 : aucune connexion par e-mail ; le choix du stockage (ECR-11) ne propose au MVP que le Service et WebDAV/Nextcloud, Google Drive et Dropbox en seconde vague (OQ-9) ; pas d'action groupée sur les conflits (UXQ-9) ; installateur Windows non signé au prototype, signé avant la bêta publique (OQ-24).
 - Source conflict: L'architecture garde OKR-5 à 15 min Passable ; le PRD v1.6 fixe 10 min, que vise le « Fait quand » de E04. Le PRD l'emporte. → Résolu le 2026-12-07 : l'architecture v1.1.0 reprend 10 / 5 / 3 min.
 - Open question: Recommandation : Sally (`ux-epic`) pour les écrans du bureau, Winston (`arch-epic`) pour l'accroche et le shell (Tauri v2 pressenti), dans des chats neufs.

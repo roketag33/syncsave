@@ -55,5 +55,5 @@ Hérités de l'initiative : INV-3, INV-7, INV-9, INV-13, INV-14, INV-15, INV-16.
 
 ## Notes
 
-- Open question: OQ-21 — accès Android par DocumentsProvider et SAF, émulateur par émulateur ; gomobile ou réécriture partielle. (E10, prototype)
+- Open question: OQ-21 — accès Android par DocumentsProvider et SAF, émulateur par émulateur ; gomobile ou réécriture partielle. (E10, prototype) → Résolu en partie le 2026-12-07 [DÉCISION DÉLÉGUÉE] : approche de l'architecture retenue, Kotlin pour SAF et DocumentsProvider, le Cœur accède aux fichiers par une interface pour accepter un pilote SAF ; gomobile ou réécriture partielle se décide au prototype, qui teste `ACTION_OPEN_DOCUMENT_TREE` sur Dolphin, Eden et RetroArch.
 - Open question: Une console Android physique est nécessaire pour le prototype. (utilisateur)
