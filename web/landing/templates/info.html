@@ -3,8 +3,38 @@
 {{define "content"}}
 <section class="container narrow page" aria-labelledby="page-title">
   <h1 id="page-title">{{.T .Info.TitleKey}}</h1>
-  {{- range .Info.BodyKeys}}
+  {{- range .Info.IntroKeys}}
   <p>{{$.T .}}</p>
+  {{- end}}
+  {{- range .Info.Sections}}
+  <section class="info-section">
+    <h2>{{$.T .TitleKey}}</h2>
+    {{- range .BodyKeys}}
+    <p>{{$.T .}}</p>
+    {{- end}}
+    {{- if .LinkPath}}
+    <p><a href="{{$.Link .LinkPath}}">{{$.T .LinkKey}}</a></p>
+    {{- end}}
+  </section>
+  {{- end}}
+  {{- if .Info.Legal}}
+  {{- range .LegalEntries}}
+  <section class="info-section" data-legal="{{.Field}}">
+    <h2>{{$.T .TitleKey}}</h2>
+    {{- if .BodyKey}}
+    <p>{{$.T .BodyKey}}</p>
+    {{- end}}
+    {{- if .Value}}
+    <p>{{if .Href}}<a href="{{.Href}}">{{.Value}}</a>{{else}}{{.Value}}{{end}}</p>
+    {{- else}}
+    <p class="to-provide" data-to-provide="{{.Field}}">{{$.T .ToProvideKey}}</p>
+    {{- end}}
+  </section>
+  {{- end}}
+  <div class="info-section">
+    <p>{{.T "legal.project"}}</p>
+    <p>{{.T "legal.no_affiliation"}}</p>
+  </div>
   {{- end}}
   {{- if .Info.ShowContact}}
   {{- if .ContactEmail}}

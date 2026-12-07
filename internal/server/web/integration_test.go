@@ -5,8 +5,10 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -27,14 +29,21 @@ type dbRow struct {
 	Emulators    []string
 	Source       *string
 	Answered     bool
+	// ConsentVersion and ConsentAt prove the consent (E01-REQ-49).
+	ConsentVersion string
+	ConsentAt      time.Time
+	CreatedAt      time.Time
 }
 
 type dbServer struct {
 	*testServer
+	st   *store.Store
 	pool *pgxpool.Pool
 }
 
-func newDBServer(t *testing.T) *dbServer {
+// newDBServer returns a server on a fresh database; configure may change
+// its options, the store excepted.
+func newDBServer(t *testing.T, configure ...func(*Options)) *dbServer {
 	t.Helper()
 	dbURL := pgtest.NewDatabase(t)
 	ctx := context.Background()
@@ -49,22 +58,23 @@ func newDBServer(t *testing.T) *dbServer {
 	}
 	t.Cleanup(pool.Close)
 
-	ts := newTestServer(t, func(o *Options) { o.Store = st })
-	return &dbServer{testServer: ts, pool: pool}
+	ts := newTestServer(t, append(configure, func(o *Options) { o.Store = st })...)
+	return &dbServer{testServer: ts, st: st, pool: pool}
 }
 
 func (s *dbServer) rows(t *testing.T) []dbRow {
 	t.Helper()
 	rows, err := s.pool.Query(context.Background(), `
 		SELECT email, language, title_variant, community, survey_devices, survey_emulators,
-		       survey_source, survey_answered_at IS NOT NULL
+		       survey_source, survey_answered_at IS NOT NULL, consent_version, consent_at, created_at
 		FROM waitlist_signups ORDER BY created_at, email`)
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (dbRow, error) {
 		var d dbRow
-		err := r.Scan(&d.Email, &d.Language, &d.TitleVariant, &d.Community, &d.Devices, &d.Emulators, &d.Source, &d.Answered)
+		err := r.Scan(&d.Email, &d.Language, &d.TitleVariant, &d.Community, &d.Devices, &d.Emulators, &d.Source, &d.Answered,
+			&d.ConsentVersion, &d.ConsentAt, &d.CreatedAt)
 		return d, err
 	})
 	if err != nil {
@@ -206,5 +216,120 @@ func TestIntegrationPagesRender(t *testing.T) {
 		if rec := s.get("/" + lang); rec.Code != http.StatusOK {
 			t.Errorf("GET /%s: %d", lang, rec.Code)
 		}
+	}
+}
+
+// E01-REQ-49: each signup keeps the version of the consent text it accepted,
+// with consent_at from the clock of the Service; a later text changes no
+// existing row, duplicates included.
+func TestIntegrationConsentProof(t *testing.T) {
+	s := newDBServer(t)
+	versionA := ConsentTextVersion(s.cat)
+	if rec := s.post("/fr/waitlist", signupForm("first@example.com")); rec.Code != http.StatusOK {
+		t.Fatalf("signup: %d", rec.Code)
+	}
+
+	catB := editedCatalog(t, "waitlist.consent", appendV2)
+	versionB := ConsentTextVersion(catB)
+	if versionB == versionA {
+		t.Fatal("the edited consent text must give another version")
+	}
+	b := newTestServer(t, func(o *Options) {
+		o.Store = s.st
+		o.Catalog = catB
+	})
+	if rec := b.post("/fr/waitlist", signupForm("FIRST@example.com")); rec.Code != http.StatusOK {
+		t.Fatalf("duplicate: %d", rec.Code)
+	}
+	if rec := b.post("/fr/waitlist", signupForm("second@example.com")); rec.Code != http.StatusOK {
+		t.Fatalf("second signup: %d", rec.Code)
+	}
+
+	rows := s.rows(t)
+	if len(rows) != 2 {
+		t.Fatalf("got %d rows, want 2", len(rows))
+	}
+	byEmail := map[string]dbRow{rows[0].Email: rows[0], rows[1].Email: rows[1]}
+	first, second := byEmail["first@example.com"], byEmail["second@example.com"]
+	if first.ConsentVersion != versionA {
+		t.Errorf("first row: version %q, want %q (a duplicate changes nothing)", first.ConsentVersion, versionA)
+	}
+	if second.ConsentVersion != versionB {
+		t.Errorf("second row: version %q, want %q", second.ConsentVersion, versionB)
+	}
+	for _, r := range rows {
+		if r.ConsentAt.IsZero() || !r.ConsentAt.Equal(r.CreatedAt) {
+			t.Errorf("%s: consent_at %v, created_at %v; want the Service clock for both", r.Email, r.ConsentAt, r.CreatedAt)
+		}
+	}
+}
+
+// E01-REQ-50, E01-REQ-09: the same address twice, in another case, gets the
+// same status and body, and keeps one row.
+func TestIntegrationDuplicateBodiesAreIdentical(t *testing.T) {
+	s := newDBServer(t)
+	first := s.post("/en/waitlist", signupForm("Sam@Example.com"))
+	second := s.post("/en/waitlist", signupForm("sam@example.COM"))
+	if first.Code != http.StatusOK || second.Code != first.Code {
+		t.Fatalf("statuses %d and %d", first.Code, second.Code)
+	}
+	if first.Body.String() != second.Body.String() {
+		t.Error("a duplicate must get a body identical to the first answer")
+	}
+	if rows := s.rows(t); len(rows) != 1 {
+		t.Errorf("got %d rows, want 1", len(rows))
+	}
+}
+
+// E01-REQ-52, E01-REQ-53: a filled honeypot writes no row, and the survey
+// sent with its decoy token writes nothing.
+func TestIntegrationHoneypotWritesNothing(t *testing.T) {
+	s := newDBServer(t)
+	form := signupForm("bot@example.com")
+	form.Set("website", "https://spam.example")
+	rec := s.post("/fr/waitlist", form)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("honeypot: %d", rec.Code)
+	}
+	decoy := surveyToken(t, rec)
+	survey := s.post("/fr/waitlist/survey", url.Values{"token": {decoy}, "devices": {"mac"}, "source": {"a bot"}})
+	if survey.Code != http.StatusOK || !strings.Contains(text(survey), s.cat.T("fr", "confirmation.title")) {
+		t.Errorf("survey with a decoy token: %d, want the confirmation", survey.Code)
+	}
+	if rows := s.rows(t); len(rows) != 0 {
+		t.Errorf("rows = %+v, want none", rows)
+	}
+}
+
+// E01-REQ-54, E01-REQ-55: beyond the limit of one client address, a 429 in
+// the page language and no row; another address still signs up.
+func TestIntegrationSignupLimit(t *testing.T) {
+	s := newDBServer(t, func(o *Options) { o.SignupLimitPerHour = 2 })
+	for i := range 2 {
+		if rec := s.post("/fr/waitlist", signupForm("player"+strconv.Itoa(i)+"@example.com")); rec.Code != http.StatusOK {
+			t.Fatalf("signup %d: %d", i, rec.Code)
+		}
+	}
+	rec := s.post("/es/waitlist", signupForm("third@example.com"))
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("third signup: %d, want 429", rec.Code)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Error("Retry-After missing")
+	}
+	if !strings.Contains(text(rec), s.cat.T("es", "waitlist.error_limit")) {
+		t.Error("the Spanish limit message is missing")
+	}
+	if rows := s.rows(t); len(rows) != 2 {
+		t.Errorf("got %d rows, want 2", len(rows))
+	}
+
+	req := newPost("/es/waitlist", signupForm("other.client@example.com"))
+	req.RemoteAddr = "198.51.100.7:4000"
+	if rec := s.do(req); rec.Code != http.StatusOK {
+		t.Errorf("another client address: %d, want 200", rec.Code)
+	}
+	if rows := s.rows(t); len(rows) != 3 {
+		t.Errorf("got %d rows, want 3", len(rows))
 	}
 }

@@ -18,14 +18,17 @@
       <div class="field">
         <div class="check">
           <input id="consent" name="consent" type="checkbox" value="yes"{{if .Form.Consent}} checked{{end}}{{if .Form.ConsentError}} aria-invalid="true" aria-describedby="consent-error"{{if not .Form.EmailError}} autofocus{{end}}{{end}}>
-          <label for="consent">{{.T "waitlist.consent"}}</label>
+          <label for="consent">{{.T "waitlist.consent"}} <a href="{{.Link "/privacy"}}">{{.T "waitlist.privacy_link"}}</a></label>
         </div>
         {{- if .Form.ConsentError}}
         <p class="field-error" id="consent-error">{{.T "waitlist.error_consent"}}</p>
         {{- end}}
       </div>
+      <div class="hp-field" aria-hidden="true"><label for="website">{{.T "waitlist.honeypot_label"}}</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off" value=""></div>
+      {{- if .Form.LimitError}}
+      <p class="field-error" role="alert">{{if .Form.LimitFull}}{{.T "waitlist.error_busy"}}{{else}}{{.T "waitlist.error_limit"}}{{end}}</p>
+      {{- end}}
       <button type="submit" class="button button-primary">{{.T "hero.cta_waitlist"}}</button>
-      <p class="form-note"><a href="{{.Link "/privacy"}}">{{.T "waitlist.privacy_link"}}</a></p>
     </form>
   </div>
 </section>
@@ -92,6 +95,7 @@
       <li>{{.T "devices.handhelds"}}</li>
       <li>{{.T "devices.android"}}</li>
     </ul>
+    <p>{{.T "devices.emulators"}}</p>
     <p class="note">{{.T "devices.no_ios"}}</p>
   </div>
 </section>
@@ -115,18 +119,21 @@
     <h2 id="pricing-title">{{.T "pricing.title"}}</h2>
     <p>{{.T "pricing.intro"}}</p>
     <div class="card-grid">
-      <div class="price-card">
-        <h3>{{.T "pricing.licence_title"}}</h3>
-        <p class="price">{{.T "pricing.pending"}}</p>
-        <p>{{.T "pricing.licence_body"}}</p>
+      {{- range .PriceCards}}
+      <div class="price-card" data-plan="{{.Plan}}">
+        <h3>{{$.T .TitleKey}}</h3>
+        <p class="price"><span class="price-amount">{{$.Price .Preorder}}</span> {{$.T "pricing.preorder"}}</p>
+        <p>{{$.T "pricing.launch" "amount" ($.Price .Launch)}}</p>
+        {{- if .Yearly}}
+        <p>{{$.T "pricing.renewal" "amount" ($.Price .Yearly)}}</p>
+        {{- end}}
+        {{- range .BodyKeys}}
+        <p class="item-body">{{$.T .}}</p>
+        {{- end}}
       </div>
-      <div class="price-card">
-        <h3>{{.T "pricing.hosted_title"}}</h3>
-        <p class="price">{{.T "pricing.pending"}}</p>
-        <p>{{.T "pricing.hosted_body"}}</p>
-      </div>
+      {{- end}}
     </div>
-    <p class="note">{{.T "pricing.trial"}}</p>
+    <p class="note">{{.T "pricing.terms"}}</p>
   </div>
 </section>
 
@@ -136,7 +143,7 @@
     {{- range .FAQ}}
     <details class="faq-item">
       <summary>{{$.T .Question}}</summary>
-      <p>{{$.T .Answer}}</p>
+      <p>{{$.T .Answer}}{{if .LinkPath}} <a href="{{$.Link .LinkPath}}">{{$.T .LinkKey}}</a>{{end}}</p>
     </details>
     {{- end}}
   </div>

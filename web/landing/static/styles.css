@@ -1,5 +1,8 @@
 /* Landing page (E01). Tokens from DESIGN.md: dark theme, system fonts, no
-   third-party resource. Mobile first: one column under 768px. */
+   third-party resource. Mobile first: one column under 768px.
+   Type sizes: only the display, title, body and meta tokens of DESIGN.md;
+   text fields alone use --text-input, at least 16px, so that mobile browsers
+   do not zoom in when a field gets the focus (E01-REQ-60, E01-REQ-61). */
 
 :root {
   --surface-base: #111318;
@@ -22,8 +25,9 @@
   --font-ui: system-ui, "Segoe UI", Cantarell, "Noto Sans", sans-serif;
   --text-display: 32px;
   --text-title: 20px;
-  --text-body: 16px;
-  --text-meta: 14px;
+  --text-body: 14px;
+  --text-meta: 12px;
+  --text-input: 16px;
 
   --radius-sm: 4px;
   --radius-md: 8px;
@@ -75,7 +79,7 @@ h2 {
 }
 
 h3 {
-  font-size: var(--text-body);
+  font-size: var(--text-title);
   font-weight: 600;
 }
 
@@ -188,7 +192,8 @@ a {
 
 .hero-subtitle {
   color: var(--ink-secondary);
-  font-size: 18px;
+  font-size: var(--text-title);
+  font-weight: 400;
   max-width: 60ch;
   margin-bottom: var(--space-5);
 }
@@ -215,6 +220,7 @@ input[type="text"] {
   background: var(--surface-raised);
   color: var(--ink-primary);
   font: inherit;
+  font-size: var(--text-input);
 }
 
 input[aria-invalid="true"] {
@@ -246,7 +252,6 @@ input[aria-invalid="true"] {
   content: "⚠ ";
 }
 
-.form-note,
 .hint,
 .note {
   color: var(--ink-secondary);
@@ -268,6 +273,16 @@ fieldset {
 legend {
   padding: 0 var(--space-2);
   font-weight: 600;
+}
+
+/* Honeypot of the signup form (E01-REQ-51): off screen, hidden from screen
+   readers by aria-hidden and out of the tab order by tabindex. */
+.hp-field {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
 }
 
 .button {
@@ -434,6 +449,11 @@ legend {
   font-weight: 700;
 }
 
+.price-amount {
+  font-size: var(--text-display);
+  font-weight: 700;
+}
+
 .never-synced .container {
   background: var(--surface-raised);
   border-left: 4px solid var(--accent);
@@ -493,12 +513,24 @@ legend {
 }
 
 .page h1 {
-  font-size: 28px;
+  font-size: var(--text-display);
 }
 
 .lead {
   color: var(--ink-secondary);
-  font-size: 18px;
+  font-size: var(--text-title);
+  font-weight: 400;
+}
+
+.info-section {
+  margin-top: var(--space-6);
+}
+
+/* A legal notice value still to be provided by the publisher (E01-REQ-59). */
+.to-provide {
+  color: var(--status-attention);
+  border-left: 4px solid var(--status-attention);
+  padding-left: var(--space-3);
 }
 
 .share-link {
@@ -507,10 +539,6 @@ legend {
 }
 
 @media (min-width: 768px) {
-  .hero-title {
-    font-size: 40px;
-  }
-
   .two-columns,
   .card-grid {
     grid-template-columns: 1fr 1fr;

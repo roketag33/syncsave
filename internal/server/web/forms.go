@@ -2,6 +2,8 @@ package web
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/mail"
 	"regexp"
@@ -9,6 +11,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/roketag33/syncsave/i18n"
 )
 
 // Title variant cookie (E01-REQ-03, E01-REQ-04). It is the only cookie of the
@@ -23,11 +27,34 @@ const (
 	maxSourceLength = 200
 )
 
-// Survey answer codes (ECR-03). Unknown codes are dropped.
+// honeypotField is the name of the hidden field of the signup form
+// (E01-REQ-51). People never see it; a script that fills it is answered as if
+// it had signed up, and nothing is recorded (E01-REQ-52, E01-REQ-53).
+const honeypotField = "website"
+
+// Survey answer codes (ECR-03). Unknown codes are dropped. No Switch
+// emulator is offered (E01-REQ-36, UXQ-2).
 var (
 	deviceCodes   = []string{"windows_pc", "linux_pc", "steam_deck", "linux_handheld", "android_handheld", "mac", "other"}
-	emulatorCodes = []string{"retroarch", "dolphin", "pcsx2", "ppsspp", "duckstation", "other"}
+	emulatorCodes = []string{"retroarch", "dolphin", "pcsx2", "ppsspp", "other"}
 )
+
+// consentTextKeys are the messages of the consent box label.
+var consentTextKeys = []string{"waitlist.consent", "waitlist.privacy_link"}
+
+// ConsentTextVersion identifies the consent text that a visitor accepts
+// (E01-REQ-49): the first 16 hex digits of a SHA-256 over the label of the
+// consent box in every language. A change of the text, or of the product
+// name it contains, gives a new version; no number is kept by hand.
+func ConsentTextVersion(cat *i18n.Catalog) string {
+	h := sha256.New()
+	for _, lang := range i18n.Languages {
+		for _, key := range consentTextKeys {
+			h.Write([]byte(lang + "\x00" + key + "\x00" + cat.T(lang, key) + "\x00"))
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
 
 var (
 	communityPattern   = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
@@ -136,3 +163,22 @@ func truncateForDisplay(s string, max int) string {
 }
 
 func validSurveyToken(t string) bool { return surveyTokenPattern.MatchString(t) }
+
+// decoyToken returns a random survey token, in the format of a real one, for
+// the answer to a filled honeypot. No signup owns it, so the survey sent with
+// it writes nothing.
+func decoyToken() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails.
+	return hex.EncodeToString(b[:])
+}
+
+// honeypotFilled reports whether the hidden field carries a value.
+func honeypotFilled(values []string) bool {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return true
+		}
+	}
+	return false
+}

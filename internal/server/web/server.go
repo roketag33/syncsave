@@ -15,7 +15,9 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
+	"time"
 
 	"github.com/roketag33/syncsave/i18n"
 	"github.com/roketag33/syncsave/internal/server/store"
@@ -37,19 +39,43 @@ type Options struct {
 	// PublicURL is the public base URL, without trailing slash. Optional: it
 	// is the base of the share link, and an https URL marks the cookie Secure.
 	PublicURL string
-	// ContactEmail is shown on the contact page. Optional.
+	// ContactEmail is shown on the contact page and in the legal notice.
+	// Optional.
 	ContactEmail string
+	// PublisherName and HostingProvider fill the legal notice. Optional: a
+	// missing value shows a "to be provided" placeholder (E01-REQ-59).
+	PublisherName   string
+	HostingProvider string
+	// Pricing holds the amounts of the Pricing section; nil uses
+	// DefaultPricing. Every amount must be positive.
+	Pricing *Pricing
+	// SignupLimitPerHour caps the waitlist signups of one client address per
+	// hour (E01-REQ-54); zero or negative uses DefaultSignupLimitPerHour.
+	SignupLimitPerHour int
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
+	// believed when they are the TCP peer. Empty: the peer is the client.
+	TrustedProxies []netip.Prefix
+
+	// limiterMaxKeys overrides the bound of the signup limiter table; tests
+	// only, zero keeps maxTrackedKeys.
+	limiterMaxKeys int
 }
 
 type server struct {
-	store         Store
-	cat           *i18n.Catalog
-	log           *slog.Logger
-	publicURL     string
-	contactEmail  string
-	secureCookie  bool
-	pages         map[string]*template.Template
-	stylesheetURL string
+	store           Store
+	cat             *i18n.Catalog
+	log             *slog.Logger
+	publicURL       string
+	contactEmail    string
+	publisherName   string
+	hostingProvider string
+	pricing         Pricing
+	consentVersion  string
+	limiter         *signupLimiter
+	trustedProxies  []netip.Prefix
+	secureCookie    bool
+	pages           map[string]*template.Template
+	stylesheetURL   string
 }
 
 // New returns the HTTP handler of the Service.
@@ -64,19 +90,40 @@ func New(opts Options) (http.Handler, error) {
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
 	}
+	pricing := DefaultPricing
+	if opts.Pricing != nil {
+		pricing = *opts.Pricing
+	}
+	if err := pricing.validate(); err != nil {
+		return nil, err
+	}
+	for _, p := range opts.TrustedProxies {
+		if !p.IsValid() {
+			return nil, errors.New("web: invalid trusted proxy prefix")
+		}
+	}
 	pages, err := parseTemplates()
 	if err != nil {
 		return nil, err
 	}
 
 	s := &server{
-		store:        opts.Store,
-		cat:          opts.Catalog,
-		log:          logger.With("component", "web"),
-		publicURL:    strings.TrimRight(opts.PublicURL, "/"),
-		contactEmail: opts.ContactEmail,
-		secureCookie: strings.HasPrefix(opts.PublicURL, "https://"),
-		pages:        pages,
+		store:           opts.Store,
+		cat:             opts.Catalog,
+		log:             logger.With("component", "web"),
+		publicURL:       strings.TrimRight(opts.PublicURL, "/"),
+		contactEmail:    opts.ContactEmail,
+		publisherName:   opts.PublisherName,
+		hostingProvider: opts.HostingProvider,
+		pricing:         pricing,
+		consentVersion:  ConsentTextVersion(opts.Catalog),
+		limiter:         newSignupLimiter(opts.SignupLimitPerHour, time.Now),
+		trustedProxies:  opts.TrustedProxies,
+		secureCookie:    strings.HasPrefix(opts.PublicURL, "https://"),
+		pages:           pages,
+	}
+	if opts.limiterMaxKeys > 0 {
+		s.limiter.maxKeys = opts.limiterMaxKeys
 	}
 
 	mux := http.NewServeMux()

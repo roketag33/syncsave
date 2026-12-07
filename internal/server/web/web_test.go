@@ -266,7 +266,10 @@ func TestSignupRecordsContextAndShowsSurvey(t *testing.T) {
 	if len(ts.store.signups) != 1 {
 		t.Fatalf("store got %d signups, want 1", len(ts.store.signups))
 	}
-	want := store.NewSignup{Email: "Sam@Example.com", Language: "es", TitleVariant: "b", Community: "reddit-sd"}
+	want := store.NewSignup{
+		Email: "Sam@Example.com", Language: "es", TitleVariant: "b", Community: "reddit-sd",
+		ConsentVersion: ConsentTextVersion(ts.cat),
+	}
 	if ts.store.signups[0] != want {
 		t.Errorf("signup = %+v, want %+v", ts.store.signups[0], want)
 	}
@@ -525,6 +528,11 @@ func renderAll(t *testing.T, ts *testServer) map[string]*httpResult {
 		add("privacy", result(ts.get("/"+lang+"/privacy")))
 		add("contact", result(ts.get("/"+lang+"/contact")))
 		add("not found", result(ts.get("/"+lang+"/nope")))
+
+		// A signup over the limit per client address (E01-REQ-55).
+		limited := newTestServer(t, func(o *Options) { o.SignupLimitPerHour = 1 })
+		limited.post("/"+lang+"/waitlist", signupForm("first."+lang+"@example.com"))
+		add("limited", result(limited.post("/"+lang+"/waitlist", signupForm("second."+lang+"@example.com"))))
 	}
 	return out
 }

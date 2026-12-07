@@ -52,6 +52,13 @@ services:
       SYNCSAVE_HTTP_ADDR: ":8080"
       SYNCSAVE_PUBLIC_URL: ${SYNCSAVE_PUBLIC_URL:-http://localhost:8080}
       SYNCSAVE_CONTACT_EMAIL: ${SYNCSAVE_CONTACT_EMAIL:-}
+      # Legal notice; an empty value shows "to be provided" (E01-REQ-59).
+      SYNCSAVE_PUBLISHER_NAME: ${SYNCSAVE_PUBLISHER_NAME:-}
+      SYNCSAVE_HOSTING_PROVIDER: ${SYNCSAVE_HOSTING_PROVIDER:-}
+      # Waitlist signups per client address and hour; empty: 20 (E01-REQ-54).
+      SYNCSAVE_SIGNUP_LIMIT_PER_HOUR: ${SYNCSAVE_SIGNUP_LIMIT_PER_HOUR:-}
+      # Reverse proxies whose X-Forwarded-For is believed; empty: none.
+      SYNCSAVE_TRUSTED_PROXIES: ${SYNCSAVE_TRUSTED_PROXIES:-}
       # Version archives (file driver of the BlobStore, AD-11); no MinIO (OQ-29).
       SYNCSAVE_BLOB_DIR: /var/lib/syncsave/blobs
     depends_on:

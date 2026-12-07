@@ -3,9 +3,11 @@ package i18n
 import (
 	"encoding/json"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"unicode"
 )
 
 // forbiddenBrandWords must never appear in the catalogue (E01-REQ-16).
@@ -42,6 +44,84 @@ func TestEmbeddedCatalogHasNoForbiddenBrandWords(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// switchEmulatorNames must never be named by the page (E01-REQ-34). The same
+// list is kept in the tests of internal/server/web.
+var switchEmulatorNames = []string{"eden", "lichii", "ryujinx", "yuzu", "suyu", "sudachi", "citron", "torzu"}
+
+// words splits a message into lower-cased words: runs of Unicode letters and
+// digits.
+func words(msg string) []string {
+	return strings.FieldsFunc(strings.ToLower(msg), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+}
+
+// pageMessageFiles are the catalogue files that the page renders. A future
+// desktop catalogue may name Switch emulators; the page never does.
+var pageMessageFiles = []string{"common.json", "landing.json"}
+
+// E01-REQ-34: no Switch emulator in the messages of the page, as a whole
+// word, case ignored.
+func TestEmbeddedCatalogNamesNoSwitchEmulator(t *testing.T) {
+	for _, lang := range Languages {
+		for _, file := range pageMessageFiles {
+			name := lang + "/" + file
+			data, err := fs.ReadFile(FS(), name)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			var messages map[string]string
+			if err := json.Unmarshal(data, &messages); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			for key, msg := range messages {
+				for _, w := range words(msg) {
+					if slices.Contains(switchEmulatorNames, w) {
+						t.Errorf("%s %q names the Switch emulator %q", name, key, w)
+					}
+				}
+			}
+		}
+	}
+}
+
+// assertNoWords fails for each message of lang that contains one of the
+// banned words.
+func assertNoWords(t *testing.T, lang string, banned []string) {
+	t.Helper()
+	cat, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	for _, key := range cat.Keys() {
+		for _, w := range words(cat.T(lang, key)) {
+			if slices.Contains(banned, w) {
+				t.Errorf("%s %q contains %q", lang, key, w)
+			}
+		}
+	}
+}
+
+// E01-REQ-62: French addresses the visitor as "vous".
+func TestEmbeddedCatalogFrenchUsesVous(t *testing.T) {
+	assertNoWords(t, "fr", []string{"tu", "toi", "ton", "ta", "tes"})
+}
+
+// E01-REQ-63: Spanish is neutral and uses "tú", never "usted" nor "vosotros".
+func TestEmbeddedCatalogSpanishUsesTu(t *testing.T) {
+	assertNoWords(t, "es", []string{
+		"usted", "ustedes", "vosotros", "vosotras", "vuestro", "vuestra", "vuestros", "vuestras",
+	})
+}
+
+func TestWords(t *testing.T) {
+	got := words("Eden, l'option «Ryujinx» et PCSX2 ; muOS-KNULLI.")
+	want := []string{"eden", "l", "option", "ryujinx", "et", "pcsx2", "muos", "knulli"}
+	if !slices.Equal(got, want) {
+		t.Errorf("words = %v, want %v", got, want)
 	}
 }
 

@@ -5,6 +5,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"strconv"
@@ -20,6 +21,13 @@ const (
 	EnvContactEmail    = "SYNCSAVE_CONTACT_EMAIL"
 	EnvBlobDir         = "SYNCSAVE_BLOB_DIR"
 	EnvMaxVersionBytes = "SYNCSAVE_MAX_VERSION_BYTES"
+	// Legal notice (E01-REQ-59): empty values show a "to be provided"
+	// placeholder on the page.
+	EnvPublisherName   = "SYNCSAVE_PUBLISHER_NAME"
+	EnvHostingProvider = "SYNCSAVE_HOSTING_PROVIDER"
+	// Waitlist protection (E01-REQ-54).
+	EnvSignupLimitPerHour = "SYNCSAVE_SIGNUP_LIMIT_PER_HOUR"
+	EnvTrustedProxies     = "SYNCSAVE_TRUSTED_PROXIES"
 )
 
 // DefaultHTTPAddr is the listen address used when SYNCSAVE_HTTP_ADDR is unset.
@@ -28,6 +36,14 @@ const DefaultHTTPAddr = ":8080"
 // DefaultMaxVersionBytes caps a Version when SYNCSAVE_MAX_VERSION_BYTES is
 // unset: 512 MiB (AD-11).
 const DefaultMaxVersionBytes int64 = 512 << 20
+
+// DefaultSignupLimitPerHour caps the waitlist signups of one client address
+// per hour when SYNCSAVE_SIGNUP_LIMIT_PER_HOUR is unset: high enough for a
+// shared connection (E01-REQ-54).
+const DefaultSignupLimitPerHour = 20
+
+// MaxSignupLimitPerHour is the highest accepted SYNCSAVE_SIGNUP_LIMIT_PER_HOUR.
+const MaxSignupLimitPerHour = 1_000_000
 
 // Config is the Service configuration.
 type Config struct {
@@ -46,14 +62,26 @@ type Config struct {
 	// MaxVersionBytes caps a Version: compressed archive and sum of the file
 	// sizes.
 	MaxVersionBytes int64
+	// PublisherName and HostingProvider fill the legal notice. Optional: the
+	// page shows a "to be provided" placeholder for each missing value.
+	PublisherName   string
+	HostingProvider string
+	// SignupLimitPerHour caps the waitlist signups of one client address per
+	// hour.
+	SignupLimitPerHour int
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
+	// believed. Empty: the client address is always the TCP peer.
+	TrustedProxies []netip.Prefix
 }
 
 // Load reads the configuration. getenv and readFile are usually os.Getenv and
 // os.ReadFile.
 func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Config, error) {
 	cfg := Config{
-		HTTPAddr:     HTTPAddr(getenv),
-		ContactEmail: strings.TrimSpace(getenv(EnvContactEmail)),
+		HTTPAddr:        HTTPAddr(getenv),
+		ContactEmail:    strings.TrimSpace(getenv(EnvContactEmail)),
+		PublisherName:   strings.TrimSpace(getenv(EnvPublisherName)),
+		HostingProvider: strings.TrimSpace(getenv(EnvHostingProvider)),
 	}
 
 	dbURL := strings.TrimSpace(getenv(EnvDatabaseURL))
@@ -99,7 +127,54 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		cfg.MaxVersionBytes = n
 	}
 
+	cfg.SignupLimitPerHour = DefaultSignupLimitPerHour
+	if raw := strings.TrimSpace(getenv(EnvSignupLimitPerHour)); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > MaxSignupLimitPerHour {
+			return Config{}, fmt.Errorf("%s must be a whole number from 1 to %d", EnvSignupLimitPerHour, MaxSignupLimitPerHour)
+		}
+		cfg.SignupLimitPerHour = n
+	}
+
+	if raw := strings.TrimSpace(getenv(EnvTrustedProxies)); raw != "" {
+		proxies, err := parseTrustedProxies(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("%s: %w", EnvTrustedProxies, err)
+		}
+		cfg.TrustedProxies = proxies
+	}
+
 	return cfg, nil
+}
+
+// parseTrustedProxies reads a comma-separated list of IP addresses or CIDR
+// prefixes. A single address becomes a /32 or /128 prefix; IPv4-mapped IPv6
+// entries become IPv4 prefixes, as client addresses are compared unmapped.
+// Any invalid entry, an empty one included, is an error.
+func parseTrustedProxies(raw string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, item := range strings.Split(raw, ",") {
+		entry := strings.TrimSpace(item)
+		var p netip.Prefix
+		if strings.Contains(entry, "/") {
+			parsed, err := netip.ParsePrefix(entry)
+			if err != nil {
+				return nil, fmt.Errorf("%q is not an IP address or a CIDR prefix", entry)
+			}
+			p = parsed
+		} else {
+			addr, err := netip.ParseAddr(entry)
+			if err != nil || addr.Zone() != "" {
+				return nil, fmt.Errorf("%q is not an IP address or a CIDR prefix", entry)
+			}
+			p = netip.PrefixFrom(addr, addr.BitLen())
+		}
+		if p.Addr().Is4In6() && p.Bits() >= 96 {
+			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
 }
 
 // HTTPAddr returns the HTTP listen address from the environment, or the

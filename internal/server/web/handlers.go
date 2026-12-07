@@ -2,7 +2,9 @@ package web
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/roketag33/syncsave/i18n"
@@ -63,7 +65,12 @@ func (s *server) handleLanding(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSignup records a waitlist signup and shows the survey
-// (E01-REQ-06 to E01-REQ-11).
+// (E01-REQ-06 to E01-REQ-11). In order: invalid entries get the form back
+// (422); a filled honeypot gets the survey screen but nothing is recorded
+// (E01-REQ-52, E01-REQ-53); a client address over the limit gets the form
+// back (429, E01-REQ-54, E01-REQ-55); otherwise the signup is recorded with
+// the version of the consent text (E01-REQ-49). Neither invalid entries nor
+// honeypots count towards the limit; duplicates do.
 func (s *server) handleSignup(w http.ResponseWriter, r *http.Request) {
 	lang := r.PathValue("lang")
 	if !i18n.Supported(lang) {
@@ -97,11 +104,38 @@ func (s *server) handleSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if honeypotFilled(r.PostForm[honeypotField]) {
+		s.log.LogAttrs(r.Context(), slog.LevelInfo, "waitlist honeypot filled, signup ignored",
+			slog.String("request_id", RequestID(r.Context())),
+		)
+		v := s.newView(lang, "", community)
+		v.Token = decoyToken()
+		s.render(w, r, http.StatusOK, pageSurvey, v)
+		return
+	}
+
+	if ok, retryAfter, full := s.limiter.allow(clientKey(clientIP(r, s.trustedProxies))); !ok {
+		msg := "waitlist signup limit reached"
+		if full {
+			msg = "waitlist signup limiter full, new client refused"
+		}
+		s.log.LogAttrs(r.Context(), slog.LevelWarn, msg,
+			slog.String("request_id", RequestID(r.Context())),
+		)
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
+		v := s.newView(lang, "", community)
+		v.Variant = variant
+		v.Form = formState{Email: email, Consent: true, LimitError: true, LimitFull: full}
+		s.render(w, r, http.StatusTooManyRequests, pageLanding, v)
+		return
+	}
+
 	token, _, err := s.store.CreateSignup(r.Context(), store.NewSignup{
-		Email:        email,
-		Language:     lang,
-		TitleVariant: variant,
-		Community:    community,
+		Email:          email,
+		Language:       lang,
+		TitleVariant:   variant,
+		Community:      community,
+		ConsentVersion: s.consentVersion,
 	})
 	if err != nil {
 		s.logError(r, "create waitlist signup", err)
