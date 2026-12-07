@@ -36,6 +36,13 @@ const (
 	maxJSONBytes = 64 << 10
 	// uploadTimeout bounds reading and answering an archive upload.
 	uploadTimeout = 10 * time.Minute
+	// maxConcurrentUploads bounds the archives checked and stored at once:
+	// each one holds a zstd decoder (window up to 8 MiB), a verifier
+	// goroutine and a temporary file.
+	maxConcurrentUploads = 3
+	// uploadQueueWait bounds how long an upload waits for a free slot when
+	// its request context does not end first; it then answers 503.
+	uploadQueueWait = 30 * time.Second
 )
 
 // Store is the part of the database the API uses.
@@ -80,6 +87,8 @@ type server struct {
 	blobs blob.Store
 	max   int64
 	log   *slog.Logger
+	// uploads holds one token per archive being checked and stored.
+	uploads chan struct{}
 }
 
 type deviceHandler func(w http.ResponseWriter, r *http.Request, dev store.Device)
@@ -92,7 +101,8 @@ func New(opts Options) (http.Handler, error) {
 	if opts.MaxVersionBytes < 0 {
 		return nil, errors.New("api: negative MaxVersionBytes")
 	}
-	s := &server{store: opts.Store, blobs: opts.Blobs, max: opts.MaxVersionBytes, log: opts.Logger}
+	s := &server{store: opts.Store, blobs: opts.Blobs, max: opts.MaxVersionBytes, log: opts.Logger,
+		uploads: make(chan struct{}, maxConcurrentUploads)}
 	if s.max == 0 {
 		s.max = DefaultMaxVersionBytes
 	}

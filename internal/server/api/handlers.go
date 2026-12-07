@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/roketag33/syncsave/internal/core/version"
@@ -136,7 +137,16 @@ func (s *server) handlePutBlob(w http.ResponseWriter, r *http.Request, dev store
 		return
 	}
 
-	info, n, err := s.storeVerified(r.Context(), key, id, body)
+	release, ok := s.acquireUpload(r.Context())
+	if !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(uploadQueueWait/time.Second)))
+		s.problem(w, r, http.StatusServiceUnavailable, protocol.CodeTooManyUploads, "too many archives are being checked; retry later")
+		return
+	}
+	info, n, err := func() (version.Info, int64, error) {
+		defer release() // the database write below needs no slot
+		return s.storeVerified(r.Context(), key, id, body)
+	}()
 	if err != nil {
 		s.uploadError(w, r, err)
 		return
@@ -153,6 +163,27 @@ func (s *server) handlePutBlob(w http.ResponseWriter, r *http.Request, dev store
 		status = http.StatusCreated
 	}
 	writeJSON(w, status, protocol.BlobInfo{VersionID: id, CompressedBytes: n, SizeBytes: info.SizeBytes, FileCount: info.FileCount})
+}
+
+// acquireUpload takes one of the maxConcurrentUploads slots for checking
+// and storing an archive. It waits while ctx lasts, at most
+// uploadQueueWait, and reports false when no slot came free.
+func (s *server) acquireUpload(ctx context.Context) (release func(), ok bool) {
+	release = func() { <-s.uploads }
+	select {
+	case s.uploads <- struct{}{}:
+		return release, true
+	default:
+	}
+	timer := time.NewTimer(uploadQueueWait)
+	defer timer.Stop()
+	select {
+	case s.uploads <- struct{}{}:
+		return release, true
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+	return nil, false
 }
 
 // extendDeadlines gives an upload more time than the server timeouts.

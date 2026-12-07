@@ -34,6 +34,7 @@ const (
 	CodeBlobMissing        = "blob_missing"
 	CodeHeadChanged        = "head_changed"
 	CodeSyncDisabled       = "sync_disabled"
+	CodeTooManyUploads     = "too_many_uploads"
 	CodeInternalError      = "internal_error"
 )
 

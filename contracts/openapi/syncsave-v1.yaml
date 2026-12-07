@@ -85,7 +85,10 @@ paths:
         is harmless and answers 200. An upload changes no Save; commit the
         Version with `POST /v1/commits` afterwards.
 
-        The Service gives an upload 10 minutes to be read and answered.
+        The Service gives an upload 10 minutes to be read and answered. It
+        checks and stores at most 3 archives at once; a further upload waits
+        for a free slot up to 30 seconds (less if the request ends first),
+        then answers 503 `too_many_uploads` without reading its body.
       parameters:
         - $ref: '#/components/parameters/VersionIdPath'
         - $ref: '#/components/parameters/SyncSaveClient'
@@ -99,8 +102,11 @@ paths:
              Version (at most 4 MiB), whose SHA-256 is `version_id`;
           2. then one member `files/<path>` per file, in manifest order.
 
-          Every member is a regular file. The manifest lists at least one file
-          and no path on the deny list of the Core.
+          Every member is a regular file with a canonical USTAR header (a PAX
+          header holding only the path when USTAR cannot hold the name); only
+          zero bytes may follow the end of the tar archive, and the zstd stream
+          holds no skippable frame. The manifest lists at least one file and no
+          path on the deny list of the Core.
 
           The Service does not check `Content-Type`: any media type is
           accepted; `application/octet-stream` is the documented one.
@@ -124,7 +130,9 @@ paths:
             same id is already stored; a body over the cap still gets 413), and
             the stored figures are returned. Or the body was checked and stored again while the record
             already existed (the stored archive was missing, or a concurrent
-            upload of the same Version recorded it first).
+            upload of the same Version recorded it first). A stored archive is
+            never replaced (AD-12): when the blob store already holds one under
+            the key of this Version, it is kept.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -195,7 +203,9 @@ paths:
               `version_id`: missing or non-canonical manifest, manifest digest
               other than `version_id`, invalid path, member missing, extra,
               misnamed or of another size or content, invalid zstd or tar
-              stream, or unexpected data after the archive.
+              stream, non-canonical tar header (PAX record other than the path,
+              GNU or sparse header, link, mode, date, owner), skippable zstd
+              frame, or data other than zero bytes after the archive.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -212,7 +222,32 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
-          $ref: '#/components/responses/SyncDisabled'
+          description: |
+            - `sync_disabled`: synchronisation is not configured on this
+              Service (SYNCSAVE_BLOB_DIR is empty); answered before the device
+              token is checked;
+            - `too_many_uploads`: 3 archives are already being checked and
+              stored, and no slot came free within 30 seconds (or before the
+              request ended). Nothing is stored; `Retry-After` gives the
+              seconds to wait.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Retry-After:
+              description: Seconds to wait before uploading again (`too_many_uploads` only).
+              schema:
+                type: integer
+                minimum: 1
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 503
+                      code:
+                        enum: [sync_disabled, too_many_uploads]
   /v1/commits:
     post:
       operationId: commit
@@ -596,7 +631,7 @@ components:
             method_not_allowed, invalid_request, invalid_version_id,
             version_mismatch, forbidden_file, empty_version, version_too_large,
             request_too_large, blob_missing, head_changed, sync_disabled,
-            internal_error.
+            too_many_uploads, internal_error.
         detail:
           type: string
           description: |
