@@ -71,8 +71,9 @@ type formState struct {
 	EmailError   bool
 	ConsentError bool
 	// LimitError marks a signup refused by the limit per client address
-	// (E01-REQ-55).
+	// (E01-REQ-55); LimitFull, a refusal because the limiter table is full.
 	LimitError bool
+	LimitFull  bool
 }
 
 // infoPage is a page of the footer: legal notice, privacy or contact.

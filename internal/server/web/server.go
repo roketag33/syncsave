@@ -55,6 +55,10 @@ type Options struct {
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
 	// believed when they are the TCP peer. Empty: the peer is the client.
 	TrustedProxies []netip.Prefix
+
+	// limiterMaxKeys overrides the bound of the signup limiter table; tests
+	// only, zero keeps maxTrackedKeys.
+	limiterMaxKeys int
 }
 
 type server struct {
@@ -117,6 +121,9 @@ func New(opts Options) (http.Handler, error) {
 		trustedProxies:  opts.TrustedProxies,
 		secureCookie:    strings.HasPrefix(opts.PublicURL, "https://"),
 		pages:           pages,
+	}
+	if opts.limiterMaxKeys > 0 {
+		s.limiter.maxKeys = opts.limiterMaxKeys
 	}
 
 	mux := http.NewServeMux()

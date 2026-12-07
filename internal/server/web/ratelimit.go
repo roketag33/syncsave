@@ -19,7 +19,7 @@ const (
 	// sweepInterval spaces the removal of expired counters.
 	sweepInterval = time.Minute
 	// maxTrackedKeys bounds the memory of the limiter. Beyond it, new
-	// addresses are refused (fail closed) until a sweep frees counters.
+	// addresses are refused (fail closed) until the oldest window ends.
 	maxTrackedKeys = 100_000
 )
 
@@ -34,6 +34,9 @@ type signupLimiter struct {
 	mu        sync.Mutex
 	entries   map[netip.Prefix]*limitEntry
 	lastSweep time.Time
+	// fullUntil is the end of the oldest window, computed when the table is
+	// full; until then, a new key is refused without scanning the table.
+	fullUntil time.Time
 }
 
 type limitEntry struct {
@@ -55,8 +58,11 @@ func newSignupLimiter(limit int, now func() time.Time) *signupLimiter {
 }
 
 // allow counts one attempt for key. It reports whether the attempt is within
-// the limit and, if not, how long until the key may try again.
-func (l *signupLimiter) allow(key netip.Prefix) (ok bool, retryAfter time.Duration) {
+// the limit and, if not, how long until the key may try again. full reports a
+// refusal because the table of counters is full, not because key is over its
+// limit: then retryAfter runs to the end of the oldest window, when a place
+// frees up.
+func (l *signupLimiter) allow(key netip.Prefix) (ok bool, retryAfter time.Duration, full bool) {
 	now := l.now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -70,17 +76,37 @@ func (l *signupLimiter) allow(key netip.Prefix) (ok bool, retryAfter time.Durati
 		found = false
 	}
 	if !found {
+		if len(l.entries) >= l.maxKeys && !now.Before(l.fullUntil) {
+			// The cached end of the oldest window has passed (or was never
+			// computed): free the expired counters, then look again.
+			l.sweep(now)
+			if len(l.entries) >= l.maxKeys {
+				l.fullUntil = l.oldestEnd(now)
+			}
+		}
 		if len(l.entries) >= l.maxKeys {
-			return false, sweepInterval
+			return false, l.fullUntil.Sub(now), true
 		}
 		l.entries[key] = &limitEntry{start: now, count: 1}
-		return true, 0
+		return true, 0, false
 	}
 	if e.count >= l.limit {
-		return false, e.start.Add(l.window).Sub(now)
+		return false, e.start.Add(l.window).Sub(now), false
 	}
 	e.count++
-	return true, 0
+	return true, 0, false
+}
+
+// oldestEnd returns the end of the oldest open window, or one window from now
+// if no counter is tracked.
+func (l *signupLimiter) oldestEnd(now time.Time) time.Time {
+	end := now.Add(l.window)
+	for _, e := range l.entries {
+		if windowEnd := e.start.Add(l.window); windowEnd.Before(end) {
+			end = windowEnd
+		}
+	}
+	return end
 }
 
 // sweep removes the counters whose window has ended.

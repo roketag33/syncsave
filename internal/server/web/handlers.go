@@ -114,14 +114,18 @@ func (s *server) handleSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if ok, retryAfter := s.limiter.allow(clientKey(clientIP(r, s.trustedProxies))); !ok {
-		s.log.LogAttrs(r.Context(), slog.LevelWarn, "waitlist signup limit reached",
+	if ok, retryAfter, full := s.limiter.allow(clientKey(clientIP(r, s.trustedProxies))); !ok {
+		msg := "waitlist signup limit reached"
+		if full {
+			msg = "waitlist signup limiter full, new client refused"
+		}
+		s.log.LogAttrs(r.Context(), slog.LevelWarn, msg,
 			slog.String("request_id", RequestID(r.Context())),
 		)
 		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
 		v := s.newView(lang, "", community)
 		v.Variant = variant
-		v.Form = formState{Email: email, Consent: true, LimitError: true}
+		v.Form = formState{Email: email, Consent: true, LimitError: true, LimitFull: full}
 		s.render(w, r, http.StatusTooManyRequests, pageLanding, v)
 		return
 	}

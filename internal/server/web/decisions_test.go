@@ -861,19 +861,19 @@ func TestLimiterFixedWindow(t *testing.T) {
 	l, clock := newTestLimiter(2)
 	k := testKey("192.0.2.1")
 	for i := range 2 {
-		if ok, _ := l.allow(k); !ok {
+		if ok, _, _ := l.allow(k); !ok {
 			t.Fatalf("attempt %d refused", i+1)
 		}
 	}
-	if ok, retry := l.allow(k); ok || retry != time.Hour {
+	if ok, retry, _ := l.allow(k); ok || retry != time.Hour {
 		t.Errorf("third attempt: ok %v, retry %v; want refused for 1h", ok, retry)
 	}
 	clock.advance(30 * time.Minute)
-	if ok, retry := l.allow(k); ok || retry != 30*time.Minute {
+	if ok, retry, _ := l.allow(k); ok || retry != 30*time.Minute {
 		t.Errorf("after 30 min: ok %v, retry %v; want refused for 30 min", ok, retry)
 	}
 	clock.advance(30 * time.Minute)
-	if ok, _ := l.allow(k); !ok {
+	if ok, _, _ := l.allow(k); !ok {
 		t.Error("a new window must open after one hour")
 	}
 }
@@ -881,19 +881,19 @@ func TestLimiterFixedWindow(t *testing.T) {
 func TestLimiterKeysAreIndependent(t *testing.T) {
 	l, _ := newTestLimiter(1)
 	a, b := testKey("192.0.2.1"), testKey("192.0.2.2")
-	if ok, _ := l.allow(a); !ok {
+	if ok, _, _ := l.allow(a); !ok {
 		t.Fatal("a: first attempt refused")
 	}
-	if ok, _ := l.allow(a); ok {
+	if ok, _, _ := l.allow(a); ok {
 		t.Error("a: second attempt allowed")
 	}
-	if ok, _ := l.allow(b); !ok {
+	if ok, _, _ := l.allow(b); !ok {
 		t.Error("b must not share the counter of a")
 	}
-	if ok, _ := l.allow(testKey("2001:db8:1:2::1")); !ok {
+	if ok, _, _ := l.allow(testKey("2001:db8:1:2::1")); !ok {
 		t.Fatal("IPv6: first attempt refused")
 	}
-	if ok, _ := l.allow(testKey("2001:db8:1:2::ffff")); ok {
+	if ok, _, _ := l.allow(testKey("2001:db8:1:2::ffff")); ok {
 		t.Error("two addresses of one IPv6 /64 must share the counter")
 	}
 }
@@ -918,17 +918,63 @@ func TestLimiterSweepsAtMostOncePerMinute(t *testing.T) {
 func TestLimiterFailsClosedWhenFull(t *testing.T) {
 	l, clock := newTestLimiter(5)
 	l.maxKeys = 2
-	l.allow(testKey("192.0.2.1"))
-	l.allow(testKey("192.0.2.2"))
-	if ok, retry := l.allow(testKey("192.0.2.3")); ok || retry != sweepInterval {
-		t.Errorf("a new key beyond the bound: ok %v, retry %v; want refused for %v", ok, retry, sweepInterval)
+	l.allow(testKey("192.0.2.1")) // window of .1: 12:00 to 13:00
+	clock.advance(10 * time.Minute)
+	l.allow(testKey("192.0.2.2")) // window of .2: 12:10 to 13:10
+	ok, retry, full := l.allow(testKey("192.0.2.3"))
+	if ok || !full || retry != 50*time.Minute {
+		t.Errorf("a new key beyond the bound: ok %v, full %v, retry %v; want refused as full until the oldest window ends (50m)", ok, full, retry)
 	}
-	if ok, _ := l.allow(testKey("192.0.2.1")); !ok {
+	if ok, _, full := l.allow(testKey("192.0.2.1")); !ok || full {
 		t.Error("a tracked key keeps its counter when the limiter is full")
 	}
-	clock.advance(time.Hour)
-	if ok, _ := l.allow(testKey("192.0.2.3")); !ok {
-		t.Error("a sweep must free the expired keys")
+	clock.advance(49*time.Minute + 30*time.Second)
+	l.allow(testKey("192.0.2.2")) // 12:59:30, periodic sweep: nothing expired yet
+	clock.advance(30 * time.Second)
+	// 13:00: the periodic sweep is not due, but the window of .1 has ended.
+	if ok, _, full := l.allow(testKey("192.0.2.3")); !ok || full {
+		t.Errorf("at the end of the oldest window a new key must get a place: ok %v, full %v", ok, full)
+	}
+}
+
+// E01-REQ-55: when the table of counters is full, the 429 is logged apart
+// from an ordinary limit, so that a fill of the table is visible.
+func TestSignupLimiterFullIsLogged(t *testing.T) {
+	ts := newTestServer(t, func(o *Options) { o.limiterMaxKeys = 1 })
+	if rec := ts.post("/fr/waitlist", signupForm("first@example.com")); rec.Code != http.StatusOK {
+		t.Fatalf("first client: status %d, want 200", rec.Code)
+	}
+	req := newPost("/fr/waitlist", signupForm("second@example.com"))
+	req.RemoteAddr = "198.51.100.7:4000"
+	rec := ts.do(req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("new client with a full table: status %d, want 429", rec.Code)
+	}
+	if secs, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || secs < 1 || secs > 3600 {
+		t.Errorf("Retry-After = %q, want seconds up to one hour", rec.Header().Get("Retry-After"))
+	}
+	body := text(rec)
+	if !strings.Contains(body, `<p class="field-error" role="alert">`+ts.cat.T("fr", "waitlist.error_busy")+`</p>`) {
+		t.Error("a full table must show the busy message, not the per-connection one")
+	}
+	if strings.Contains(body, ts.cat.T("fr", "waitlist.error_limit")) {
+		t.Error("the per-connection message must not blame this connection")
+	}
+	if rec := ts.post("/fr/waitlist", signupForm("again@example.com")); rec.Code != http.StatusOK {
+		t.Errorf("tracked client: status %d, want 200", rec.Code)
+	}
+	logs := ts.logs.String()
+	if !strings.Contains(logs, "waitlist signup limiter full, new client refused") {
+		t.Errorf("the full limiter is not logged apart:\n%s", logs)
+	}
+	if strings.Contains(logs, "waitlist signup limit reached") {
+		t.Error("a full table must not be logged as an ordinary limit")
+	}
+	if strings.Contains(logs, "198.51.100.7") {
+		t.Error("logs contain the client address")
+	}
+	if ts.store.createCalls != 2 {
+		t.Errorf("store got %d signups, want 2", ts.store.createCalls)
 	}
 }
 
@@ -1021,7 +1067,7 @@ func TestPrivacyPage(t *testing.T) {
 	}
 	fr := visible(ts.get("/fr/privacy").Body.String())
 	for _, want := range []string{
-		"version du texte de consentement", "adresse IP n'est jamais enregistrée", "Votre consentement",
+		"version du texte de consentement", "La liste d'attente n'enregistre jamais votre adresse IP", "Votre consentement",
 		"roketlab", "Aucun tiers", "relais d'e-mail", "avant le premier envoi", "12 mois",
 		"sur simple demande", "90 jours", "Désactivés par défaut", "chez le marchand",
 	} {

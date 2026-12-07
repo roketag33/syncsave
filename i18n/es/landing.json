@@ -11,6 +11,7 @@
   "waitlist.error_email": "Esta dirección no parece válida.",
   "waitlist.error_consent": "Marca la casilla para inscribirte.",
   "waitlist.error_limit": "Demasiadas inscripciones desde esta conexión. Inténtalo de nuevo más tarde.",
+  "waitlist.error_busy": "La lista de espera recibe demasiadas inscripciones en este momento. Inténtalo de nuevo más tarde.",
   "problem.title": "Hoy, sin {product}",
   "problem.pain_1": "Una partida guardada de retraso.",
   "problem.pain_2": "Una carpeta distinta para cada emulador.",

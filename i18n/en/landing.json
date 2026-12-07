@@ -11,6 +11,7 @@
   "waitlist.error_email": "This address doesn't look valid.",
   "waitlist.error_consent": "Tick the box to join.",
   "waitlist.error_limit": "Too many signups from this connection. Try again later.",
+  "waitlist.error_busy": "The waitlist is getting too many signups right now. Try again later.",
   "problem.title": "Today, without {product}",
   "problem.pain_1": "One save behind.",
   "problem.pain_2": "A different folder for every emulator.",

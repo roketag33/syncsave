@@ -27,7 +27,7 @@
   "privacy.intro": "Ce que nous gardons quand vous rejoignez la liste d'attente, pourquoi, et comment le faire supprimer.",
   "privacy.kept_title": "Ce que nous gardons",
   "privacy.kept_body": "D'une inscription, nous gardons votre adresse e-mail, la langue de la page, la variante de titre que vous avez vue, la communauté d'où vient votre lien, vos réponses facultatives au sondage, la date d'inscription et la version du texte de consentement que vous avez accepté.",
-  "privacy.kept_ip": "Votre adresse IP n'est jamais enregistrée : le service s'en sert seulement en mémoire, pour limiter les inscriptions répétées depuis une même connexion.",
+  "privacy.kept_ip": "La liste d'attente n'enregistre jamais votre adresse IP : la page s'en sert seulement en mémoire, pour limiter les inscriptions répétées depuis une même connexion, et ne la relie jamais à votre adresse e-mail.",
   "privacy.purpose_title": "Pourquoi",
   "privacy.purpose_body": "Pour vous écrire au lancement et mesurer l'intérêt pour {product}.",
   "privacy.basis_title": "Base légale",

@@ -11,6 +11,7 @@
   "waitlist.error_email": "Cette adresse ne semble pas valide.",
   "waitlist.error_consent": "Cochez la case pour vous inscrire.",
   "waitlist.error_limit": "Trop d'inscriptions depuis cette connexion. Réessayez plus tard.",
+  "waitlist.error_busy": "La liste d'attente reçoit trop d'inscriptions en ce moment. Réessayez plus tard.",
   "problem.title": "Aujourd'hui, sans {product}",
   "problem.pain_1": "Une sauvegarde de retard.",
   "problem.pain_2": "Un dossier différent par émulateur.",

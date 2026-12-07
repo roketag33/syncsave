@@ -265,21 +265,28 @@ func TestDatabaseRejectsBadConsentVersion(t *testing.T) {
 		t.Errorf("a 64-character version must be accepted: %v", err)
 	}
 
-	// An insert that names no version is refused: the column has no default.
-	_, err := pool.Exec(ctx, `
+	// An insert that names no version, as an older image of the Service does
+	// after a rollback, gets 'unversioned'.
+	if _, err := pool.Exec(ctx, `
 		INSERT INTO waitlist_signups (id, email, language, title_variant, consent_at, created_at, survey_token)
 		VALUES ($1, 'raw@example.com', 'en', 'a', now(), now(), 'ffffffffffffffffffffffffffffffff')`,
-		uuid.Must(uuid.NewV7()).String())
-	if err == nil {
-		t.Error("an insert without consent_version must be refused")
+		uuid.Must(uuid.NewV7()).String()); err != nil {
+		t.Fatalf("an insert without consent_version must be accepted: %v", err)
 	}
-	if n := len(readSignups(t, pool)); n != 1 {
-		t.Errorf("got %d rows, want only the valid one", n)
+	rows := readSignups(t, pool)
+	if len(rows) != 2 {
+		t.Fatalf("got %d rows, want the valid one and the raw one", len(rows))
+	}
+	for _, r := range rows {
+		if r.Email == "raw@example.com" && r.ConsentVersion != "unversioned" {
+			t.Errorf("raw insert: consent_version = %q, want 'unversioned'", r.ConsentVersion)
+		}
 	}
 }
 
 // E01-REQ-49: on a database of story 1.1, migration 0003 gives the existing
-// signups the version 'unversioned', then requires a version.
+// signups the version 'unversioned', and an insert of the story 1.1 Service
+// (no version named) still works, so that a rollback keeps the page up.
 func TestMigrationMarksExistingSignupsUnversioned(t *testing.T) {
 	_, pool := setup(t)
 	ctx := context.Background()
@@ -308,12 +315,14 @@ func TestMigrationMarksExistingSignupsUnversioned(t *testing.T) {
 	if len(rows) != 1 || rows[0].ConsentVersion != "unversioned" {
 		t.Fatalf("rows = %+v, want one row with consent_version 'unversioned'", rows)
 	}
-	_, err = pool.Exec(ctx, `
+	if _, err := pool.Exec(ctx, `
 		INSERT INTO waitlist_signups (id, email, language, title_variant, consent_at, created_at, survey_token)
 		VALUES ($1, 'late@example.com', 'en', 'b', now(), now(), 'dddddddddddddddddddddddddddddddd')`,
-		uuid.Must(uuid.NewV7()).String())
-	if err == nil {
-		t.Error("after 0003, an insert without consent_version must be refused")
+		uuid.Must(uuid.NewV7()).String()); err != nil {
+		t.Fatalf("after 0003, an insert of the story 1.1 Service must still work: %v", err)
+	}
+	if rows := readSignups(t, pool); len(rows) != 2 || rows[1].ConsentVersion != "unversioned" {
+		t.Errorf("rows = %+v, want the late signup marked 'unversioned'", rows)
 	}
 }
 

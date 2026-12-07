@@ -27,7 +27,7 @@
   "privacy.intro": "Qué guardamos cuando te unes a la lista de espera, por qué y cómo pedir que lo borremos.",
   "privacy.kept_title": "Qué guardamos",
   "privacy.kept_body": "De una inscripción, guardamos tu correo electrónico, el idioma de la página, el título que viste, la comunidad de la que viene tu enlace, tus respuestas opcionales a la encuesta, la fecha de inscripción y la versión del texto de consentimiento que aceptaste.",
-  "privacy.kept_ip": "Tu dirección IP nunca se registra: el servicio solo la usa en memoria, para limitar las inscripciones repetidas desde una misma conexión.",
+  "privacy.kept_ip": "La lista de espera nunca guarda tu dirección IP: la página solo la usa en memoria, para limitar las inscripciones repetidas desde una misma conexión, y nunca la vincula a tu correo electrónico.",
   "privacy.purpose_title": "Para qué",
   "privacy.purpose_body": "Para escribirte en el lanzamiento y medir el interés por {product}.",
   "privacy.basis_title": "Base legal",

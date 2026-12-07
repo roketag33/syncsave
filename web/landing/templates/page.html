@@ -26,7 +26,7 @@
       </div>
       <div class="hp-field" aria-hidden="true"><label for="website">{{.T "waitlist.honeypot_label"}}</label><input id="website" name="website" type="text" tabindex="-1" autocomplete="off" value=""></div>
       {{- if .Form.LimitError}}
-      <p class="field-error" role="alert">{{.T "waitlist.error_limit"}}</p>
+      <p class="field-error" role="alert">{{if .Form.LimitFull}}{{.T "waitlist.error_busy"}}{{else}}{{.T "waitlist.error_limit"}}{{end}}</p>
       {{- end}}
       <button type="submit" class="button button-primary">{{.T "hero.cta_waitlist"}}</button>
     </form>
