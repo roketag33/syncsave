@@ -1,6 +1,7 @@
 ---
 name: "SyncSave (nom de travail)"
 description: "Synchro de sauvegardes de jeux émulés : calme, factuelle, lisible à la manette et sur petit écran. Sombre par défaut. Identité de marque en attente du nom définitif (OQ-2)."
+version: 1.2.0
 status: draft
 updated: 2026-12-07
 colors:
@@ -166,6 +167,8 @@ components:
 Ce contrat fixe les jetons visuels partagés par toutes les surfaces : page de présentation (E01), application de bureau (E04), plugin Decky (E05), client des consoles à firmware alternatif (E06), puis Android (E10). Le comportement, les écrans et les textes vivent dans [EXPERIENCE.md](EXPERIENCE.md). En cas de conflit avec une maquette, ces deux contrats l'emportent.
 
 > Rédigé sans l'utilisateur. Toute la palette et la typographie sont des propositions fonctionnelles `[HYPOTHÈSE : palette neutre, sans marque, en attendant le nom définitif (OQ-2) ; l'accent sera remplacé par la couleur de la marque]`. Les rapports de contraste ci-dessous ont été calculés (formule WCAG 2.x).
+>
+> Version 1.2.0 : aucun jeton n'a changé. Ce contrat reste la référence typographique ; le code s'y aligne `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Ajouts : la règle des options à venir (composants) et celle des champs de saisie de la page (typographie).
 
 ## Brand & Style
 
@@ -200,7 +203,9 @@ Sombre par défaut sur toutes les surfaces : le mode Jeu du Steam Deck et les fi
 
 ## Typography
 
-- **Bureau et page :** police du système (`{typography.ui-family}`), corps `{typography.body.fontSize}`, titres `{typography.title.fontSize}`, grands titres de la page `{typography.display.fontSize}`. Les tailles suivent le facteur d'échelle du système.
+**Référence.** Ces jetons font foi pour toutes les surfaces. Quand le code s'en écarte, c'est le code qui s'aligne `[DÉCISION DÉLÉGUÉE 2026-12-07]` : par exemple, la page de la story 1.1 pose un corps de 16 px et des métadonnées de 14 px, là où ce contrat fixe `{typography.body.fontSize}` et `{typography.meta.fontSize}`.
+
+- **Bureau et page :** police du système (`{typography.ui-family}`), corps `{typography.body.fontSize}`, titres `{typography.title.fontSize}`, grands titres de la page `{typography.display.fontSize}`. Les tailles suivent le facteur d'échelle du système. Seule exception : les champs de saisie de la page (e-mail d'ECR-02) gardent au moins 16 px, sinon les navigateurs mobiles agrandissent la page au toucher du champ `[HYPOTHÈSE : règle de lisibilité ajoutée par l'UX, à garder dans l'alignement du code]`.
 - **Decky :** police et composants de Steam hérités ; aucun texte sous 16 px (`{typography.deck-body}`).
 - **Consoles portables :** police embarquée couvrant le Latin étendu (é, è, ç, ñ, ¿, ¡), corps `{typography.handheld-body.fontSize}`, titres `{typography.handheld-title.fontSize}` sur une base 640 × 480 ; mise à l'échelle proportionnelle au-delà `[HYPOTHÈSE : Noto Sans en sous-ensemble, quelques centaines de Ko]`.
 - **Code d'appairage :** `{typography.code}`, chasse fixe, espacement large, groupes de 4 caractères.
@@ -231,6 +236,7 @@ Pas d'ombres portées pour la hiérarchie : on sépare par le ton (`surface-base
 - **Toast** (`toast`) : message bref, sans action bloquante.
 - **Code d'appairage** (`pairing-code`) : code en `{typography.code}` sur `{colors.surface-sunken}`.
 - **Écran de console** (`handheld-screen`) : fond noir, texte `{typography.handheld-body}`, barre d'aide des boutons en bas.
+- **Option à venir** (par exemple Google Drive et Dropbox dans ECR-11 au MVP) : carte visible mais non sélectionnable, sans anneau de focus, nom et mention « Plus tard » en `{colors.ink-secondary}` (7,7:1). Jamais `{colors.ink-disabled}` pour un texte à lire : 3,5:1 sur `{colors.surface-raised}`, sous le seuil de 4,5:1.
 
 ## Do's and Don'ts
 
