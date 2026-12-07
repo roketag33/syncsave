@@ -1,6 +1,6 @@
 // Command syncsave is the SyncSave Daemon and its command line.
 //
-//	syncsave daemon [--listen 127.0.0.1:47820]   serve the local API
+//	syncsave daemon [--listen 127.0.0.1:0]       serve the local API
 //	syncsave scan                                find Eden, Lichii and their saves
 //	syncsave profile <emulator> <profile>        choose the profile of an emulator
 //	syncsave link <emulator> <folder>            link the root folder of an emulator
@@ -31,6 +31,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/buildinfo"
 	"github.com/roketag33/syncsave/internal/client/daemon"
@@ -46,7 +47,7 @@ const LockFile = "syncsave.lock"
 const usage = `SyncSave synchronises the in-game saves of emulators between your devices.
 
 Usage:
-  syncsave daemon [--listen 127.0.0.1:47820]    serve the local API (loopback only)
+  syncsave daemon [--listen 127.0.0.1:0]        serve the local API (loopback only; free port by default)
   syncsave scan                                 find Eden, Lichii and their saves
   syncsave profile <emulator> <profile>         choose the profile of an emulator
   syncsave link <emulator> <folder>             link the root folder of an emulator
@@ -155,7 +156,7 @@ func runDaemon(args []string, d deps) int {
 		return 1
 	}
 	// Logs name no path of the device and no token.
-	logger := slog.New(slog.NewJSONHandler(d.Stderr, nil)).With("component", "daemon")
+	logger := newLogger(d.Stderr).With("component", "daemon")
 	logger.Info("daemon started", "listen", ln.Addr().String(), "version", buildinfo.Version)
 	// E02-REQ-01, E02-REQ-22: detect the emulators when the Daemon starts,
 	// which also records how each one was found. A failure is logged without
@@ -172,6 +173,21 @@ func runDaemon(args []string, d deps) int {
 	}
 	logger.Info("daemon stopped")
 	return 0
+}
+
+// newLogger returns the JSON logger of the Daemon, with the keys of the
+// Service logs: one object per line with ts (RFC 3339, UTC), level and msg.
+// Same rule as NewLogger in internal/server/web, which the Daemon does not
+// import.
+func newLogger(w io.Writer) *slog.Logger {
+	return slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if len(groups) == 0 && a.Key == slog.TimeKey {
+				return slog.String("ts", a.Value.Time().UTC().Format(time.RFC3339Nano))
+			}
+			return a
+		},
+	}))
 }
 
 // parse reads the flags and checks the number of positional arguments.

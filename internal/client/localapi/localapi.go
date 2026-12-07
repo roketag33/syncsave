@@ -34,9 +34,10 @@ const (
 	TokenFile = "localapi.token"
 )
 
-// DefaultAddr is the default listen address of the local API.
-// Assumption, to be confirmed by the user: default port 47820.
-const DefaultAddr = "127.0.0.1:47820"
+// DefaultAddr is the default listen address of the local API: a free port
+// of 127.0.0.1, chosen by the OS at each start. The Daemon writes the
+// address it got in AddrFile, where the CLI reads it.
+const DefaultAddr = "127.0.0.1:0"
 
 // Error codes of the local API itself; operation errors keep the codes of
 // package daemon.

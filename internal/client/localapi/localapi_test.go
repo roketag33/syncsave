@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -147,6 +148,13 @@ func TestLocalAPIErrorsAreProblems(t *testing.T) {
 
 // E02-REQ-20: an address that is not loopback is refused.
 func TestListenRefusesNonLoopback(t *testing.T) {
+	// The default address takes a free port of 127.0.0.1 at each start.
+	if _, port, err := net.SplitHostPort(localapi.DefaultAddr); err != nil || port != "0" {
+		t.Errorf("DefaultAddr = %q, want port 0 (a free port)", localapi.DefaultAddr)
+	}
+	if _, err := localapi.CheckAddr(localapi.DefaultAddr); err != nil {
+		t.Errorf("DefaultAddr: %v", err)
+	}
 	for _, addr := range []string{":0", "0.0.0.0:0", "[::]:0", "192.168.1.10:0", "example.com:47820", "127.0.0.1"} {
 		if ln, err := localapi.Listen(addr); err == nil {
 			ln.Close()

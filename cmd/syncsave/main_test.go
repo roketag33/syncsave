@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -280,7 +282,8 @@ func TestCommandsGoThroughTheRunningDaemon(t *testing.T) {
 	var daemonErr bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		done <- run([]string{"daemon", "--listen", "127.0.0.1:0"}, deps{
+		// No --listen: the default address takes a free loopback port.
+		done <- run([]string{"daemon"}, deps{
 			Stdout: &bytes.Buffer{}, Stderr: &daemonErr, Getenv: dv.getenv, GOOS: "windows", Context: ctx,
 		})
 	}()
@@ -295,6 +298,14 @@ func TestCommandsGoThroughTheRunningDaemon(t *testing.T) {
 			t.Fatalf("the daemon did not start: %s", daemonErr.String())
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+
+	raw, err := os.ReadFile(addrFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host, port, err := net.SplitHostPort(strings.TrimSpace(string(raw))); err != nil || host != "127.0.0.1" || port == "0" {
+		t.Errorf("address of the local API %q: want 127.0.0.1 and the port the OS chose", raw)
 	}
 
 	viaDaemon := dv.run("", "scan")
@@ -318,6 +329,18 @@ func TestCommandsGoThroughTheRunningDaemon(t *testing.T) {
 	cancel()
 	if code := <-done; code != 0 {
 		t.Errorf("daemon exit code %d: %s", code, daemonErr.String())
+	}
+	// The Daemon logs use the keys of the Service logs: ts in UTC, not time.
+	for _, line := range strings.Split(strings.TrimSpace(daemonErr.String()), "\n") {
+		var entry map[string]any
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Errorf("log line %q: %v", line, err)
+			continue
+		}
+		ts, _ := entry["ts"].(string)
+		if _, err := time.Parse(time.RFC3339Nano, ts); err != nil || !strings.HasSuffix(ts, "Z") || entry["time"] != nil {
+			t.Errorf("log line %q: want a ts key in UTC and no time key", line)
+		}
 	}
 	for _, name := range []string{localapi.AddrFile, localapi.TokenFile} {
 		if _, err := os.Stat(filepath.Join(dv.stateDir(), name)); !os.IsNotExist(err) {

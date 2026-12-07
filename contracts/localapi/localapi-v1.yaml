@@ -8,10 +8,12 @@ info:
     `internal/client/localapi`; every operation runs `daemon.Ops`, exactly
     as the CLI does when no Daemon holds the state folder.
 
-    **Where it listens.** `syncsave daemon --listen <addr>` (default
-    `127.0.0.1:47820`) refuses any address that is not a loopback IP address
-    with a port. While it serves, the Daemon writes two files in its state
-    folder, readable by its owner only: `localapi.addr` (the address) and
+    **Where it listens.** `syncsave daemon --listen <addr>` refuses any
+    address that is not a loopback IP address with a port. By default it
+    listens on `127.0.0.1:0`: a free port, chosen by the OS at each start.
+    While it serves, the Daemon writes two files in its state folder,
+    readable by its owner only: `localapi.addr` (the address it got, which
+    the CLI reads to reach it) and
     `localapi.token` (the token, 64 hex characters, new at each start). It
     removes both when it stops.
 
@@ -37,8 +39,12 @@ info:
     **Bodies.** JSON request bodies are at most 64 KiB, hold one object and
     no unknown field.
 servers:
-  - url: http://127.0.0.1:47820
-    description: Default listen address of the local API.
+  - url: http://127.0.0.1:{port}
+    description: Address of the local API, as written in `localapi.addr`.
+    variables:
+      port:
+        default: '49152'
+        description: Port chosen by the OS when the Daemon starts (the default port 0 asks for a free one); read it from `localapi.addr`.
 security:
   - localToken: []
 paths:
