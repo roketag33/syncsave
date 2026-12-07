@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -16,10 +18,16 @@ const (
 	EnvHTTPAddr        = "SYNCSAVE_HTTP_ADDR"
 	EnvPublicURL       = "SYNCSAVE_PUBLIC_URL"
 	EnvContactEmail    = "SYNCSAVE_CONTACT_EMAIL"
+	EnvBlobDir         = "SYNCSAVE_BLOB_DIR"
+	EnvMaxVersionBytes = "SYNCSAVE_MAX_VERSION_BYTES"
 )
 
 // DefaultHTTPAddr is the listen address used when SYNCSAVE_HTTP_ADDR is unset.
 const DefaultHTTPAddr = ":8080"
+
+// DefaultMaxVersionBytes caps a Version when SYNCSAVE_MAX_VERSION_BYTES is
+// unset: 512 MiB (AD-11).
+const DefaultMaxVersionBytes int64 = 512 << 20
 
 // Config is the Service configuration.
 type Config struct {
@@ -32,6 +40,12 @@ type Config struct {
 	PublicURL string
 	// ContactEmail is shown on the contact page. Optional.
 	ContactEmail string
+	// BlobDir is the folder of the Version archives (file driver of the
+	// BlobStore). Optional: empty disables the /v1 API (503 sync_disabled).
+	BlobDir string
+	// MaxVersionBytes caps a Version: compressed archive and sum of the file
+	// sizes.
+	MaxVersionBytes int64
 }
 
 // Load reads the configuration. getenv and readFile are usually os.Getenv and
@@ -67,6 +81,22 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 			return Config{}, fmt.Errorf("%s: %w", EnvPublicURL, err)
 		}
 		cfg.PublicURL = public
+	}
+
+	if dir := strings.TrimSpace(getenv(EnvBlobDir)); dir != "" {
+		if !filepath.IsAbs(dir) {
+			return Config{}, fmt.Errorf("%s must be an absolute path", EnvBlobDir)
+		}
+		cfg.BlobDir = filepath.Clean(dir)
+	}
+
+	cfg.MaxVersionBytes = DefaultMaxVersionBytes
+	if raw := strings.TrimSpace(getenv(EnvMaxVersionBytes)); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n <= 0 {
+			return Config{}, fmt.Errorf("%s must be a positive number of bytes", EnvMaxVersionBytes)
+		}
+		cfg.MaxVersionBytes = n
 	}
 
 	return cfg, nil

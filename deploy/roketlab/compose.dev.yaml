@@ -1,4 +1,5 @@
 # Development stack: the Service and Postgres, in containers only (INV-10).
+# Version archives live in the blobs volume (file driver, no MinIO).
 # Every service declares CPU and memory limits; CPU limits add up to 1 core
 # at most (INV-12, checked by compose_test.go).
 #
@@ -51,11 +52,15 @@ services:
       SYNCSAVE_HTTP_ADDR: ":8080"
       SYNCSAVE_PUBLIC_URL: ${SYNCSAVE_PUBLIC_URL:-http://localhost:8080}
       SYNCSAVE_CONTACT_EMAIL: ${SYNCSAVE_CONTACT_EMAIL:-}
+      # Version archives (file driver of the BlobStore, AD-11); no MinIO (OQ-29).
+      SYNCSAVE_BLOB_DIR: /var/lib/syncsave/blobs
     depends_on:
       postgres:
         condition: service_healthy
     ports:
       - "127.0.0.1:8080:8080"
+    volumes:
+      - blobs:/var/lib/syncsave/blobs
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -74,3 +79,4 @@ services:
 
 volumes:
   pgdata:
+  blobs:

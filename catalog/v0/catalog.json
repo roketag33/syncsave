@@ -1,0 +1,47 @@
+{
+  "format_version": 0,
+  "catalog_version": 1,
+  "min_daemon_version": "0.1.0",
+  "adapters": [
+    {
+      "id": "eden",
+      "display_name": "Eden",
+      "system": "switch",
+      "format_family": "switch-save-fs",
+      "key_family": "switch-title-id",
+      "translation_strategy": "eden_profile_uuid",
+      "slot": "account",
+      "roots": {
+        "windows": ["{APPDATA}/eden"]
+      },
+      "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
+      "profile_pattern": "^[0-9A-Fa-f]{32}$",
+      "title_pattern": "^[0-9A-Fa-f]{16}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["eden.exe"]
+      },
+      "stability_seconds": 10
+    },
+    {
+      "id": "lichii",
+      "display_name": "Lichii",
+      "system": "switch",
+      "format_family": "switch-save-fs",
+      "key_family": "switch-title-id",
+      "translation_strategy": "eden_profile_uuid",
+      "slot": "account",
+      "roots": {
+        "windows": ["{APPDATA}/lichii"]
+      },
+      "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
+      "profile_pattern": "^[0-9A-Fa-f]{32}$",
+      "title_pattern": "^[0-9A-Fa-f]{16}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["lichii.exe"]
+      },
+      "stability_seconds": 10
+    }
+  ]
+}

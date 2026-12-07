@@ -1,15 +1,18 @@
 // Command syncsave-server is the SyncSave Service: it serves the landing
-// page and, later, the /v1 API. Administration goes only through the
-// "admin" subcommand, run with docker exec (AD-19).
+// page and the /v1 synchronisation API. Administration goes only through
+// the "admin" subcommand, run with docker exec (AD-19).
 //
 //	syncsave-server [serve]        run the HTTP server (applies migrations first)
 //	syncsave-server admin migrate  apply the database migrations and exit
+//	syncsave-server admin enroll --device-name NAME [--player UUID]
+//	                               issue a device token (shown once)
 //	syncsave-server healthcheck    GET the local /healthz (Compose healthcheck)
 package main
 
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -17,10 +20,18 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
 
 	"github.com/roketag33/syncsave/i18n"
+	"github.com/roketag33/syncsave/internal/server/api"
+	"github.com/roketag33/syncsave/internal/server/blob"
+	"github.com/roketag33/syncsave/internal/server/blob/fsblob"
 	"github.com/roketag33/syncsave/internal/server/config"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
@@ -29,6 +40,8 @@ import (
 const usage = `Usage:
   syncsave-server [serve]        run the HTTP server (applies migrations first)
   syncsave-server admin migrate  apply the database migrations and exit
+  syncsave-server admin enroll --device-name NAME [--player UUID]
+                                 issue a device token for a Player (shown once)
   syncsave-server healthcheck    check that the local server answers /healthz
 
 Configuration (environment):
@@ -36,10 +49,15 @@ Configuration (environment):
   SYNCSAVE_HTTP_ADDR      listen address (default :8080)
   SYNCSAVE_PUBLIC_URL     public base URL of the page, for the share link (optional)
   SYNCSAVE_CONTACT_EMAIL  address shown on the contact page (optional)
+  SYNCSAVE_BLOB_DIR       folder of the Version archives; empty disables /v1 (optional)
+  SYNCSAVE_MAX_VERSION_BYTES  cap of a Version in bytes (default 536870912)
 `
 
 const adminUsage = `Usage:
   syncsave-server admin migrate  apply the database migrations and exit
+  syncsave-server admin enroll --device-name NAME [--player UUID]
+      create a Device (and a new Player unless --player names one) and print
+      its token once; only the SHA-256 digest of the token is stored
 `
 
 // dbWait bounds how long startup waits for Postgres.
@@ -102,7 +120,7 @@ func serve(logOut io.Writer) int {
 	}
 	log.Info("migrations applied")
 
-	handler, err := web.New(web.Options{
+	page, err := web.New(web.Options{
 		Store:        st,
 		Catalog:      catalog,
 		Logger:       web.NewLogger(logOut),
@@ -114,9 +132,33 @@ func serve(logOut io.Writer) int {
 		return 1
 	}
 
+	// The BlobStore is optional: without a blob folder, /v1 answers 503
+	// sync_disabled and the page keeps working.
+	var blobs blob.Store
+	if cfg.BlobDir != "" {
+		fs, err := fsblob.New(cfg.BlobDir)
+		if err != nil {
+			log.Error("blob folder unavailable", "error", err.Error())
+			return 1
+		}
+		blobs = fs
+	} else {
+		log.Warn("synchronisation disabled: " + config.EnvBlobDir + " is not set")
+	}
+	sync, err := api.New(api.Options{
+		Store:           st,
+		Blobs:           blobs,
+		MaxVersionBytes: cfg.MaxVersionBytes,
+		Logger:          web.NewLogger(logOut),
+	})
+	if err != nil {
+		log.Error("cannot build the API handler", "error", err.Error())
+		return 1
+	}
+
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           handler,
+		Handler:           rootHandler(sync, page),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -146,6 +188,16 @@ func serve(logOut io.Writer) int {
 		}
 	}
 	return 0
+}
+
+// rootHandler routes /v1/ to the API and the rest to the page. The body
+// limit and the cross-origin protection of the page do not apply to /v1;
+// the HTML answers of the page do not change.
+func rootHandler(sync, page http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/v1/", sync)
+	mux.Handle("/", page)
+	return mux
 }
 
 // openStore connects to Postgres, retrying while it starts.
@@ -182,6 +234,8 @@ func admin(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "migrate":
 		return adminMigrate(stdout)
+	case "enroll":
+		return adminEnroll(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, adminUsage)
 		return 0
@@ -211,6 +265,70 @@ func adminMigrate(logOut io.Writer) int {
 		return 1
 	}
 	log.Info("migrations applied")
+	return 0
+}
+
+// adminEnroll creates a Device and prints its token once (E02-REQ-18). The
+// database keeps only the SHA-256 digest of the token. Logs go to stderr so
+// that stdout holds the answer only.
+func adminEnroll(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("admin enroll", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	name := flags.String("device-name", "", "name of the Device, 1 to 64 characters (required)")
+	player := flags.String("player", "", "UUID of an existing Player; empty creates a new Player")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprintf(stderr, "unexpected argument %q\n\n%s", flags.Arg(0), adminUsage)
+		return 2
+	}
+	deviceName := strings.TrimSpace(*name)
+	if deviceName == "" || utf8.RuneCountInString(deviceName) > 64 || strings.IndexFunc(deviceName, unicode.IsControl) >= 0 {
+		fmt.Fprintf(stderr, "--device-name is required: 1 to 64 printable characters\n\n%s", adminUsage)
+		return 2
+	}
+	playerID := strings.TrimSpace(*player)
+	if playerID != "" {
+		u, err := uuid.Parse(playerID)
+		if err != nil {
+			fmt.Fprintf(stderr, "--player %q is not a UUID\n", playerID)
+			return 2
+		}
+		playerID = u.String()
+	}
+
+	log := newLogger(stderr).With("command", "admin enroll")
+	cfg, err := config.Load(os.Getenv, os.ReadFile)
+	if err != nil {
+		log.Error("invalid configuration", "error", err.Error())
+		return 1
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	st, err := openStore(ctx, cfg.DatabaseURL, log)
+	if err != nil {
+		log.Error("database unavailable", "error", err.Error())
+		return 1
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		log.Error("migrations failed", "error", err.Error())
+		return 1
+	}
+
+	token, digest := api.NewDeviceToken()
+	dev, err := st.EnrollDevice(ctx, store.NewDevice{PlayerID: playerID, Name: deviceName, TokenSHA256: digest[:]})
+	if errors.Is(err, store.ErrPlayerNotFound) {
+		fmt.Fprintf(stderr, "player %s does not exist\n", playerID)
+		return 1
+	}
+	if err != nil {
+		log.Error("enrolment failed", "error", err.Error())
+		return 1
+	}
+	fmt.Fprintf(stdout, "player_id: %s\ndevice_id: %s\ndevice_name: %s\ndevice_token: %s\n", dev.PlayerID, dev.ID, dev.Name, token)
+	fmt.Fprintln(stdout, "The token is shown only once. On the device, run: syncsave enroll --server <URL> --token-file -")
 	return 0
 }
 

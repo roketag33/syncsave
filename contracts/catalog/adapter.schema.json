@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://syncsave.invalid/contracts/catalog/adapter.schema.json",
+  "title": "SyncSave catalogue of Adapters, format version 0",
+  "description": "Declarative description of emulators (AD-09). The Core also checks rules a schema cannot express: patterns compile, save_layout holds {profile} and {title_id} once each and no system or key folder.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "catalog_version", "min_daemon_version", "adapters"],
+  "properties": {
+    "format_version": { "const": 0 },
+    "catalog_version": { "type": "integer", "minimum": 1 },
+    "min_daemon_version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
+    "adapters": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/adapter" }
+    }
+  },
+  "$defs": {
+    "adapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "display_name", "system", "format_family", "key_family",
+        "translation_strategy", "slot", "roots", "save_layout",
+        "profile_pattern", "title_pattern", "save_patterns", "stability_seconds"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 64 },
+        "display_name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "system": { "type": "string", "pattern": "^[a-z0-9]{1,32}$" },
+        "format_family": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)+$", "maxLength": 64 },
+        "key_family": { "enum": ["switch-title-id"] },
+        "translation_strategy": { "enum": ["eden_profile_uuid"] },
+        "slot": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" },
+        "roots": {
+          "description": "Root templates by GOOS; {VAR} is an environment variable, '/' separates folders.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "^[a-z0-9]+$" },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "pattern": "^\\{[A-Z_][A-Z0-9_]*\\}(/[^/{}]+)+$" }
+          }
+        },
+        "save_layout": {
+          "description": "Path from the root to a save folder; {profile} and {title_id} are whole segments.",
+          "type": "string",
+          "pattern": "^[^/].*\\{profile\\}.*\\{title_id\\}.*[^/]$"
+        },
+        "profile_pattern": { "type": "string", "pattern": "^\\^.*\\$$" },
+        "title_pattern": { "type": "string", "pattern": "^\\^.*\\$$" },
+        "save_patterns": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1, "pattern": "^[^/\\\\]" }
+        },
+        "processes": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z0-9]+$" },
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        },
+        "stability_seconds": { "type": "integer", "minimum": 0, "maximum": 3600 }
+      }
+    }
+  }
+}

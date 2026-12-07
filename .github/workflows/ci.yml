@@ -39,10 +39,14 @@ jobs:
           fi
 
       - name: go vet
-        run: go vet ./...
+        run: |
+          go vet ./...
+          GOOS=windows go vet ./...
 
       - name: go mod verify
-        run: go mod verify
+        run: |
+          go mod verify
+          go mod tidy -diff
 
       # INV-13, E01-REQ-31: fails when a message key is missing in en, fr or
       # es, or when a message's arguments differ between languages.
@@ -59,6 +63,25 @@ jobs:
         run: |
           go build ./...
           GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/syncsave-server
+          GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/syncsave
+          GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/syncsave
+
+  # The Daemon runs on the PC of the player: the Core, the Daemon and its CLI
+  # are tested on Windows too (lock, state folder, Windows paths). These
+  # packages need no Postgres.
+  windows:
+    name: Windows tests (Core, Daemon, CLI)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: go test
+        shell: bash
+        run: go test -count=1 ./catalog/... ./internal/core/... ./internal/protocol/... ./internal/client/... ./cmd/syncsave/...
 
   docker:
     name: Compose config and image build

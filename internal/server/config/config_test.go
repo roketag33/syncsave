@@ -86,6 +86,36 @@ func TestLoadOptionalValues(t *testing.T) {
 	}
 }
 
+func TestLoadSyncSettings(t *testing.T) {
+	cfg, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db"}), noFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BlobDir != "" || cfg.MaxVersionBytes != DefaultMaxVersionBytes {
+		t.Errorf("defaults: BlobDir %q, MaxVersionBytes %d", cfg.BlobDir, cfg.MaxVersionBytes)
+	}
+	cfg, err = Load(env(map[string]string{
+		EnvDatabaseURL:     "postgres://db",
+		EnvBlobDir:         "/var/lib/syncsave/blobs/",
+		EnvMaxVersionBytes: "1048576",
+	}), noFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.BlobDir != "/var/lib/syncsave/blobs" || cfg.MaxVersionBytes != 1<<20 {
+		t.Errorf("BlobDir %q, MaxVersionBytes %d", cfg.BlobDir, cfg.MaxVersionBytes)
+	}
+	for _, bad := range []map[string]string{
+		{EnvDatabaseURL: "postgres://db", EnvBlobDir: "relative/blobs"},
+		{EnvDatabaseURL: "postgres://db", EnvMaxVersionBytes: "0"},
+		{EnvDatabaseURL: "postgres://db", EnvMaxVersionBytes: "lots"},
+	} {
+		if _, err := Load(env(bad), noFile); err == nil {
+			t.Errorf("%v: expected an error", bad)
+		}
+	}
+}
+
 func TestLoadRejectsBadPublicURL(t *testing.T) {
 	for _, raw := range []string{"ftp://x.example", "syncsave.example", "https://", "https://x.example/?a=b", "javascript:alert(1)"} {
 		_, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db", EnvPublicURL: raw}), noFile)

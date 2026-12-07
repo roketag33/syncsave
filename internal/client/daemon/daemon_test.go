@@ -1,0 +1,387 @@
+package daemon_test
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/client/servicetest"
+	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/protocol"
+	"github.com/roketag33/syncsave/internal/synthtest"
+)
+
+type fixture struct {
+	t        *testing.T
+	appdata  string
+	stateDir string
+	ops      *daemon.Ops
+}
+
+// newFixture runs the operations as on Windows, with APPDATA in a
+// temporary folder (synthetic data only).
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	appdata := t.TempDir()
+	stateDir := filepath.Join(t.TempDir(), "SyncSave")
+	ops, err := daemon.New(daemon.Config{StateDir: stateDir, GOOS: "windows", Getenv: synthtest.Env(appdata)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &fixture{t: t, appdata: appdata, stateDir: stateDir, ops: ops}
+}
+
+func (f *fixture) state() *state.State {
+	f.t.Helper()
+	st, err := state.Load(f.stateDir)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return st
+}
+
+func (f *fixture) scan() daemon.ScanResult {
+	f.t.Helper()
+	res, err := f.ops.Scan(context.Background())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return res
+}
+
+func (f *fixture) enroll(svc *servicetest.Service) {
+	f.t.Helper()
+	if _, err := f.ops.Enroll(context.Background(), svc.URL, servicetest.Token); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) push() map[string]daemon.PushItem {
+	f.t.Helper()
+	res, err := f.ops.Push(context.Background())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	out := map[string]daemon.PushItem{}
+	for _, it := range res.Items {
+		out[it.Adapter+"/"+it.Key.TitleID] = it
+	}
+	return out
+}
+
+// snapshot records every path, mode and content under dir.
+func snapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		v := info.Mode().String()
+		if !d.IsDir() {
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			v += " " + string(b)
+		}
+		out[p] = v
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func keyA() protocol.SaveKey {
+	return protocol.SaveKey{System: "switch", TitleID: synthtest.TitleA, FormatFamily: "switch-save-fs", Slot: "account"}
+}
+
+// E02-REQ-01, E02-REQ-02, E02-REQ-05, INV-14: Eden and Lichii are found
+// without a typed path; 2 Saves with 2 Bindings each; the tree is unchanged.
+func TestScanFindsEdenAndLichii(t *testing.T) {
+	f := newFixture(t)
+	synthtest.EdenAndLichii(t, f.appdata)
+	before := snapshot(t, f.appdata)
+
+	res := f.scan()
+	if len(res.Emulators) != 2 || res.Emulators[0].Adapter != "eden" || res.Emulators[1].Adapter != "lichii" {
+		t.Fatalf("emulators %+v", res.Emulators)
+	}
+	for _, e := range res.Emulators {
+		if e.Method != "auto" || e.Profile != synthtest.ProfileA {
+			t.Errorf("%s: method %s, profile %q", e.Adapter, e.Method, e.Profile)
+		}
+	}
+	if len(res.Saves) != 2 || len(res.ProfileChoices) != 0 {
+		t.Fatalf("saves %+v, choices %+v", res.Saves, res.ProfileChoices)
+	}
+	for _, s := range res.Saves {
+		if len(s.Bindings) != 2 || s.Key.System != "switch" || s.Key.FormatFamily != "switch-save-fs" || s.Key.Slot != "account" {
+			t.Errorf("save %+v", s)
+		}
+	}
+	if res.Saves[0].Key != keyA() {
+		t.Errorf("first save key %+v", res.Saves[0].Key)
+	}
+	if after := snapshot(t, f.appdata); len(after) != len(before) {
+		t.Errorf("the scan changed the emulator folders: %d entries before, %d after", len(before), len(after))
+	} else {
+		for p, v := range before {
+			if after[p] != v {
+				t.Errorf("%s changed", p)
+			}
+		}
+	}
+	st := f.state()
+	if len(st.Bindings) != 4 || st.Detections["eden"] != "auto" || st.Detections["lichii"] != "auto" {
+		t.Errorf("state %+v", st)
+	}
+}
+
+func TestScanAbsentEmulator(t *testing.T) {
+	f := newFixture(t)
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "x"})
+	res := f.scan()
+	if len(res.Emulators) != 1 || res.Emulators[0].Adapter != "eden" || len(res.Saves) != 1 {
+		t.Errorf("scan %+v", res)
+	}
+	if _, err := os.Stat(filepath.Join(f.appdata, "lichii")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the scan created a lichii folder: %v", err)
+	}
+	empty := newFixture(t)
+	if res := empty.scan(); len(res.Emulators) != 0 || len(res.Saves) != 0 {
+		t.Errorf("empty device: %+v", res)
+	}
+}
+
+// E02-REQ-03: several profiles are not bound until one is chosen; the
+// choice is kept.
+func TestScanSeveralProfiles(t *testing.T) {
+	f := newFixture(t)
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "a"})
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileB, synthtest.TitleB, map[string]string{"save.bin": "b"})
+
+	res := f.scan()
+	if len(res.ProfileChoices) != 1 || res.ProfileChoices[0].Adapter != "eden" || len(res.ProfileChoices[0].Profiles) != 2 {
+		t.Fatalf("choices %+v", res.ProfileChoices)
+	}
+	if len(res.Saves) != 0 || len(f.state().Bindings) != 0 {
+		t.Errorf("saves bound without a profile: %+v", res.Saves)
+	}
+
+	res, err := f.ops.SetProfile(context.Background(), "eden", strings.ToLower(synthtest.ProfileB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.ProfileChoices) != 0 || len(res.Saves) != 1 || res.Saves[0].Key.TitleID != synthtest.TitleB {
+		t.Errorf("after the choice: %+v", res)
+	}
+	if got := f.state().Profiles["eden"]; got != synthtest.ProfileB {
+		t.Errorf("stored profile %q", got)
+	}
+	if res := f.scan(); len(res.ProfileChoices) != 0 || len(res.Saves) != 1 {
+		t.Errorf("second scan: %+v", res)
+	}
+
+	var opErr *daemon.OpError
+	if _, err := f.ops.SetProfile(context.Background(), "eden", "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownProfile {
+		t.Errorf("unknown profile: %v", err)
+	}
+	if _, err := f.ops.SetProfile(context.Background(), "lichii", synthtest.ProfileA); !errors.As(err, &opErr) || opErr.Code != daemon.CodeEmulatorNotFound {
+		t.Errorf("emulator not found: %v", err)
+	}
+	if _, err := f.ops.SetProfile(context.Background(), "yuzu", synthtest.ProfileA); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
+		t.Errorf("unknown adapter: %v", err)
+	}
+}
+
+// E02-REQ-22, OKR-6: Eden found by default, Lichii linked by hand.
+func TestLinkRecordsManualDetection(t *testing.T) {
+	f := newFixture(t)
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "a"})
+	portable := t.TempDir()
+	synthtest.SwitchSave(t, portable, "lichii", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "a"})
+
+	res, err := f.ops.Link(context.Background(), "lichii", filepath.Join(portable, "lichii"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Emulators) != 2 || res.Emulators[1].Method != "manual" || len(res.Saves) != 1 || len(res.Saves[0].Bindings) != 2 {
+		t.Errorf("after link: %+v", res)
+	}
+	st := f.state()
+	if st.Detections["eden"] != "auto" || st.Detections["lichii"] != "manual" {
+		t.Errorf("detections %v", st.Detections)
+	}
+
+	var opErr *daemon.OpError
+	for _, c := range []struct{ adapter, path, code string }{
+		{"yuzu", portable, daemon.CodeUnknownAdapter},
+		{"lichii", "relative/lichii", daemon.CodeInvalidPath},
+		{"lichii", filepath.Join(portable, "missing"), daemon.CodeInvalidPath},
+	} {
+		if _, err := f.ops.Link(context.Background(), c.adapter, c.path); !errors.As(err, &opErr) || opErr.Code != c.code {
+			t.Errorf("Link(%s, %s): %v, want %s", c.adapter, c.path, err, c.code)
+		}
+	}
+}
+
+func TestPushRequiresEnrolment(t *testing.T) {
+	f := newFixture(t)
+	var opErr *daemon.OpError
+	if _, err := f.ops.Push(context.Background()); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
+		t.Errorf("push: %v", err)
+	}
+	if _, err := f.ops.Saves(context.Background()); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
+		t.Errorf("saves: %v", err)
+	}
+}
+
+func TestEnroll(t *testing.T) {
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	var opErr *daemon.OpError
+	for _, c := range []struct{ url, token, code string }{
+		{"http://sync.example", servicetest.Token, daemon.CodeInvalidServerURL},
+		{svc.URL, "ssd_short", daemon.CodeInvalidDeviceToken},
+		{svc.URL, "ssd_" + strings.Repeat("Z", 43), daemon.CodeInvalidDeviceToken},
+	} {
+		if _, err := f.ops.Enroll(context.Background(), c.url, c.token); !errors.As(err, &opErr) || opErr.Code != c.code {
+			t.Errorf("Enroll(%s): %v, want %s", c.url, err, c.code)
+		}
+	}
+	if f.state().Enrolled() {
+		t.Fatal("a failed enrolment was stored")
+	}
+	res, err := f.ops.Enroll(context.Background(), svc.URL+"/", " "+servicetest.Token+"\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.PlayerID != servicetest.PlayerID || res.DeviceID != servicetest.DeviceID || res.ServerURL != svc.URL {
+		t.Errorf("enroll result %+v", res)
+	}
+	st := f.state()
+	if st.DeviceToken != servicetest.Token || st.PlayerID != servicetest.PlayerID {
+		t.Errorf("state %+v", st)
+	}
+}
+
+// E02-REQ-10, E02-REQ-11, E02-REQ-14: first push sets the Heads, each
+// Version is uploaded once; a second push sends nothing; a stale base gives
+// a conflict and keeps the base.
+func TestPushAndConflict(t *testing.T) {
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	synthtest.EdenAndLichii(t, f.appdata)
+	f.enroll(svc)
+	f.scan()
+
+	items := f.push()
+	if len(items) != 4 {
+		t.Fatalf("items %+v", items)
+	}
+	for k, it := range items {
+		if it.Status != daemon.StatusPushed || it.Head != it.VersionID {
+			t.Errorf("%s: %+v", k, it)
+		}
+	}
+	if svc.Puts() != 2 {
+		t.Errorf("%d archives uploaded, want 2 (one per distinct Version)", svc.Puts())
+	}
+	headA, _ := svc.Head(keyA())
+	if headA != items["eden/"+synthtest.TitleA].VersionID {
+		t.Errorf("Head of A %s", headA)
+	}
+
+	for k, it := range f.push() {
+		if it.Status != daemon.StatusUpToDate {
+			t.Errorf("second push %s: %+v", k, it)
+		}
+	}
+	if svc.Puts() != 2 {
+		t.Errorf("second push uploaded again (%d)", svc.Puts())
+	}
+
+	// Another Device moves the Head of A; Eden then saves new progress.
+	other := "sha256:" + strings.Repeat("c", 64)
+	svc.SetHead(keyA(), other)
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "new progress"})
+	items = f.push()
+	eden := items["eden/"+synthtest.TitleA]
+	if eden.Status != daemon.StatusConflict || eden.Head != other || eden.ConflictID == "" {
+		t.Errorf("stale base: %+v", eden)
+	}
+	if lichii := items["lichii/"+synthtest.TitleA]; lichii.Status != daemon.StatusUpToDate {
+		t.Errorf("unchanged Lichii save: %+v", lichii)
+	}
+	for _, b := range f.state().Bindings {
+		if b.Adapter == "eden" && b.TitleID == synthtest.TitleA && (b.BaseVersionID == nil || *b.BaseVersionID != headA) {
+			t.Errorf("a conflict changed the base: %v", b.BaseVersionID)
+		}
+	}
+	again := f.push()["eden/"+synthtest.TitleA]
+	if again.Status != daemon.StatusConflict || again.ConflictID != eden.ConflictID {
+		t.Errorf("repeated push: %+v, want the same conflict %s", again, eden.ConflictID)
+	}
+}
+
+// E02-REQ-06, E02-REQ-07, INV-1, INV-2: keys and ROMs never leave the
+// device; a folder with nothing to send is "empty"; a vanished folder is
+// "absent".
+func TestPushScopeEmptyAndAbsent(t *testing.T) {
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{
+		"save.bin": "progress", "prod.keys": "secret", "jeu.nsp": "rom",
+	})
+	onlyKeys := synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleB, map[string]string{"title.keys": "secret"})
+	f.enroll(svc)
+	f.scan()
+
+	items := f.push()
+	if it := items["eden/"+synthtest.TitleA]; it.Status != daemon.StatusPushed {
+		t.Errorf("save with keys and a ROM: %+v", it)
+	}
+	if it := items["eden/"+synthtest.TitleB]; it.Status != daemon.StatusEmpty {
+		t.Errorf("only keys: %+v", it)
+	}
+	if err := os.RemoveAll(onlyKeys); err != nil {
+		t.Fatal(err)
+	}
+	if it := f.push()["eden/"+synthtest.TitleB]; it.Status != daemon.StatusAbsent {
+		t.Errorf("removed folder: %+v", it)
+	}
+	if _, err := os.Stat(filepath.Join(f.stateDir, "tmp")); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(f.stateDir, "tmp")); len(entries) != 0 {
+		t.Errorf("temporary archives left: %v", entries)
+	}
+}
+
+func TestSaves(t *testing.T) {
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	synthtest.EdenAndLichii(t, f.appdata)
+	f.enroll(svc)
+	f.scan()
+	f.push()
+	out, err := f.ops.Saves(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Saves) != 2 || out.Saves[0].Head == nil {
+		t.Errorf("saves %+v", out)
+	}
+}

@@ -1,0 +1,95 @@
+package scope
+
+import "testing"
+
+// E02-REQ-07, INV-1, INV-2
+func TestDenied(t *testing.T) {
+	denied := []string{
+		"prod.keys", "PROD.KEYS", "title.keys", "dev.keys", "console.keys",
+		"keys/anything.bin", "sub/Keys/x.dat", "firmware/a.nca", "registered/000/x",
+		"nand/system/save/8000000000000010", "a/NAND/System/b",
+		"game.nsp", "game.NSZ", "game.xci", "dir/game.xcz", "x.nca", "x.ncz", "x.nro", "x.nso", "x.kip",
+		"disc.iso", "disc.cso", "disc.chd", "disc.cue", "disc.gdi", "disc.rvz", "disc.gcm", "disc.gcz",
+		"disc.wbfs", "disc.wia", "x.wad", "x.3ds", "x.cia", "x.nds", "x.gba", "x.gbc", "x.gb",
+		"x.sfc", "x.smc", "x.nes", "x.n64", "x.z64", "x.v64",
+		"bios.bin", "BIOS_CD_U.bin", "scph1001.bin", "SCPH-70012",
+		"game.state", "game.state1", "game.state.auto", "game.ss0", "game.ss9", "game.st0", "game.st9",
+		"dir\\prod.keys",
+	}
+	for _, rel := range denied {
+		if !Denied(rel) {
+			t.Errorf("Denied(%q) = false, want true", rel)
+		}
+	}
+	allowed := []string{
+		"save.bin", "data.dat", "0000000000000001/save.dat", "system.bin", "nand.bin",
+		"keyset.txt", "mykeys/x.bin", "biosave.dat", "a.st", "a.sta", "statement.txt",
+		"nand/user/save/x.bin",
+	}
+	for _, rel := range allowed {
+		if Denied(rel) {
+			t.Errorf("Denied(%q) = true, want false", rel)
+		}
+	}
+}
+
+func TestValidPattern(t *testing.T) {
+	for _, p := range []string{"**", "*.bin", "**/*.bin", "save/**", "a/*/b", "file?.dat", "[ab].bin"} {
+		if err := ValidPattern(p); err != nil {
+			t.Errorf("ValidPattern(%q): %v", p, err)
+		}
+	}
+	for _, p := range []string{"", "/abs", "a\\b", "a//b", "../x", "a/./b", "a**", "**b/c", "[", "a/"} {
+		if err := ValidPattern(p); err == nil {
+			t.Errorf("ValidPattern(%q): expected an error", p)
+		}
+	}
+}
+
+func TestMatch(t *testing.T) {
+	cases := []struct {
+		pattern, rel string
+		want         bool
+	}{
+		{"**", "save.bin", true},
+		{"**", "a/b/c.bin", true},
+		{"*.bin", "save.bin", true},
+		{"*.bin", "a/save.bin", false},
+		{"**/*.bin", "save.bin", true},
+		{"**/*.bin", "a/b/save.bin", true},
+		{"**/*.bin", "a/b/save.dat", false},
+		{"save/**", "save/a/b", true},
+		{"save/**", "other/a", false},
+		{"a/*/c", "a/b/c", true},
+		{"a/*/c", "a/b/x/c", false},
+		{"[", "x", false},
+		{"**", "", false},
+	}
+	for _, c := range cases {
+		if got := Match(c.pattern, c.rel); got != c.want {
+			t.Errorf("Match(%q, %q) = %v, want %v", c.pattern, c.rel, got, c.want)
+		}
+	}
+}
+
+// E02-REQ-06, E02-REQ-07
+func TestIncluded(t *testing.T) {
+	patterns := []string{"**/*.bin", "meta.dat"}
+	cases := map[string]bool{
+		"save.bin":   true,
+		"a/save.bin": true,
+		"meta.dat":   true,
+		"other.dat":  false, // not matched by the Adapter
+		"keys/x.bin": false, // denied even though matched
+		"bios.bin":   false,
+		"game.nsp":   false,
+	}
+	for rel, want := range cases {
+		if got := Included(patterns, rel); got != want {
+			t.Errorf("Included(%q) = %v, want %v", rel, got, want)
+		}
+	}
+	if Included(nil, "save.bin") {
+		t.Error("no pattern must include nothing")
+	}
+}

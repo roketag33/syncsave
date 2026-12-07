@@ -216,3 +216,107 @@ services:
 		t.Errorf("valid stack: problems %v, err %v", problems, err)
 	}
 }
+
+// devStack is the part of compose.dev.yaml read by
+// TestDevStackHasBlobVolumeAndNoMinIO.
+type devStack struct {
+	Services map[string]struct {
+		Image       string `yaml:"image"`
+		Environment any    `yaml:"environment"`
+		Volumes     []any  `yaml:"volumes"`
+	} `yaml:"services"`
+	Volumes map[string]any `yaml:"volumes"`
+}
+
+// environment returns the value of name in a Compose environment block, in
+// its map or list form.
+func environment(block any, name string) string {
+	switch env := block.(type) {
+	case map[string]any:
+		if v, ok := env[name]; ok && v != nil {
+			return fmt.Sprint(v)
+		}
+	case []any:
+		for _, item := range env {
+			if s, ok := item.(string); ok && strings.HasPrefix(s, name+"=") {
+				return strings.TrimPrefix(s, name+"=")
+			}
+		}
+	}
+	return ""
+}
+
+// mount returns the source and target of a Compose volume entry, in its
+// short or long form.
+func mount(v any) (source, target string) {
+	switch m := v.(type) {
+	case string:
+		parts := strings.Split(m, ":")
+		if len(parts) >= 2 {
+			return parts[0], parts[1]
+		}
+		return "", parts[0]
+	case map[string]any:
+		return fmt.Sprint(m["source"]), fmt.Sprint(m["target"])
+	}
+	return "", ""
+}
+
+// INV-12, OQ-29: the server keeps its Version archives in a named volume
+// mounted on SYNCSAVE_BLOB_DIR, and no stack runs MinIO.
+func TestDevStackHasBlobVolumeAndNoMinIO(t *testing.T) {
+	data, err := os.ReadFile("compose.dev.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stack devStack
+	if err := yaml.Unmarshal(data, &stack); err != nil {
+		t.Fatal(err)
+	}
+	server, ok := stack.Services["server"]
+	if !ok {
+		t.Fatal("compose.dev.yaml has no server service")
+	}
+	dir := environment(server.Environment, "SYNCSAVE_BLOB_DIR")
+	if dir == "" {
+		t.Fatal("server: SYNCSAVE_BLOB_DIR is not set")
+	}
+	mounted := false
+	for _, v := range server.Volumes {
+		source, target := mount(v)
+		if target != dir {
+			continue
+		}
+		if _, named := stack.Volumes[source]; !named {
+			t.Errorf("server: %s is mounted from %q, not from a named volume", dir, source)
+		}
+		mounted = true
+	}
+	if !mounted {
+		t.Errorf("server: no volume is mounted on SYNCSAVE_BLOB_DIR %s", dir)
+	}
+
+	err = filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasPrefix(d.Name(), "compose") ||
+			!(strings.HasSuffix(d.Name(), ".yaml") || strings.HasSuffix(d.Name(), ".yml")) {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var f devStack
+		if err := yaml.Unmarshal(data, &f); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		for name, s := range f.Services {
+			if strings.Contains(strings.ToLower(name), "minio") || strings.Contains(strings.ToLower(s.Image), "minio") {
+				t.Errorf("%s: service %q runs MinIO (OQ-29: file driver only)", path, name)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

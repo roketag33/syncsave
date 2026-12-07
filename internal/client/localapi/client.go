@@ -1,0 +1,121 @@
+package localapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/protocol"
+)
+
+// ErrNotReady means another process holds the state folder but no local API
+// address or token is there: a Daemon that is starting, or another command.
+var ErrNotReady = errors.New("another SyncSave process holds the state folder and its local API is not ready; retry in a moment")
+
+// Client runs the operations through the local API of a running Daemon.
+type Client struct {
+	base  string
+	token string
+	http  *http.Client
+}
+
+var _ daemon.Executor = (*Client)(nil)
+
+// Dial reads the address and the token of the local API in stateDir.
+func Dial(stateDir string, hc *http.Client) (*Client, error) {
+	rawAddr, err := os.ReadFile(filepath.Join(stateDir, AddrFile))
+	if err != nil {
+		return nil, ErrNotReady
+	}
+	rawToken, err := os.ReadFile(filepath.Join(stateDir, TokenFile))
+	if err != nil {
+		return nil, ErrNotReady
+	}
+	addr, err := CheckAddr(strings.TrimSpace(string(rawAddr)))
+	if err != nil {
+		return nil, err
+	}
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	return &Client{base: "http://" + addr, token: strings.TrimSpace(string(rawToken)), http: hc}, nil
+}
+
+func (c *Client) call(ctx context.Context, method, path string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		raw, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("cannot reach the SyncSave daemon: %w", err)
+	}
+	defer drain(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		var p protocol.Problem
+		if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&p) != nil || p.Code == "" {
+			return fmt.Errorf("the SyncSave daemon answered %d", resp.StatusCode)
+		}
+		if p.Code == CodeInternalError || p.Code == CodeInvalidLocalToken {
+			return fmt.Errorf("the SyncSave daemon answered %s: %s", p.Code, p.Detail)
+		}
+		return &daemon.OpError{Code: p.Code, Message: p.Detail}
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// Scan runs Ops.Scan in the Daemon.
+func (c *Client) Scan(ctx context.Context) (daemon.ScanResult, error) {
+	var out daemon.ScanResult
+	return out, c.call(ctx, http.MethodPost, "/v1/scan", nil, &out)
+}
+
+// SetProfile runs Ops.SetProfile in the Daemon.
+func (c *Client) SetProfile(ctx context.Context, adapter, profile string) (daemon.ScanResult, error) {
+	var out daemon.ScanResult
+	return out, c.call(ctx, http.MethodPost, "/v1/profiles", ProfileRequest{Adapter: adapter, Profile: profile}, &out)
+}
+
+// Link runs Ops.Link in the Daemon.
+func (c *Client) Link(ctx context.Context, adapter, path string) (daemon.ScanResult, error) {
+	var out daemon.ScanResult
+	return out, c.call(ctx, http.MethodPost, "/v1/links", LinkRequest{Adapter: adapter, Path: path}, &out)
+}
+
+// Enroll runs Ops.Enroll in the Daemon.
+func (c *Client) Enroll(ctx context.Context, serverURL, token string) (daemon.EnrollResult, error) {
+	var out daemon.EnrollResult
+	return out, c.call(ctx, http.MethodPost, "/v1/enroll", EnrollRequest{ServerURL: serverURL, Token: token}, &out)
+}
+
+// Push runs Ops.Push in the Daemon.
+func (c *Client) Push(ctx context.Context) (daemon.PushResult, error) {
+	var out daemon.PushResult
+	return out, c.call(ctx, http.MethodPost, "/v1/push", nil, &out)
+}
+
+// Saves runs Ops.Saves in the Daemon.
+func (c *Client) Saves(ctx context.Context) (protocol.SavesResponse, error) {
+	var out protocol.SavesResponse
+	return out, c.call(ctx, http.MethodGet, "/v1/saves", nil, &out)
+}

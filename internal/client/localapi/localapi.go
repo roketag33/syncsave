@@ -1,0 +1,356 @@
+// Package localapi is the local API of the Daemon (E02-REQ-20): HTTP on a
+// loopback address only, every call authenticated by a bearer token that
+// the Daemon writes in its state folder. The CLI uses it while a Daemon
+// holds the state folder. Errors are RFC 9457 problems, like the /v1 API of
+// the Service.
+package localapi
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/protocol"
+)
+
+// Files the Daemon writes in its state folder while it serves.
+const (
+	AddrFile  = "localapi.addr"
+	TokenFile = "localapi.token"
+)
+
+// DefaultAddr is the default listen address of the local API.
+// [HYPOTHÈSE : port par défaut 47820]
+const DefaultAddr = "127.0.0.1:47820"
+
+// Error codes of the local API itself; operation errors keep the codes of
+// package daemon.
+const (
+	CodeInvalidLocalToken = "invalid_local_token"
+	CodeForbiddenHost     = "forbidden_host"
+	CodeNotFound          = "not_found"
+	CodeMethodNotAllowed  = "method_not_allowed"
+	CodeRequestTooLarge   = "request_too_large"
+	CodeInternalError     = "internal_error"
+)
+
+const maxBodyBytes = 64 << 10
+
+// Route is a method and a path of the local API.
+type Route struct {
+	Method string
+	Path   string
+}
+
+var routes = []Route{
+	{http.MethodPost, "/v1/scan"},
+	{http.MethodPost, "/v1/profiles"},
+	{http.MethodPost, "/v1/links"},
+	{http.MethodPost, "/v1/enroll"},
+	{http.MethodPost, "/v1/push"},
+	{http.MethodGet, "/v1/saves"},
+}
+
+// Routes returns the routes of the local API.
+func Routes() []Route { return slices.Clone(routes) }
+
+// ProfileRequest is the body of POST /v1/profiles.
+type ProfileRequest struct {
+	Adapter string `json:"adapter"`
+	Profile string `json:"profile"`
+}
+
+// LinkRequest is the body of POST /v1/links. Path is absolute.
+type LinkRequest struct {
+	Adapter string `json:"adapter"`
+	Path    string `json:"path"`
+}
+
+// EnrollRequest is the body of POST /v1/enroll.
+type EnrollRequest struct {
+	ServerURL string `json:"server_url"`
+	Token     string `json:"token"`
+}
+
+// CheckAddr refuses a listen address that is not a loopback IP address with
+// a port. "localhost" is read as 127.0.0.1.
+func CheckAddr(addr string) (string, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", fmt.Errorf("listen address %q: %w", addr, err)
+	}
+	if strings.EqualFold(host, "localhost") {
+		host = "127.0.0.1"
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return "", fmt.Errorf("listen address %q is not a loopback address (127.0.0.1 or [::1])", addr)
+	}
+	return net.JoinHostPort(ip.String(), port), nil
+}
+
+// Listen opens the listener of the local API on a loopback address only.
+func Listen(addr string) (net.Listener, error) {
+	checked, err := CheckAddr(addr)
+	if err != nil {
+		return nil, err
+	}
+	return net.Listen("tcp", checked)
+}
+
+// NewToken returns a random local API token: 32 bytes in hex.
+func NewToken() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// Handler serves the local API for exec.
+func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handler {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	s := &server{exec: exec, token: token, logger: logger}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/scan", s.method(http.MethodPost, s.scan))
+	mux.HandleFunc("/v1/profiles", s.method(http.MethodPost, s.profiles))
+	mux.HandleFunc("/v1/links", s.method(http.MethodPost, s.links))
+	mux.HandleFunc("/v1/enroll", s.method(http.MethodPost, s.enroll))
+	mux.HandleFunc("/v1/push", s.method(http.MethodPost, s.push))
+	mux.HandleFunc("/v1/saves", s.method(http.MethodGet, s.saves))
+	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
+		writeProblem(w, http.StatusNotFound, CodeNotFound, "")
+	})
+	return s.log(s.guard(mux))
+}
+
+type server struct {
+	exec   daemon.Executor
+	token  string
+	logger *slog.Logger
+}
+
+// guard checks the Host header (a page served by another site cannot reach
+// the API through DNS rebinding) and the bearer token, in constant time.
+func (s *server) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		host = strings.Trim(host, "[]")
+		if ip := net.ParseIP(host); !strings.EqualFold(host, "localhost") && (ip == nil || !ip.IsLoopback()) {
+			writeProblem(w, http.StatusForbidden, CodeForbiddenHost, "the local API answers loopback hosts only")
+			return
+		}
+		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="syncsave-local"`)
+			writeProblem(w, http.StatusUnauthorized, CodeInvalidLocalToken, "read the token from "+TokenFile+" in the state folder")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+// log writes one line per request: method, route, status, duration. Never
+// a token, a body or a path of the device.
+func (s *server) log(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		route := r.URL.Path
+		if !slices.ContainsFunc(routes, func(rt Route) bool { return rt.Path == route }) {
+			route = "other"
+		}
+		s.logger.Info("local request", "method", r.Method, "route", route, "status", rec.status,
+			"duration_ms", time.Since(start).Milliseconds())
+	})
+}
+
+func (s *server) method(method string, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != method {
+			w.Header().Set("Allow", method)
+			writeProblem(w, http.StatusMethodNotAllowed, CodeMethodNotAllowed, "")
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *server) scan(w http.ResponseWriter, r *http.Request) {
+	res, err := s.exec.Scan(r.Context())
+	s.answer(w, res, err)
+}
+
+func (s *server) profiles(w http.ResponseWriter, r *http.Request) {
+	var req ProfileRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	res, err := s.exec.SetProfile(r.Context(), req.Adapter, req.Profile)
+	s.answer(w, res, err)
+}
+
+func (s *server) links(w http.ResponseWriter, r *http.Request) {
+	var req LinkRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	res, err := s.exec.Link(r.Context(), req.Adapter, req.Path)
+	s.answer(w, res, err)
+}
+
+func (s *server) enroll(w http.ResponseWriter, r *http.Request) {
+	var req EnrollRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	res, err := s.exec.Enroll(r.Context(), req.ServerURL, req.Token)
+	s.answer(w, res, err)
+}
+
+func (s *server) push(w http.ResponseWriter, r *http.Request) {
+	res, err := s.exec.Push(r.Context())
+	s.answer(w, res, err)
+}
+
+func (s *server) saves(w http.ResponseWriter, r *http.Request) {
+	res, err := s.exec.Saves(r.Context())
+	s.answer(w, res, err)
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeProblem(w, http.StatusRequestEntityTooLarge, CodeRequestTooLarge, "")
+			return false
+		}
+		writeProblem(w, http.StatusBadRequest, daemon.CodeInvalidRequest, "the body is not the expected JSON object")
+		return false
+	}
+	if dec.More() {
+		writeProblem(w, http.StatusBadRequest, daemon.CodeInvalidRequest, "the body holds more than one JSON value")
+		return false
+	}
+	return true
+}
+
+// statusOf maps an operation error code to an HTTP status.
+func statusOf(code string) int {
+	switch code {
+	case daemon.CodeNotEnrolled:
+		return http.StatusConflict
+	case daemon.CodeEmulatorNotFound:
+		return http.StatusNotFound
+	case daemon.CodeServiceError:
+		return http.StatusBadGateway
+	default:
+		return http.StatusBadRequest
+	}
+}
+
+func (s *server) answer(w http.ResponseWriter, v any, err error) {
+	var opErr *daemon.OpError
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, v)
+	case errors.As(err, &opErr):
+		writeProblem(w, statusOf(opErr.Code), opErr.Code, opErr.Message)
+	default:
+		s.logger.Error("local operation failed", "error_kind", fmt.Sprintf("%T", err))
+		writeProblem(w, http.StatusInternalServerError, CodeInternalError, err.Error())
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeProblem(w http.ResponseWriter, status int, code, detail string) {
+	w.Header().Set("Content-Type", protocol.MediaTypeProblem)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(protocol.Problem{
+		Type: "about:blank", Title: http.StatusText(status), Status: status, Code: code, Detail: detail,
+	})
+}
+
+// Serve serves the local API on ln until ctx ends. It writes the token,
+// then the address, in stateDir, and removes both when it stops.
+func Serve(ctx context.Context, ln net.Listener, exec daemon.Executor, stateDir string, logger *slog.Logger) error {
+	token := NewToken()
+	tokenPath := filepath.Join(stateDir, TokenFile)
+	addrPath := filepath.Join(stateDir, AddrFile)
+	defer func() {
+		_ = os.Remove(addrPath)
+		_ = os.Remove(tokenPath)
+	}()
+	if err := state.WriteFileAtomic(tokenPath, []byte(token+"\n")); err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("write %s: %w", TokenFile, err)
+	}
+	if err := state.WriteFileAtomic(addrPath, []byte(ln.Addr().String()+"\n")); err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("write %s: %w", AddrFile, err)
+	}
+	srv := &http.Server{
+		Handler:           Handler(exec, token, logger),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(ln) }()
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdown); err != nil {
+		return err
+	}
+	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+// drain empties and closes a response body so the connection is reused.
+func drain(body io.ReadCloser) {
+	_, _ = io.Copy(io.Discard, io.LimitReader(body, 1<<20))
+	_ = body.Close()
+}

@@ -19,6 +19,7 @@ Thumbs.db
 /bin/
 /dist/
 /syncsave-server
+/syncsave
 *.exe
 *.test
 *.out

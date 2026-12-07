@@ -1,0 +1,298 @@
+// Package adapters parses and validates the catalogue of Adapters (AD-09).
+// An Adapter is data: root folders by OS, the layout of save folders, the
+// patterns of save files, the key family and the translation strategy. A new
+// strategy needs a new Daemon; a new path or emulator does not.
+//
+// The JSON format, version 0, is described by
+// contracts/catalog/adapter.schema.json. Parse also checks what a schema
+// cannot express: regular expressions compile, the layout holds {profile}
+// and {title_id} once each and never reaches a system or key folder.
+package adapters
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"regexp"
+	"strings"
+
+	"github.com/roketag33/syncsave/catalog"
+	"github.com/roketag33/syncsave/internal/core/scope"
+)
+
+// FormatVersion is the only catalogue format this Core reads.
+const FormatVersion = 0
+
+// Layout placeholders.
+const (
+	ProfileSegment = "{profile}"
+	TitleSegment   = "{title_id}"
+)
+
+// Key families and translation strategies compiled into the Core.
+const (
+	KeyFamilySwitchTitleID  = "switch-title-id"
+	StrategyEdenProfileUUID = "eden_profile_uuid"
+)
+
+var (
+	knownKeyFamilies = map[string]bool{KeyFamilySwitchTitleID: true}
+	knownStrategies  = map[string]bool{StrategyEdenProfileUUID: true}
+
+	idPattern       = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	systemPattern   = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
+	familyPattern   = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)+$`)
+	slotPattern     = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
+	goosPattern     = regexp.MustCompile(`^[a-z0-9]+$`)
+	versionPattern  = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+	rootPattern     = regexp.MustCompile(`^\{[A-Z_][A-Z0-9_]*\}(/[^/{}]+)+$`)
+	variablePattern = regexp.MustCompile(`\{([A-Z_][A-Z0-9_]*)\}`)
+)
+
+// Catalog is a parsed and validated catalogue.
+type Catalog struct {
+	FormatVersion    int       `json:"format_version"`
+	CatalogVersion   int       `json:"catalog_version"`
+	MinDaemonVersion string    `json:"min_daemon_version"`
+	Adapters         []Adapter `json:"adapters"`
+}
+
+// Adapter describes one emulator.
+type Adapter struct {
+	ID                  string              `json:"id"`
+	DisplayName         string              `json:"display_name"`
+	System              string              `json:"system"`
+	FormatFamily        string              `json:"format_family"`
+	KeyFamily           string              `json:"key_family"`
+	TranslationStrategy string              `json:"translation_strategy"`
+	Slot                string              `json:"slot"`
+	Roots               map[string][]string `json:"roots"`
+	SaveLayout          string              `json:"save_layout"`
+	ProfilePattern      string              `json:"profile_pattern"`
+	TitlePattern        string              `json:"title_pattern"`
+	SavePatterns        []string            `json:"save_patterns"`
+	Processes           map[string][]string `json:"processes,omitempty"`
+	StabilitySeconds    int                 `json:"stability_seconds"`
+
+	profileRE *regexp.Regexp
+	titleRE   *regexp.Regexp
+}
+
+// Parse decodes and validates a catalogue. Unknown fields are errors: a
+// catalogue the Core does not fully understand is not used.
+func Parse(data []byte) (*Catalog, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var c Catalog
+	if err := dec.Decode(&c); err != nil {
+		return nil, fmt.Errorf("catalogue: %w", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return nil, errors.New("catalogue: unexpected data after the JSON object")
+	}
+	if err := c.validate(); err != nil {
+		return nil, fmt.Errorf("catalogue: %w", err)
+	}
+	return &c, nil
+}
+
+// Embedded returns the base catalogue embedded in the binary.
+func Embedded() (*Catalog, error) { return Parse(catalog.V0()) }
+
+// Lookup returns the Adapter with the given id.
+func (c *Catalog) Lookup(id string) (*Adapter, bool) {
+	for i := range c.Adapters {
+		if c.Adapters[i].ID == id {
+			return &c.Adapters[i], true
+		}
+	}
+	return nil, false
+}
+
+func (c *Catalog) validate() error {
+	if c.FormatVersion != FormatVersion {
+		return fmt.Errorf("format_version %d is not supported (want %d)", c.FormatVersion, FormatVersion)
+	}
+	if c.CatalogVersion < 1 {
+		return errors.New("catalog_version must be at least 1")
+	}
+	if !versionPattern.MatchString(c.MinDaemonVersion) {
+		return fmt.Errorf("min_daemon_version %q is not MAJOR.MINOR.PATCH", c.MinDaemonVersion)
+	}
+	if len(c.Adapters) == 0 {
+		return errors.New("no adapter")
+	}
+	seen := map[string]bool{}
+	for i := range c.Adapters {
+		a := &c.Adapters[i]
+		if err := a.validate(); err != nil {
+			return fmt.Errorf("adapter %d (%q): %w", i, a.ID, err)
+		}
+		if seen[a.ID] {
+			return fmt.Errorf("adapter id %q is used twice", a.ID)
+		}
+		seen[a.ID] = true
+	}
+	return nil
+}
+
+func (a *Adapter) validate() error {
+	switch {
+	case !idPattern.MatchString(a.ID) || len(a.ID) > 64:
+		return errors.New("id must be lower-case words joined by '-'")
+	case strings.TrimSpace(a.DisplayName) == "" || len(a.DisplayName) > 64:
+		return errors.New("display_name must have 1 to 64 characters")
+	case !systemPattern.MatchString(a.System):
+		return fmt.Errorf("system %q is not a short lower-case code", a.System)
+	case !familyPattern.MatchString(a.FormatFamily) || len(a.FormatFamily) > 64:
+		return fmt.Errorf("format_family %q is not <system>-<format>", a.FormatFamily)
+	case !knownKeyFamilies[a.KeyFamily]:
+		return fmt.Errorf("key_family %q is unknown to this Daemon", a.KeyFamily)
+	case !knownStrategies[a.TranslationStrategy]:
+		return fmt.Errorf("translation_strategy %q is unknown to this Daemon", a.TranslationStrategy)
+	case !slotPattern.MatchString(a.Slot):
+		return fmt.Errorf("slot %q is invalid", a.Slot)
+	case a.StabilitySeconds < 0 || a.StabilitySeconds > 3600:
+		return errors.New("stability_seconds must be between 0 and 3600")
+	}
+	if err := validateRoots(a.Roots); err != nil {
+		return err
+	}
+	if err := validateLayout(a.SaveLayout); err != nil {
+		return err
+	}
+	var err error
+	if a.profileRE, err = compileAnchored("profile_pattern", a.ProfilePattern); err != nil {
+		return err
+	}
+	if a.titleRE, err = compileAnchored("title_pattern", a.TitlePattern); err != nil {
+		return err
+	}
+	if len(a.SavePatterns) == 0 {
+		return errors.New("save_patterns must not be empty")
+	}
+	for _, p := range a.SavePatterns {
+		if err := scope.ValidPattern(p); err != nil {
+			return fmt.Errorf("save_patterns: %w", err)
+		}
+	}
+	for goos, names := range a.Processes {
+		if !goosPattern.MatchString(goos) {
+			return fmt.Errorf("processes: %q is not a GOOS", goos)
+		}
+		for _, n := range names {
+			if strings.TrimSpace(n) == "" {
+				return fmt.Errorf("processes[%s]: empty process name", goos)
+			}
+		}
+	}
+	return nil
+}
+
+func validateRoots(roots map[string][]string) error {
+	if len(roots) == 0 {
+		return errors.New("roots must name at least one GOOS")
+	}
+	for goos, templates := range roots {
+		if !goosPattern.MatchString(goos) {
+			return fmt.Errorf("roots: %q is not a GOOS", goos)
+		}
+		if len(templates) == 0 {
+			return fmt.Errorf("roots[%s]: no template", goos)
+		}
+		for _, tpl := range templates {
+			if !rootPattern.MatchString(tpl) {
+				return fmt.Errorf("roots[%s]: %q must be {VARIABLE}/folder[/folder...]", goos, tpl)
+			}
+			for _, seg := range strings.Split(tpl, "/")[1:] {
+				if seg == "." || seg == ".." {
+					return fmt.Errorf("roots[%s]: %q must not contain %q", goos, tpl, seg)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// validateLayout checks the save layout: relative, '/'-separated, {profile}
+// then {title_id} as whole segments, once each, and no system or key folder
+// on the way (AD-11: the root of an Adapter never holds such a folder).
+func validateLayout(layout string) error {
+	if layout == "" || strings.HasPrefix(layout, "/") || strings.Contains(layout, "\\") {
+		return fmt.Errorf("save_layout %q must be a relative '/' path", layout)
+	}
+	lower := strings.ToLower(layout)
+	if lower == "nand/system" || strings.HasPrefix(lower, "nand/system/") {
+		return fmt.Errorf("save_layout %q must not start with nand/system", layout)
+	}
+	profiles, titles := 0, 0
+	for _, seg := range strings.Split(layout, "/") {
+		switch {
+		case seg == "" || seg == "." || seg == "..":
+			return fmt.Errorf("save_layout %q has an invalid segment %q", layout, seg)
+		case strings.EqualFold(seg, "keys"):
+			return fmt.Errorf("save_layout %q must not contain a keys folder", layout)
+		case seg == ProfileSegment:
+			profiles++
+		case seg == TitleSegment:
+			if profiles == 0 {
+				return fmt.Errorf("save_layout %q: %s must come after %s", layout, TitleSegment, ProfileSegment)
+			}
+			titles++
+		case strings.ContainsAny(seg, "{}"):
+			return fmt.Errorf("save_layout %q: unknown placeholder in %q", layout, seg)
+		}
+	}
+	if profiles != 1 || titles != 1 {
+		return fmt.Errorf("save_layout %q must hold %s and %s once each", layout, ProfileSegment, TitleSegment)
+	}
+	return nil
+}
+
+func compileAnchored(field, pattern string) (*regexp.Regexp, error) {
+	if !strings.HasPrefix(pattern, "^") || !strings.HasSuffix(pattern, "$") {
+		return nil, fmt.Errorf("%s %q must be anchored with ^ and $", field, pattern)
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", field, err)
+	}
+	return re, nil
+}
+
+// MatchProfile reports whether a folder name is a profile of this Adapter.
+func (a *Adapter) MatchProfile(name string) bool { return a.profileRE.MatchString(name) }
+
+// MatchTitle reports whether a folder name is a game id of this Adapter.
+func (a *Adapter) MatchTitle(name string) bool { return a.titleRE.MatchString(name) }
+
+// CanonicalTitle returns the canonical game id of a folder name, as the
+// key family requires: TitleIDs in upper case.
+func (a *Adapter) CanonicalTitle(name string) string {
+	switch a.KeyFamily {
+	case KeyFamilySwitchTitleID:
+		return strings.ToUpper(name)
+	default:
+		return name
+	}
+}
+
+// RootTemplates returns the root templates of the Adapter for an OS.
+func (a *Adapter) RootTemplates(goos string) []string { return a.Roots[goos] }
+
+// ExpandRoot replaces each {VAR} of a root template with getenv(VAR). It
+// returns false when a variable is empty: that root does not apply. The
+// result still uses '/' separators.
+func ExpandRoot(template string, getenv func(string) string) (string, bool) {
+	ok := true
+	out := variablePattern.ReplaceAllStringFunc(template, func(m string) string {
+		v := getenv(m[1 : len(m)-1])
+		if v == "" {
+			ok = false
+		}
+		return v
+	})
+	return out, ok
+}

@@ -1,0 +1,481 @@
+// Package version builds and checks Versions (AD-04): the manifest of a
+// save folder, the Version id derived from it, the tar+zstd archive that
+// carries the files, and the key of that archive in a blob store. The
+// format is described in contracts/archive/version-format.md.
+//
+// No date enters a manifest nor an archive (INV-6, INV-16): a Version is
+// identified by its content only.
+package version
+
+import (
+	"archive/tar"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/klauspost/compress/zstd"
+	"golang.org/x/text/unicode/norm"
+
+	"github.com/roketag33/syncsave/internal/core/scope"
+	"github.com/roketag33/syncsave/internal/protocol"
+)
+
+// Format names the manifest format.
+const Format = "syncsave-manifest-v1"
+
+// Archive layout.
+const (
+	// ManifestName is the first member of an archive.
+	ManifestName = "manifest.json"
+	// FilesPrefix precedes the path of each file member.
+	FilesPrefix = "files/"
+	// MaxManifestBytes bounds the manifest member.
+	MaxManifestBytes = 4 << 20
+	// maxTrailingBytes bounds what may follow the tar end in the zstd
+	// stream (tar padding).
+	maxTrailingBytes = 64 << 10
+	// maxWindow bounds the zstd window a reader accepts.
+	maxWindow = 64 << 20
+	// maxPathBytes bounds a file path.
+	maxPathBytes = 4096
+)
+
+// Errors. Callers test them with errors.Is; the wrapped message explains.
+var (
+	ErrInvalidID   = errors.New("invalid version id")
+	ErrInvalidPath = errors.New("invalid file path")
+	ErrMismatch    = errors.New("archive does not match the version id")
+	ErrForbidden   = errors.New("archive holds a forbidden file")
+	ErrEmpty       = errors.New("version holds no file")
+	ErrTooLarge    = errors.New("version is too large")
+	ErrChanged     = errors.New("a file changed while it was archived")
+)
+
+var (
+	hexSHA256 = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	uuidText  = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+)
+
+// File is one file of a Version.
+type File struct {
+	// Path is relative to the save folder, '/'-separated, in Unicode NFC.
+	Path string `json:"path"`
+	Size int64  `json:"size"`
+	// SHA256 is the lower-case hex digest of the content.
+	SHA256 string `json:"sha256"`
+
+	// src is the path on disk relative to the save folder, when Build found
+	// the file under a name that is not NFC.
+	src string
+}
+
+// Manifest lists the files of a Version.
+type Manifest struct {
+	Format string `json:"format"`
+	Files  []File `json:"files"`
+}
+
+// SizeBytes returns the sum of the file sizes.
+func (m Manifest) SizeBytes() int64 {
+	var total int64
+	for _, f := range m.Files {
+		total += f.Size
+	}
+	return total
+}
+
+// Build hashes the files of a save folder that are in scope: they match one
+// of patterns and are not on the deny list of the Core (scope.Included).
+// Symbolic links and other non-regular files are skipped. Files are sorted
+// by path; the manifest is empty when no file is in scope.
+func Build(dir string, patterns []string) (Manifest, error) {
+	m := Manifest{Format: Format, Files: []File{}}
+	seen := map[string]bool{}
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == dir {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		slash := filepath.ToSlash(rel)
+		if d.IsDir() {
+			if scope.Denied(slash) {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		name := norm.NFC.String(slash)
+		if !scope.Included(patterns, name) {
+			return nil
+		}
+		if err := ValidPath(name); err != nil {
+			return err
+		}
+		if seen[name] {
+			return fmt.Errorf("%w: two files are named %q once normalised", ErrInvalidPath, name)
+		}
+		seen[name] = true
+		sum, size, err := hashFile(p)
+		if err != nil {
+			return err
+		}
+		f := File{Path: name, Size: size, SHA256: sum}
+		if name != slash {
+			f.src = rel
+		}
+		m.Files = append(m.Files, f)
+		return nil
+	})
+	if err != nil {
+		return Manifest{}, err
+	}
+	slices.SortFunc(m.Files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	return m, nil
+}
+
+func hashFile(p string) (string, int64, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return "", 0, err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return "", 0, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+// ValidPath checks a manifest path: relative, '/'-separated, without empty,
+// "." or ".." segment, without backslash nor NUL, without drive, valid
+// UTF-8 in NFC.
+func ValidPath(p string) error {
+	switch {
+	case p == "" || len(p) > maxPathBytes:
+		return fmt.Errorf("%w: %q has an invalid length", ErrInvalidPath, p)
+	case !utf8.ValidString(p):
+		return fmt.Errorf("%w: %q is not UTF-8", ErrInvalidPath, p)
+	case strings.ContainsAny(p, "\\\x00"):
+		return fmt.Errorf("%w: %q holds a backslash or NUL", ErrInvalidPath, p)
+	case strings.HasPrefix(p, "/"):
+		return fmt.Errorf("%w: %q is absolute", ErrInvalidPath, p)
+	case !norm.NFC.IsNormalString(p):
+		return fmt.Errorf("%w: %q is not in Unicode NFC", ErrInvalidPath, p)
+	}
+	for i, seg := range strings.Split(p, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return fmt.Errorf("%w: %q has an invalid segment", ErrInvalidPath, p)
+		}
+		if i == 0 && len(seg) >= 2 && seg[1] == ':' && isASCIILetter(seg[0]) {
+			return fmt.Errorf("%w: %q starts with a drive", ErrInvalidPath, p)
+		}
+	}
+	return nil
+}
+
+func isASCIILetter(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+// sortedFiles returns a checked copy of the files, sorted by path bytes.
+func (m Manifest) sortedFiles() ([]File, error) {
+	if m.Format != Format {
+		return nil, fmt.Errorf("unknown manifest format %q", m.Format)
+	}
+	files := slices.Clone(m.Files)
+	if files == nil {
+		files = []File{}
+	}
+	slices.SortFunc(files, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
+	paths := make(map[string]bool, len(files))
+	for i, f := range files {
+		if err := ValidPath(f.Path); err != nil {
+			return nil, err
+		}
+		if f.Size < 0 {
+			return nil, fmt.Errorf("%w: %q has a negative size", ErrInvalidPath, f.Path)
+		}
+		if !hexSHA256.MatchString(f.SHA256) {
+			return nil, fmt.Errorf("%w: %q has an invalid sha256", ErrInvalidPath, f.Path)
+		}
+		if i > 0 && files[i-1].Path == f.Path {
+			return nil, fmt.Errorf("%w: %q is listed twice", ErrInvalidPath, f.Path)
+		}
+		paths[f.Path] = true
+	}
+	// A file cannot also be a folder of another file.
+	for p := range paths {
+		for dir := p; ; {
+			i := strings.LastIndexByte(dir, '/')
+			if i < 0 {
+				break
+			}
+			dir = dir[:i]
+			if paths[dir] {
+				return nil, fmt.Errorf("%w: %q is both a file and a folder", ErrInvalidPath, dir)
+			}
+		}
+	}
+	return files, nil
+}
+
+// Canonical returns the canonical JSON of the manifest: files sorted by path
+// bytes, no space, no HTML escaping, no date field.
+func (m Manifest) Canonical() ([]byte, error) {
+	files, err := m.sortedFiles()
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(Manifest{Format: Format, Files: files}); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
+// ID returns the Version id: "sha256:" and the hex digest of the canonical
+// manifest.
+func (m Manifest) ID() (string, error) {
+	c, err := m.Canonical()
+	if err != nil {
+		return "", err
+	}
+	return idOf(c), nil
+}
+
+func idOf(canonical []byte) string {
+	sum := sha256.Sum256(canonical)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// BlobKey returns the key of the archive of a Version in a blob store:
+// syncsave/<player>/v/<2 hex>/<64 hex>.tar.zst, the same in every store.
+func BlobKey(player, id string) (string, error) {
+	if !protocol.ValidVersionID(id) {
+		return "", ErrInvalidID
+	}
+	if !uuidText.MatchString(player) {
+		return "", fmt.Errorf("invalid player id %q", player)
+	}
+	digest := strings.TrimPrefix(id, "sha256:")
+	return "syncsave/" + player + "/v/" + digest[:2] + "/" + digest + ".tar.zst", nil
+}
+
+func memberHeader(name string, size int64) *tar.Header {
+	return &tar.Header{
+		Typeflag: tar.TypeReg,
+		Name:     name,
+		Size:     size,
+		Mode:     0o644,
+		ModTime:  time.Unix(0, 0),
+	}
+}
+
+// WriteArchive writes the archive of a Version: zstd(tar) with the
+// canonical manifest first, then files/<path> in manifest order, each with
+// mode 0644, mtime 0 and uid/gid 0. It hashes each file again while copying
+// and fails with ErrChanged if a file no longer matches the manifest.
+func WriteArchive(w io.Writer, dir string, m Manifest) error {
+	canonical, err := m.Canonical()
+	if err != nil {
+		return err
+	}
+	files, err := m.sortedFiles()
+	if err != nil {
+		return err
+	}
+	zw, err := zstd.NewWriter(w, zstd.WithEncoderConcurrency(1))
+	if err != nil {
+		return err
+	}
+	tw := tar.NewWriter(zw)
+	if err := writeArchive(tw, dir, canonical, files); err != nil {
+		_ = zw.Close()
+		return err
+	}
+	if err := tw.Close(); err != nil {
+		_ = zw.Close()
+		return err
+	}
+	return zw.Close()
+}
+
+func writeArchive(tw *tar.Writer, dir string, canonical []byte, files []File) error {
+	if err := tw.WriteHeader(memberHeader(ManifestName, int64(len(canonical)))); err != nil {
+		return err
+	}
+	if _, err := tw.Write(canonical); err != nil {
+		return err
+	}
+	for _, f := range files {
+		if err := archiveFile(tw, dir, f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func archiveFile(tw *tar.Writer, dir string, f File) error {
+	src := f.src
+	if src == "" {
+		src = filepath.FromSlash(f.Path)
+	}
+	fh, err := os.Open(filepath.Join(dir, src))
+	if err != nil {
+		return err
+	}
+	defer fh.Close()
+	if err := tw.WriteHeader(memberHeader(FilesPrefix+f.Path, f.Size)); err != nil {
+		return err
+	}
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(tw, h), io.LimitReader(fh, f.Size))
+	if err != nil {
+		return err
+	}
+	var extra [1]byte
+	if k, _ := fh.Read(extra[:]); n != f.Size || k > 0 {
+		return fmt.Errorf("%w: %q changed size", ErrChanged, f.Path)
+	}
+	if hex.EncodeToString(h.Sum(nil)) != f.SHA256 {
+		return fmt.Errorf("%w: %q changed content", ErrChanged, f.Path)
+	}
+	return nil
+}
+
+// Info sums up a checked archive.
+type Info struct {
+	FileCount int
+	SizeBytes int64
+}
+
+// VerifyArchive checks that r is the archive of Version id: the first member
+// is the canonical manifest whose digest is id; every path is valid and not
+// denied (INV-1, INV-2); there is at least one file; the sizes add up to
+// maxSize at most; each member matches its manifest entry, none is missing
+// or extra; the zstd stream is read to its end.
+func VerifyArchive(r io.Reader, id string, maxSize int64) (Info, error) {
+	if !protocol.ValidVersionID(id) {
+		return Info{}, ErrInvalidID
+	}
+	zr, err := zstd.NewReader(r, zstd.WithDecoderConcurrency(1), zstd.WithDecoderMaxWindow(maxWindow))
+	if err != nil {
+		return Info{}, fmt.Errorf("%w: %w", ErrMismatch, err)
+	}
+	defer zr.Close()
+	tr := tar.NewReader(zr)
+
+	hdr, err := tr.Next()
+	if err != nil {
+		return Info{}, fmt.Errorf("%w: no manifest: %w", ErrMismatch, err)
+	}
+	if hdr.Name != ManifestName || hdr.Typeflag != tar.TypeReg || hdr.Size < 0 || hdr.Size > MaxManifestBytes {
+		return Info{}, fmt.Errorf("%w: the first member must be %s of at most %d bytes", ErrMismatch, ManifestName, MaxManifestBytes)
+	}
+	raw, err := io.ReadAll(tr)
+	if err != nil {
+		return Info{}, fmt.Errorf("%w: read manifest: %w", ErrMismatch, err)
+	}
+	if idOf(raw) != id {
+		return Info{}, fmt.Errorf("%w: the manifest digest is not the version id", ErrMismatch)
+	}
+	m, err := decodeManifest(raw)
+	if err != nil {
+		return Info{}, err
+	}
+	files := m.Files
+
+	for _, f := range files {
+		if scope.Denied(f.Path) {
+			return Info{}, fmt.Errorf("%w: %q", ErrForbidden, f.Path)
+		}
+	}
+	if len(files) == 0 {
+		return Info{}, ErrEmpty
+	}
+	var total int64
+	for _, f := range files {
+		if f.Size > math.MaxInt64-total {
+			return Info{}, ErrTooLarge
+		}
+		total += f.Size
+	}
+	if total > maxSize {
+		return Info{}, fmt.Errorf("%w: %d bytes, at most %d", ErrTooLarge, total, maxSize)
+	}
+
+	for i, f := range files {
+		hdr, err := tr.Next()
+		if err != nil {
+			return Info{}, fmt.Errorf("%w: member %d (%q) is missing: %w", ErrMismatch, i+1, f.Path, err)
+		}
+		if hdr.Name != FilesPrefix+f.Path || hdr.Typeflag != tar.TypeReg || hdr.Size != f.Size {
+			return Info{}, fmt.Errorf("%w: member %d does not match %q", ErrMismatch, i+1, f.Path)
+		}
+		h := sha256.New()
+		n, err := io.Copy(h, tr)
+		if err != nil {
+			return Info{}, fmt.Errorf("%w: read %q: %w", ErrMismatch, f.Path, err)
+		}
+		if n != f.Size || hex.EncodeToString(h.Sum(nil)) != f.SHA256 {
+			return Info{}, fmt.Errorf("%w: content of %q does not match", ErrMismatch, f.Path)
+		}
+	}
+	if _, err := tr.Next(); !errors.Is(err, io.EOF) {
+		if err == nil {
+			return Info{}, fmt.Errorf("%w: unexpected extra member", ErrMismatch)
+		}
+		return Info{}, fmt.Errorf("%w: after the last member: %w", ErrMismatch, err)
+	}
+	n, err := io.Copy(io.Discard, io.LimitReader(zr, maxTrailingBytes+1))
+	if err != nil {
+		return Info{}, fmt.Errorf("%w: end of stream: %w", ErrMismatch, err)
+	}
+	if n > maxTrailingBytes {
+		return Info{}, fmt.Errorf("%w: unexpected data after the archive", ErrMismatch)
+	}
+	return Info{FileCount: len(files), SizeBytes: total}, nil
+}
+
+// decodeManifest parses a manifest and checks that it is canonical.
+func decodeManifest(raw []byte) (Manifest, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var m Manifest
+	if err := dec.Decode(&m); err != nil {
+		return Manifest{}, fmt.Errorf("%w: manifest: %w", ErrMismatch, err)
+	}
+	if dec.More() {
+		return Manifest{}, fmt.Errorf("%w: data after the manifest", ErrMismatch)
+	}
+	canonical, err := m.Canonical()
+	if err != nil {
+		return Manifest{}, fmt.Errorf("%w: %w", ErrMismatch, err)
+	}
+	if !bytes.Equal(canonical, raw) {
+		return Manifest{}, fmt.Errorf("%w: the manifest is not canonical", ErrMismatch)
+	}
+	return m, nil
+}

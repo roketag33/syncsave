@@ -1,0 +1,207 @@
+// Package servicetest is an in-memory stand-in of the Service /v1 API for
+// the Daemon tests that run without Postgres (the windows CI job). It
+// verifies every archive with version.VerifyArchive and applies the
+// conditional commit of AD-06; internal/e2e runs the real Service.
+package servicetest
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/roketag33/syncsave/internal/core/version"
+	"github.com/roketag33/syncsave/internal/protocol"
+)
+
+// Token is the only device token the fake Service knows.
+const Token = "ssd_FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfake123"
+
+// Ids of the fake Device and Player.
+const (
+	PlayerID = "0190a1b2-c3d4-7e5f-8a9b-000000000001"
+	DeviceID = "0190a1b2-c3d4-7e5f-8a9b-000000000002"
+)
+
+type conflict struct {
+	id, head, incoming string
+	base               *string
+}
+
+type save struct {
+	id        string
+	key       protocol.SaveKey
+	head      *string
+	conflicts []conflict
+}
+
+// Service is a running fake Service.
+type Service struct {
+	URL string
+
+	mu    sync.Mutex
+	blobs map[string]version.Info
+	puts  int
+	saves map[protocol.SaveKey]*save
+	seq   int
+}
+
+// New starts a fake Service, stopped at the end of the test.
+func New(t testing.TB) *Service {
+	s := &Service{blobs: map[string]version.Info{}, saves: map[protocol.SaveKey]*save{}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/device", s.auth(func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, protocol.DeviceInfo{DeviceID: DeviceID, PlayerID: PlayerID, Name: "PC"})
+	}))
+	mux.HandleFunc("PUT /v1/blobs/{version_id}", s.auth(s.putBlob))
+	mux.HandleFunc("POST /v1/commits", s.auth(s.commit))
+	mux.HandleFunc("GET /v1/saves", s.auth(s.list))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	s.URL = srv.URL
+	return s
+}
+
+// Puts returns the number of archives received.
+func (s *Service) Puts() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.puts
+}
+
+// Head returns the Head of a Save.
+func (s *Service) Head(key protocol.SaveKey) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sv, ok := s.saves[key]
+	if !ok || sv.head == nil {
+		return "", false
+	}
+	return *sv.head, true
+}
+
+// SetHead moves the Head of a Save as another Device would.
+func (s *Service) SetHead(key protocol.SaveKey, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.saveOf(key).head = &id
+}
+
+func (s *Service) saveOf(key protocol.SaveKey) *save {
+	sv, ok := s.saves[key]
+	if !ok {
+		s.seq++
+		sv = &save{id: "save-" + strconv.Itoa(s.seq), key: key}
+		s.saves[key] = sv
+	}
+	return sv
+}
+
+func (s *Service) auth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+Token {
+			problem(w, http.StatusUnauthorized, protocol.CodeInvalidDeviceToken)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Service) putBlob(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("version_id")
+	info, err := version.VerifyArchive(r.Body, id, 1<<30)
+	switch {
+	case errors.Is(err, version.ErrForbidden):
+		problem(w, http.StatusUnprocessableEntity, protocol.CodeForbiddenFile)
+		return
+	case errors.Is(err, version.ErrEmpty):
+		problem(w, http.StatusUnprocessableEntity, protocol.CodeEmptyVersion)
+		return
+	case err != nil:
+		problem(w, http.StatusUnprocessableEntity, protocol.CodeVersionMismatch)
+		return
+	}
+	s.mu.Lock()
+	s.blobs[id] = info
+	s.puts++
+	s.mu.Unlock()
+	writeJSON(w, http.StatusCreated, protocol.BlobInfo{VersionID: id, CompressedBytes: r.ContentLength, SizeBytes: info.SizeBytes, FileCount: info.FileCount})
+}
+
+func (s *Service) commit(w http.ResponseWriter, r *http.Request) {
+	var req protocol.CommitRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Key.Validate() != nil {
+		problem(w, http.StatusBadRequest, protocol.CodeInvalidRequest)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.blobs[req.VersionID]; !ok {
+		problem(w, http.StatusUnprocessableEntity, protocol.CodeBlobMissing)
+		return
+	}
+	sv := s.saveOf(req.Key)
+	same := func(a, b *string) bool { return (a == nil && b == nil) || (a != nil && b != nil && *a == *b) }
+	switch {
+	case sv.head != nil && *sv.head == req.VersionID:
+	case same(sv.head, req.BaseVersionID):
+		id := req.VersionID
+		sv.head = &id
+	default:
+		var c *conflict
+		for i := range sv.conflicts {
+			if sv.conflicts[i].head == *sv.head && sv.conflicts[i].incoming == req.VersionID {
+				c = &sv.conflicts[i]
+			}
+		}
+		if c == nil {
+			s.seq++
+			sv.conflicts = append(sv.conflicts, conflict{id: "conflict-" + strconv.Itoa(s.seq), head: *sv.head, incoming: req.VersionID, base: req.BaseVersionID})
+			c = &sv.conflicts[len(sv.conflicts)-1]
+		}
+		head := *sv.head
+		w.Header().Set("Content-Type", protocol.MediaTypeProblem)
+		w.WriteHeader(http.StatusConflict)
+		_ = json.NewEncoder(w).Encode(protocol.Problem{
+			Type: "about:blank", Title: http.StatusText(http.StatusConflict), Status: http.StatusConflict,
+			Code: protocol.CodeHeadChanged, Head: &head, SaveID: sv.id, ConflictID: c.id,
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, protocol.CommitResponse{SaveID: sv.id, Head: *sv.head})
+}
+
+func (s *Service) list(w http.ResponseWriter, _ *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := protocol.SavesResponse{Saves: []protocol.SaveInfo{}}
+	for _, sv := range s.saves {
+		info := protocol.SaveInfo{SaveID: sv.id, Key: sv.key, Head: sv.head, OpenConflicts: []protocol.ConflictInfo{}}
+		for _, c := range sv.conflicts {
+			info.OpenConflicts = append(info.OpenConflicts, protocol.ConflictInfo{
+				ConflictID: c.id, BaseVersionID: c.base,
+				Versions: []protocol.VersionInfo{{VersionID: c.head, DeviceID: DeviceID}, {VersionID: c.incoming, DeviceID: DeviceID}},
+			})
+		}
+		out.Saves = append(out.Saves, info)
+	}
+	sort.Slice(out.Saves, func(i, j int) bool { return strings.Compare(out.Saves[i].Key.TitleID, out.Saves[j].Key.TitleID) < 0 })
+	writeJSON(w, http.StatusOK, out)
+}
+
+func problem(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", protocol.MediaTypeProblem)
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(protocol.Problem{Type: "about:blank", Title: http.StatusText(status), Status: status, Code: code})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}

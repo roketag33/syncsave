@@ -1,0 +1,152 @@
+// Package protocol holds the JSON types shared by the Daemon and the Service
+// on the /v1 API (AD-23), and the error envelope of both the /v1 API and the
+// local API of the Daemon: RFC 9457 problem details with a stable code.
+//
+// Dates are RFC 3339 in UTC and set by the Service only (INV-6, INV-16).
+// Durations are whole milliseconds measured on a monotonic clock (AD-16).
+package protocol
+
+import (
+	"fmt"
+	"regexp"
+	"time"
+)
+
+// MediaTypeProblem is the media type of error responses (RFC 9457).
+const MediaTypeProblem = "application/problem+json"
+
+// HeaderClient carries the client name and version on every request:
+// "syncsave/<version> (<goos>/<goarch>)".
+const HeaderClient = "SyncSave-Client"
+
+// Stable error codes of the /v1 API.
+const (
+	CodeInvalidDeviceToken = "invalid_device_token"
+	CodeNotFound           = "not_found"
+	CodeMethodNotAllowed   = "method_not_allowed"
+	CodeInvalidRequest     = "invalid_request"
+	CodeInvalidVersionID   = "invalid_version_id"
+	CodeVersionMismatch    = "version_mismatch"
+	CodeForbiddenFile      = "forbidden_file"
+	CodeEmptyVersion       = "empty_version"
+	CodeVersionTooLarge    = "version_too_large"
+	CodeRequestTooLarge    = "request_too_large"
+	CodeBlobMissing        = "blob_missing"
+	CodeHeadChanged        = "head_changed"
+	CodeSyncDisabled       = "sync_disabled"
+	CodeInternalError      = "internal_error"
+)
+
+// Problem is an RFC 9457 problem detail. Code is stable and never
+// translated (AD-22). Head, SaveID and ConflictID are extensions of the 409
+// head_changed answer.
+type Problem struct {
+	Type       string  `json:"type"`
+	Title      string  `json:"title"`
+	Status     int     `json:"status"`
+	Code       string  `json:"code"`
+	Detail     string  `json:"detail,omitempty"`
+	Head       *string `json:"head,omitempty"`
+	SaveID     string  `json:"save_id,omitempty"`
+	ConflictID string  `json:"conflict_id,omitempty"`
+}
+
+// SaveKey is the canonical key of a Save (AD-08): system, game id, format
+// family and slot.
+type SaveKey struct {
+	System       string `json:"system"`
+	TitleID      string `json:"title_id"`
+	FormatFamily string `json:"format_family"`
+	Slot         string `json:"slot"`
+}
+
+var (
+	systemPattern  = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
+	titlePattern   = regexp.MustCompile(`^[0-9A-Za-z._-]{1,64}$`)
+	familyPattern  = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	slotPattern    = regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
+	versionPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+)
+
+// Validate checks the format of each part of the key.
+func (k SaveKey) Validate() error {
+	switch {
+	case !systemPattern.MatchString(k.System):
+		return fmt.Errorf("invalid system %q", k.System)
+	case !titlePattern.MatchString(k.TitleID):
+		return fmt.Errorf("invalid title_id %q", k.TitleID)
+	case !familyPattern.MatchString(k.FormatFamily) || len(k.FormatFamily) > 64:
+		return fmt.Errorf("invalid format_family %q", k.FormatFamily)
+	case !slotPattern.MatchString(k.Slot):
+		return fmt.Errorf("invalid slot %q", k.Slot)
+	}
+	return nil
+}
+
+// ValidVersionID reports whether id is "sha256:" followed by 64 lower-case
+// hex digits.
+func ValidVersionID(id string) bool { return versionPattern.MatchString(id) }
+
+// DeviceInfo answers GET /v1/device.
+type DeviceInfo struct {
+	DeviceID string `json:"device_id"`
+	PlayerID string `json:"player_id"`
+	Name     string `json:"name"`
+}
+
+// BlobInfo answers PUT /v1/blobs/{version_id}.
+type BlobInfo struct {
+	VersionID       string `json:"version_id"`
+	CompressedBytes int64  `json:"compressed_bytes"`
+	SizeBytes       int64  `json:"size_bytes"`
+	FileCount       int    `json:"file_count"`
+}
+
+// CommitRequest is the body of POST /v1/commits: make VersionID the Head of
+// the Save if the Head is still BaseVersionID (AD-06). A nil base means the
+// Daemon has never synchronised this Save. A nil duration means unknown.
+type CommitRequest struct {
+	Key               SaveKey `json:"key"`
+	VersionID         string  `json:"version_id"`
+	BaseVersionID     *string `json:"base_version_id"`
+	SessionDurationMS *int64  `json:"session_duration_ms"`
+}
+
+// CommitResponse answers a successful commit.
+type CommitResponse struct {
+	SaveID string `json:"save_id"`
+	Head   string `json:"head"`
+}
+
+// VersionInfo describes a Version as the Service received it. ReceivedAt is
+// the Service clock; it alone orders Versions (INV-16).
+type VersionInfo struct {
+	VersionID         string    `json:"version_id"`
+	ParentVersionID   *string   `json:"parent_version_id"`
+	DeviceID          string    `json:"device_id"`
+	SessionDurationMS *int64    `json:"session_duration_ms"`
+	ReceivedAt        time.Time `json:"received_at"`
+	SizeBytes         int64     `json:"size_bytes"`
+}
+
+// ConflictInfo is an open Conflict: the Versions it opposes, ordered by
+// reception at the Service.
+type ConflictInfo struct {
+	ConflictID    string        `json:"conflict_id"`
+	BaseVersionID *string       `json:"base_version_id"`
+	OpenedAt      time.Time     `json:"opened_at"`
+	Versions      []VersionInfo `json:"versions"`
+}
+
+// SaveInfo is a Save of the Player.
+type SaveInfo struct {
+	SaveID        string         `json:"save_id"`
+	Key           SaveKey        `json:"key"`
+	Head          *string        `json:"head"`
+	OpenConflicts []ConflictInfo `json:"open_conflicts"`
+}
+
+// SavesResponse answers GET /v1/saves.
+type SavesResponse struct {
+	Saves []SaveInfo `json:"saves"`
+}

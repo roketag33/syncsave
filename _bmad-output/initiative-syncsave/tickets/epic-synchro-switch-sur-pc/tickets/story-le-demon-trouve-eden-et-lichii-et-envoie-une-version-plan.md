@@ -1,0 +1,165 @@
+---
+title: "Le Démon trouve les sauvegardes d'Eden et de Lichii et en envoie une Version au Service"
+type: feature
+ticket: '1'
+created: '2026-12-07'
+status: in-progress
+baseline_revision: 'fa7b54fc2c47af2a0c2ba1d71b1dd5313e90f73e'
+route: full
+route_source: auto
+risk: high
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md
+  - _bmad-output/initiative-syncsave/contexte-infra-et-usage.md
+  - _bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md
+  - _bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md
+  - AGENTS.md
+warnings: [oversized]
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E02-REQ-01, E02-REQ-02, E02-REQ-03, E02-REQ-04, E02-REQ-05, E02-REQ-06, E02-REQ-07, E02-REQ-08, E02-REQ-09, E02-REQ-10, E02-REQ-11, E02-REQ-12, E02-REQ-13, E02-REQ-14, E02-REQ-15, E02-REQ-16, E02-REQ-17, E02-REQ-18, E02-REQ-19, E02-REQ-20, E02-REQ-21, E02-REQ-22 ; INV-1, INV-2, INV-4, INV-6, INV-11, INV-12, INV-14, INV-16 ; OKR-6
+
+**Problem:** Le dépôt n'a que la page (story 1.1). Aucun code ne trouve les sauvegardes d'Eden et de Lichii, ne forme une Version adressée par empreinte, ni ne la valide auprès du Service sous concurrence optimiste.
+
+**Approach:** Squelette de bout en bout : Cœur Go (catalogue v0 embarqué, détection par racine `APPDATA` injectée, périmètre des fichiers, manifeste canonique et archive tar+zstd), Démon `cmd/syncsave` (état local JSON, verrou d'instance, API locale `127.0.0.1` à jeton, sous-commandes), Service étendu (`/v1` RFC 9457, jetons d'Appareil, validation conditionnelle de la Tête, Conflit à deux Versions, `BlobStore` avec pilote fichiers et suite de conformité, migration `0002`, commande `admin enroll`), contrats, Compose et CI. [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-29] : aucun MinIO.
+
+## Boundaries & Constraints
+
+**Always:** INV-1, INV-2 : une Version ne contient que des fichiers qui passent les motifs de l'Adaptateur ET la liste de refus du Cœur ; le Service revérifie la liste de refus dans l'archive reçue. INV-4 : base périmée → Version gardée + Conflit ouvert + 409 ; aucune Version d'un Conflit ouvert n'est supprimée. INV-6, INV-16 : aucune date (fichier, Appareil) dans le manifeste ni dans une décision ; heures de réception posées par le Service ; tar sans mtime (époque 0). INV-11 : blobs seulement par l'interface `BlobStore`. INV-12 : chaque conteneur limité, somme CPU ≤ 1, aucun MinIO. INV-14 : Eden et Lichii trouvés sans chemin saisi. Toute écriture de Tête passe par une seule requête conditionnelle (`WHERE head IS NOT DISTINCT FROM base`). La détection ne crée jamais de dossier. Jeton d'Appareil : seule son empreinte SHA-256 est gardée ; jamais de jeton ni de chemin complet dans les journaux. `CGO_ENABLED=0`, dépendances pur Go.
+
+**Never:** écrire une Version reçue dans un dossier d'émulateur ni coffre local (story 2.2) ; décision à trois points du Cœur, propagation Eden→Lichii, file d'envoi, états d'affichage (2.2) ; second appareil, choix d'un Conflit, historique et élagage (2.3) ; pile roketlab, copie restic, GlitchTip, sondes, télémétrie (2.4) ; pilote S3 ou conteneur MinIO ; changer le comportement de la page ou de la liste d'attente (E01) ; modifier `0001_waitlist.sql` ; lire ou copier les vrais dossiers `%APPDATA%\eden` ou `%APPDATA%\lichii` (données de test synthétiques seulement) ; lancer `go test` ou un binaire sur ce PC (Defender).
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E02-REQ-01, E02-REQ-02, E02-REQ-05, INV-14 | détection | `APPDATA` injecté → arbre synthétique `eden/` et `lichii/` avec `nand/user/save/0000000000000000/<UUID>/<TitleID>/`, même UUID, 2 TitleID communs | `scan` : Eden et Lichii trouvés, 2 Sauvegardes, chacune avec 2 Liaisons ; arbre identique avant/après | émulateur absent : non listé, pas d'erreur |
+| E02-REQ-03 | plusieurs profils | 2 dossiers UUID sous `0000000000000000/` | `scan` demande le profil une fois (entrée injectée), le garde ; second `scan` sans question | sans choix : Sauvegardes de cet émulateur non reliées, message qui nomme `syncsave profile` |
+| E02-REQ-04, E02-REQ-08 | catalogue | catalogue embarqué v0 | Adaptateurs `eden`, `lichii` valides contre `contracts/catalog/adapter.schema.json` ; clé (`switch`, TitleID en majuscules, `switch-save-fs`, `account`) | catalogue invalide : erreur au chargement |
+| E02-REQ-06, E02-REQ-07, INV-1, INV-2 | fichiers interdits | dossier de sauvegarde avec `prod.keys`, `jeu.nsp`, `save.bin` | manifeste = `save.bin` seulement | archive reçue avec un chemin refusé : 422 `forbidden_file` |
+| E02-REQ-09, INV-6 | manifeste | même contenu, ordre de parcours différent | même `sha256:<64 hex>` ; JSON sans champ date | — |
+| E02-REQ-10, E02-REQ-14 | push, bonne base | blob envoyé, `base` = Tête (ou nulle si Sauvegarde neuve) | 200, nouvelle Tête ; Appareil d'origine, `session_duration_ms` nul (« inconnue ») et `received_at` du Service enregistrés | même Version déjà Tête : 200 sans Conflit |
+| E02-REQ-11, E02-REQ-12, INV-4 | base périmée | Tête ≠ base attendue | 409 `head_changed` avec `head`, `save_id`, `conflict_id` ; Conflit ouvert ; les deux Versions et leurs blobs présents | même push répété : même Conflit, pas de doublon |
+| E02-REQ-13, INV-11 | blob | `PUT /v1/blobs/{id}` | fichier `<racine>/syncsave/<joueur>/v/<2 hex>/<64 hex>.tar.zst`, écrit en temporaire puis renommé | archive ≠ id : 422 `version_mismatch`, rien d'écrit |
+| E02-REQ-15 | plafond | archive ou somme des tailles > plafond | 413 `version_too_large`, rien d'écrit | — |
+| E02-REQ-16, E02-REQ-17 | jetons | jeton absent ou inconnu ; jeton du Joueur B | 401 `invalid_device_token` ; B ne voit aucune Sauvegarde de A et ne peut valider un blob de A (422 `blob_missing`) | — |
+| E02-REQ-18 | enrôlement | `syncsave-server admin enroll --device-name PC` | Joueur créé (ou `--player <uuid>` existant), jeton affiché une fois, seule l'empreinte en base | `--player` inconnu : sortie 1 |
+| E02-REQ-19 | erreurs | toute erreur sous `/v1` (404, 405, 400, 401, 413, 422, 500) | `application/problem+json`, `code` en `snake_case` | — |
+| E02-REQ-20 | API locale | appel sans jeton ; avec jeton | 401 problem ; avec jeton : même résultat que la sous-commande | adresse non loopback refusée au démarrage |
+| E02-REQ-21 | instance unique | second `syncsave daemon` sur le même dossier d'état | refus, message qui nomme le dossier, sortie 1 | — |
+| E02-REQ-22, OKR-6 | mesure | Eden trouvé par défaut, Lichii par `syncsave link` | état local : `eden` = `auto`, `lichii` = `manual` | — |
+
+</intent-contract>
+
+## Code Map
+
+- `go.mod` -- ajouter `github.com/klauspost/compress` (zstd), `golang.org/x/sys` (verrou), `golang.org/x/text` en direct (NFC), `github.com/santhosh-tekuri/jsonschema/v6` (test du schéma). Rien d'autre.
+- `cmd/syncsave-server/main.go` -- garder `run`/`serve`/`healthcheck` ; ajouter `admin enroll` ; dans `serve`, mux racine : `/v1/` → `api.New(...)`, `/` → `web.New(...)` inchangé (la limite de 16 Kio et la protection CSRF de `web` ne touchent pas `/v1`).
+- `internal/server/config/config.go` -- ajouter `SYNCSAVE_BLOB_DIR` (facultatif ; vide → `/v1` répond 503 `sync_disabled`) et `SYNCSAVE_MAX_VERSION_BYTES` (défaut 512 Mio).
+- `internal/server/store/` -- réutiliser `Store` (pool, `now`), `Migrate` et l'embed `migrations/*.sql` ; ajouter `migrations/0002_sync.sql` et `sync.go`. Ne pas toucher `0001` ni `store.go` hors besoin.
+- `internal/server/pgtest/pgtest.go` -- réutiliser tel quel (`pgtest.Main`, `NewDatabase`) dans les tests avec Postgres.
+- `internal/server/web/logging.go` -- réutiliser `NewLogger` et `RequestID` pour les journaux de l'API.
+- `deploy/roketlab/compose.dev.yaml`, `Dockerfile`, `compose_test.go` -- ajouter le volume des blobs au conteneur `server` ; dossier `/var/lib/syncsave/blobs` possédé par `nonroot` dans l'image ; test « aucun MinIO ».
+- `.github/workflows/ci.yml` -- jobs `go` et `docker` à garder verts.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [x] `catalog/catalog.go`, `catalog/v0/catalog.json` -- embarquer le catalogue v0 (Adaptateurs `eden`, `lichii`) -- AD-09, E02-REQ-08.
+- [x] `contracts/catalog/adapter.schema.json` -- schéma JSON 2020-12 du catalogue v0 -- index des contrats.
+- [x] `internal/core/adapters/` -- types, `Parse`, `Embedded`, validation ; test contre le schéma -- E02-REQ-04, E02-REQ-08.
+- [x] `internal/core/scope/` -- glob `**`, liste de refus globale, `Included` -- E02-REQ-06, E02-REQ-07.
+- [x] `internal/core/detect/` -- `Detect(catalog, Env)` : racines, profils, titres, racines manuelles -- E02-REQ-01, 02, 05.
+- [x] `internal/core/version/` -- manifeste canonique, identifiant, archive, `VerifyArchive`, `BlobKey` -- E02-REQ-09.
+- [x] `contracts/archive/version-format.md` -- format de Version (français) -- AD-04.
+- [x] `internal/protocol/` -- types JSON partagés `/v1` et codes d'erreur -- AD-23.
+- [x] `internal/server/blob/` (+ `fsblob/`, `blobtest/`) -- interface, pilote fichiers, suite de conformité -- E02-REQ-13.
+- [x] `internal/server/store/migrations/0002_sync.sql`, `internal/server/store/sync.go` -- Joueurs, Appareils, blobs, Sauvegardes, Versions, Conflits ; `Commit` conditionnel -- E02-REQ-10, 11, 14, 16, 17, 18.
+- [x] `internal/server/api/` -- handler `/v1`, authentification, problem+json, envoi vérifié du blob -- E02-REQ-12, 15, 19.
+- [x] `contracts/openapi/syncsave-v1.yaml` -- OpenAPI 3.1 des routes `/v1` ; test qui compare aux routes enregistrées.
+- [x] `internal/client/lock/`, `internal/client/state/`, `internal/client/service/`, `internal/client/daemon/`, `internal/client/localapi/` -- verrou, état JSON, client `/v1`, opérations, API locale -- E02-REQ-03, 20, 21, 22.
+- [x] `contracts/localapi/localapi-v1.yaml` -- OpenAPI 3.1 de l'API locale ; test de correspondance.
+- [x] `cmd/syncsave/main.go` -- sous-commandes `daemon`, `scan`, `profile`, `link`, `enroll`, `push`, `saves` -- E02-REQ-20.
+- [x] `cmd/syncsave-server/main.go`, `internal/server/config/` -- `admin enroll`, blob dir, plafond, mux racine -- E02-REQ-18.
+- [x] `internal/e2e/` -- test de bout en bout : Démon (opérations) → API réelle → Postgres + pilote fichiers -- Verify du ticket.
+- [x] `deploy/roketlab/*`, `.github/workflows/ci.yml`, `.gitignore` -- volume des blobs, test sans MinIO, job `windows-latest`, compilation de `cmd/syncsave` linux/amd64 et windows/amd64 ; ignorer `/syncsave`.
+- [x] Tests unitaires et d'intégration de chaque ligne de la matrice (noms dans Verification).
+
+**Acceptance Criteria:**
+- E02-REQ-20: WHEN une sous-commande s'exécute alors qu'un démon tient le verrou, the CLI shall passer par l'API locale avec le jeton du fichier d'état ; sinon elle prend le verrou et exécute l'opération dans le processus.
+- E02-REQ-19: WHEN une route `/v1` inconnue est demandée au Service, the Service shall répondre 404 en `application/problem+json` avec `code` `not_found`, sans changer la réponse HTML des routes de la page.
+- INV-12: WHEN `compose_test.go` lit `compose.dev.yaml`, the test shall exiger des limites sur chaque conteneur, une somme CPU ≤ 1, un volume monté sur le blob dir du `server` et aucune image MinIO.
+- E02-REQ-18: WHEN `admin enroll` réussit, the Service shall stocker l'empreinte SHA-256 du jeton et jamais le jeton.
+- Contrats : WHEN les tests tournent, each route enregistrée (Service et API locale) shall figurer dans son fichier OpenAPI.
+
+## Implementation Notes
+
+Vérifié sur ce PC : `gofmt -l .`, `go vet ./...`, `GOOS=windows go vet ./...`, les trois `go build`, `go mod tidy -diff`, `go mod verify`. Aucun test n'a tourné ici (Defender) : ils restent à confirmer dans la CI.
+
+Décisions prises en cours de route, à valider :
+
+- [HYPOTHÈSE : catalogue v0 avec des racines Windows seulement (`{APPDATA}/eden`, `{APPDATA}/lichii`), processus `eden.exe` et `lichii.exe`, `stability_seconds` à 10.]
+- [HYPOTHÈSE : liste de refus élargie aux save states `.state1`…`.state9` et `.state.auto`, en plus des `.state`, `.ss0`–`.ss9`, `.st0`–`.st9` du plan.]
+- [HYPOTHÈSE : `Store.Commit` accepte une Version quand la Tête est encore nulle, quelle que soit la base envoyée. Une Sauvegarde sans Tête n'existe qu'après une transaction interrompue : branche défensive.]
+- [HYPOTHÈSE : `admin enroll` écrit ses journaux sur la sortie d'erreur, et non sur la sortie standard comme les autres commandes (AD-21), pour que la sortie standard ne porte que les identifiants et le jeton.]
+- [HYPOTHÈSE : `PUT /v1/blobs/{id}` d'une archive déjà stockée pour ce Joueur lit le corps jusqu'au plafond sans le vérifier, puis répond 200. Le client reçoit ainsi une réponse propre ; un corps au-delà du plafond reçoit 413.]
+- [HYPOTHÈSE : un corps JSON de plus de 64 Kio sur `POST /v1/commits` reçoit 413 `request_too_large` ; un envoi de blob a 10 minutes de délai de lecture et d'écriture.]
+- [HYPOTHÈSE : `web.WithRequestID` est exporté pour que l'API réutilise l'identifiant de requête de la page ; le comportement de la page ne change pas.]
+- [HYPOTHÈSE : quand plusieurs émulateurs ont exactement les mêmes profils (Eden et Lichii partagent leurs UUID), `scan` ne pose qu'une question pour eux tous.]
+- [HYPOTHÈSE : une Liaison dont le dossier disparaît garde sa base et `push` la dit « absente » ; changer de profil supprime les Liaisons de l'ancien profil.]
+- [HYPOTHÈSE : `push` sort en code 1 si une Liaison a échoué ; un Conflit n'est pas un échec (code 0, signalé dans la sortie).]
+- [HYPOTHÈSE : l'API locale refuse un en-tête `Host` qui n'est pas loopback (403 `forbidden_host`, contre le DNS rebinding) ; ses codes propres sont `invalid_local_token`, `forbidden_host`, `not_found`, `method_not_allowed`, `request_too_large`, `internal_error`.]
+- [HYPOTHÈSE : `internal/client/servicetest` est un faux Service en mémoire : les tests du Démon tournent ainsi sans Postgres dans le job `windows`, et `internal/e2e` couvre le vrai Service.]
+- `lock` utilise `flock` sur Unix sauf AIX (pas de `Flock` dans `x/sys`) ; ailleurs, `errors.ErrUnsupported`.
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Contraintes d'exécution (impératives).** Une règle ASR de l'informatique bloque tout exécutable fraîchement compilé sur ce PC : ne lancer ni `go test`, ni `go run`, ni aucun binaire construit ici, et ne jamais contourner (pas de WASM sous Node, pas de copie de binaires, pas de réglage Defender, pas d'exécution par un autre interpréteur). Seules les commandes de Verification tournent ici ; les tests tournent dans la CI GitHub. Ne pas commiter et ne jamais pousser : le parent commite. Données de test synthétiques seulement (TitleID et contenus inventés, arbres créés sous `t.TempDir()`). Ordre de travail, chaque étape laissant l'arbre compilable : Cœur (`catalog`, `internal/core/*`, `internal/protocol`) → Service (`blob`, `store`, `api`, `cmd/syncsave-server`) → Démon (`internal/client/*`, `cmd/syncsave`) → `internal/e2e`, contrats, Compose, CI. Les interfaces ci-dessous sont fixées : Service et Démon peuvent être confiés en parallèle à des sous-tâches bornées une fois le Cœur et `internal/protocol` écrits.
+
+**Catalogue v0** (`format_version: 0`) : `{format_version, catalog_version, min_daemon_version, adapters[]}` ; Adaptateur : `id`, `display_name`, `system`, `format_family`, `key_family` (`switch-title-id`), `translation_strategy` (`eden_profile_uuid`), `slot` (`account`), `roots` (clé GOOS → gabarits `{APPDATA}/eden`, `{APPDATA}/lichii`), `save_layout` (`nand/user/save/0000000000000000/{profile}/{title_id}`), `profile_pattern` (`^[0-9A-Fa-f]{32}$`), `title_pattern` (`^[0-9A-Fa-f]{16}$`), `save_patterns` (`["**"]`), `processes` (`windows: ["eden.exe"]`…), `stability_seconds`. Validation Go : `save_layout` ne commence pas par `nand/system` et ne contient aucun segment `keys`.
+
+**Détection** : `detect.Env{OS string; Getenv func(string) string; ManualRoots map[string]string}`. Racine = gabarit développé par `Getenv` (variable vide → racine ignorée), `filepath.FromSlash`. Lecture seule (`os.Stat`, `os.ReadDir`), jamais `MkdirAll`. Profils : dossiers qui suivent `profile_pattern`, sauf l'UUID tout à zéro (espace appareil) [HYPOTHÈSE : sauvegardes « appareil » hors MVP]. Méthode `auto` si trouvé par gabarit, `manual` si par `ManualRoots`.
+
+**Périmètre** : `scope.Denied(rel)` (insensible à la casse) : noms `prod.keys`, `title.keys`, `dev.keys`, extension `.keys` ; segments `keys`, `firmware`, `registered`, `nand/system` ; extensions de ROM et d'images (`.nsp .nsz .xci .xcz .nca .ncz .nro .nso .kip .iso .cso .chd .cue .gdi .rvz .gcm .gcz .wbfs .wia .wad .3ds .cia .nds .gba .gbc .gb .sfc .smc .nes .n64 .z64 .v64`), BIOS (`bios*.bin`, `scph*`), save states (`.state`, `.ss0`–`.ss9`, `.st0`–`.st9`). `.bin` et `.dat` restent permis : beaucoup de sauvegardes Switch en portent [HYPOTHÈSE]. Liens symboliques et fichiers non réguliers ignorés.
+
+**Manifeste et archive** (`contracts/archive/version-format.md`) : chemins relatifs en `/`, NFC (`golang.org/x/text/unicode/norm`), triés par octets ; JSON canonique `{"format":"syncsave-manifest-v1","files":[{"path":…,"size":…,"sha256":…}]}` (encodage Go, `SetEscapeHTML(false)`, sans espace, sans date). Identifiant = `sha256:` + hex de ces octets. Archive = zstd(tar) : `manifest.json` (octets canoniques) puis `files/<path>` dans l'ordre du manifeste, mode 0644, mtime 0, uid/gid 0 ; `WriteArchive` rehache chaque fichier en copiant et échoue si le contenu a changé. `VerifyArchive(r, id, max)` : premier membre `manifest.json` ≤ 4 Mio, empreinte = id, réencodage canonique identique, chemins valides (ni `..`, ni absolu, ni `\`, NFC) et non refusés, au moins un fichier, somme des tailles ≤ max, chaque membre conforme (nom, taille, empreinte), aucun membre en trop, flux zstd lu jusqu'au bout. `BlobKey(player, id)` = `syncsave/<player>/v/<hex[0:2]>/<hex>.tar.zst`.
+
+**BlobStore** : `Put(ctx, key, r) (int64, error)` atomique (temporaire voisin + `fsync` + renommage ; une erreur de `r` n'en laisse aucune trace), `Get` (→ `ErrNotFound`), `Stat`, `Delete` ; clé validée (segments `[a-z0-9._-]`, ni `..` ni vide). `blobtest.Run(t, func(t) blob.Store)` : aller-retour, réécriture idempotente, échec du lecteur sans trace, clé manquante, clés invalides, `Put` concurrents sur la même clé. Le pilote fichiers la passe ; tout pilote futur devra la passer.
+
+**Envoi vérifié** (API) : `http.MaxBytesReader(max)` ; `Content-Length` > max → 413 tout de suite ; le corps passe à `Put` par un lecteur qui l'écrit aussi dans un `io.Pipe` lu par `VerifyArchive` dans une goroutine ; à l'EOF du corps, le lecteur attend le verdict et renvoie son erreur au lieu d'`io.EOF`, donc `Put` n'engage rien ; la goroutine vide le pipe en cas d'échec, `CloseWithError` sur toute sortie anticipée. Délai de lecture prolongé par `http.ResponseController` (10 min) pour cette route.
+
+**Routes `/v1` du Service** : `GET /v1/device` ; `PUT /v1/blobs/{version_id}` → `{version_id, compressed_bytes, size_bytes, file_count}` (201, ou 200 si déjà là) ; `POST /v1/commits` `{key:{system,title_id,format_family,slot}, version_id, base_version_id|null, session_duration_ms|null}` → 200 `{save_id, head}` ou 409 problem avec `head`, `save_id`, `conflict_id` ; `GET /v1/saves` → `{saves:[{save_id,key,head,open_conflicts:[{conflict_id,base_version_id,opened_at,versions:[…]}]}]}`. `VersionInfo` = `{version_id, parent_version_id, device_id, session_duration_ms, received_at, size_bytes}`. Problem : `{type:"about:blank", title, status, code, detail}` + extensions. Codes : `invalid_device_token`, `not_found`, `method_not_allowed`, `invalid_request`, `invalid_version_id`, `version_mismatch`, `forbidden_file`, `empty_version`, `version_too_large`, `request_too_large`, `blob_missing`, `head_changed`, `sync_disabled`, `internal_error`.
+
+**Schéma `0002_sync.sql`** : `players(id, created_at)` ; `devices(id, player_id, name, token_sha256 bytea UNIQUE, created_at)` ; `blobs(player_id, version_id, compressed_bytes, size_bytes, file_count, created_at, PK(player_id, version_id))` ; `saves(id, player_id, system, title_id, format_family, slot, head_version_id NULL, created_at, updated_at, UNIQUE(player_id, system, title_id, format_family, slot))` ; `versions(save_id, version_id, player_id, parent_version_id NULL, device_id, session_duration_ms NULL, size_bytes, received_at, PK(save_id, version_id))` ; `conflicts(id, player_id, save_id, base_version_id NULL, head_version_id, incoming_version_id, status CHECK ('open','resolved'), opened_by_device_id, opened_at)` + index unique partiel `(save_id, head_version_id, incoming_version_id) WHERE status='open'`. UUIDv7 en `uuid`, dates posées par `Store.now`.
+
+**`Store.Commit`** (une transaction) : blob du Joueur requis (sinon `ErrBlobMissing`) ; `INSERT saves … ON CONFLICT DO NOTHING` puis `SELECT … FOR UPDATE` ; `INSERT versions … ON CONFLICT DO NOTHING` (immuable) ; si Tête = version → succès sans changement ; si Tête `IS NOT DISTINCT FROM` base → `UPDATE saves SET head_version_id … WHERE id=$ AND head_version_id IS NOT DISTINCT FROM $base` (seul endroit qui écrit une Tête, 1 ligne exigée) ; sinon Conflit (réutilisé s'il existe) et `ErrHeadChanged{Head, ConflictID}` après `COMMIT`. Chaque requête filtre sur `player_id`. La création concurrente aboutit à une seule Sauvegarde et un Conflit.
+
+**Démon** : dossier d'état `--state-dir`, sinon `SYNCSAVE_STATE_DIR`, sinon `%LOCALAPPDATA%\SyncSave` (Windows) ou `$XDG_STATE_HOME/syncsave`, `~/.local/state/syncsave`. `state.json` écrit en temporaire + renommage, 0600 : `server_url`, `device_token`, `device_id`, `player_id`, `profiles{adapter:uuid}`, `manual_roots{adapter:path}`, `bindings[{adapter, profile_id, title_id, base_version_id}]`, `detections{adapter:"auto"|"manual"}` [HYPOTHÈSE : JSON au lieu de SQLite (AD-02) tant que l'état reste petit ; SQLite arrive avec la file d'envoi de 2.2]. Verrou `syncsave.lock` : `LockFileEx` (Windows), `flock` (Unix), non bloquant → `lock.ErrLocked`. `syncsave daemon --listen 127.0.0.1:47820` [HYPOTHÈSE : port par défaut] : refuse une adresse non loopback, écrit `localapi.addr` et `localapi.token` (32 octets aléatoires, 0600), les supprime à l'arrêt. API locale (Bearer) : `POST /v1/scan`, `POST /v1/profiles`, `POST /v1/links`, `POST /v1/enroll`, `POST /v1/push`, `GET /v1/saves`, mêmes problem+json. `daemon.Ops` porte chaque opération ; l'API locale et la CLI l'appellent. `enroll --server URL --token-file F|-` vérifie par `GET /v1/device` ; HTTP seulement vers une adresse loopback [HYPOTHÈSE]. `push` : pour chaque Liaison reliée, manifeste (vide → ignorée), identifiant = base → « à jour », sinon archive dans `<état>/tmp`, `PUT` blob, commit avec la base de la Liaison ; 200 → base mise à jour ; 409 → résultat « conflit » sans toucher la base ; erreur → « échec » avec sa cause. `session_duration_ms` nul hors session. `cmd/syncsave` : `run(args, deps{Stdin, Stdout, Stderr, Getenv, GOOS})` pour les tests (GOOS `windows` + `APPDATA` temporaire sous Linux). Client : en-tête `SyncSave-Client: syncsave/<version> (<goos>/<goarch>)`.
+
+**Enrôlement** : `admin enroll --device-name N [--player UUID]` ; sans `--player`, crée un Joueur [HYPOTHÈSE : explicite plutôt que « le seul Joueur existant »] ; jeton `ssd_` + base64url(32 octets), affiché une fois sur la sortie standard avec les identifiants.
+
+## Verification
+
+**Commands:**
+- `gofmt -l .` -- expected: aucune sortie
+- `go vet ./...` puis `GOOS=windows go vet ./...` -- expected: aucun diagnostic
+- `go build ./...`, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./...`, `CGO_ENABLED=0 GOOS=windows go build ./...` -- expected: succès
+- `go mod tidy -diff`, `go mod verify` -- expected: aucun écart, modules vérifiés
+- CI GitHub (après le push de l'utilisateur ; `go test` interdit sur ce PC) : job `go` (`go test -count=1 ./...` dont `TestEmbeddedCatalogMatchesSchema`, `TestDetectEdenAndLichii`, `TestDetectCreatesNothing`, `TestManifestExcludesKeysAndROMs`, `TestManifestIDIgnoresOrder`, `TestFSBlobConformance`, `TestCommitStaleBaseOpensConflict`, `TestAPIUnknownTokenIs401`, `TestOpenAPIDescribesRoutes`, `TestE2EScanPushConflict`, `TestComposeFilesDeclareLimits`, `TestDevStackHasBlobVolumeAndNoMinIO`) ; job `windows` (tests du Cœur, du Démon et de `cmd/syncsave`) ; job `docker` -- expected: tout vert, sous ~10 minutes.
+
+**Manual checks (if no CLI):**
+- Verify du ticket, par le fondateur sur son PC une fois la CI verte : pile de dev lancée, `syncsave-server admin enroll` dans le conteneur, `syncsave enroll`, `syncsave scan` (Eden, Lichii, 2 jeux), `syncsave push`, `syncsave saves` (Tête lisible), push à base périmée → 409 et Conflit à deux Versions.

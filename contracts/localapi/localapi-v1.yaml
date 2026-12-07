@@ -1,0 +1,440 @@
+openapi: 3.1.0
+info:
+  title: SyncSave Daemon local API
+  version: v1
+  summary: Operations of a running SyncSave Daemon, for the CLI and the local interfaces.
+  description: |
+    The local API of the Daemon (E02-REQ-20). The handlers are in
+    `internal/client/localapi`; every operation runs `daemon.Ops`, exactly
+    as the CLI does when no Daemon holds the state folder.
+
+    **Where it listens.** `syncsave daemon --listen <addr>` (default
+    `127.0.0.1:47820`) refuses any address that is not a loopback IP address
+    with a port. While it serves, the Daemon writes two files in its state
+    folder, readable by its owner only: `localapi.addr` (the address) and
+    `localapi.token` (the token, 64 hex characters, new at each start). It
+    removes both when it stops.
+
+    **Authentication.** Every request carries `Authorization: Bearer <token>`
+    with the content of `localapi.token`, compared in constant time. A
+    missing or wrong token answers 401 `invalid_local_token` with
+    `WWW-Authenticate`. A request whose `Host` is not a loopback address or
+    `localhost` answers 403 `forbidden_host` (protection against DNS
+    rebinding). Both checks run before routing.
+
+    **Errors.** Every error is an RFC 9457 problem
+    (`application/problem+json`, schema `Problem` of the Service contract)
+    with a stable snake_case `code`. Codes of the local API itself:
+    `invalid_local_token`, `forbidden_host`, `not_found`,
+    `method_not_allowed`, `request_too_large`, `internal_error`. Operation
+    errors keep the codes of package `daemon`: `invalid_request`,
+    `not_enrolled` (409), `unknown_adapter`, `emulator_not_found` (404),
+    `unknown_profile`, `invalid_path`, `invalid_server_url`,
+    `invalid_device_token`, `service_error` (502); the others answer 400.
+    The `detail` of an operation error is a message for the player; it
+    never holds a token.
+
+    **Bodies.** JSON request bodies are at most 64 KiB, hold one object and
+    no unknown field.
+servers:
+  - url: http://127.0.0.1:47820
+    description: Default listen address of the local API.
+security:
+  - localToken: []
+paths:
+  /v1/scan:
+    post:
+      operationId: scan
+      summary: Find the emulators and bind their saves
+      description: |
+        Finds the emulators of the catalogue (default locations, then the
+        roots linked by hand), keeps the chosen profile of each emulator and
+        binds the save folders of that profile. An emulator with several
+        profiles and no choice is listed in `profile_choices` and its saves
+        are not bound. An absent emulator is not listed. Reads emulator
+        folders only; writes only the state folder.
+      responses:
+        '200':
+          description: What the scan found and bound.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanResult'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/profiles:
+    post:
+      operationId: setProfile
+      summary: Choose the profile of an emulator
+      description: |
+        Stores the profile of an emulator found on the device (the profile
+        id is matched without regard to case), then scans again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileRequest'
+      responses:
+        '200':
+          description: The scan after the choice.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanResult'
+        '400':
+          description: '`invalid_request`, `unknown_adapter` or `unknown_profile`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`emulator_not_found`: the emulator is not found on this device.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/links:
+    post:
+      operationId: link
+      summary: Link the root folder of an emulator by hand
+      description: |
+        Stores an absolute root folder for an emulator, then scans again.
+        A root linked by hand takes precedence over the default locations;
+        the emulator then counts as found `manual` (OKR-6).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkRequest'
+      responses:
+        '200':
+          description: The scan after the link.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScanResult'
+        '400':
+          description: '`invalid_request`, `unknown_adapter` or `invalid_path` (not absolute, or not a folder).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/enroll:
+    post:
+      operationId: enroll
+      summary: Enrol the device with a Service
+      description: |
+        Checks the device token with `GET /v1/device` of the Service, then
+        stores the Service address and the token in the state folder. HTTPS
+        is required, except towards a loopback address. Moving to another
+        Player clears the bases of the Bindings.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrollRequest'
+      responses:
+        '200':
+          description: The Device after enrolment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollResult'
+        '400':
+          description: '`invalid_request`, `invalid_server_url` or `invalid_device_token` (bad form, or unknown to the Service).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+  /v1/push:
+    post:
+      operationId: push
+      summary: Send a Version of every Binding that changed
+      description: |
+        For each Binding: builds the manifest of its save folder (keys,
+        firmware, ROMs and BIOS never enter it), skips it when nothing is
+        left (`empty`) or when the Version is its base already
+        (`up_to_date`), else uploads the archive once per push and commits
+        it with the base of the Binding. A 200 commit moves the base
+        (`pushed`); a 409 leaves it unchanged (`conflict`, the Service kept
+        the Version and opened a Conflict); any other error gives `failed`
+        with its cause. A save folder not on the device now is `absent`.
+      responses:
+        '200':
+          description: The outcome of every Binding.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PushResult'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/saves:
+    get:
+      operationId: saves
+      summary: List the Saves of the Player on the Service
+      description: Runs `GET /v1/saves` of the Service with the device token.
+      responses:
+        '200':
+          description: The Saves of the Player.
+          content:
+            application/json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SavesResponse'
+        '400':
+          description: '`invalid_device_token`: the Service no longer knows the device token.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+components:
+  securitySchemes:
+    localToken:
+      type: http
+      scheme: bearer
+      description: Content of `localapi.token` in the state folder (64 hex characters).
+  responses:
+    InvalidLocalToken:
+      description: '`invalid_local_token`: the bearer token is missing or wrong.'
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            const: Bearer realm="syncsave-local"
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+    ForbiddenHost:
+      description: '`forbidden_host`: the Host header is not a loopback address or localhost.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+    RequestTooLarge:
+      description: '`request_too_large`: the body is larger than 64 KiB.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+    NotEnrolled:
+      description: '`not_enrolled`: run `syncsave enroll` first.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+    ServiceError:
+      description: '`service_error`: the Service could not be reached or answered an error.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+    InternalError:
+      description: '`internal_error`: unexpected failure (state folder, detection).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+  schemas:
+    ProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [adapter, profile]
+      properties:
+        adapter:
+          type: string
+          examples: [eden]
+        profile:
+          type: string
+          description: Profile folder name (32 hex characters for Eden and Lichii).
+    LinkRequest:
+      type: object
+      additionalProperties: false
+      required: [adapter, path]
+      properties:
+        adapter:
+          type: string
+          examples: [lichii]
+        path:
+          type: string
+          description: Absolute root folder of the emulator.
+    EnrollRequest:
+      type: object
+      additionalProperties: false
+      required: [server_url, token]
+      properties:
+        server_url:
+          type: string
+          format: uri
+          examples: ['http://localhost:8080']
+        token:
+          type: string
+          pattern: '^\s*ssd_[A-Za-z0-9_-]{43}\s*$'
+          description: Device token printed once by `syncsave-server admin enroll`.
+    ScanResult:
+      type: object
+      required: [emulators, saves, profile_choices]
+      properties:
+        emulators:
+          type: array
+          items:
+            $ref: '#/components/schemas/EmulatorResult'
+        saves:
+          type: array
+          description: Saves bound by this scan, sorted by title id.
+          items:
+            $ref: '#/components/schemas/SaveResult'
+        profile_choices:
+          type: array
+          description: Emulators with several profiles and no choice; their saves are not bound.
+          items:
+            $ref: '#/components/schemas/ProfileChoice'
+    EmulatorResult:
+      type: object
+      required: [adapter, display_name, method, root, profiles, profile]
+      properties:
+        adapter:
+          type: string
+        display_name:
+          type: string
+        method:
+          type: string
+          enum: [auto, manual]
+        root:
+          type: string
+          description: Root folder found, with the separators of the device.
+        profiles:
+          type: array
+          items:
+            type: string
+        profile:
+          type: string
+          description: Chosen profile; empty when none is chosen.
+    SaveResult:
+      type: object
+      required: [key, bindings]
+      properties:
+        key:
+          $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+        bindings:
+          type: array
+          items:
+            $ref: '#/components/schemas/BindingResult'
+    BindingResult:
+      type: object
+      required: [adapter, profile_id, base_version_id]
+      properties:
+        adapter:
+          type: string
+        profile_id:
+          type: string
+        base_version_id:
+          type: [string, 'null']
+          pattern: '^sha256:[0-9a-f]{64}$'
+    ProfileChoice:
+      type: object
+      required: [adapter, display_name, profiles]
+      properties:
+        adapter:
+          type: string
+        display_name:
+          type: string
+        profiles:
+          type: array
+          items:
+            type: string
+    EnrollResult:
+      type: object
+      required: [server_url, device_id, device_name, player_id]
+      properties:
+        server_url:
+          type: string
+        device_id:
+          type: string
+          format: uuid
+        device_name:
+          type: string
+        player_id:
+          type: string
+          format: uuid
+    PushResult:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PushItem'
+    PushItem:
+      type: object
+      required: [key, adapter, profile_id, status]
+      properties:
+        key:
+          $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+        adapter:
+          type: string
+        profile_id:
+          type: string
+        status:
+          type: string
+          enum: [pushed, up_to_date, empty, absent, conflict, failed]
+        version_id:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+        head:
+          type: string
+          description: Head of the Save after the commit, or the Head that made the conflict.
+        conflict_id:
+          type: string
+          format: uuid
+        error:
+          type: string
+          description: Cause of a `failed` outcome, for the player.

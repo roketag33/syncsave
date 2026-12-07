@@ -17,7 +17,12 @@ const contentSecurityPolicy = "default-src 'self'; base-uri 'none'; form-action 
 
 // requestID gives each request a random id, in the context and in the
 // X-Request-Id response header.
-func (s *server) requestID(next http.Handler) http.Handler {
+func (s *server) requestID(next http.Handler) http.Handler { return WithRequestID(next) }
+
+// WithRequestID gives each request a random id, in the context (read it
+// with RequestID) and in the X-Request-Id response header. The /v1 API uses
+// it too.
+func WithRequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var b [8]byte
 		_, _ = rand.Read(b[:]) // crypto/rand.Read never fails.

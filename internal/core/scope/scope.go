@@ -1,0 +1,157 @@
+// Package scope decides which files of a save folder may enter a Version
+// (AD-11, INV-1, INV-2). A file is included only if it matches one of the
+// save patterns of its Adapter AND is not on the global deny list of the
+// Core. The deny list is a second, independent net: it protects even against
+// a badly written Adapter, and the Service checks it again on every archive
+// it receives.
+//
+// Paths are relative to the save folder and use '/' as separator.
+package scope
+
+import (
+	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+)
+
+// deniedNames are file names never synchronised: keys.
+var deniedNames = map[string]bool{
+	"prod.keys":  true,
+	"title.keys": true,
+	"dev.keys":   true,
+}
+
+// deniedSegments are folder (or file) names whose content is never
+// synchronised: keys, firmware and installed content.
+var deniedSegments = map[string]bool{
+	"keys":       true,
+	"firmware":   true,
+	"registered": true,
+}
+
+// deniedExtensions are ROM, disc image, executable and key extensions.
+var deniedExtensions = map[string]bool{
+	".keys": true,
+	// Switch content and executables.
+	".nsp": true, ".nsz": true, ".xci": true, ".xcz": true, ".nca": true, ".ncz": true,
+	".nro": true, ".nso": true, ".kip": true,
+	// Disc images.
+	".iso": true, ".cso": true, ".chd": true, ".cue": true, ".gdi": true,
+	".rvz": true, ".gcm": true, ".gcz": true, ".wbfs": true, ".wia": true, ".wad": true,
+	// Cartridge ROMs.
+	".3ds": true, ".cia": true, ".nds": true, ".gba": true, ".gbc": true, ".gb": true,
+	".sfc": true, ".smc": true, ".nes": true, ".n64": true, ".z64": true, ".v64": true,
+}
+
+// saveStatePattern matches save state extensions: .state, .state1, .ss0 to
+// .ss9 and .st0 to .st9 (INV-1: save states are not in-game saves).
+var saveStatePattern = regexp.MustCompile(`\.(state[0-9]*|ss[0-9]|st[0-9])$`)
+
+// Denied reports whether the relative path rel is on the global deny list.
+// The check ignores letter case. ".bin" and ".dat" stay allowed: many Switch
+// saves use them.
+func Denied(rel string) bool {
+	lower := strings.ToLower(strings.ReplaceAll(rel, "\\", "/"))
+	segments := strings.Split(lower, "/")
+	for i, seg := range segments {
+		if deniedSegments[seg] {
+			return true
+		}
+		if seg == "nand" && i+1 < len(segments) && segments[i+1] == "system" {
+			return true
+		}
+	}
+	name := segments[len(segments)-1]
+	if deniedNames[name] {
+		return true
+	}
+	if deniedExtensions[path.Ext(name)] {
+		return true
+	}
+	if strings.HasPrefix(name, "bios") && strings.HasSuffix(name, ".bin") {
+		return true
+	}
+	if strings.HasPrefix(name, "scph") {
+		return true
+	}
+	if saveStatePattern.MatchString(name) || strings.HasSuffix(name, ".state.auto") {
+		return true
+	}
+	return false
+}
+
+// ValidPattern checks a save pattern: a relative '/'-separated glob where
+// "**" (a whole segment) matches any number of folders and other segments
+// follow path.Match.
+func ValidPattern(p string) error {
+	if p == "" {
+		return errors.New("empty pattern")
+	}
+	if strings.HasPrefix(p, "/") || strings.Contains(p, "\\") {
+		return fmt.Errorf("pattern %q must be relative and use '/'", p)
+	}
+	for _, seg := range strings.Split(p, "/") {
+		switch {
+		case seg == "":
+			return fmt.Errorf("pattern %q has an empty segment", p)
+		case seg == "." || seg == "..":
+			return fmt.Errorf("pattern %q must not contain %q", p, seg)
+		case seg == "**":
+		case strings.Contains(seg, "**"):
+			return fmt.Errorf("pattern %q: \"**\" must be a whole segment", p)
+		default:
+			if _, err := path.Match(seg, ""); err != nil {
+				return fmt.Errorf("pattern %q: %w", p, err)
+			}
+		}
+	}
+	return nil
+}
+
+// Match reports whether the relative path rel matches the pattern. An
+// invalid pattern matches nothing.
+func Match(pattern, rel string) bool {
+	if ValidPattern(pattern) != nil || rel == "" {
+		return false
+	}
+	return matchSegments(strings.Split(pattern, "/"), strings.Split(rel, "/"))
+}
+
+func matchSegments(pattern, name []string) bool {
+	for len(pattern) > 0 {
+		if pattern[0] == "**" {
+			rest := pattern[1:]
+			for i := 0; i <= len(name); i++ {
+				if matchSegments(rest, name[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if len(name) == 0 {
+			return false
+		}
+		ok, err := path.Match(pattern[0], name[0])
+		if err != nil || !ok {
+			return false
+		}
+		pattern, name = pattern[1:], name[1:]
+	}
+	return len(name) == 0
+}
+
+// Included reports whether the file rel may enter a Version: it matches at
+// least one of patterns and is not denied.
+func Included(patterns []string, rel string) bool {
+	if Denied(rel) {
+		return false
+	}
+	for _, p := range patterns {
+		if Match(p, rel) {
+			return true
+		}
+	}
+	return false
+}
