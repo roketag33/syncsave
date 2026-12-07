@@ -1,0 +1,244 @@
+---
+name: "SyncSave (nom de travail)"
+description: "Synchro de sauvegardes de jeux émulés : calme, factuelle, lisible à la manette et sur petit écran. Sombre par défaut. Identité de marque en attente du nom définitif (OQ-2)."
+status: draft
+updated: 2026-12-07
+colors:
+  surface-base: '#111318'
+  surface-raised: '#1A1D23'
+  surface-sunken: '#000000'
+  border-subtle: '#2C313A'
+  border-strong: '#6B7586'
+  ink-primary: '#ECEEF2'
+  ink-secondary: '#A9B0BC'
+  ink-disabled: '#6B7280'
+  ink-on-accent: '#0B1020'
+  ink-on-attention: '#1A1200'
+  accent: '#8AB4FF'
+  accent-dim: '#22324F'
+  status-ok: '#4FC98B'
+  status-sync: '#8AB4FF'
+  status-attention: '#F2B84B'
+  attention-dim: '#3A2E12'
+  status-error: '#FF7A7A'
+  status-neutral: '#A9B0BC'
+  focus-ring: '#ECEEF2'
+  surface-base-light: '#F6F7F9'
+  surface-raised-light: '#FFFFFF'
+  border-strong-light: '#7A8394'
+  ink-primary-light: '#14171C'
+  ink-secondary-light: '#4E5562'
+  accent-light: '#2F5FD0'
+  status-ok-light: '#1F7A4D'
+  status-attention-light: '#8A5A00'
+  status-error-light: '#B42318'
+typography:
+  ui-family:
+    fontFamily: 'system-ui, "Segoe UI", Cantarell, "Noto Sans", sans-serif'
+  handheld-family:
+    fontFamily: '"Noto Sans" (police embarquée, sous-ensemble Latin étendu)'
+  display:
+    fontSize: 32px
+    fontWeight: 700
+    lineHeight: 1.2
+  title:
+    fontSize: 20px
+    fontWeight: 600
+    lineHeight: 1.3
+  body:
+    fontSize: 14px
+    fontWeight: 400
+    lineHeight: 1.5
+  meta:
+    fontSize: 12px
+    fontWeight: 400
+    lineHeight: 1.4
+  deck-body:
+    note: 'Hérite de la police Steam (composants Decky) ; jamais sous 16px'
+  handheld-body:
+    fontSize: 24px
+    fontWeight: 400
+    lineHeight: 1.3
+  handheld-title:
+    fontSize: 30px
+    fontWeight: 700
+    lineHeight: 1.2
+  code:
+    fontFamily: 'ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace'
+    fontSize: 28px
+    fontWeight: 700
+    letterSpacing: 0.15em
+rounded:
+  sm: 4px
+  md: 8px
+  lg: 12px
+  full: 9999px
+spacing:
+  '1': 4px
+  '2': 8px
+  '3': 12px
+  '4': 16px
+  '5': 24px
+  '6': 32px
+  '8': 48px
+  handheld-margin: 24px
+  touch-target: 44px
+components:
+  status-pill-ok:
+    textColor: '{colors.status-ok}'
+    icon: 'coche'
+    rounded: '{rounded.full}'
+  status-pill-sync:
+    textColor: '{colors.status-sync}'
+    icon: 'flèche haut ou bas'
+    rounded: '{rounded.full}'
+  status-pill-attention:
+    textColor: '{colors.ink-on-attention}'
+    backgroundColor: '{colors.status-attention}'
+    icon: 'deux pages'
+    rounded: '{rounded.full}'
+  status-pill-error:
+    textColor: '{colors.status-error}'
+    icon: 'triangle'
+    rounded: '{rounded.full}'
+  status-pill-neutral:
+    textColor: '{colors.status-neutral}'
+    icon: 'nuage barré'
+    rounded: '{rounded.full}'
+  button-primary:
+    backgroundColor: '{colors.accent}'
+    textColor: '{colors.ink-on-accent}'
+    rounded: '{rounded.md}'
+    padding: '{spacing.3}'
+  button-secondary:
+    backgroundColor: '{colors.surface-raised}'
+    textColor: '{colors.ink-primary}'
+    borderColor: '{colors.border-strong}'
+    rounded: '{rounded.md}'
+    padding: '{spacing.3}'
+  version-card:
+    backgroundColor: '{colors.surface-raised}'
+    borderColor: '{colors.border-strong}'
+    selectedBorderColor: '{colors.accent}'
+    selectedBackground: '{colors.accent-dim}'
+    rounded: '{rounded.lg}'
+    padding: '{spacing.4}'
+  conflict-banner:
+    backgroundColor: '{colors.attention-dim}'
+    textColor: '{colors.ink-primary}'
+    accentColor: '{colors.status-attention}'
+    rounded: '{rounded.md}'
+  list-row:
+    backgroundColor: '{colors.surface-base}'
+    focusBackground: '{colors.accent-dim}'
+    dividerColor: '{colors.border-subtle}'
+    minHeight: '{spacing.touch-target}'
+  focus-ring-pointer:
+    color: '{colors.focus-ring}'
+    width: 2px
+    offset: 2px
+  focus-ring-controller:
+    color: '{colors.focus-ring}'
+    width: 4px
+    background: '{colors.accent-dim}'
+  hold-to-confirm:
+    fillColor: '{colors.accent}'
+    trackColor: '{colors.border-subtle}'
+    duration: 800ms
+  toast:
+    backgroundColor: '{colors.surface-raised}'
+    textColor: '{colors.ink-primary}'
+    rounded: '{rounded.md}'
+  pairing-code:
+    typography: '{typography.code}'
+    textColor: '{colors.ink-primary}'
+    backgroundColor: '{colors.surface-sunken}'
+    rounded: '{rounded.md}'
+  handheld-screen:
+    backgroundColor: '{colors.surface-sunken}'
+    textColor: '{colors.ink-primary}'
+    typography: '{typography.handheld-body}'
+    margin: '{spacing.handheld-margin}'
+---
+
+# DESIGN.md — système visuel (initiative SyncSave)
+
+Ce contrat fixe les jetons visuels partagés par toutes les surfaces : page de présentation (E01), application de bureau (E04), plugin Decky (E05), client des consoles à firmware alternatif (E06), puis Android (E10). Le comportement, les écrans et les textes vivent dans [EXPERIENCE.md](EXPERIENCE.md). En cas de conflit avec une maquette, ces deux contrats l'emportent.
+
+> Rédigé sans l'utilisateur. Toute la palette et la typographie sont des propositions fonctionnelles `[HYPOTHÈSE : palette neutre, sans marque, en attendant le nom définitif (OQ-2) ; l'accent sera remplacé par la couleur de la marque]`. Les rapports de contraste ci-dessous ont été calculés (formule WCAG 2.x).
+
+## Brand & Style
+
+Un outil de confiance, pas un jeu. L'interface se fait oublier : elle dit en un coup d'œil « votre partie est là » et ne se montre vraiment que lorsqu'une décision revient au joueur (un conflit). Ton visuel calme, sombre, technique sans être austère, proche des menus de console que le joueur connaît déjà. Pas de mascotte, pas de gamification, pas d'illustrations de consoles ni de marques tierces `[HYPOTHÈSE : aucune marque Nintendo ni visuel de console, mesure du risque R-8 du brief reprise par E01]`.
+
+Le nom n'apparaît que là où il est inévitable (titre de fenêtre, page, boutique). Partout ailleurs, l'interface parle de « vos sauvegardes », jamais du produit. Le logo reste un simple mot-symbole provisoire tant que le nom n'est pas tranché.
+
+## Colors
+
+Sombre par défaut sur toutes les surfaces : le mode Jeu du Steam Deck et les firmwares sont sombres, et le joueur y passe la plupart du temps. L'application de bureau suit le thème du système et dispose donc de variantes claires (`-light`). La page de présentation reste sombre `[HYPOTHÈSE]`.
+
+| Rôle | Jeton | Usage | Interdit pour |
+|---|---|---|---|
+| Fond | `{colors.surface-base}` | fond des fenêtres, de la page | — |
+| Fond relevé | `{colors.surface-raised}` | cartes de version, panneaux, toasts | — |
+| Fond console | `{colors.surface-sunken}` | écrans des consoles portables (noir, économe sur OLED), code d'appairage | — |
+| Texte | `{colors.ink-primary}` | tout texte courant | — |
+| Texte secondaire | `{colors.ink-secondary}` | métadonnées (appareil, taille, durée) | actions |
+| Accent | `{colors.accent}` | action principale, sélection, élément actif | états d'erreur |
+| À jour | `{colors.status-ok}` | état « À jour » | décoration |
+| En mouvement | `{colors.status-sync}` | « À envoyer », « À récupérer », synchro en cours | — |
+| À trancher | `{colors.status-attention}` | conflit : décision attendue, rien n'est perdu | erreurs |
+| Échec | `{colors.status-error}` | synchro échouée, stockage en erreur | conflits |
+| Neutre | `{colors.status-neutral}` | hors ligne, non vérifiée, en attente | — |
+
+**Règle clé : un conflit n'est jamais rouge.** Le rouge dit « perdu » ; un conflit dit « deux versions à l'abri, choisissez ». L'ambre porte l'attention sans panique.
+
+**Contraste calculé (thème sombre)** : `ink-primary` sur `surface-base` 16,0:1 ; `ink-secondary` sur `surface-raised` 7,7:1 ; `accent` sur `surface-raised` 8,1:1 ; `status-error` sur `surface-raised` 6,7:1 ; `status-attention` sur `surface-base` 10,4:1 ; `ink-on-accent` sur `accent` 9,1:1 ; `ink-on-attention` sur `status-attention` 10,4:1 ; `ink-primary` sur `accent-dim` 11,0:1 ; `border-strong` sur `surface-raised` 3,6:1.
+**Thème clair** : `ink-primary-light` sur `surface-raised-light` 18,0:1 ; `ink-secondary-light` 7,5:1 ; `accent-light` 5,7:1 ; `status-ok-light` 5,3:1 ; `status-attention-light` 5,9:1 ; `status-error-light` 6,6:1 ; blanc sur `accent-light` 5,7:1 ; `border-strong-light` sur `surface-base-light` 3,6:1.
+
+`status-ok` et `accent` ont une luminance proche : ils se distinguent par la teinte et toujours par une icône et un mot. Aucune information ne repose sur la couleur seule.
+
+## Typography
+
+- **Bureau et page :** police du système (`{typography.ui-family}`), corps `{typography.body.fontSize}`, titres `{typography.title.fontSize}`, grands titres de la page `{typography.display.fontSize}`. Les tailles suivent le facteur d'échelle du système.
+- **Decky :** police et composants de Steam hérités ; aucun texte sous 16 px (`{typography.deck-body}`).
+- **Consoles portables :** police embarquée couvrant le Latin étendu (é, è, ç, ñ, ¿, ¡), corps `{typography.handheld-body.fontSize}`, titres `{typography.handheld-title.fontSize}` sur une base 640 × 480 ; mise à l'échelle proportionnelle au-delà `[HYPOTHÈSE : Noto Sans en sous-ensemble, quelques centaines de Ko]`.
+- **Code d'appairage :** `{typography.code}`, chasse fixe, espacement large, groupes de 4 caractères.
+
+Pas de capitales intégrales pour les libellés (le français et l'espagnol s'allongent déjà de 20 à 30 %). Aucun texte dans une image.
+
+## Layout & Spacing
+
+Échelle de 4 px : `{spacing.1}` à `{spacing.8}`. Cibles cliquables d'au moins `{spacing.touch-target}` (le Steam Deck est tactile). Sur console portable, marge `{spacing.handheld-margin}`, une seule colonne, six lignes de liste visibles au plus. Les mises en page prévoient 30 % de longueur de texte en plus pour le français et l'espagnol.
+
+## Elevation & Depth
+
+Pas d'ombres portées pour la hiérarchie : on sépare par le ton (`surface-base` puis `surface-raised`). Les fenêtres modales assombrissent le fond. Une seule modale à la fois.
+
+## Shapes
+
+`{rounded.md}` pour les boutons et les champs, `{rounded.lg}` pour les cartes de version, `{rounded.full}` pour les pastilles d'état. Les consoles portables utilisent des angles droits ou `{rounded.sm}` (rendu simple, sans anticrénelage coûteux).
+
+## Components
+
+- **Pastille d'état** (`status-pill-*`) : icône plus mot, jamais l'un sans l'autre. Cinq variantes : À jour, En mouvement, À trancher, Échec, Neutre. Le libellé exact vient d'[EXPERIENCE.md](EXPERIENCE.md#vocabulaire-des-états).
+- **Carte de version** (`version-card`) : bloc de comparaison d'une version en conflit ou dans l'historique. Bordure `{colors.border-strong}` ; sélectionnée : bordure `{colors.accent}` et fond `{colors.accent-dim}`. Aucune carte n'est mise en avant par défaut.
+- **Bandeau de conflit** (`conflict-banner`) : fond `{colors.attention-dim}`, filet `{colors.status-attention}`, texte `{colors.ink-primary}`.
+- **Bouton principal / secondaire** (`button-primary`, `button-secondary`) : un seul bouton principal par écran.
+- **Ligne de liste** (`list-row`) : hauteur minimale `{spacing.touch-target}` ; à la manette, la ligne qui a le focus prend le fond `{colors.accent-dim}` et l'anneau `focus-ring-controller`.
+- **Anneau de focus** : pointeur et clavier `focus-ring-pointer` (2 px) ; manette `focus-ring-controller` (4 px plus fond). Le focus est toujours visible, jamais masqué.
+- **Maintien pour confirmer** (`hold-to-confirm`) : jauge qui se remplit en 800 ms quand le joueur maintient le bouton de validation ; sert aux choix de conflit et aux restaurations sur les surfaces manette.
+- **Toast** (`toast`) : message bref, sans action bloquante.
+- **Code d'appairage** (`pairing-code`) : code en `{typography.code}` sur `{colors.surface-sunken}`.
+- **Écran de console** (`handheld-screen`) : fond noir, texte `{typography.handheld-body}`, barre d'aide des boutons en bas.
+
+## Do's and Don'ts
+
+| À faire | À éviter |
+|---|---|
+| Ambre pour un conflit, rouge pour un échec | Rouge pour un conflit (« perdu ») |
+| Icône plus mot pour chaque état | Couleur seule, pastille muette |
+| Deux cartes de version de même poids visuel | Une version « recommandée », mise en avant ou présélectionnée |
+| Sombre par défaut, contraste mesuré | Gris sur gris décoratif sous 4,5:1 pour du texte |
+| Police embarquée avec accents sur console | Police bitmap ASCII qui casse « é » ou « ñ » |
+| Mot-symbole neutre en attendant le nom | Logo, icône ou couleur inspirés d'une marque de console |
