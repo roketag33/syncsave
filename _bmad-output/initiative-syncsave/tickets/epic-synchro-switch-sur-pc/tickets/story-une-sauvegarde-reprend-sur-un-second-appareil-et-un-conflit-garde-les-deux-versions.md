@@ -79,3 +79,4 @@ Verify: Sur la VM Windows de roketlab, second appareil retenu (OQ-7), avec une s
 - Assumption: Les tests à deux Démons tournent dans GitHub Actions ; Defender bloque les binaires compilés sur le PC du fondateur, les tests n'y sont pas lancés.
 - Assumption: La porte bloque au plus 10 secondes (AD-17) ; la Version née hors accroche porte une durée de session « inconnue » (EXPERIENCE, carte de version).
 - Contrôle en plus (risque élevé) : provoquer un conflit pendant que l'émulateur tourne et vérifier qu'aucun fichier ouvert n'est écrit.
+- Decision: 2026-12-07 — Suite de la revue de la story 2.1 : `Commit` ne ferme aucun Conflit. Cette story fixe la route ou la règle de résolution : choisir la Tête ou la Version entrante ferme le Conflit et garde les deux Versions.
