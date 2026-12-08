@@ -238,3 +238,38 @@ Correctifs de la passe de revue (voir Review Triage Log) et hypothèses qu'ils a
 
 **Manual checks (if no CLI):**
 - Verify manuel du fondateur (`hitl: true`), sur la VM Windows de roketlab comme second appareil (OQ-7), une fois la CI verte : enrôler la VM sur le même Joueur ; avec une sauvegarde Eden plus ancienne du même jeu, `syncsave scan` trouve Eden sans chemin saisi (INV-14) ; `syncsave prepare` ouvre un Conflit à deux Versions ; `syncsave conflicts` les montre sans en recommander une ; `syncsave resolve --take <Version du PC>` place la sauvegarde du PC sous le profil local de la VM ; `syncsave history eden <TitleID>` montre la vieille sauvegarde, que `syncsave restore` peut reprendre. Contrôle en plus : provoquer le Conflit avec Eden ouvert sur la VM et vérifier qu'aucun fichier n'est écrit avant sa fermeture.
+
+## Auto Run Result
+
+Status: in-review
+
+**Déroulement.**
+- Le plan a été tenu par délégation, sans approbation.
+- L'implémentation est au commit `6588e1f`.
+- La revue Quick (Opus, effort xhigh) a relevé 10 constats : 2 élevés, 4 moyens, 4 faibles.
+- 8 constats sont corrigés au commit `f168343` ; les deux autres sont reportés (frontmatter `deferred`, Review Triage Log).
+- Les correctifs de revue n'ont pas été relus par une seconde passe, d'où `followup_review_recommended: true`.
+
+**Vérification locale.** Elle est faite sans `go test`, interdit sur ce poste par la règle Defender ASR. Ces commandes passent après les correctifs :
+- `gofmt -l .` ne liste rien ;
+- `go vet ./...` passe, de même avec `GOOS=windows` et avec `GOOS=linux` ;
+- `go mod tidy -diff` ne montre aucun écart et `go mod verify` répond « all modules verified » ;
+- `CGO_ENABLED=0 go build ./...` passe, ainsi que les compilations croisées de `./cmd/syncsave-server` (linux/amd64) et de `./cmd/syncsave` (linux/amd64 et windows/amd64) ;
+- Compose n'est pas contrôlé : Docker est absent du poste, et la pile n'a pas changé.
+
+Il y a 9 fonctions `TestNoOverwrite*`.
+
+**Pourquoi `in-review` et pas `built`.** Aucun test n'a encore tourné. La CI GitHub doit passer au vert après le push de l'utilisateur ; c'est lui qui passe ensuite le plan à `built`.
+
+**Risques résiduels.**
+- Aucun des tests nouveaux ou modifiés n'a tourné, donc les tests existants qui passent par `Tick` peuvent bouger avec `modePoll`.
+- Les e2e utilisent l'horloge réelle du Service : l'ordre de réception repose sur des validations successives.
+- `TestPrepareGateGivesUp` attend 50 ms de temps réel.
+- Deux constats sont reportés :
+  - `resolve` peut faire reculer une Tête qui n'est dans aucun des deux côtés du Conflit ; la règle est à décider par le fondateur ;
+  - une course étroite entre le balayage d'une archive et un nouvel envoi de la même archive.
+
+**Reste à faire, hors de ce poste.**
+- Pousser, puis obtenir la CI verte (jobs `go`, `windows`, `docker`, contrôle CM-1).
+- Faire le Verify manuel du fondateur sur la VM Windows de roketlab (section Verification).
+- Faire relire par l'utilisateur les hypothèses des Implementation Notes.
