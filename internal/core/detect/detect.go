@@ -58,6 +58,23 @@ type Emulator struct {
 	// Saves are the save folders of every profile, sorted by profile then
 	// game.
 	Saves []Save
+	// Parents are the folders that hold the save folders of every profile,
+	// found or not: package fsx leaves there the siblings of a write that a
+	// crash interrupted, next to a save folder that may then be absent.
+	Parents []Parent
+}
+
+// Parent is a folder of an emulator that holds save folders.
+type Parent struct {
+	ProfileID string
+	// TitleID is the game of the only save folder of Dir, when the game id
+	// is not the last segment of the layout; Name is then the name of that
+	// save folder. Both are "" when the game id is the last segment: Dir
+	// holds one save folder per game, named after it.
+	TitleID string
+	Name    string
+	// Dir is the folder, with OS separators.
+	Dir string
 }
 
 // Save is a save folder found under a profile.
@@ -151,6 +168,13 @@ func scanEmulator(a *adapters.Adapter, root string, method Method) (Emulator, er
 			return nil
 		}
 		seg, rest := segs[0], segs[1:]
+		if len(rest) == 0 {
+			p := Parent{ProfileID: profile, Dir: dir}
+			if seg != adapters.TitleSegment {
+				p.TitleID, p.Name = title, seg
+			}
+			emu.Parents = append(emu.Parents, p)
+		}
 		switch seg {
 		case adapters.ProfileSegment, adapters.TitleSegment:
 			names, err := subdirs(dir)

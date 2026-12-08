@@ -126,7 +126,9 @@ type SyncResult struct {
 
 // SyncItem is the outcome of one Binding.
 type SyncItem struct {
-	Key       protocol.SaveKey `json:"key"`
+	// Key is the zero key, left out of the JSON, when the Adapter of the
+	// Binding is no longer in the catalogue.
+	Key       protocol.SaveKey `json:"key,omitzero"`
 	Adapter   string           `json:"adapter"`
 	ProfileID string           `json:"profile_id"`
 	// State is one of the seven states; Cause explains it.
@@ -165,9 +167,11 @@ type StatusResult struct {
 	UploadDelays []state.UploadDelay `json:"upload_delays"`
 }
 
-// StatusSave is a Save, its Bindings and its open Conflict.
+// StatusSave is a Save, its Bindings and its open Conflict. Key is the zero
+// key, left out of the JSON, for the Bindings whose Adapter is no longer in
+// the catalogue: they are grouped in one StatusSave.
 type StatusSave struct {
-	Key      protocol.SaveKey `json:"key"`
+	Key      protocol.SaveKey `json:"key,omitzero"`
 	Bindings []StatusBinding  `json:"bindings"`
 	Conflict *StatusConflict  `json:"conflict,omitempty"`
 }
@@ -207,7 +211,7 @@ func (o *Ops) Push(ctx context.Context) (PushResult, error) { return o.Sync(ctx)
 func (o *Ops) Sync(ctx context.Context) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.run(ctx, "", false)
+	return o.run(ctx, "", false, o.cfg.Clock.Now())
 }
 
 // Finish is Sync when an emulator has just closed (E02-REQ-29, E02-REQ-36):
@@ -224,7 +228,7 @@ func (o *Ops) Finish(ctx context.Context, adapter string) (SyncResult, error) {
 		}
 		adapter = a.ID
 	}
-	return o.run(ctx, adapter, true)
+	return o.run(ctx, adapter, true, o.cfg.Clock.Now())
 }
 
 // work is one Binding during a run.
@@ -252,10 +256,13 @@ func (w *work) fail(cause, message string) {
 	w.candidate = false
 }
 
-// run is Sync (only == "", finish false) and Finish.
-func (o *Ops) run(ctx context.Context, only string, finish bool) (SyncResult, error) {
-	mark := o.cfg.Clock.Now()
-	o.lastRun, o.ran = mark, true
+// run is Sync (only == "", finish false) and Finish. mark is the monotonic
+// time the emulator closed, from which the upload delay of a finish is
+// measured (OKR-4).
+func (o *Ops) run(ctx context.Context, only string, finish bool, mark time.Duration) (SyncResult, error) {
+	o.lastRun, o.ran = o.cfg.Clock.Now(), true
+	o.fresh = false
+	defer func() { o.fresh = false }()
 	st, err := state.Load(o.cfg.StateDir)
 	if err != nil {
 		return SyncResult{}, err
@@ -264,8 +271,9 @@ func (o *Ops) run(ctx context.Context, only string, finish bool) (SyncResult, er
 	if err != nil {
 		return SyncResult{}, err
 	}
-	// 1. Detect and bind again, as scan does, without asking anything.
-	found, err := o.detect(st)
+	// 1. Undo what a crash during a write left, detect and bind again, as
+	// scan does, without asking anything.
+	found, err := o.detectRecovered(st)
 	if err != nil {
 		return SyncResult{}, err
 	}
@@ -278,6 +286,7 @@ func (o *Ops) run(ctx context.Context, only string, finish bool) (SyncResult, er
 	}
 	// 2. The Service: Heads and open Conflicts; offline is not an error.
 	online, serviceCause := o.refresh(ctx, c, st, ws)
+	o.fresh = online && serviceCause == ""
 	// 3, 4. One stability window for every candidate.
 	if err := o.stabilize(ctx, st, ws); err != nil {
 		return SyncResult{}, err
@@ -505,17 +514,39 @@ func saveState(st *state.State, key protocol.SaveKey) *state.SaveState {
 // knownHead returns the known Head of a Save (AD-08): the most recent
 // Version of this device waiting in the queue, unless it waits as one side
 // of a Conflict, else the last Head seen at the Service.
-func knownHead(st *state.State, key protocol.SaveKey) *string {
-	for i := len(st.Queue) - 1; i >= 0; i-- {
-		e := st.Queue[i]
-		if e.Key == key && !conflictEntry(st, e) {
-			return copyID(&e.VersionID)
-		}
-	}
+//
+// When fresh, the Head of the Service was read in this run: a queue entry
+// then counts only if it continues that Head (its base is the Head, or the
+// Version of an entry before it that counts; any base when the Service has
+// no Head yet). An entry made offline on an older Head would meet a 409: it
+// is not the known Head, so it is never written into another Binding.
+func knownHead(st *state.State, key protocol.SaveKey, fresh bool) *string {
+	head, _ := heads(st, key, fresh)
+	return head
+}
+
+// heads returns the known Head of a Save and, when fresh, the Versions of
+// its queue entries that do not continue the Head of the Service.
+func heads(st *state.State, key protocol.SaveKey, fresh bool) (*string, map[string]bool) {
+	var tip *string
 	if sv := saveState(st, key); sv != nil {
-		return copyID(sv.ServiceHead)
+		tip = copyID(sv.ServiceHead)
 	}
-	return nil
+	var stale map[string]bool
+	for _, e := range st.Queue {
+		if e.Key != key || conflictEntry(st, e) {
+			continue
+		}
+		if fresh && tip != nil && !sameID(e.BaseVersionID, tip) && e.VersionID != *tip {
+			if stale == nil {
+				stale = map[string]bool{}
+			}
+			stale[e.VersionID] = true
+			continue
+		}
+		tip = copyID(&e.VersionID)
+	}
+	return tip, stale
 }
 
 // conflictEntry reports whether a queue entry is the incoming side of a
@@ -633,7 +664,7 @@ func (o *Ops) decide(st *state.State, ws []*work, finish bool, mark time.Duratio
 		if w.local != nil && !sameID(w.local, b.BaseVersionID) && !w.candidate {
 			continue // a change this run does not send (another emulator's finish)
 		}
-		head := knownHead(st, w.key)
+		head := knownHead(st, w.key, o.fresh)
 		if head == nil {
 			head = copyID(b.BaseVersionID)
 		}
@@ -736,13 +767,15 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 		return e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID
 	}); i >= 0 {
 		old := st.Queue[i]
-		entry.BaseVersionID, entry.ConflictID = old.BaseVersionID, old.ConflictID
+		entry.BaseVersionID, entry.BaseSizeBytes, entry.ConflictID = old.BaseVersionID, old.BaseSizeBytes, old.ConflictID
 		delete(o.marks, old.VersionID)
 		st.Queue[i] = entry
 	} else {
-		entry.BaseVersionID = copyID(b.BaseVersionID)
+		// The size of the base goes with it: a 409 or a refusal gives both
+		// back to the Bindings (conflicted, rejected).
+		entry.BaseVersionID, entry.BaseSizeBytes = copyID(b.BaseVersionID), copyInt(b.BaseSizeBytes)
 		if b.ConflictID != "" && b.ConflictVersionID != nil && inConflict(saveState(st, w.key)) {
-			entry.BaseVersionID, entry.ConflictID = copyID(b.ConflictVersionID), b.ConflictID
+			entry.BaseVersionID, entry.BaseSizeBytes, entry.ConflictID = copyID(b.ConflictVersionID), nil, b.ConflictID
 		}
 		st.Queue = append(st.Queue, entry)
 	}
@@ -779,7 +812,9 @@ func (o *Ops) isRunning(a *adapters.Adapter) func() (bool, error) {
 
 // propagate writes the known Head of each Save into its Bindings that
 // still hold their base (E02-REQ-24 to E02-REQ-28): never over a local
-// change, never while a Conflict is open, never while the emulator runs.
+// change, never over a Version of the queue that the Service will not take
+// as it is (a 409 is coming: the Conflict keeps it), never while a Conflict
+// is open, never while the emulator runs.
 func (o *Ops) propagate(st *state.State, ws []*work) {
 	for _, w := range ws {
 		b := w.b
@@ -789,11 +824,12 @@ func (o *Ops) propagate(st *state.State, ws []*work) {
 			b.PendingWrite = nil
 			continue
 		}
-		head := knownHead(st, w.key)
+		head, stale := heads(st, w.key, o.fresh)
 		switch {
 		case inConflict(saveState(st, w.key)),
 			head == nil, sameID(head, b.BaseVersionID), sameID(head, w.local),
-			w.local != nil && !sameID(w.local, b.BaseVersionID):
+			w.local != nil && !sameID(w.local, b.BaseVersionID),
+			w.local != nil && stale[*w.local]:
 			b.PendingWrite = nil
 			continue
 		}
@@ -1007,7 +1043,7 @@ func (o *Ops) conflicted(st *state.State, ws []*work, e state.QueueEntry, p prot
 	for i := range st.Bindings {
 		b := &st.Bindings[i]
 		if sameID(b.BaseVersionID, &e.VersionID) {
-			b.BaseVersionID = copyID(e.BaseVersionID)
+			b.BaseVersionID, b.BaseSizeBytes = copyID(e.BaseVersionID), copyInt(e.BaseSizeBytes)
 		}
 		if b.Adapter == e.Adapter && b.ProfileID == e.ProfileID && b.TitleID == e.TitleID {
 			b.ConflictID, b.ConflictVersionID = p.ConflictID, copyID(&e.VersionID)
@@ -1027,7 +1063,7 @@ func (o *Ops) rejected(st *state.State, e state.QueueEntry) {
 	for i := range st.Bindings {
 		b := &st.Bindings[i]
 		if sameID(b.BaseVersionID, &e.VersionID) {
-			b.BaseVersionID = copyID(e.BaseVersionID)
+			b.BaseVersionID, b.BaseSizeBytes = copyID(e.BaseVersionID), copyInt(e.BaseSizeBytes)
 		}
 	}
 	delete(o.marks, e.VersionID)
@@ -1041,7 +1077,7 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string) SyncResul
 	for _, w := range ws {
 		b := w.b
 		sv := saveState(st, w.key)
-		head := knownHead(st, w.key)
+		head := knownHead(st, w.key, o.fresh)
 		var s, cause string
 		switch {
 		case w.failed:
@@ -1051,7 +1087,7 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string) SyncResul
 			w.item.Error = "the Service answered with an error (" + serviceCause + ")"
 		case inConflict(sv):
 			s = StateConflict
-		case queued(st, b, w.local):
+		case queued(st, w.key, w.local):
 			s = StateUploadPending
 		case w.unstable:
 			s, cause = StateLocalChanges, CauseUnstable
@@ -1091,11 +1127,16 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string) SyncResul
 	return res
 }
 
-// queued reports whether an entry of the queue belongs to b or carries the
-// Version it holds.
-func queued(st *state.State, b *state.Binding, local *string) bool {
+// queued reports whether the content local of a Binding of the Save key
+// waits in the queue: an entry carries exactly that Version, whichever
+// Binding queued it. An entry of the Binding whose Version is no longer its
+// content does not count: the state then follows the content.
+func queued(st *state.State, key protocol.SaveKey, local *string) bool {
+	if local == nil {
+		return false
+	}
 	for _, e := range st.Queue {
-		if (e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID) || sameID(local, &e.VersionID) {
+		if e.Key == key && e.VersionID == *local {
 			return true
 		}
 	}
@@ -1120,7 +1161,7 @@ func (o *Ops) gc(st *state.State) {
 		add(&e.VersionID)
 	}
 	for _, sv := range st.Saves {
-		add(knownHead(st, sv.Key))
+		add(knownHead(st, sv.Key, o.fresh))
 	}
 	for _, b := range st.Bindings {
 		add(b.PendingWrite)
@@ -1142,7 +1183,7 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 	if err != nil {
 		return StatusResult{}, err
 	}
-	found, err := o.detect(st)
+	found, err := o.detectRecovered(st)
 	if err != nil {
 		return StatusResult{}, err
 	}
@@ -1157,9 +1198,9 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 		var key protocol.SaveKey
 		if a, ok := o.cfg.Catalog.Lookup(b.Adapter); ok {
 			key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cfg.Catalog.SaveFamily(a.FormatFamily), Slot: a.Slot}
-			o.statusOf(&sb, b, a, found, saveState(st, key))
+			o.statusOf(&sb, b, a, found, st, key)
 		} else {
-			key = protocol.SaveKey{TitleID: b.TitleID}
+			// No key: the Adapter is no longer in the catalogue.
 			sb.State, sb.Cause = StateFailed, CauseUnknownAdapter
 		}
 		i, ok := index[key]
@@ -1186,9 +1227,11 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 	return res, nil
 }
 
-// statusOf measures a Binding again when its folder changed since the last
-// synchronisation or was never synchronised.
-func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, found detect.Result, sv *state.SaveState) {
+// statusOf measures a Binding of the Save key again when its folder changed
+// since the last synchronisation or was never synchronised; content that
+// waits in the queue is upload_pending, as in settle.
+func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, found detect.Result, st *state.State, key protocol.SaveKey) {
+	sv := saveState(st, key)
 	dir, ok := saveDir(found, b)
 	if !ok {
 		sb.State, sb.Cause = StateFailed, CauseSaveAbsent
@@ -1214,6 +1257,8 @@ func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, 
 	switch {
 	case inConflict(sv):
 		sb.State = StateConflict
+	case queued(st, key, local):
+		sb.State = StateUploadPending
 	case local != nil && !sameID(local, b.BaseVersionID):
 		sb.State = StateLocalChanges
 	case local == nil && b.BaseVersionID != nil:
@@ -1277,9 +1322,11 @@ func (o *Ops) ConfirmShrink(_ context.Context, adapter, titleID string) (Confirm
 
 // Tick is one turn of the Daemon loop (E02-REQ-36, E02-REQ-38), every few
 // seconds: an emulator that ran at the previous turn and runs no more gets
-// a finish; else a Binding whose pending write may now happen, or a queue
-// that waited retryEvery since the last synchronisation, gets a sync.
-// Nothing happens before enrolment.
+// a finish; else a Binding whose pending write may now happen gets a sync;
+// else, retryEvery after the last synchronisation, a sync is run again for
+// a queue that waits, a save that was not stable yet (it is sent once
+// stable) or a failure that may pass (retryable). Nothing happens before
+// enrolment.
 func (o *Ops) Tick(ctx context.Context) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -1290,47 +1337,84 @@ func (o *Ops) Tick(ctx context.Context) error {
 	if !st.Enrolled() {
 		return nil
 	}
+	now := o.cfg.Clock.Now()
 	set, perr := o.cfg.Processes()
 	if perr == nil {
-		now := map[string]bool{}
+		running := map[string]bool{}
 		for _, a := range o.cfg.Catalog.Adapters {
 			for _, n := range a.Processes[o.cfg.GOOS] {
 				if set[strings.ToLower(n)] {
-					now[a.ID] = true
+					running[a.ID] = true
 				}
 			}
 		}
 		var closed []string
-		if o.running != nil {
-			for id := range o.running {
-				if !now[id] {
-					closed = append(closed, id)
-				}
+		for id := range o.running {
+			if !running[id] {
+				closed = append(closed, id)
 			}
 		}
-		o.running = now
+		o.running = running
+		for id := range running {
+			o.seen[id] = now
+		}
 		if len(closed) > 0 {
 			slices.Sort(closed)
 			var errs []error
 			for _, id := range closed {
-				if _, err := o.run(ctx, id, true); err != nil {
+				// OKR-4: the emulator exited after the last tick that saw it
+				// run. That tick is the mark: the delay is never under-estimated
+				// (it may be over-estimated by one tick period at most), and a
+				// tick whose process list could not be read does not move it.
+				mark, ok := o.seen[id]
+				if !ok {
+					mark = now
+				}
+				delete(o.seen, id)
+				if _, err := o.run(ctx, id, true, mark); err != nil {
 					errs = append(errs, err)
 				}
 			}
 			return errors.Join(errs...)
 		}
 		for _, b := range st.Bindings {
-			if b.PendingWrite != nil && !now[b.Adapter] {
-				_, err := o.run(ctx, "", false)
+			if b.PendingWrite != nil && !running[b.Adapter] {
+				_, err := o.run(ctx, "", false, now)
 				return err
 			}
 		}
 	}
-	if len(st.Queue) > 0 && (!o.ran || o.cfg.Clock.Now()-o.lastRun >= retryEvery) {
-		_, err := o.run(ctx, "", false)
+	if (len(st.Queue) > 0 || retryable(st)) && (!o.ran || now-o.lastRun >= retryEvery) {
+		_, err := o.run(ctx, "", false, now)
 		return err
 	}
 	return nil
+}
+
+// transientCauses are the failures that may pass without the player: a
+// folder that could not be read or written, an error of the Service
+// (storage_error stands for its 5xx), a synchronisation the Service
+// disabled for a while.
+var transientCauses = map[string]bool{
+	CauseReadError:            true,
+	CauseWriteError:           true,
+	CauseStorageError:         true,
+	protocol.CodeSyncDisabled: true,
+}
+
+// retryable reports whether a Binding waits for a synchronisation that may
+// succeed later without the player: content that was still changing
+// (local_changes, unstable: E02-REQ-34, E02-REQ-36), or a failure of
+// transientCauses.
+func retryable(st *state.State) bool {
+	for _, b := range st.Bindings {
+		switch {
+		case b.State == StateLocalChanges && b.Cause == CauseUnstable,
+			b.State == StateFailed && transientCauses[b.Cause]:
+			return true
+		}
+	}
+	return false
 }
 
 func sameID(a, b *string) bool {
@@ -1349,3 +1433,10 @@ func copyID(p *string) *string {
 }
 
 func ptrInt(v int64) *int64 { return &v }
+
+func copyInt(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	return ptrInt(*p)
+}

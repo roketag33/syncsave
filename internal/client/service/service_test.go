@@ -3,11 +3,14 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/protocol"
 )
@@ -117,5 +120,96 @@ func TestTransportErrorHidesNothingSecret(t *testing.T) {
 	_, err = c.Device(context.Background())
 	if err == nil || strings.Contains(err.Error(), testToken) {
 		t.Errorf("error %v", err)
+	}
+}
+
+// E02-REQ-30: the default HTTP client bounds the connection, the TLS
+// handshake and the wait for the answer headers.
+func TestDefaultClientHasTimeLimits(t *testing.T) {
+	c, err := New("http://127.0.0.1:1", testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, ok := c.http.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("transport %T", c.http.Transport)
+	}
+	if tr.TLSHandshakeTimeout != 10*time.Second || tr.ResponseHeaderTimeout != 30*time.Second || tr.DialContext == nil {
+		t.Errorf("transport limits: TLS %v, headers %v, dial set %v", tr.TLSHandshakeTimeout, tr.ResponseHeaderTimeout, tr.DialContext != nil)
+	}
+	if c.CallTimeout != 0 || DefaultCallTimeout != 30*time.Second {
+		t.Errorf("call timeout %v, default %v", c.CallTimeout, DefaultCallTimeout)
+	}
+}
+
+// E02-REQ-30: a Service that takes the connection and never answers does
+// not hold a metadata call beyond its time limit; the error is a transport
+// error (offline), not an answer of the Service.
+func TestMetadataCallsGiveUp(t *testing.T) {
+	stop := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-stop:
+		}
+	}))
+	defer srv.Close()
+	defer close(stop)
+	c, err := New(srv.URL, testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.CallTimeout = 100 * time.Millisecond
+	ctx := context.Background()
+	calls := map[string]func() error{
+		"device": func() error { _, err := c.Device(ctx); return err },
+		"saves":  func() error { _, err := c.Saves(ctx); return err },
+		"commit": func() error {
+			_, err := c.Commit(ctx, protocol.CommitRequest{VersionID: "sha256:" + strings.Repeat("a", 64)})
+			return err
+		},
+	}
+	for name, call := range calls {
+		start := time.Now()
+		err := call()
+		var pe *ProblemError
+		if err == nil || errors.As(err, &pe) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s: %v, want a deadline error", name, err)
+		}
+		if d := time.Since(start); d > 10*time.Second {
+			t.Errorf("%s took %v", name, d)
+		}
+	}
+}
+
+// A write that makes no progress fails after writeStallTimeout instead of
+// holding an upload forever: stallConn gives every write a fresh deadline.
+func TestStallConnSetsADeadlinePerWrite(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		if conn, err := ln.Accept(); err == nil {
+			defer conn.Close()
+			_, _ = io.Copy(io.Discard, conn)
+		}
+	}()
+	raw, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	// A deadline already past would fail the write at once: stallConn
+	// replaces it with now + writeStallTimeout before writing.
+	if err := raw.SetWriteDeadline(time.Now().Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Write([]byte("x")); err == nil {
+		t.Fatal("a write past its deadline succeeded: the test cannot see the deadline")
+	}
+	if _, err := (stallConn{raw}).Write([]byte("x")); err != nil {
+		t.Errorf("write through stallConn: %v", err)
 	}
 }

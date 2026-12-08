@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,7 +29,11 @@ type fixture struct {
 	cat      *adapters.Catalog
 	clock    *fakeClock
 	procs    *fakeProcs
-	ops      *daemon.Ops
+	// serviceTimeout and logger go to the next reopen (0 and nil: the
+	// defaults).
+	serviceTimeout time.Duration
+	logger         *slog.Logger
+	ops            *daemon.Ops
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -124,6 +129,7 @@ func (f *fixture) reopen() {
 	ops, err := daemon.New(daemon.Config{
 		StateDir: f.stateDir, GOOS: "windows", Getenv: synthtest.Env(f.appdata),
 		Catalog: f.cat, Clock: f.clock, Processes: f.procs.list,
+		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
 	})
 	if err != nil {
 		f.t.Fatal(err)

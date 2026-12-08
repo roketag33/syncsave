@@ -598,10 +598,11 @@ components:
             $ref: '#/components/schemas/SyncItem'
     SyncItem:
       type: object
-      required: [key, adapter, profile_id, state, action, written, excluded_files]
+      required: [adapter, profile_id, state, action, written, excluded_files]
       properties:
         key:
           $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+          description: Key of the Save; absent when the Adapter is no longer in the catalogue (state `failed`, cause `unknown_adapter`).
         adapter:
           type: string
         profile_id:
@@ -663,10 +664,14 @@ components:
             $ref: '#/components/schemas/UploadDelay'
     StatusSave:
       type: object
-      required: [key, bindings]
+      required: [bindings]
       properties:
         key:
           $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+          description: |
+            Key of the Save; absent when the Adapter is no longer in the
+            catalogue. The Bindings of such Adapters are then grouped in one
+            entry without a key, each `failed` with the cause `unknown_adapter`.
         bindings:
           type: array
           items:

@@ -321,8 +321,8 @@ func attachToConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID str
 	var other string
 	err = tx.QueryRow(ctx, `
 		SELECT id::text FROM conflicts
-		WHERE save_id = $1 AND head_version_id = $2 AND incoming_version_id = $3 AND status = 'open'`,
-		saveID, head, in.VersionID,
+		WHERE player_id = $1 AND save_id = $2 AND head_version_id = $3 AND incoming_version_id = $4 AND status = 'open'`,
+		in.PlayerID, saveID, head, in.VersionID,
 	).Scan(&other)
 	if err == nil {
 		return other, nil
@@ -331,9 +331,9 @@ func attachToConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID str
 		return "", fmt.Errorf("find open conflict: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
-		UPDATE conflicts SET incoming_version_id = $2
-		WHERE id = $1 AND status = 'open'`,
-		id.String(), in.VersionID,
+		UPDATE conflicts SET incoming_version_id = $3
+		WHERE id = $1 AND player_id = $2 AND status = 'open'`,
+		id.String(), in.PlayerID, in.VersionID,
 	); err != nil {
 		return "", fmt.Errorf("attach to conflict: %w", err)
 	}

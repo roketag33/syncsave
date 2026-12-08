@@ -97,8 +97,12 @@ type QueueEntry struct {
 	TitleID       string           `json:"title_id"`
 	VersionID     string           `json:"version_id"`
 	BaseVersionID *string          `json:"base_version_id"`
-	ConflictID    string           `json:"conflict_id,omitempty"`
-	SizeBytes     int64            `json:"size_bytes"`
+	// BaseSizeBytes is the size of the base, given back with the base to
+	// the Bindings after a 409 or a refusal; absent in a state.json written
+	// before it existed.
+	BaseSizeBytes *int64 `json:"base_size_bytes,omitempty"`
+	ConflictID    string `json:"conflict_id,omitempty"`
+	SizeBytes     int64  `json:"size_bytes"`
 	// FromFinish marks a Version found when an emulator closed: its upload
 	// delay is measured (OKR-4).
 	FromFinish bool `json:"from_finish,omitempty"`

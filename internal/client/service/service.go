@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/buildinfo"
 	"github.com/roketag33/syncsave/internal/protocol"
@@ -25,6 +26,53 @@ import (
 
 // maxResponseBytes caps a JSON answer of the Service.
 const maxResponseBytes = 8 << 20
+
+// Time limits towards the Service (E02-REQ-30): offline, with packets
+// lost, or towards a Service that takes the connection and never answers,
+// a call gives up instead of holding the Daemon, which then works as when
+// the Service is down.
+const (
+	// DefaultCallTimeout bounds a whole metadata call (device, Saves,
+	// commit), answer read included.
+	DefaultCallTimeout = 30 * time.Second
+	dialTimeout        = 5 * time.Second
+	tlsTimeout         = 10 * time.Second
+	// responseHeaderTimeout bounds the wait for the answer once a request,
+	// body included, is sent: the only limit of a blob upload as a whole,
+	// whose length depends on the size of the Version.
+	responseHeaderTimeout = 30 * time.Second
+	// writeStallTimeout bounds one write on the connection: an upload to a
+	// Service that stopped reading fails instead of waiting forever.
+	writeStallTimeout = 30 * time.Second
+)
+
+// NewHTTPClient returns the HTTP client the Daemon uses when none is given:
+// 5 s to connect, 10 s for the TLS handshake, 30 s for the answer headers,
+// 30 s for a write that makes no progress.
+func NewHTTPClient() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	d := &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
+	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		c, err := d.DialContext(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		return stallConn{c}, nil
+	}
+	t.TLSHandshakeTimeout = tlsTimeout
+	t.ResponseHeaderTimeout = responseHeaderTimeout
+	return &http.Client{Transport: t}
+}
+
+// stallConn gives every write writeStallTimeout to complete.
+type stallConn struct{ net.Conn }
+
+func (c stallConn) Write(b []byte) (int, error) {
+	if err := c.Conn.SetWriteDeadline(time.Now().Add(writeStallTimeout)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(b)
+}
 
 var tokenPattern = regexp.MustCompile(`^ssd_[A-Za-z0-9_-]{43}$`)
 
@@ -84,13 +132,18 @@ func IsCode(err error, code string) bool {
 
 // Client calls the /v1 API of one Service with one device token.
 type Client struct {
+	// CallTimeout bounds each metadata call (Device, Saves, Commit); 0
+	// means DefaultCallTimeout. Blob uploads have no such bound: the time
+	// limits of the HTTP client apply to them.
+	CallTimeout time.Duration
+
 	base   string
 	token  string
 	http   *http.Client
 	header string
 }
 
-// New returns a client. hc nil means http.DefaultClient.
+// New returns a client. hc nil means NewHTTPClient().
 func New(serverURL, token string, hc *http.Client) (*Client, error) {
 	base, err := ValidateServerURL(serverURL)
 	if err != nil {
@@ -100,13 +153,29 @@ func New(serverURL, token string, hc *http.Client) (*Client, error) {
 		return nil, errors.New("the device token does not have the form ssd_<43 characters>")
 	}
 	if hc == nil {
-		hc = http.DefaultClient
+		hc = defaultHTTPClient
 	}
 	return &Client{base: base, token: token, http: hc, header: buildinfo.Client(runtime.GOOS, runtime.GOARCH)}, nil
 }
 
+// defaultHTTPClient is shared by the clients, so that they share their
+// idle connections.
+var defaultHTTPClient = NewHTTPClient()
+
+// metadata returns the context of a metadata call: ctx bounded by
+// CallTimeout.
+func (c *Client) metadata(ctx context.Context) (context.Context, context.CancelFunc) {
+	d := c.CallTimeout
+	if d <= 0 {
+		d = DefaultCallTimeout
+	}
+	return context.WithTimeout(ctx, d)
+}
+
 // Device returns the Device of the token.
 func (c *Client) Device(ctx context.Context) (protocol.DeviceInfo, error) {
+	ctx, cancel := c.metadata(ctx)
+	defer cancel()
 	var out protocol.DeviceInfo
 	err := c.do(ctx, http.MethodGet, "/v1/device", nil, -1, "", &out)
 	return out, err
@@ -125,6 +194,8 @@ func (c *Client) PutBlob(ctx context.Context, versionID string, body io.Reader, 
 // Commit asks the Service to move the Head of a Save. A stale base gives a
 // *ProblemError with code head_changed.
 func (c *Client) Commit(ctx context.Context, req protocol.CommitRequest) (protocol.CommitResponse, error) {
+	ctx, cancel := c.metadata(ctx)
+	defer cancel()
 	var out protocol.CommitResponse
 	raw, err := json.Marshal(req)
 	if err != nil {
@@ -136,6 +207,8 @@ func (c *Client) Commit(ctx context.Context, req protocol.CommitRequest) (protoc
 
 // Saves lists the Saves of the Player.
 func (c *Client) Saves(ctx context.Context) (protocol.SavesResponse, error) {
+	ctx, cancel := c.metadata(ctx)
+	defer cancel()
 	var out protocol.SavesResponse
 	err := c.do(ctx, http.MethodGet, "/v1/saves", nil, -1, "", &out)
 	return out, err

@@ -174,14 +174,29 @@ func TestSaveFamily(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The first family of a group names the Save, whatever the byte order:
+	// a family added at the end of a group renames no existing Save.
 	for f, want := range map[string]string{
-		"switch-save-fs": "switch-raw-fs",
-		"switch-raw-fs":  "switch-raw-fs",
-		"psp-x":          "psp-a",
+		"switch-save-fs": "switch-save-fs",
+		"switch-raw-fs":  "switch-save-fs",
+		"psp-x":          "psp-x",
+		"psp-a":          "psp-x",
 		"switch-other":   "switch-other",
 	} {
 		if got := g.SaveFamily(f); got != want {
 			t.Errorf("SaveFamily(%q) = %q, want %q", f, got, want)
+		}
+	}
+	// A family smaller in byte order, added at the end, renames nothing.
+	grown, err := Parse(mutate(t, func(m map[string]any) {
+		m["compatible_format_families"] = []any{[]any{"switch-save-fs", "switch-raw-fs", "switch-aaa-fs"}}
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"switch-save-fs", "switch-raw-fs", "switch-aaa-fs"} {
+		if got := grown.SaveFamily(f); got != "switch-save-fs" {
+			t.Errorf("grown group: SaveFamily(%q) = %q, want switch-save-fs", f, got)
 		}
 	}
 	lone := mutate(t, func(m map[string]any) { m["compatible_format_families"] = []any{[]any{"switch-save-fs"}} })

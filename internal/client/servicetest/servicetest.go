@@ -52,8 +52,14 @@ type Service struct {
 	saves   map[protocol.SaveKey]*save
 	seq     int
 	down    bool
-	// failNext is the answer of the next commit, when set.
-	failNext *failure
+	// hang makes every request wait without an answer until the client
+	// gives up; stop ends the waits when the test ends.
+	hang bool
+	stop chan struct{}
+	// failNext is the answer of the next commit, failNextList the answer of
+	// the next GET /v1/saves, when set.
+	failNext     *failure
+	failNextList *failure
 }
 
 type failure struct {
@@ -63,7 +69,7 @@ type failure struct {
 
 // New starts a fake Service, stopped at the end of the test.
 func New(t testing.TB) *Service {
-	s := &Service{blobs: map[string]version.Info{}, saves: map[protocol.SaveKey]*save{}}
+	s := &Service{blobs: map[string]version.Info{}, saves: map[protocol.SaveKey]*save{}, stop: make(chan struct{})}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/device", s.auth(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, protocol.DeviceInfo{DeviceID: DeviceID, PlayerID: PlayerID, Name: "PC"})
@@ -73,6 +79,9 @@ func New(t testing.TB) *Service {
 	mux.HandleFunc("GET /v1/saves", s.auth(s.list))
 	srv := httptest.NewServer(s.reachable(mux))
 	t.Cleanup(srv.Close)
+	// Cleanups run last in, first out: the waits of Hang end before Close
+	// waits for the handlers.
+	t.Cleanup(func() { close(s.stop) })
 	s.URL = srv.URL
 	return s
 }
@@ -99,11 +108,20 @@ func (s *Service) Down() {
 	s.down = true
 }
 
-// Up makes the Service reachable again.
+// Hang makes the Service take every connection and never answer, as a
+// Service stuck behind a proxy or a link that loses its packets: a request
+// waits until the client gives up. Up undoes it.
+func (s *Service) Hang() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hang = true
+}
+
+// Up makes the Service reachable again (after Down or Hang).
 func (s *Service) Up() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.down = false
+	s.down, s.hang = false, false
 }
 
 // FailNextCommit makes the next commit answer status with a problem of
@@ -112,6 +130,14 @@ func (s *Service) FailNextCommit(status int, code string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failNext = &failure{status: status, code: code}
+}
+
+// FailNextList makes the next GET /v1/saves answer status with a problem
+// of code; an empty code answers a body that is not JSON.
+func (s *Service) FailNextList(status int, code string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failNextList = &failure{status: status, code: code}
 }
 
 // Conflict is an open Conflict of the fake Service.
@@ -137,8 +163,15 @@ func (s *Service) Conflicts(key protocol.SaveKey) []Conflict {
 func (s *Service) reachable(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
-		down := s.down
+		down, hang := s.down, s.hang
 		s.mu.Unlock()
+		if hang {
+			select {
+			case <-r.Context().Done(): // the client gave up
+			case <-s.stop:
+			}
+			return
+		}
 		if down {
 			if hj, ok := w.(http.Hijacker); ok {
 				if conn, _, err := hj.Hijack(); err == nil {
@@ -225,13 +258,7 @@ func (s *Service) commit(w http.ResponseWriter, r *http.Request) {
 	s.commits++
 	if f := s.failNext; f != nil {
 		s.failNext = nil
-		if f.code == "" {
-			w.Header().Set("Content-Type", "text/html")
-			w.WriteHeader(f.status)
-			_, _ = w.Write([]byte("<html>proxy error</html>"))
-			return
-		}
-		problem(w, f.status, f.code)
+		fail(w, f)
 		return
 	}
 	if _, ok := s.blobs[req.VersionID]; !ok {
@@ -302,6 +329,11 @@ func headChanged(w http.ResponseWriter, sv *save, conflictID string) {
 func (s *Service) list(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if f := s.failNextList; f != nil {
+		s.failNextList = nil
+		fail(w, f)
+		return
+	}
 	out := protocol.SavesResponse{Saves: []protocol.SaveInfo{}}
 	for _, sv := range s.saves {
 		info := protocol.SaveInfo{SaveID: sv.id, Key: sv.key, Head: sv.head, OpenConflicts: []protocol.ConflictInfo{}}
@@ -315,6 +347,18 @@ func (s *Service) list(w http.ResponseWriter, _ *http.Request) {
 	}
 	sort.Slice(out.Saves, func(i, j int) bool { return strings.Compare(out.Saves[i].Key.TitleID, out.Saves[j].Key.TitleID) < 0 })
 	writeJSON(w, http.StatusOK, out)
+}
+
+// fail answers an injected failure: a problem of its code, or a body that
+// is not JSON, as a proxy would, when the code is empty.
+func fail(w http.ResponseWriter, f *failure) {
+	if f.code == "" {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(f.status)
+		_, _ = w.Write([]byte("<html>proxy error</html>"))
+		return
+	}
+	problem(w, f.status, f.code)
 }
 
 func problem(w http.ResponseWriter, status int, code string) {

@@ -201,3 +201,43 @@ func TestLoadReadsAStateOfStory21(t *testing.T) {
 		t.Errorf("%d delays kept, first %d; want the last %d", len(again.UploadDelays), again.UploadDelays[0].DelayMS, MaxUploadDelays)
 	}
 }
+
+// A queue entry written before base_size_bytes existed reads without it;
+// one written with it keeps it.
+func TestQueueEntryBaseSizeIsOptional(t *testing.T) {
+	dir := t.TempDir()
+	const before = `{
+  "profiles": {}, "manual_roots": {}, "bindings": [], "kept_bases": [], "detections": {},
+  "queue": [
+    {
+      "key": {"system": "switch", "title_id": "0400000000AB1000", "format_family": "switch-save-fs", "slot": "account"},
+      "adapter": "eden", "profile_id": "6A0F3C2E9B1D4E7F8A5C3B2D1E0F9A8B", "title_id": "0400000000AB1000",
+      "version_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_version_id": null, "size_bytes": 12
+    }
+  ]
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(s.Queue) != 1 || s.Queue[0].BaseSizeBytes != nil || s.Queue[0].SizeBytes != 12 {
+		t.Fatalf("queue %+v", s.Queue)
+	}
+	size := int64(4096)
+	s.Queue[0].BaseSizeBytes = &size
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := again.Queue[0].BaseSizeBytes; got == nil || *got != size {
+		t.Errorf("base size after a round trip: %v", got)
+	}
+}

@@ -19,7 +19,7 @@
       "items": { "$ref": "#/$defs/adapter" }
     },
     "compatible_format_families": {
-      "description": "Groups of format families whose saves are the same Save (E02-REQ-32). Each family is in one group at most; the smallest family of a group, in byte order, names the Save in its key. Saves of families neither equal nor in one group are never synchronised together.",
+      "description": "Groups of format families whose saves are the same Save (E02-REQ-32). Each family is in one group at most; the first family of a group names the Save in its key, so a family is only ever added at the end of its group (adding one elsewhere would rename the existing Saves). Saves of families neither equal nor in one group are never synchronised together.",
       "type": "array",
       "items": {
         "type": "array",

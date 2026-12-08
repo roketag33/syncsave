@@ -107,12 +107,13 @@ func Parse(data []byte) (*Catalog, error) {
 func Embedded() (*Catalog, error) { return Parse(catalog.V0()) }
 
 // SaveFamily returns the format family that names the Save of a family in
-// a Save key: the smallest family, in byte order, of its group of
-// compatible families, or the family itself when no group holds it.
+// a Save key: the first family of its group of compatible families, or the
+// family itself when no group holds it. A group only grows at its end, so
+// that adding a family never renames the Saves that exist.
 func (c *Catalog) SaveFamily(f string) string {
 	for _, group := range c.CompatibleFormatFamilies {
 		if slices.Contains(group, f) {
-			return slices.Min(group)
+			return group[0]
 		}
 	}
 	return f

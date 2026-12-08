@@ -3,10 +3,13 @@
 // saves, report their states and list the Saves. The CLI and the local API
 // both call Ops (E02-REQ-20).
 //
-// Only Sync and Finish write into an emulator folder, through package fsx:
-// a received Version replaces a folder that still holds its base, while the
-// emulator is closed, after the local Version went to the vault (INV-3,
-// INV-7). Every other operation reads save folders and writes only in the
+// Only Sync and Finish write a received Version into an emulator folder,
+// through package fsx: it replaces a folder that still holds its base,
+// while the emulator is closed, after the local Version went to the vault
+// (INV-3, INV-7). Before they read the save folders, Sync, Finish, Status
+// and the scans only undo what a crash during such a write left (fsx.Recover:
+// a folder moved aside goes back in place, nothing else of the player is
+// removed). Every other operation reads save folders and writes only in the
 // state folder.
 package daemon
 
@@ -14,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,6 +31,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/detect"
+	"github.com/roketag33/syncsave/internal/core/fsx"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
@@ -132,14 +137,22 @@ type Config struct {
 	Getenv func(string) string
 	// Catalog defaults to the embedded catalogue.
 	Catalog *adapters.Catalog
-	// HTTPClient defaults to http.DefaultClient.
+	// HTTPClient defaults to service.NewHTTPClient(), which bounds the
+	// connection, the TLS handshake and the wait for an answer.
 	HTTPClient *http.Client
+	// ServiceTimeout bounds each metadata call to the Service (Heads,
+	// commit, device); 0 means service.DefaultCallTimeout. Tests shorten it.
+	ServiceTimeout time.Duration
 	// Clock measures the stability window and the upload delays on a
 	// monotonic clock (INV-16); it defaults to the clock of the process.
 	Clock Clock
 	// Processes lists the running executables in lower case; it defaults
 	// to procs.Running. An error counts as "an emulator may run".
 	Processes func() (map[string]bool, error)
+	// Logger receives the events the player may need to know of later (a
+	// save folder kept aside after a crash); nil discards them. Its records
+	// never hold a path nor a token.
+	Logger *slog.Logger
 }
 
 // Ops runs the operations on one state folder, one at a time.
@@ -154,8 +167,13 @@ type Ops struct {
 	lastRun time.Duration
 	ran     bool
 	// running holds the adapters whose emulator ran at the previous Tick;
-	// nil before the first one.
+	// nil before the first one. seen holds, by adapter, the monotonic time
+	// of the last Tick that saw its emulator run.
 	running map[string]bool
+	seen    map[string]time.Duration
+	// fresh is true during a run once the Heads of the Service were read
+	// in that run (see knownHead).
+	fresh bool
 }
 
 var _ Executor = (*Ops)(nil)
@@ -181,11 +199,86 @@ func New(cfg Config) (*Ops, error) {
 	if cfg.Processes == nil {
 		cfg.Processes = procs.Running
 	}
-	return &Ops{cfg: cfg, marks: map[string]time.Duration{}}, nil
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+	return &Ops{cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}}, nil
 }
 
 func (o *Ops) detect(st *state.State) (detect.Result, error) {
 	return detect.Detect(o.cfg.Catalog, detect.Env{OS: o.cfg.GOOS, Getenv: o.cfg.Getenv, ManualRoots: st.ManualRoots})
+}
+
+// detectRecovered detects the emulators after putting back the save folders
+// that a crash during a write left aside (recoverLeftovers), so that no
+// operation reports such a folder absent.
+func (o *Ops) detectRecovered(st *state.State) (detect.Result, error) {
+	found, err := o.detect(st)
+	if err != nil {
+		return found, err
+	}
+	if o.recoverLeftovers(st, found) {
+		return o.detect(st)
+	}
+	return found, nil
+}
+
+// recoverLeftovers runs fsx.Recover for every save folder that has
+// leftovers of an interrupted write, in every folder of a detected emulator
+// that holds save folders: a folder moved aside without a folder in its
+// place is put back, unfinished extractions are removed, and an old folder
+// is removed only when the save folder holds the Version the write brought
+// (the known Head of its Save); otherwise it is kept as an orphan and
+// logged. A pending write stays: the next synchronisation does it again.
+// It reports whether a folder was put back.
+func (o *Ops) recoverLeftovers(st *state.State, found detect.Result) bool {
+	restored := false
+	for _, emu := range found.Emulators {
+		a := emu.Adapter
+		for _, p := range emu.Parents {
+			names, err := fsx.Leftovers(p.Dir)
+			if err != nil {
+				o.cfg.Logger.Warn("the leftovers of an interrupted write cannot be listed", "adapter", a.ID)
+				continue
+			}
+			for _, name := range names {
+				title := p.TitleID
+				switch {
+				case title != "":
+					if name != p.Name {
+						continue
+					}
+				case a.MatchTitle(name):
+					title = a.CanonicalTitle(name)
+				default:
+					continue
+				}
+				key := protocol.SaveKey{System: a.System, TitleID: title, FormatFamily: o.cfg.Catalog.SaveFamily(a.FormatFamily), Slot: a.Slot}
+				target := ""
+				if h := knownHead(st, key, false); h != nil {
+					target = *h
+				}
+				rec, err := fsx.Recover(filepath.Join(p.Dir, name), a.SavePatterns, target)
+				o.logRecovered(a.ID, title, rec)
+				if err != nil {
+					o.cfg.Logger.Warn("an interrupted write could not be undone", "adapter", a.ID, "title_id", title)
+				}
+				restored = restored || rec.Restored
+			}
+		}
+	}
+	return restored
+}
+
+// logRecovered logs what fsx.Recover did, without a path.
+func (o *Ops) logRecovered(adapter, title string, rec fsx.Recovered) {
+	if rec.Restored {
+		o.cfg.Logger.Info("save folder put back after an interrupted write", "adapter", adapter, "title_id", title)
+	}
+	if n := len(rec.Orphans); n > 0 {
+		o.cfg.Logger.Warn("save folder of an interrupted write kept aside as .syncsave-orphan: the folder changed since",
+			"adapter", adapter, "title_id", title, "orphans", n)
+	}
 }
 
 func (o *Ops) save(st *state.State) error { return state.Save(o.cfg.StateDir, st) }
@@ -219,7 +312,7 @@ func keyOf(b state.Binding) bindingKey { return bindingKey{b.Adapter, b.ProfileI
 
 // scan updates st (detections, profiles, Bindings) and describes it.
 func (o *Ops) scan(st *state.State) (ScanResult, error) {
-	found, err := o.detect(st)
+	found, err := o.detectRecovered(st)
 	if err != nil {
 		return ScanResult{}, err
 	}
@@ -461,7 +554,7 @@ func (o *Ops) Enroll(ctx context.Context, serverURL, token string) (EnrollResult
 	if !service.ValidToken(token) {
 		return EnrollResult{}, opErr(CodeInvalidDeviceToken, "the device token does not have the form ssd_<43 characters>")
 	}
-	c, err := service.New(base, token, o.cfg.HTTPClient)
+	c, err := o.newClient(base, token)
 	if err != nil {
 		return EnrollResult{}, err
 	}
@@ -496,7 +589,17 @@ func (o *Ops) client(st *state.State) (*service.Client, error) {
 	if !st.Enrolled() {
 		return nil, opErr(CodeNotEnrolled, "this device is not enrolled: run syncsave enroll --server <url> --token-file <file>")
 	}
-	return service.New(st.ServerURL, st.DeviceToken, o.cfg.HTTPClient)
+	return o.newClient(st.ServerURL, st.DeviceToken)
+}
+
+// newClient returns a client of the Service with the time limits of cfg.
+func (o *Ops) newClient(serverURL, token string) (*service.Client, error) {
+	c, err := service.New(serverURL, token, o.cfg.HTTPClient)
+	if err != nil {
+		return nil, err
+	}
+	c.CallTimeout = o.cfg.ServiceTimeout
+	return c, nil
 }
 
 // Saves lists the Saves of the Player on the Service.

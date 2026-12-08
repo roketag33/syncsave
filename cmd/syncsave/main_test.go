@@ -528,3 +528,23 @@ func TestStateDirIsProtected(t *testing.T) {
 		t.Errorf("state folder mode %v, want 0700", perm)
 	}
 }
+
+// A save of an emulator no longer in the catalogue comes without a key
+// from the local API; the CLI names it without printing an empty key.
+func TestPrintWithoutAKey(t *testing.T) {
+	var out bytes.Buffer
+	failed := printSync(&out, daemon.SyncResult{Items: []daemon.SyncItem{{
+		Adapter: "yuzu", ProfileID: "p", State: daemon.StateFailed, Cause: daemon.CauseUnknownAdapter,
+		Action: daemon.ActionNone, Error: "this emulator is no longer in the catalogue",
+	}}})
+	if !failed || !strings.Contains(out.String(), "no longer in the catalogue") || strings.Contains(out.String(), "(, , )") {
+		t.Errorf("sync output %q", out.String())
+	}
+	out.Reset()
+	printStatus(&out, daemon.StatusResult{Saves: []daemon.StatusSave{{Bindings: []daemon.StatusBinding{{
+		Adapter: "yuzu", ProfileID: "p", State: daemon.StateFailed, Cause: daemon.CauseUnknownAdapter,
+	}}}}})
+	if strings.Contains(out.String(), "(, , )") || !strings.Contains(out.String(), "no longer in the catalogue") {
+		t.Errorf("status output %q", out.String())
+	}
+}

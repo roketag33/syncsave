@@ -3,7 +3,8 @@
 // the local Version goes to the vault first, the new one is extracted and
 // verified in a sibling folder, the files outside the scope are carried
 // over, and the two folders are swapped by renaming. Recover undoes what a
-// crash in the middle leaves behind.
+// crash in the middle leaves behind, and never removes a folder that may
+// hold the only copy of a save.
 package fsx
 
 import (
@@ -15,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/text/unicode/norm"
@@ -35,11 +37,17 @@ var (
 )
 
 // Prefixes of the sibling folders of a swap. They do not match a title
-// pattern, so detection ignores them.
+// pattern, so detection ignores them. An orphan is an old folder that
+// Recover could not prove useless: it is kept aside for the player.
 const (
-	newPrefix = ".syncsave-new-"
-	oldPrefix = ".syncsave-old-"
+	newPrefix    = ".syncsave-new-"
+	oldPrefix    = ".syncsave-old-"
+	orphanPrefix = ".syncsave-orphan-"
 )
+
+// testHookBeforeMoveAside runs between the last check of the folder and the
+// rename that moves it aside; tests use it to change the folder there.
+var testHookBeforeMoveAside func()
 
 // Params describes one write.
 type Params struct {
@@ -71,6 +79,8 @@ type Result struct {
 	// Vaulted is the path of the archive of the replaced local Version,
 	// "" when the folder held no file in scope or nothing was written.
 	Vaulted string
+	// Recovered is what the Recover that starts Apply did.
+	Recovered Recovered
 }
 
 // Apply writes the Version of p.ArchivePath into p.Dir. It checks, in
@@ -79,33 +89,37 @@ type Result struct {
 // extracts and verifies the Version in a sibling folder, copies there the
 // files of p.Dir that are outside the scope (not matched by the patterns,
 // or denied), checks the emulator and the local content again, and swaps
-// the folders by renaming, renaming back if the second rename fails.
+// the folders by renaming. The folder moved aside is measured once more: if
+// it changed after the last check, or if the second rename fails, it is
+// renamed back.
 func Apply(p Params) (Result, error) {
-	if err := Recover(p.Dir); err != nil {
-		return Result{}, err
+	var res Result
+	rec, err := Recover(p.Dir, p.Patterns, p.TargetID)
+	res.Recovered = rec
+	if err != nil {
+		return res, err
 	}
 	if info, err := os.Stat(p.Dir); err != nil || !info.IsDir() {
-		return Result{}, ErrAbsent
+		return res, ErrAbsent
 	}
 	if err := checkRunning(p.IsRunning); err != nil {
-		return Result{}, err
+		return res, err
 	}
 	local, localID, err := current(p.Dir, p.Patterns)
 	if err != nil {
-		return Result{}, err
+		return res, err
 	}
 	if localID == p.TargetID {
-		return Result{}, nil
+		return res, nil
 	}
 	if len(local.Files) > 0 && (p.ExpectID == nil || *p.ExpectID != localID) {
-		return Result{}, ErrLocalChanged
+		return res, ErrLocalChanged
 	}
 
-	var res Result
 	if len(local.Files) > 0 {
 		vaulted, err := vault(p.VaultDir, p.Dir, local, localID)
 		if err != nil {
-			return Result{}, err
+			return res, err
 		}
 		res.Vaulted = vaulted
 	}
@@ -113,7 +127,7 @@ func Apply(p Params) (Result, error) {
 	parent, base := filepath.Split(filepath.Clean(p.Dir))
 	newDir, err := siblingName(parent, newPrefix+base)
 	if err != nil {
-		return Result{}, err
+		return res, err
 	}
 	ok := false
 	defer func() {
@@ -122,34 +136,49 @@ func Apply(p Params) (Result, error) {
 		}
 	}()
 	if err := extract(p.ArchivePath, p.TargetID, p.MaxSize, newDir); err != nil {
-		return Result{}, err
+		return res, err
 	}
 	if err := carryOver(p.Dir, newDir, p.Patterns); err != nil {
-		return Result{}, err
+		return res, err
 	}
 
 	// Second check, as close to the swap as possible.
 	if err := checkRunning(p.IsRunning); err != nil {
-		return Result{}, err
+		return res, err
 	}
 	if _, again, err := current(p.Dir, p.Patterns); err != nil {
-		return Result{}, err
+		return res, err
 	} else if again != localID {
-		return Result{}, ErrLocalChanged
+		return res, ErrLocalChanged
 	}
 
 	oldDir, err := siblingName(parent, oldPrefix+base)
 	if err != nil {
-		return Result{}, err
+		return res, err
+	}
+	if testHookBeforeMoveAside != nil {
+		testHookBeforeMoveAside()
 	}
 	if err := os.Rename(p.Dir, oldDir); err != nil {
-		return Result{}, fmt.Errorf("fsx: move the save folder aside: %w", err)
+		return res, fmt.Errorf("fsx: move the save folder aside: %w", err)
+	}
+	// A write between the second check and the rename moved aside with the
+	// folder: measure it there, and put the folder back if it changed
+	// (INV-3).
+	if _, moved, err := current(oldDir, p.Patterns); err != nil || moved != localID {
+		if back := os.Rename(oldDir, p.Dir); back != nil {
+			return res, fmt.Errorf("%w (and the folder could not be put back: %v; Recover restores it)", ErrLocalChanged, back)
+		}
+		if err != nil {
+			return res, err
+		}
+		return res, ErrLocalChanged
 	}
 	if err := os.Rename(newDir, p.Dir); err != nil {
 		if back := os.Rename(oldDir, p.Dir); back != nil {
-			return Result{}, fmt.Errorf("fsx: put the new folder in place: %w (and the old one back: %v; Recover restores it)", err, back)
+			return res, fmt.Errorf("fsx: put the new folder in place: %w (and the old one back: %v; Recover restores it)", err, back)
 		}
-		return Result{}, fmt.Errorf("fsx: put the new folder in place: %w", err)
+		return res, fmt.Errorf("fsx: put the new folder in place: %w", err)
 	}
 	ok = true
 	res.Written = true
@@ -159,53 +188,144 @@ func Apply(p Params) (Result, error) {
 	return res, nil
 }
 
-// Recover cleans the siblings of dir that a crash during Apply left: when
-// dir is absent and an old folder of it exists, the old folder is renamed
-// back in place (the swap did not happen); old folders next to a present
-// dir are removed (the swap happened and they are in the vault); new
-// folders are always removed.
-func Recover(dir string) error {
+// Recovered reports what Recover did.
+type Recovered struct {
+	// Restored is true when the save folder was absent and the folder that
+	// an interrupted swap had moved aside was renamed back in its place.
+	Restored bool
+	// Orphans are the old folders that Recover renamed
+	// .syncsave-orphan-<name>-<hex> (new names) instead of removing them.
+	Orphans []string
+}
+
+// Recover cleans the siblings of dir that a crash during Apply left, and
+// never removes a folder that may hold the only copy of a save:
+//
+//   - new folders are removed: unfinished or not swapped in, they only hold
+//     the Version of an archive of the state folder and copies of files of
+//     dir;
+//   - when dir is absent, the swap did not happen: the old folder, moved
+//     aside, is renamed back in place;
+//   - when dir is present, the swap happened: an old folder is removed only
+//     when dir holds target, the Version the swap brought (the old content
+//     is then in the vault and its files outside the scope were carried
+//     over). Otherwise dir changed since, or target is unknown (""): the
+//     old folder is renamed as an orphan, which detection ignores, and kept.
+//
+// patterns are the save patterns of the Adapter of dir.
+func Recover(dir string, patterns []string, target string) (Recovered, error) {
+	var rec Recovered
 	parent, base := filepath.Split(filepath.Clean(dir))
 	if parent == "" {
 		parent = "."
 	}
 	entries, err := os.ReadDir(parent)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return rec, nil
 	}
 	if err != nil {
-		return err
+		return rec, err
 	}
 	var olds []string
 	for _, e := range entries {
 		name := e.Name()
 		switch {
-		case strings.HasPrefix(name, newPrefix+base+"-"):
+		case isSibling(name, newPrefix, base):
 			if err := os.RemoveAll(filepath.Join(parent, name)); err != nil {
-				return err
+				return rec, err
 			}
-		case strings.HasPrefix(name, oldPrefix+base+"-"):
+		case isSibling(name, oldPrefix, base):
 			olds = append(olds, filepath.Join(parent, name))
 		}
 	}
 	if len(olds) == 0 {
-		return nil
+		return rec, nil
 	}
-	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
-		// Only one swap runs at a time: there is one old folder at most.
+	_, err = os.Lstat(dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		// Only one swap runs at a time: there is one old folder at most; any
+		// other one becomes an orphan below.
 		if err := os.Rename(olds[0], dir); err != nil {
-			return fmt.Errorf("fsx: restore the save folder: %w", err)
+			return rec, fmt.Errorf("fsx: restore the save folder: %w", err)
 		}
+		rec.Restored = true
 		olds = olds[1:]
-	} else if err != nil {
-		return err
+	case err != nil:
+		return rec, err
+	case target != "":
+		if _, id, err := current(dir, patterns); err == nil && id == target {
+			for _, o := range olds {
+				if err := os.RemoveAll(o); err != nil {
+					return rec, err
+				}
+			}
+			return rec, nil
+		}
 	}
 	for _, o := range olds {
-		if err := os.RemoveAll(o); err != nil {
-			return err
+		orphan, err := siblingName(parent, orphanPrefix+base)
+		if err != nil {
+			return rec, err
+		}
+		if err := os.Rename(o, orphan); err != nil {
+			return rec, fmt.Errorf("fsx: keep an old save folder aside: %w", err)
+		}
+		rec.Orphans = append(rec.Orphans, filepath.Base(orphan))
+	}
+	return rec, nil
+}
+
+// Leftovers returns, sorted and once each, the names of the save folders of
+// parent that an interrupted Apply left a new or an old sibling for. A
+// missing parent has none.
+func Leftovers(parent string) ([]string, error) {
+	entries, err := os.ReadDir(parent)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		for _, prefix := range []string{newPrefix, oldPrefix} {
+			rest, ok := strings.CutPrefix(e.Name(), prefix)
+			if !ok {
+				continue
+			}
+			i := strings.LastIndexByte(rest, '-')
+			if i <= 0 || !isHex(rest[i+1:]) || seen[rest[:i]] {
+				continue
+			}
+			seen[rest[:i]] = true
+			out = append(out, rest[:i])
 		}
 	}
-	return nil
+	slices.Sort(out)
+	return out, nil
+}
+
+// isSibling reports whether name is <prefix><base>-<hex>.
+func isSibling(name, prefix, base string) bool {
+	rest, ok := strings.CutPrefix(name, prefix+base+"-")
+	return ok && isHex(rest)
+}
+
+func isHex(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if !('0' <= c && c <= '9' || 'a' <= c && c <= 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func checkRunning(isRunning func() (bool, error)) error {

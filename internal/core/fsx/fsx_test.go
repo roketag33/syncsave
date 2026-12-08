@@ -302,6 +302,7 @@ func TestApplyRecover(t *testing.T) {
 	f := newFixture(t, map[string]string{"save.bin": "base"})
 	parent := filepath.Dir(f.dir)
 	base := filepath.Base(f.dir)
+	baseID := idOf(t, f.dir, all)
 
 	// Crash between the two renames: the folder is aside, the new one is
 	// beside it.
@@ -314,8 +315,15 @@ func TestApplyRecover(t *testing.T) {
 	otherOld := filepath.Join(parent, oldPrefix+"0400000000CD2000-0033")
 	writeFiles(t, otherOld, map[string]string{"save.bin": "other"})
 
-	if err := Recover(f.dir); err != nil {
+	if got, err := Leftovers(parent); err != nil || len(got) != 2 || got[0] != "0400000000AB1000" || got[1] != "0400000000CD2000" {
+		t.Errorf("Leftovers = %v, %v", got, err)
+	}
+	rec, err := Recover(f.dir, all, "")
+	if err != nil {
 		t.Fatalf("Recover: %v", err)
+	}
+	if !rec.Restored || len(rec.Orphans) != 0 {
+		t.Errorf("Recover = %+v, want restored", rec)
 	}
 	if got := readAll(t, f.dir); got["save.bin"] != "base" {
 		t.Errorf("folder = %v", got)
@@ -324,15 +332,108 @@ func TestApplyRecover(t *testing.T) {
 		t.Errorf("siblings = %v, want only %s", s, filepath.Base(otherOld))
 	}
 
-	// Crash after the swap: the old folder is removed.
+	// Crash after the swap: the folder holds the Version the swap brought,
+	// so the old folder is in the vault and is removed.
 	writeFiles(t, filepath.Join(parent, oldPrefix+base+"-0044"), map[string]string{"save.bin": "replaced"})
-	if err := Recover(f.dir); err != nil {
-		t.Fatal(err)
+	if rec, err := Recover(f.dir, all, baseID); err != nil || rec.Restored || len(rec.Orphans) != 0 {
+		t.Fatalf("Recover = %+v, %v", rec, err)
 	}
 	if got := readAll(t, f.dir); got["save.bin"] != "base" {
 		t.Errorf("folder = %v", got)
 	}
 	if s := f.siblings(t); len(s) != 1 {
 		t.Errorf("siblings = %v", s)
+	}
+}
+
+// INV-3, INV-7: an old folder next to a folder that does not hold the
+// Version of the swap (changed since, or a Version unknown to the caller)
+// is never removed: it becomes an orphan, which detection ignores.
+func TestRecoverKeepsAnOldFolderAsOrphan(t *testing.T) {
+	for name, c := range map[string]struct {
+		target func(t *testing.T, dir string) string
+	}{
+		"folder changed since the swap": {target: func(t *testing.T, _ string) string {
+			_, id := archiveOf(t, map[string]string{"save.bin": "the version of the swap"})
+			return id
+		}},
+		"unknown target": {target: func(*testing.T, string) string { return "" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t, map[string]string{"save.bin": "played after the swap"})
+			parent, base := filepath.Dir(f.dir), filepath.Base(f.dir)
+			old := filepath.Join(parent, oldPrefix+base+"-00ff")
+			writeFiles(t, old, map[string]string{"save.bin": "before the swap", "notes.txt": "mine"})
+
+			rec, err := Recover(f.dir, all, c.target(t, f.dir))
+			if err != nil {
+				t.Fatalf("Recover: %v", err)
+			}
+			if rec.Restored || len(rec.Orphans) != 1 || !strings.HasPrefix(rec.Orphans[0], orphanPrefix+base+"-") {
+				t.Fatalf("Recover = %+v, want one orphan", rec)
+			}
+			if got := readAll(t, filepath.Join(parent, rec.Orphans[0])); got["save.bin"] != "before the swap" || got["notes.txt"] != "mine" {
+				t.Errorf("orphan = %v", got)
+			}
+			if got := readAll(t, f.dir); len(got) != 1 || got["save.bin"] != "played after the swap" {
+				t.Errorf("folder = %v", got)
+			}
+			if s := f.siblings(t); len(s) != 1 || s[0] != rec.Orphans[0] {
+				t.Errorf("siblings = %v", s)
+			}
+			// An orphan is not a leftover: the next Recover leaves it alone.
+			if got, err := Leftovers(parent); err != nil || len(got) != 0 {
+				t.Errorf("Leftovers = %v, %v", got, err)
+			}
+			if rec, err := Recover(f.dir, all, ""); err != nil || len(rec.Orphans) != 0 || len(f.siblings(t)) != 1 {
+				t.Errorf("second Recover = %+v, %v; siblings %v", rec, err, f.siblings(t))
+			}
+		})
+	}
+}
+
+// Only one swap runs at a time; should two old folders exist next to an
+// absent folder, one is put back and the other is kept as an orphan.
+func TestRecoverTwoOldFolders(t *testing.T) {
+	f := newFixture(t, nil)
+	parent, base := filepath.Dir(f.dir), filepath.Base(f.dir)
+	if err := os.Remove(f.dir); err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, filepath.Join(parent, oldPrefix+base+"-01"), map[string]string{"save.bin": "one"})
+	writeFiles(t, filepath.Join(parent, oldPrefix+base+"-02"), map[string]string{"save.bin": "two"})
+	rec, err := Recover(f.dir, all, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rec.Restored || len(rec.Orphans) != 1 {
+		t.Fatalf("Recover = %+v", rec)
+	}
+	kept := readAll(t, filepath.Join(parent, rec.Orphans[0]))["save.bin"]
+	restored := readAll(t, f.dir)["save.bin"]
+	if !(kept == "one" && restored == "two" || kept == "two" && restored == "one") {
+		t.Errorf("restored %q, kept %q", restored, kept)
+	}
+}
+
+// INV-3: a write that lands between the last check and the rename that
+// moves the folder aside is seen in the folder moved aside: the folder is
+// put back with the change, nothing is written.
+func TestNoOverwriteChangeBeforeMoveAside(t *testing.T) {
+	f := newFixture(t, map[string]string{"save.bin": "base"})
+	base := idOf(t, f.dir, all)
+	archive, target := archiveOf(t, map[string]string{"save.bin": "from eden"})
+	testHookBeforeMoveAside = func() {
+		writeFiles(t, f.dir, map[string]string{"save.bin": "written by the emulator at the last moment"})
+	}
+	t.Cleanup(func() { testHookBeforeMoveAside = nil })
+	if _, err := Apply(f.params(t, archive, target, &base)); !errors.Is(err, ErrLocalChanged) {
+		t.Fatalf("err = %v, want ErrLocalChanged", err)
+	}
+	if got := readAll(t, f.dir); len(got) != 1 || got["save.bin"] != "written by the emulator at the last moment" {
+		t.Errorf("folder = %v", got)
+	}
+	if s := f.siblings(t); len(s) != 0 {
+		t.Errorf("siblings left: %v", s)
 	}
 }

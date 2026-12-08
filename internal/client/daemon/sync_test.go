@@ -1,12 +1,16 @@
 package daemon_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +19,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/servicetest"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/synthtest"
 )
@@ -483,7 +488,9 @@ func TestIncompatibleFamilyFails(t *testing.T) {
 	g.enroll(svc2)
 	g.scan()
 	for k, it := range g.sync() {
-		if it.State != daemon.StateUpToDate || it.Key.FormatFamily != "switch-lichii-fs" {
+		// The first family of the group names the Save, although
+		// switch-lichii-fs comes first in byte order.
+		if it.State != daemon.StateUpToDate || it.Key.FormatFamily != "switch-save-fs" {
 			t.Errorf("compatible %s: %+v", k, it)
 		}
 	}
@@ -730,5 +737,447 @@ func TestStatusReportsStates(t *testing.T) {
 		if b := got[k]; b.State != want[0] || b.Cause != want[1] {
 			t.Errorf("%s: %+v, want %v", k, b, want)
 		}
+	}
+}
+
+// crashMidWrite leaves what a crash between the two renames of a write
+// leaves: the save folder moved aside and an extraction beside it.
+func crashMidWrite(t *testing.T, dir, extracted string) {
+	t.Helper()
+	parent, base := filepath.Dir(dir), filepath.Base(dir)
+	if err := os.Rename(dir, filepath.Join(parent, ".syncsave-old-"+base+"-0123456789abcdef")); err != nil {
+		t.Fatal(err)
+	}
+	newDir := filepath.Join(parent, ".syncsave-new-"+base+"-fedcba9876543210")
+	if err := os.MkdirAll(newDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(newDir, "save.bin"), []byte(extracted), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// E02-REQ-24, E02-REQ-33: a crash between the two renames of a write leaves
+// the save folder of Lichii aside. With no write to do, status, sync and
+// scan put it back before reading: it is never reported absent.
+func TestRecoverAfterCrashBetweenRenames(t *testing.T) {
+	f, _ := synced(t)
+	dir := f.dir("lichii", synthtest.TitleA)
+	before := snapshot(t, dir)
+
+	crashMidWrite(t, dir, "half extracted")
+	for _, s := range f.status().Saves {
+		for _, b := range s.Bindings {
+			if b.State != daemon.StateUpToDate {
+				t.Errorf("status after the crash: %s/%s %+v", b.Adapter, s.Key.TitleID, b)
+			}
+		}
+	}
+	sameTree(t, before, snapshot(t, dir))
+	noLeftovers(t, dir)
+
+	crashMidWrite(t, dir, "half extracted")
+	for k, it := range f.sync() {
+		if it.State != daemon.StateUpToDate || it.Written {
+			t.Errorf("sync after the crash: %s %+v", k, it)
+		}
+	}
+	sameTree(t, before, snapshot(t, dir))
+	noLeftovers(t, dir)
+
+	crashMidWrite(t, dir, "half extracted")
+	if res := f.scan(); len(res.Saves) != 2 || len(res.Saves[0].Bindings) != 2 || len(res.Saves[1].Bindings) != 2 {
+		t.Errorf("scan after the crash: %+v", res.Saves)
+	}
+	sameTree(t, before, snapshot(t, dir))
+	noLeftovers(t, dir)
+}
+
+// The write of a Version into Lichii is interrupted between its two
+// renames: the pending write stays, and the next turn of the loop puts the
+// folder back and writes the Version again.
+func TestInterruptedWriteIsDoneAgain(t *testing.T) {
+	f, _ := synced(t)
+	f.procs.set("lichii.exe")
+	newA := f.play("eden", synthtest.TitleA, "played while Lichii is open")
+	f.finish("eden")
+	dir := f.dir("lichii", synthtest.TitleA)
+	crashMidWrite(t, dir, "played while Lichii is open")
+	if b := f.binding("lichii", synthtest.TitleA); b.PendingWrite == nil || *b.PendingWrite != newA {
+		t.Fatalf("pending write %v", b.PendingWrite)
+	}
+	f.procs.set()
+	f.tick()
+	if got := f.idOf("lichii", synthtest.TitleA); got != newA {
+		t.Errorf("Lichii holds %s, want %s", got, newA)
+	}
+	noLeftovers(t, dir)
+	b := f.binding("lichii", synthtest.TitleA)
+	if b.PendingWrite != nil || b.State != daemon.StateUpToDate {
+		t.Errorf("Binding %+v", b)
+	}
+	if len(b.Vault) != 1 {
+		t.Errorf("vault %v, want the archive of the replaced Version", b.Vault)
+	}
+}
+
+// INV-3, INV-7: an old folder of an interrupted write next to a save folder
+// that changed since is never removed: it is kept aside as an orphan, which
+// detection ignores, and the event is logged without a path.
+func TestRecoverKeepsAChangedFolderAsOrphan(t *testing.T) {
+	f, _ := synced(t)
+	var logs bytes.Buffer
+	f.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	f.reopen()
+	dir := f.dir("lichii", synthtest.TitleA)
+	parent, base := filepath.Dir(dir), filepath.Base(dir)
+	old := filepath.Join(parent, ".syncsave-old-"+base+"-00112233445566ff")
+	if err := os.MkdirAll(old, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(old, "save.bin"), []byte("before an interrupted write"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.play("lichii", synthtest.TitleA, "played after the write")
+
+	res := f.status()
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var orphans []string
+	for _, e := range entries {
+		switch {
+		case strings.HasPrefix(e.Name(), ".syncsave-orphan-"+base+"-"):
+			orphans = append(orphans, e.Name())
+		case strings.HasPrefix(e.Name(), ".syncsave-"):
+			t.Errorf("leftover %s", e.Name())
+		}
+	}
+	if len(orphans) != 1 {
+		t.Fatalf("orphans %v, want one", orphans)
+	}
+	if got := readFile(t, filepath.Join(parent, orphans[0], "save.bin")); got != "before an interrupted write" {
+		t.Errorf("orphan save.bin = %q", got)
+	}
+	if got := readFile(t, filepath.Join(dir, "save.bin")); got != "played after the write" {
+		t.Errorf("save.bin = %q", got)
+	}
+	if len(res.Saves) != 2 {
+		t.Errorf("status lists %d saves, want 2: the orphan is not a save", len(res.Saves))
+	}
+	for _, s := range res.Saves {
+		for _, b := range s.Bindings {
+			if b.Adapter == "lichii" && s.Key.TitleID == synthtest.TitleA && b.State != daemon.StateLocalChanges {
+				t.Errorf("lichii/A: %+v, want local_changes", b)
+			}
+		}
+	}
+	out := logs.String()
+	if !strings.Contains(out, "orphan") || !strings.Contains(out, synthtest.TitleA) {
+		t.Errorf("log %q, want the orphan of %s", out, synthtest.TitleA)
+	}
+	if strings.Contains(out, f.appdata) || strings.Contains(out, filepath.ToSlash(f.appdata)) {
+		t.Errorf("log names a path: %q", out)
+	}
+	// The next operations leave the orphan alone.
+	f.sync()
+	if _, err := os.Stat(filepath.Join(parent, orphans[0])); err != nil {
+		t.Errorf("orphan after a sync: %v", err)
+	}
+}
+
+// E02-REQ-30: a Service that takes the connection and never answers does
+// not hold the Daemon: the call gives up after its time limit, and finish
+// writes the progress into Lichii as when the Service is down.
+func TestFinishPropagatesWhenServiceHangs(t *testing.T) {
+	f, svc := synced(t)
+	// Short enough for the test, long enough for the sync that follows
+	// once the Service answers again, on a busy CI runner.
+	f.serviceTimeout = time.Second
+	f.reopen()
+	svc.Hang()
+	newA := f.play("eden", synthtest.TitleA, "progress while the Service hangs")
+	start := time.Now()
+	items := f.finish("eden")
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("finish took %v", d)
+	}
+	if eden := items["eden/"+synthtest.TitleA]; eden.State != daemon.StateUploadPending || eden.Action != daemon.ActionUpload {
+		t.Errorf("eden: %+v, want upload_pending", eden)
+	}
+	if lichii := items["lichii/"+synthtest.TitleA]; !lichii.Written || lichii.State != daemon.StateUploadPending {
+		t.Errorf("lichii: %+v, want written, upload_pending", lichii)
+	}
+	if got := f.idOf("lichii", synthtest.TitleA); got != newA {
+		t.Errorf("Lichii holds %s, want %s", got, newA)
+	}
+	svc.Up()
+	if it := f.sync()["eden/"+synthtest.TitleA]; !sent(it) || it.VersionID != newA {
+		t.Errorf("once the Service answers: %+v", it)
+	}
+}
+
+// E02-REQ-34, E02-REQ-36: a save that was still changing is sent once
+// stable: the loop runs a sync again retryEvery after the last one, with no
+// command of the player.
+func TestTickRetriesAnUnstableSave(t *testing.T) {
+	f, svc := synced(t)
+	f.play("eden", synthtest.TitleA, "half written")
+	f.clock.onSleep = func() { f.play("eden", synthtest.TitleA, "fully written") }
+	if it := f.finish("eden")["eden/"+synthtest.TitleA]; it.State != daemon.StateLocalChanges || it.Cause != daemon.CauseUnstable {
+		t.Fatalf("eden: %+v, want local_changes (unstable)", it)
+	}
+	f.clock.onSleep = nil
+	full := f.idOf("eden", synthtest.TitleA)
+	puts := svc.Puts()
+	f.tick() // 10 s after the start of the finish: not yet
+	if svc.Puts() != puts {
+		t.Fatal("tried again before retryEvery")
+	}
+	f.clock.advance(20 * time.Second)
+	f.tick()
+	if head, _ := svc.Head(keyA()); head != full {
+		t.Errorf("Head %s, want %s", head, full)
+	}
+	if got := f.idOf("lichii", synthtest.TitleA); got != full {
+		t.Errorf("Lichii holds %s, want %s", got, full)
+	}
+}
+
+// E02-REQ-41: a failure that may pass (here a 5xx of the Service while
+// nothing waits in the queue) is tried again by the loop retryEvery after
+// the last synchronisation.
+func TestTickRetriesATransientFailure(t *testing.T) {
+	f, svc := synced(t)
+	svc.FailNextList(http.StatusBadGateway, "")
+	for k, it := range f.sync() {
+		if it.State != daemon.StateFailed || it.Cause != daemon.CauseStorageError {
+			t.Errorf("%s: %+v, want failed (storage_error)", k, it)
+		}
+	}
+	if len(f.state().Queue) != 0 {
+		t.Fatalf("queue %+v", f.state().Queue)
+	}
+	f.clock.advance(29 * time.Second)
+	f.tick()
+	if b := f.binding("eden", synthtest.TitleA); b.State != daemon.StateFailed {
+		t.Fatalf("tried again before retryEvery: %+v", b)
+	}
+	f.clock.advance(time.Second)
+	f.tick()
+	for _, b := range f.state().Bindings {
+		if b.State != daemon.StateUpToDate {
+			t.Errorf("%s/%s after the retry: %+v", b.Adapter, b.TitleID, b)
+		}
+	}
+	// Nothing more to try: later ticks do not synchronise.
+	f.clock.advance(time.Minute)
+	f.tick()
+}
+
+// INV-3, INV-4: an entry queued offline on a base that is no longer the
+// Head of the Service would meet a 409: once the Service is back with
+// another Head, it is not written into Lichii, whose write was pending; the
+// Service keeps it in a Conflict.
+func TestStaleQueueEntryIsNotPropagated(t *testing.T) {
+	f, svc := synced(t)
+	oldA := f.idOf("lichii", synthtest.TitleA)
+	f.procs.set("lichii.exe")
+	svc.Down()
+	newA := f.play("eden", synthtest.TitleA, "offline, while Lichii is open")
+	f.finish("eden")
+	if b := f.binding("lichii", synthtest.TitleA); b.PendingWrite == nil || *b.PendingWrite != newA {
+		t.Fatalf("pending write %v", b.PendingWrite)
+	}
+	lichiiBefore := snapshot(t, f.dir("lichii", synthtest.TitleA))
+	other := "sha256:" + strings.Repeat("e", 64)
+	svc.Up()
+	svc.SetHead(keyA(), other)
+	f.procs.set()
+
+	items := f.sync()
+	for _, emu := range []string{"eden", "lichii"} {
+		if it := items[emu+"/"+synthtest.TitleA]; it.Written || it.State != daemon.StateConflict {
+			t.Errorf("%s: %+v, want conflict, nothing written", emu, it)
+		}
+	}
+	sameTree(t, lichiiBefore, snapshot(t, f.dir("lichii", synthtest.TitleA)))
+	if got := f.idOf("lichii", synthtest.TitleA); got != oldA {
+		t.Errorf("Lichii holds %s, want %s", got, oldA)
+	}
+	if got := f.idOf("eden", synthtest.TitleA); got != newA {
+		t.Errorf("Eden holds %s, want %s", got, newA)
+	}
+	if b := f.binding("lichii", synthtest.TitleA); b.PendingWrite != nil {
+		t.Errorf("pending write %v", b.PendingWrite)
+	}
+	if cs := svc.Conflicts(keyA()); len(cs) != 1 || cs[0].Head != other || cs[0].Incoming != newA {
+		t.Errorf("Service conflicts %+v", cs)
+	}
+}
+
+// E02-REQ-40: upload_pending only when the content of a Binding is the
+// Version that waits in the queue; content that moved on since follows its
+// content, in sync as in status.
+func TestUploadPendingFollowsTheContent(t *testing.T) {
+	f, svc := synced(t)
+	svc.Down()
+	v1 := f.play("eden", synthtest.TitleA, "queued offline")
+	f.finish("eden")
+	f.play("eden", synthtest.TitleA, "half written")
+	f.clock.onSleep = func() { f.play("eden", synthtest.TitleA, "fully written") }
+	items := f.finish("eden")
+	f.clock.onSleep = nil
+	if it := items["eden/"+synthtest.TitleA]; it.State != daemon.StateLocalChanges || it.Cause != daemon.CauseUnstable {
+		t.Errorf("eden: %+v, want local_changes (unstable), not upload_pending", it)
+	}
+	if it := items["lichii/"+synthtest.TitleA]; it.VersionID != v1 || it.State != daemon.StateUploadPending {
+		t.Errorf("lichii: %+v, want upload_pending (it holds the queued Version)", it)
+	}
+	if q := f.state().Queue; len(q) != 1 || q[0].VersionID != v1 {
+		t.Fatalf("queue %+v", q)
+	}
+
+	// The player loads back the save that waits: status measures the folder
+	// again and finds the queued Version.
+	if got := f.play("eden", synthtest.TitleA, "queued offline"); got != v1 {
+		t.Fatalf("Eden holds %s, want %s", got, v1)
+	}
+	for _, s := range f.status().Saves {
+		for _, b := range s.Bindings {
+			if s.Key.TitleID == synthtest.TitleA && b.State != daemon.StateUploadPending {
+				t.Errorf("status %s/A: %+v, want upload_pending", b.Adapter, b)
+			}
+		}
+	}
+}
+
+// OKR-4: for an emulator whose exit the loop sees, the delay counts from
+// the last tick that saw it run, an upper bound of the real exit: it is
+// never under-estimated.
+func TestTickDelayCountsFromTheLastTickThatSawTheEmulator(t *testing.T) {
+	f, svc := synced(t)
+	f.procs.set("eden.exe")
+	f.tick()
+	newA := f.play("eden", synthtest.TitleA, "session")
+	f.clock.advance(5 * time.Second)
+	f.tick() // Eden still runs: the mark moves to this tick
+	f.clock.advance(5 * time.Second)
+	f.procs.set()
+	f.tick() // Eden is gone: finish, 10 s of stability window, then sent
+	if head, _ := svc.Head(keyA()); head != newA {
+		t.Fatalf("Head %s, want %s", head, newA)
+	}
+	d := f.state().UploadDelays
+	if len(d) != 1 || d[0] != (state.UploadDelay{VersionID: newA, DelayMS: 15_000}) {
+		t.Errorf("delays %+v, want 15000 ms (5 s since the last tick that saw Eden, 10 s of window)", d)
+	}
+}
+
+// E02-REQ-35: the size of the base comes back with the base after a
+// refusal or a 409, so that no shrink is seen where there is none.
+func TestBaseSizeIsRestoredWithTheBase(t *testing.T) {
+	f, svc := synced(t)
+	size := func(emulator string) int64 {
+		m, err := version.Build(f.dir(emulator, synthtest.TitleA), []string{"**"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.SizeBytes()
+	}
+	oldA, oldSize := f.idOf("eden", synthtest.TitleA), size("eden")
+	// Lichii stays open: nothing is written into it, only Eden's base moves.
+	f.procs.set("lichii.exe")
+
+	f.play("eden", synthtest.TitleA, strings.Repeat("big progress ", 200))
+	svc.FailNextCommit(http.StatusBadRequest, protocol.CodeInvalidRequest)
+	f.sync()
+	b := f.binding("eden", synthtest.TitleA)
+	if b.BaseVersionID == nil || *b.BaseVersionID != oldA || b.BaseSizeBytes == nil || *b.BaseSizeBytes != oldSize {
+		t.Fatalf("after a refusal: base %v, size %v; want %s, %d", b.BaseVersionID, b.BaseSizeBytes, oldA, oldSize)
+	}
+	// Smaller than half the refused Version, not than half the base: sent.
+	small := f.play("eden", synthtest.TitleA, "small save")
+	if size("eden")*2 < oldSize {
+		t.Fatal("test data: the small save must not shrink the base")
+	}
+	if it := f.sync()["eden/"+synthtest.TitleA]; !sent(it) || it.VersionID != small {
+		t.Errorf("small save: %+v, want sent", it)
+	}
+
+	// A 409 gives the base back with its size as well: a Version queued
+	// offline moves the base, then the Service is back with another Head.
+	baseA, baseSize := small, size("eden")
+	svc.Down()
+	f.play("eden", synthtest.TitleA, strings.Repeat("other big progress ", 200))
+	f.sync()
+	svc.Up()
+	svc.SetHead(keyA(), "sha256:"+strings.Repeat("f", 64))
+	f.sync()
+	if cs := svc.Conflicts(keyA()); len(cs) != 1 {
+		t.Fatalf("Service conflicts %+v, want the 409 of the queued Version", cs)
+	}
+	b = f.binding("eden", synthtest.TitleA)
+	if b.BaseVersionID == nil || *b.BaseVersionID != baseA || b.BaseSizeBytes == nil || *b.BaseSizeBytes != baseSize {
+		t.Errorf("after a 409: base %v, size %v; want %s, %d", b.BaseVersionID, b.BaseSizeBytes, baseA, baseSize)
+	}
+}
+
+// A Binding of an emulator no longer in the catalogue has no Save key: the
+// key is left out of the JSON, as the contract of the local API says.
+func TestUnknownAdapterHasNoKey(t *testing.T) {
+	f, _ := synced(t)
+	c, err := adapters.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Adapters = slices.DeleteFunc(c.Adapters, func(a adapters.Adapter) bool { return a.ID == "lichii" })
+	f.cat = c
+	f.reopen()
+	res, err := f.ops.Sync(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	unknown := 0
+	for _, it := range res.Items {
+		if it.Adapter != "lichii" {
+			continue
+		}
+		unknown++
+		if it.State != daemon.StateFailed || it.Cause != daemon.CauseUnknownAdapter || it.Key != (protocol.SaveKey{}) {
+			t.Errorf("lichii item %+v", it)
+		}
+		raw, err := json.Marshal(it)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(raw), `"key"`) {
+			t.Errorf("item JSON %s holds a key", raw)
+		}
+	}
+	if unknown != 2 {
+		t.Errorf("%d items of lichii, want 2", unknown)
+	}
+	st := f.status()
+	keyless := 0
+	for _, s := range st.Saves {
+		raw, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Key == (protocol.SaveKey{}) {
+			keyless++
+			if strings.Contains(string(raw), `"key"`) || len(s.Bindings) != 2 {
+				t.Errorf("save without key: %s", raw)
+			}
+			continue
+		}
+		if !strings.Contains(string(raw), `"key"`) {
+			t.Errorf("save %s has no key", raw)
+		}
+	}
+	if keyless != 1 {
+		t.Errorf("%d saves without key, want 1", keyless)
 	}
 }

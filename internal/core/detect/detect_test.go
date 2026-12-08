@@ -211,3 +211,32 @@ func snapshot(t *testing.T, root string) []string {
 	}
 	return out
 }
+
+// Every profile folder that holds save folders is a parent, even when the
+// save folder of a game is absent (a write interrupted by a crash leaves it
+// aside there): the Daemon looks for leftovers in it.
+func TestDetectParents(t *testing.T) {
+	appdata := t.TempDir()
+	synthtest.SwitchSave(t, appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "a"})
+	emptyProfile := filepath.Join(appdata, "eden", filepath.FromSlash(synthtest.SaveRoot), synthtest.ProfileB)
+	if err := os.MkdirAll(emptyProfile, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res, err := Detect(embedded(t), windowsEnv(appdata))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := res.Emulators[0].Parents
+	want := map[string]string{
+		synthtest.ProfileA: filepath.Join(appdata, "eden", filepath.FromSlash(synthtest.SaveRoot), synthtest.ProfileA),
+		synthtest.ProfileB: emptyProfile,
+	}
+	if len(got) != len(want) {
+		t.Fatalf("parents = %+v", got)
+	}
+	for _, p := range got {
+		if p.Dir != want[p.ProfileID] || p.TitleID != "" || p.Name != "" {
+			t.Errorf("parent %+v, want %s", p, want[p.ProfileID])
+		}
+	}
+}

@@ -79,7 +79,9 @@ type deps struct {
 	// folder.
 	GOOS    string
 	Context context.Context
-	// HTTPClient calls the Service; nil means http.DefaultClient.
+	// HTTPClient calls the Service; nil means the client of package
+	// service, which bounds the connection, the TLS handshake and the wait
+	// for an answer.
 	HTTPClient *http.Client
 	// Clock and Processes go to the operations; nil means the monotonic
 	// clock and the process list of this process.
@@ -160,7 +162,9 @@ func runDaemon(args []string, d deps) int {
 	}
 	defer l.Release()
 
-	ops, err := daemon.New(opsConfig(dir, d))
+	// Logs name no path of the device and no token.
+	logger := newLogger(d.Stderr).With("component", "daemon")
+	ops, err := daemon.New(opsConfig(dir, d, logger))
 	if err != nil {
 		fmt.Fprintf(d.Stderr, "syncsave daemon: %v\n", err)
 		return 1
@@ -170,8 +174,6 @@ func runDaemon(args []string, d deps) int {
 		fmt.Fprintf(d.Stderr, "syncsave daemon: %v\n", err)
 		return 1
 	}
-	// Logs name no path of the device and no token.
-	logger := newLogger(d.Stderr).With("component", "daemon")
 	logger.Info("daemon started", "listen", ln.Addr().String(), "version", buildinfo.Version)
 	// E02-REQ-01, E02-REQ-22: detect the emulators when the Daemon starts,
 	// which also records how each one was found. A failure is logged without
@@ -239,10 +241,10 @@ func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, logger *
 }
 
 // opsConfig is the configuration of the operations in this process.
-func opsConfig(dir string, d deps) daemon.Config {
+func opsConfig(dir string, d deps, logger *slog.Logger) daemon.Config {
 	return daemon.Config{
 		StateDir: dir, GOOS: d.GOOS, Getenv: d.Getenv, HTTPClient: d.HTTPClient,
-		Clock: d.Clock, Processes: d.Processes,
+		Clock: d.Clock, Processes: d.Processes, Logger: logger,
 	}
 }
 
@@ -301,7 +303,7 @@ func executor(dir string, d deps) (daemon.Executor, func(), error) {
 	l, err := lock.Acquire(filepath.Join(dir, LockFile))
 	switch {
 	case err == nil:
-		ops, err := daemon.New(opsConfig(dir, d))
+		ops, err := daemon.New(opsConfig(dir, d, newLogger(d.Stderr).With("component", "cli")))
 		if err != nil {
 			_ = l.Release()
 			return nil, nil, err
@@ -532,6 +534,11 @@ func chooseProfiles(ctx context.Context, exec daemon.Executor, res daemon.ScanRe
 }
 
 func describeKey(k protocol.SaveKey) string {
+	if k == (protocol.SaveKey{}) {
+		// The local API leaves the key out when the Adapter is no longer in
+		// the catalogue.
+		return "save of an emulator no longer in the catalogue"
+	}
 	return fmt.Sprintf("%s (%s, %s, %s)", k.TitleID, k.System, k.FormatFamily, k.Slot)
 }
 
