@@ -3,7 +3,7 @@ title: "Une sauvegarde reprend sur un second appareil, et un conflit garde les d
 type: feature
 ticket: '3'
 created: '2026-12-08'
-status: in-review
+status: built
 baseline_revision: 'a5cbb72c29171bf73e5cfa32b4ecd302b4ac6aa3'
 route: full
 route_source: auto
@@ -274,7 +274,23 @@ Correctifs de la revue de suivi (voir Review Triage Log, 2026-12-08) et hypothè
 
 ## Auto Run Result
 
-Status: in-review
+Status: built
+
+**Suite, après le constructeur (2026-12-08).**
+- Les commits `6588e1f`, `f168343` et `eb76ac5` ont été poussés. Le workflow `ci` est vert sur `eb76ac5` (run 19), avec ses trois jobs ; l'étape CM-1 compte 9 tests `TestNoOverwrite*` réussis sous Linux.
+- Une revue de suivi indépendante (Opus, effort xhigh, lecture seule) a relevé 0 bloquant, 1 important et 11 mineurs.
+  - Tous sont corrigés au commit `5df2cdb`. Le seuil CM-1 de la CI passe de 4 à 9.
+  - M-1 reste différé, complété de l'angle INV-5 (Review Triage Log).
+- La CI de `5df2cdb` (run 20) a échoué sur un seul test, `TestPruneDeletesSweptBlobFiles` (API). Le test vieillissait `received_at` sans `last_head_at`, la nouvelle colonne posée à chaque Version devenue Tête. Le test est corrigé au commit `5216f33`.
+
+**Preuve CI.** Le workflow `ci` est vert sur `5216f333bb3e1d4ba704f9b0b100b1727c25f875` (run 21), avec ses trois jobs :
+- « Go checks, tests and build » : `go test -count=1 ./...` avec Postgres embarqué, aucun `FAIL` ; l'étape CM-1 affiche « no-overwrite tests passed: 10 » pour un seuil de 9 ;
+- « Windows tests (Core, Daemon, CLI) » : aucun `FAIL`, CM-1 affiche aussi « no-overwrite tests passed: 10 » ;
+- « Compose config and image build ».
+
+Le statut passe de `in-review` à `built` avec `tickets.py mark`. L'essai à la main du fondateur sur la VM Windows de roketlab (`hitl`, section Verification) n'a pas tourné.
+
+Le compte rendu du constructeur suit, inchangé.
 
 **Déroulement.**
 - Le plan a été tenu par délégation, sans approbation.

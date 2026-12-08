@@ -1,6 +1,6 @@
 # Notes de reprise — SyncSave
 
-À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-08 au matin, sur le second PC de l'utilisateur. Le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4. Le 2026-12-08 : story 2.2, sa revue et ses correctifs.
+À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-08 après-midi, sur le second PC de l'utilisateur. Le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4. Le 2026-12-08 : stories 2.2 et 2.3, chacune avec sa revue et ses correctifs.
 
 ## 1. Où on en est
 
@@ -25,6 +25,7 @@ Le projet est piloté avec la BMad Method 7.2.1 (modules Core Tools et Method), 
 | Story 2.1 : le Démon trouve Eden et Lichii et envoie une Version | construite (`built`), revue de suivi faite et corrigée, CI verte (Linux et Windows, run 11) ; le Verify manuel sur le PC du fondateur n'a pas tourné | `cmd/syncsave`, `internal/core/`, `internal/client/`, `internal/server/{api,blob}`, `contracts/`, `catalog/` |
 | Story 1.4 : la page reflète les décisions | construite (`built`), CI verte sur la fusion (commit 1d1ed5f) ; mentions légales en attente de l'identité de l'éditeur | `web/`, `i18n/`, `internal/server/web` |
 | Story 2.2 : la sauvegarde passe d'Eden à Lichii, même hors réseau | construite (`built`), revue de suivi faite (0 bloquant, 3 importants, 8 mineurs, tous corrigés), CI verte (Linux et Windows) ; le Verify manuel sur une copie de la sauvegarde du fondateur et le spike OQ-23 n'ont pas tourné | `internal/core/{engine,fsx}`, `internal/client/{daemon,procs,state}`, `cmd/syncsave` (`sync`, `finish`, `status`, `confirm`) |
+| Story 2.3 : une sauvegarde reprend sur un second appareil, et un conflit garde les deux versions | construite (`built`) ; revue rapide (10 constats, 8 corrigés), puis revue de suivi indépendante (0 bloquant, 1 important, 11 mineurs, tous corrigés) ; un constat reste reporté au fondateur (section 4) ; CI verte (Linux et Windows, run 21 ; CM-1 relevé à 9, 10 tests `TestNoOverwrite` passent) ; l'essai à la main sur la VM Windows de roketlab n'a pas tourné | `internal/server/{store,api}` (migration 0004 : flux des changements, résolution, historique, élagage), `internal/client/{daemon,state,localapi}`, `cmd/syncsave` (`prepare`, `conflicts`, `resolve`, `history`, `restore`), `internal/e2e` |
 
 Les hypothèses prises à la place de l'utilisateur sont marquées `[HYPOTHÈSE : …]` dans chaque document et dans les plans des stories. Les questions qui restent à l'utilisateur sont en section 4.
 
@@ -62,6 +63,7 @@ Le dépôt GitHub est **privé** : `roketag33/syncsave`, branche `main`. Il n'y 
 - Ne pas faire tourner en même temps deux agents qui écrivent dans le même dossier : `bmad-build-auto` veut un arbre propre et compare tout depuis son point de départ. Les passes de documents vont dans un worktree, fusionné après la construction.
 - Un sous-agent de construction peut s'arrêter sans rapport (« stalled », 600 s sans progrès) : regarder `git log`, `git status` et le `status` du plan de la story avant de relancer quoi que ce soit. Pour la 2.2, le code était commité et la revue entamée ; il restait un correctif non commité.
 - Le shell des agents peut avaler les `\` d'un heredoc : une fixture JSON de la story 2.2 a perdu ses échappements. Écrire chemins Windows, JSON et regex avec un outil d'édition de fichier.
+- Un sous-agent de construction peut lancer ses propres sous-agents (pour la revue, par exemple) et rester en attente. Attendre son rapport final avant de toucher à l'arbre : des fichiers modifiés non commités sont alors son travail en cours, pas un abandon.
 
 ## 3. Décisions déjà prises par l'utilisateur
 
@@ -98,6 +100,7 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 - **Le nom d'hôte de GlitchTip** (reste d'OQ-28) : le DSN est facultatif, rien n'est envoyé sans lui.
 - **Ses comptes et son poste** : `gh auth login` s'il veut que les agents lisent la CI sans Chrome ; une exception Defender relève de son informatique, pas des agents.
 - **Le matériel de test plus tard** : un Steam Deck (E05) et une console muOS (E06).
+- **Un constat reporté de la story 2.3** : quand un envoi hors ligne avance la Tête pendant qu'un Conflit reste ouvert, `resolve` peut la faire reculer. La Version dépassée n'a jamais été proposée au choix, ce qui est un écart à INV-5. Rien n'est perdu : elle reste dans l'historique et dans le coffre. Le corriger demande une règle du Service : un envoi qui continue un côté du Conflit fait avancer ce côté (INV-18). À décider : le corriger dans une prochaine story, ou l'accepter.
 - **Relire les décisions déléguées et les hypothèses** qu'il veut reprendre ; le bilan de la session du 2026-12-07 en liste les principales.
 
 ## 5. Façon de travailler voulue par l'utilisateur
@@ -112,13 +115,22 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 
 ## 6. Prochaines étapes, dans l'ordre
 
-Fait le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées et leur report dans tous les documents, stories 1.1, 2.1 (avec sa revue de suivi) et 1.4. Fait le 2026-12-08 : story 2.2 (avec sa revue de suivi). Il reste :
+Fait le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées et leur report dans tous les documents, stories 1.1, 2.1 (avec sa revue de suivi) et 1.4. Fait le 2026-12-08 : stories 2.2 et 2.3 (chacune avec sa revue de suivi). Il reste :
 
-1. **Story 2.3** maintenant (deux Démons simulés en CI ; `hitl: true` pour l'essai à la main sur la VM Windows de roketlab) : elle doit aussi fermer les Conflits résolus.
-2. **Ce qui attend l'utilisateur** (section 4) : la story 1.3 attend le domaine, la 1.2 attend les comptes Paddle et Polar, la 2.4 attend la 1.3.
-3. **Les Verify manuels jamais lancés**, à faire sur une machine qui a Docker et peut exécuter les binaires : la pile `deploy/roketlab/compose.dev.yaml` (page, migrations 0001 à 0003, volume des blobs en écriture pour l'utilisateur nonroot) ; puis, sur le PC du fondateur, `admin enroll`, `syncsave enroll`, `scan`, `push`, et un push à base périmée qui doit ouvrir un Conflit ; enfin le Verify de la 2.2 sur une copie de la sauvegarde (Service arrêté, `syncsave finish`, progression retrouvée dans Lichii, puis `syncsave status`) et le spike OQ-23 sur les 25 fichiers réels.
-4. **Les relectures recommandées** : hypothèses de la story 2.2 (Implementation Notes de son plan : orphelins `.syncsave-orphan-` jamais supprimés, causes réessayées toutes les 30 s, journaux JSON de la CLI sur la sortie d'erreur…) ; correctifs F1 et F2 de la story 1.4 ; traductions anglaise et espagnole de la page, à faire relire par un locuteur ; texte de confidentialité, à faire relire par un juriste avant l'ouverture publique.
-5. **Facultatif** : Winston fait un `arch-epic` pour E02 ; Sally fait le `website-design` de la page ; Sofia affine E03 et E07, les epics qui suivent dans l'ordre de construction.
+1. **Aucune story n'est plus prête sans l'utilisateur** (section 4) :
+   - la 2.4 attend la 1.3, qui attend le domaine (OQ-4) ;
+   - la 1.2 attend les comptes Paddle et Polar ;
+   - les epics E03 à E10 attendent la fin d'E02, donc la 2.4.
+2. **Les Verify manuels jamais lancés**, à faire sur une machine qui a Docker et peut exécuter les binaires :
+   - la pile `deploy/roketlab/compose.dev.yaml` (page, migrations 0001 à 0004, volume des blobs en écriture pour l'utilisateur nonroot) ;
+   - sur le PC du fondateur : `admin enroll`, `syncsave enroll`, `scan`, `push`, et un push à base périmée qui doit ouvrir un Conflit ;
+   - le Verify de la 2.2, sur une copie de la sauvegarde : Service arrêté, `syncsave finish`, progression retrouvée dans Lichii, puis `syncsave status` ;
+   - le spike OQ-23 sur les 25 fichiers réels ;
+   - l'essai de la 2.3 sur la VM Windows de roketlab : enrôler la VM ; `scan` ; `prepare`, qui ouvre un Conflit à deux Versions ; `conflicts`, qui n'en recommande aucune ; `resolve --take` ; `history`, puis `restore` ; et aucune écriture tant qu'Eden est ouvert.
+3. **Les relectures recommandées** :
+   - hypothèses de la story 2.2 (Implementation Notes de son plan : orphelins `.syncsave-orphan-` jamais supprimés, causes réessayées toutes les 30 s, journaux JSON de la CLI sur la sortie d'erreur…) ;
+   - hypothèses de la story 2.3 (Implementation Notes de son plan : `prepare` n'écrit que dans un dossier de titre qui existe déjà, `prepare` sans argument n'ouvre pas de session, session abandonnée après 6 h, `conflicts` liste tous les Conflits du compte, élagage toutes les heures qui garde 30 jours une Version devenue Tête…) ; correctifs F1 et F2 de la story 1.4 ; traductions anglaise et espagnole de la page, à faire relire par un locuteur ; texte de confidentialité, à faire relire par un juriste avant l'ouverture publique.
+4. **Facultatif** : Winston fait un `arch-epic` pour E02 ; Sally fait le `website-design` de la page ; Sofia affine E03 et E07, les epics qui suivent dans l'ordre de construction.
 
 ## Annexe A — Prompt du sous-agent PRD (John)
 
