@@ -290,8 +290,9 @@ func (s *Service) DropVersion(id string) {
 	}
 }
 
-// DropBlob removes the archive of a Version and keeps its row, as a sweep
-// that ran ahead of the history would.
+// DropBlob removes the archive of a Version and keeps its row: it
+// simulates an archive file lost from the volume of the Service while its
+// Version row remains.
 func (s *Service) DropBlob(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

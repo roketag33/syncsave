@@ -23,10 +23,14 @@ type ConflictsResult struct {
 // ConflictEntry is an open Conflict: its Versions in the order the Service
 // received them (INV-5, INV-16). No Version is marked or preselected.
 // ConflictID is "" for a Conflict found on this device and not yet sent.
+// KnownHere is true when this device knows the Conflict (its game is on
+// this device and a synchronisation saw the Conflict): only then can
+// syncsave resolve --later postpone it.
 type ConflictEntry struct {
 	Key        protocol.SaveKey   `json:"key"`
 	ConflictID string             `json:"conflict_id"`
 	Postponed  bool               `json:"postponed"`
+	KnownHere  bool               `json:"known_here"`
 	Versions   []ConflictVersions `json:"versions"`
 }
 
@@ -124,7 +128,9 @@ func (o *Ops) Conflicts(ctx context.Context) (ConflictsResult, error) {
 	for _, si := range out.Saves {
 		for _, cf := range si.OpenConflicts {
 			listed[si.Key] = true
-			e := ConflictEntry{Key: si.Key, ConflictID: cf.ConflictID, Postponed: postponed(st, si.Key), Versions: []ConflictVersions{}}
+			sv := saveState(st, si.Key)
+			known := sv != nil && strings.EqualFold(sv.ServiceConflictID, cf.ConflictID)
+			e := ConflictEntry{Key: si.Key, ConflictID: cf.ConflictID, Postponed: postponed(st, si.Key), KnownHere: known, Versions: []ConflictVersions{}}
 			for _, v := range cf.Versions {
 				e.Versions = append(e.Versions, o.describe(st, si.Key, v))
 			}
@@ -159,7 +165,7 @@ func (o *Ops) knownConflicts(st *state.State) ConflictsResult {
 // of its Versions (the size and the session of a Version that waits in the
 // queue), nothing of the Service.
 func (o *Ops) localEntry(st *state.State, sv *state.SaveState) ConflictEntry {
-	e := ConflictEntry{Key: sv.Key, ConflictID: sv.ServiceConflictID, Postponed: sv.Postponed, Versions: []ConflictVersions{}}
+	e := ConflictEntry{Key: sv.Key, ConflictID: sv.ServiceConflictID, Postponed: sv.Postponed, KnownHere: true, Versions: []ConflictVersions{}}
 	if sv.LocalConflict == nil {
 		return e
 	}
@@ -276,7 +282,9 @@ func serviceError(err error, what string) error {
 // choice tried once more. Then a synchronisation writes the chosen Version
 // into the folders of this device, the replaced version going to the
 // vault (INV-7); a change not sent yet is never written over: it opens a
-// new Conflict (INV-3).
+// new Conflict (INV-3). While a Version of this device for the Save waits
+// in the queue, the choice is refused (unsent_version): the Service does
+// not know that Version yet.
 func (o *Ops) Resolve(ctx context.Context, ref string) (ResolveResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -311,6 +319,12 @@ func (o *Ops) Resolve(ctx context.Context, ref string) (ResolveResult, error) {
 	si, cf := findConflict(out, func(cf protocol.ConflictInfo) bool {
 		return slices.ContainsFunc(cf.Versions, func(v protocol.VersionInfo) bool { return v.VersionID == id })
 	})
+	// A Version of this device still waiting to be sent is not known to the
+	// Service: it would not be the base of any Binding, and the Head
+	// written after the choice would replace it (INV-3).
+	if slices.ContainsFunc(st.Queue, func(q state.QueueEntry) bool { return q.Key == si.Key }) {
+		return ResolveResult{}, opErr(CodeUnsentVersion, "a version of this device for this save is not sent yet; run syncsave sync, then syncsave conflicts")
+	}
 	resp, err := c.Resolve(ctx, cf.ConflictID, protocol.ResolveRequest{VersionID: id, BaseVersionID: copyID(si.Head)})
 	if service.IsCode(err, protocol.CodeHeadChanged) {
 		// The Head moved since it was read: read it again, try once more.

@@ -35,7 +35,8 @@ info:
     `invalid_path`, `invalid_server_url`, `invalid_device_token`,
     `service_error` (502), and since story 2.3 `service_unreachable` (503),
     `conflict_closed` (409), `conflict_open` (409), `ambiguous_version`
-    (409), `unknown_version` (404), `version_gone` (410); the others answer
+    (409), `unsent_version` (409), `unknown_version` (404), `version_gone`
+    (410); the others answer
     400. A synchronisation that reaches the Service and gets an error does
     not fail as a request: each Binding reports `failed` with its cause in
     the answer. The `detail` of an operation error is a message for the
@@ -480,7 +481,9 @@ paths:
         synchronisation follows: it writes the chosen Version into the
         Bindings of this Device, the local Version going to the vault first
         (INV-7), or keeps a change not sent yet in a new Conflict (INV-3).
-        Needs the Service.
+        While a Version of this Device for the Save waits to be sent, the
+        choice is refused (`unsent_version`): the Service does not know that
+        Version yet. Needs the Service.
       requestBody:
         required: true
         content:
@@ -507,7 +510,7 @@ paths:
         '404':
           $ref: '#/components/responses/UnknownVersion'
         '409':
-          description: '`not_enrolled`, `conflict_closed` (the Conflict was closed meanwhile) or `ambiguous_version`.'
+          description: '`not_enrolled`, `conflict_closed` (the Conflict was closed meanwhile), `unsent_version` (a Version of this Device for the Save is not sent yet) or `ambiguous_version`.'
           content:
             application/problem+json:
               schema:
@@ -1160,7 +1163,7 @@ components:
         An open Conflict. Its Versions come in the order the Service
         received them, then those this Device has not sent yet (INV-5,
         INV-16); none is marked, preselected or recommended.
-      required: [key, conflict_id, postponed, versions]
+      required: [key, conflict_id, postponed, known_here, versions]
       properties:
         key:
           $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
@@ -1170,6 +1173,9 @@ components:
         postponed:
           type: boolean
           description: The player chose to decide later (INV-18); the Conflict stays open.
+        known_here:
+          type: boolean
+          description: This Device knows the Conflict (its game is on this Device and a synchronisation saw the Conflict); only then can `/v1/postponements` postpone it by its id.
         versions:
           type: array
           items:

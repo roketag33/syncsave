@@ -649,7 +649,7 @@ func noRecommendation(t *testing.T, out string) {
 func TestConflictsShowsEveryVersionAlike(t *testing.T) {
 	dv := newDevice(t)
 	f := &fakeExec{conflicts: daemon.ConflictsResult{Conflicts: []daemon.ConflictEntry{{
-		Key: keyA, ConflictID: conflictID,
+		Key: keyA, ConflictID: conflictID, KnownHere: true,
 		Versions: []daemon.ConflictVersions{
 			{VersionID: versionPC, DeviceName: "PC", SessionDurationMS: ptr(int64(7200000)), ReceivedAt: &receivedPC, SizeBytes: ptr(int64(1024))},
 			{VersionID: versionHere, ThisDevice: true, Adapter: "eden", DeviceName: "Steam Deck", SizeBytes: ptr(int64(2048))},
@@ -681,6 +681,14 @@ func TestConflictsShowsEveryVersionAlike(t *testing.T) {
 	noRecommendation(t, r.stdout+r.stderr)
 	if calls := f.recorded(); !slices.Equal(calls, []string{"conflicts"}) {
 		t.Errorf("operations called: %q", calls)
+	}
+
+	// A Conflict of a game absent from this device: it can be decided here,
+	// but not postponed by its id, which this device does not know.
+	f.conflicts.Conflicts[0].KnownHere = false
+	r = dv.runWith(f, "conflicts")
+	if r.code != 0 || !strings.Contains(r.stdout, "    syncsave resolve --take 1a2b3c4d\n") || strings.Contains(r.stdout, "--later") {
+		t.Errorf("conflict unknown to this device (code %d): want --take hints and no --later hint:\n%s", r.code, r.stdout)
 	}
 }
 
@@ -714,11 +722,17 @@ func TestConflictsKeepsTheOrderOfTheDaemon(t *testing.T) {
 		describedA + ": conflict " + conflictID + ", 2 Versions kept, postponed:\n",
 		synthtest.TitleB + " (switch, switch-save-fs, account): conflict found on this device, not sent yet, 1 Version kept:\n",
 		"  1a2b3c4d  Lichii on this PC  session 0h00m  not sent yet  3 bytes\n",
+		"  It will be sent at the next synchronisation; then keep one of its Versions.\n",
 		"  Or decide later: syncsave resolve --later\n",
 	} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("output lacks %q:\n%s", want, r.stdout)
 		}
+	}
+	// The Conflict not sent yet has no Version to choose at the Service:
+	// only the two Versions of the other Conflict get a --take hint.
+	if n := strings.Count(r.stdout, "syncsave resolve --take "); n != 2 {
+		t.Errorf("%d --take hints, want 2 (none for the conflict not sent yet):\n%s", n, r.stdout)
 	}
 	noRecommendation(t, r.stdout+r.stderr)
 

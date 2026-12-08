@@ -194,6 +194,7 @@ func (o *Ops) openSessions(st *state.State, ws []*work, only string, res SyncRes
 		}
 		st.OpenSessions[a] = fetch
 		o.sessionStarts[a] = start
+		delete(st.ClosedSessions, a)
 	}
 }
 
@@ -203,7 +204,10 @@ func (o *Ops) openSessions(st *state.State, ws []*work, only string, res SyncRes
 // order), the outcome of its fetch (none without a prepare), its duration
 // when the prepare ran in this process, and whether it needed nothing from
 // the player. When the loop saw the emulator close (explicit false), a
-// session is recorded only if a prepare opened it.
+// session is recorded only if a prepare opened it, and marked as closed by
+// the loop: the explicit finish of the same game that follows consumes the
+// mark and records nothing, so one game counts once (OKR-3). A close seen
+// by the loop without an open session is another game: it drops the mark.
 func (o *Ops) closeSessions(st *state.State, only string, res SyncResult, mark time.Duration, explicit bool) {
 	var adapters []string
 	if only != "" {
@@ -216,11 +220,20 @@ func (o *Ops) closeSessions(st *state.State, only string, res SyncResult, mark t
 	}
 	for _, a := range adapters {
 		fetch, open := st.OpenSessions[a]
-		if !open && !explicit {
+		switch {
+		case !open && !explicit:
+			delete(st.ClosedSessions, a)
 			continue
-		}
-		if !open {
+		case !open && st.ClosedSessions[a]:
+			delete(st.ClosedSessions, a)
+			continue
+		case !open:
 			fetch = state.FetchNone
+		case !explicit:
+			if st.ClosedSessions == nil {
+				st.ClosedSessions = map[string]bool{}
+			}
+			st.ClosedSessions[a] = true
 		}
 		upload := state.UploadNothing
 		rank := map[string]int{state.UploadNothing: 0, state.UploadSent: 1, state.UploadPending: 2, state.UploadConflict: 3, state.UploadFailed: 4}

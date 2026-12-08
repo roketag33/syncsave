@@ -444,7 +444,8 @@ func decodeOptional(w http.ResponseWriter, r *http.Request, v any) bool {
 // statusOf maps an operation error code to an HTTP status.
 func statusOf(code string) int {
 	switch code {
-	case daemon.CodeNotEnrolled, daemon.CodeConflictClosed, daemon.CodeConflictOpen, daemon.CodeAmbiguousVersion:
+	case daemon.CodeNotEnrolled, daemon.CodeConflictClosed, daemon.CodeConflictOpen, daemon.CodeAmbiguousVersion,
+		daemon.CodeUnsentVersion:
 		return http.StatusConflict
 	case daemon.CodeEmulatorNotFound, daemon.CodeUnknownSave, daemon.CodeUnknownVersion:
 		return http.StatusNotFound

@@ -273,6 +273,44 @@ func TestTickPollsTheChangesFeed(t *testing.T) {
 	}
 }
 
+// E02-REQ-43, AD-17: a game first bound during an offline run is not known
+// to the Service on this device yet; the next online run asks for the full
+// feed despite its cursor, so the Head another Device sent long before
+// arrives.
+func TestSaveBoundOfflineGetsItsHead(t *testing.T) {
+	_, svc := synced(t)
+	keyB := keyA()
+	keyB.TitleID = synthtest.TitleB
+	headB, ok := svc.Head(keyB)
+	if !ok {
+		t.Fatal("test setup: no Head of game B")
+	}
+	b := device2(t, svc, nil)
+	if it := b.sync()["eden/"+synthtest.TitleA]; !it.Written {
+		t.Fatalf("test setup: first sync of B %+v", it)
+	}
+	if b.state().ChangesCursor == "" {
+		t.Fatal("test setup: no cursor after the first sync")
+	}
+
+	svc.Down()
+	synthtest.SwitchSave(t, b.appdata, "eden", synthtest.ProfileB, synthtest.TitleB, nil)
+	if it, ok := b.sync()["eden/"+synthtest.TitleB]; !ok || it.Written {
+		t.Fatalf("offline sync of game B: %+v (bound %v)", it, ok)
+	}
+	svc.Up()
+	it := b.sync()["eden/"+synthtest.TitleB]
+	if it.State != daemon.StateUpToDate || !it.Written || it.Head != headB {
+		t.Errorf("online sync of game B: %+v, want %s written", it, headB)
+	}
+	if got := b.idOf("eden", synthtest.TitleB); got != headB {
+		t.Errorf("B holds %s for game B, want %s", got, headB)
+	}
+	if n := svc.Calls("GET", "/v1/saves"); n != 0 {
+		t.Errorf("%d lists of the Saves, want 0", n)
+	}
+}
+
 // E02-REQ-44, E02-REQ-41: an unverified Binding is verified again by the
 // loop retryEvery after the prepare, with no command; the Head then
 // arrives.
@@ -431,5 +469,79 @@ func TestSessionDurationGoesWithTheCommit(t *testing.T) {
 	f.sync()
 	if info, ok := svc.Version(v3); !ok || info.SessionDurationMS != nil {
 		t.Errorf("Version of a sync %+v", info)
+	}
+}
+
+// OKR-3: the loop sees Eden close before the explicit finish of the same
+// game: the session is recorded once, when the loop sees the close, with
+// its length; the finish that follows records nothing. A later game
+// without a prepare is recorded by its finish.
+func TestSessionIsRecordedOnceWhenLoopClosesFirst(t *testing.T) {
+	f, _ := synced(t)
+	f.prepare("eden")
+	f.procs.set("eden.exe")
+	f.tick() // the loop sees Eden run
+	f.clock.advance(time.Hour)
+	f.play("eden", synthtest.TitleA, "an hour, Eden closed before the finish")
+	f.tick() // Eden still runs: the mark of its close moves here
+	f.procs.set()
+	f.tick() // the loop sees Eden close: the session ends
+	if ss := f.state().Sessions; len(ss) != 1 {
+		t.Fatalf("sessions after the loop saw Eden close: %+v", ss)
+	}
+	f.finish("eden")
+	st := f.state()
+	if len(st.Sessions) != 1 || len(st.OpenSessions) != 0 || len(st.ClosedSessions) != 0 {
+		t.Fatalf("sessions %+v, open %v, closed by the loop %v", st.Sessions, st.OpenSessions, st.ClosedSessions)
+	}
+	s := st.Sessions[0]
+	if s.Adapter != "eden" || s.Fetch != state.FetchOK || s.Upload != state.UploadSent || s.DurationMS == nil || *s.DurationMS != 3_600_000 || !s.Unattended {
+		t.Errorf("session %+v (duration %v)", s, s.DurationMS)
+	}
+
+	// The next game, without a prepare: its finish records it.
+	f.play("eden", synthtest.TitleA, "another game, no prepare")
+	f.finish("eden")
+	if ss := f.state().Sessions; len(ss) != 2 || ss[1].Fetch != state.FetchNone || ss[1].Upload != state.UploadSent {
+		t.Errorf("sessions after a finish without prepare: %+v", ss)
+	}
+}
+
+// E02-REQ-49, E02-REQ-56: the loop polls the feed while Eden runs: the
+// stable autosave of the game in progress is not sent (local_changes,
+// emulator_running), nor tried again every retryEvery; the close sends it
+// with the length of its session.
+func TestPollSendsNothingOfARunningGame(t *testing.T) {
+	f, svc := synced(t)
+	f.prepare("eden")
+	f.procs.set("eden.exe")
+	f.tick() // the loop sees Eden run
+	v := f.play("eden", synthtest.TitleA, "an autosave in the middle of the game")
+	commits, changes := svc.Commits(), svc.Calls("GET", "/v1/changes")
+	f.clock.advance(daemon.DefaultPollEvery)
+	f.tick()
+	if got := svc.Calls("GET", "/v1/changes"); got != changes+1 {
+		t.Fatalf("%d polls of the feed, want 1", got-changes)
+	}
+	if svc.Commits() != commits {
+		t.Fatal("the autosave was sent while Eden runs")
+	}
+	if bb := f.binding("eden", synthtest.TitleA); bb.State != daemon.StateLocalChanges || bb.Cause != daemon.CauseEmulatorRunning {
+		t.Errorf("while Eden runs: %s (%s), want local_changes (emulator_running)", bb.State, bb.Cause)
+	}
+	f.clock.advance(time.Minute) // more than retryEvery since the poll
+	changes = svc.Calls("GET", "/v1/changes")
+	f.tick()
+	if svc.Calls("GET", "/v1/changes") != changes || svc.Commits() != commits {
+		t.Error("the loop tried again while Eden runs")
+	}
+	f.procs.set()
+	f.tick() // the loop sees Eden close: the autosave is sent
+	if head, _ := svc.Head(keyA()); head != v {
+		t.Fatalf("Head %s after the close, want %s", head, v)
+	}
+	want := (daemon.DefaultPollEvery + time.Minute).Milliseconds()
+	if info, ok := svc.Version(v); !ok || info.SessionDurationMS == nil || *info.SessionDurationMS != want {
+		t.Errorf("Version at the Service %+v, want a session of %d ms", info, want)
 	}
 }

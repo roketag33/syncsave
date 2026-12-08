@@ -3,16 +3,16 @@ title: "Une sauvegarde reprend sur un second appareil, et un conflit garde les d
 type: feature
 ticket: '3'
 created: '2026-12-08'
-status: in-progress
+status: in-review
 baseline_revision: 'a5cbb72c29171bf73e5cfa32b4ecd302b4ac6aa3'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md
   - _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md
@@ -20,7 +20,21 @@ context:
   - _bmad-output/initiative-syncsave/tickets/epic-synchro-switch-sur-pc/tickets/story-la-sauvegarde-passe-d-eden-a-lichii-meme-hors-reseau-plan.md
   - AGENTS.md
 warnings: [oversized]
-deferred: []
+deferred:
+  - summary: >-
+      Resolve can move the Head back to a side of the Conflict when another Version, in neither side, became the Head while the Conflict stayed open.
+    evidence: |-
+      Quick lens, 2026-12-08. Store.Commit advances the Head while a Conflict is open (an offline queue entry without conflict_id whose base is the Head); Store.Resolve only checks base == current Head, and the Daemon passes the Head it just re-read and retries once on head_changed, so the INV-3 guard never covers what the player saw. syncsave conflicts shows only the two sides: keeping one moves the Head back; the passed Version stays in the history and the vault (no loss). Fix needs a Service rule (a commit continuing one side moves that side, INV-18) or showing the current Head: decision for the founder.
+    location: >-
+      internal/server/store/history.go (Resolve), internal/server/store/sync.go (Commit), internal/client/daemon/conflicts.go (Resolve)
+    severity: medium
+  - summary: >-
+      A sweep of an orphan blob can race with a new upload of the same archive and leave a committed Version without its file.
+    evidence: |-
+      Quick lens, 2026-12-08. SweepBlobs deletes the blobs row and commits, then Prune deletes the file; a PUT in between sees no row, fsblob.Put finds the file still there and succeeds without writing (os.Link ErrExist), RecordBlob recreates the row, then Prune deletes the file; Commit only checks the row. Needs a Version pruned more than 24 h ago to be uploaded again: narrow window.
+    location: >-
+      internal/server/api/prune.go (Prune), internal/server/api/handlers.go (PUT blob), internal/server/store/history.go (SweepBlobs)
+    severity: low
 ---
 
 <intent-contract>
@@ -81,19 +95,19 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `internal/protocol/protocol.go` -- types et codes -- socle partagé.
-- [ ] `internal/server/store/migrations/0004_history.sql`, `internal/server/store/sync.go`, `internal/server/store/history.go` (+ `history_test.go`) -- `advanceHead`, curseur, `Resolve`, `Changes`, `History`, `PruneHistory`, `SweepBlobs` ; tests `TestResolveClosesConflictKeepsBothVersions`, `TestResolveRefusals` (fermé, choix invalide, base périmée, autre Joueur), `TestChangesCursor`, `TestHistoryListsVersionsWithDeviceNames`, `TestCommitRestoresAnOlderVersion`, `TestPruneKeepsTenLastHeadAndOpenConflict`, `TestPruneKeepsVersionsYoungerThan30Days`, `TestSweepBlobsWaitsOneDay` -- E02-REQ-50, 53, 54, 55.
-- [ ] `internal/server/api/{api.go,handlers.go,prune.go}` (+ tests) -- routes `GET /v1/blobs/{version_id}`, `GET /v1/changes`, `POST /v1/conflicts/{conflict_id}/resolution`, `GET /v1/saves/{save_id}/versions` ; `Prune` ; tests `TestAPIGetBlob` (200 octets identiques, autre Joueur 404, inconnu 404), `TestAPIResolveConflict`, `TestAPIChanges` (since invalide 400), `TestAPIHistory`, `TestAPIConcurrentCreation` (E02-REQ-48), `TestPruneDeletesSweptBlobFiles` -- E02-REQ-48, 50, 53, 55.
-- [ ] `cmd/syncsave-server/main.go` -- élagueur lancé avec `serve`.
-- [ ] `contracts/openapi/syncsave-v1.yaml` -- nouvelles routes, schémas, codes.
-- [ ] `internal/client/service/service.go` (+ test) -- `Changes`, `GetBlob` (flux borné à la taille maximale, erreur problem+json lue comme ailleurs), `Resolve`, `History`.
-- [ ] `internal/client/servicetest/servicetest.go` -- Design Notes.
-- [ ] `internal/client/state/state.go` (+ test) -- champs nouveaux facultatifs ; test de relecture d'un état de 2.2.
-- [ ] `internal/client/daemon/*` (+ `prepare_test.go`, `conflicts_test.go`) -- Design Notes ; tests `TestPrepareFetchesTheHeadOfAnotherDevice`, `TestPrepareOfflineIsUnverified`, `TestPrepareGateGivesUp`, `TestPrepareIdenticalContentNeedsNoConflict`, `TestPrepareDifferentContentOpensConflict`, `TestFetchedArchiveIsVerified`, `TestConflictsListsBothVersions`, `TestResolveTakesTheOtherDevice`, `TestResolveTakesThisDevice`, `TestLaterKeepsLocalVersion`, `TestRestoreOlderVersion`, `TestSessionIsRecorded`, `TestSessionDurationGoesWithTheCommit`, `TestTickPollsTheChangesFeed`, `TestUnverifiedIsRetried`, et au moins deux tests `TestNoOverwrite…` nouveaux : `TestNoOverwriteUnsentChangeOnPrepare`, `TestNoOverwriteResolveWhileEmulatorRuns` (contrôle en plus du ticket) -- E02-REQ-43 à 56.
-- [ ] `internal/client/localapi/*`, `contracts/localapi/localapi-v1.yaml` (+ tests) -- routes de Design Notes.
-- [ ] `cmd/syncsave/main.go` (+ `main_test.go`) -- `prepare`, `conflicts`, `resolve`, `history`, `restore` ; tests d'analyse des arguments et d'affichage (aucun « recommended »).
-- [ ] `internal/e2e/twodevices_test.go` -- `TestE2ESecondDeviceFetchesUnderItsProfile`, `TestE2EOfflineEditsMakeAConflictWithTwoVersions` (puis `Conflicts` et `Resolve`), `TestE2EFirstReconciliation`, `TestE2ELaterKeepsLocalAndConflictOpen`, `TestE2ERestoreEighthVersion`, `TestE2ESessionMeasured`, `TestE2EChangesFeedNoSavesListing` -- OQ-7.
-- [ ] `.github/workflows/ci.yml` -- vérifier que les jobs couvrent tout nouveau paquet (`./internal/core/...`, `./internal/client/...`, `./cmd/syncsave/...` déjà dans le job Windows) ; ne rien changer sinon.
+- [x] `internal/protocol/protocol.go` -- types et codes -- socle partagé.
+- [x] `internal/server/store/migrations/0004_history.sql`, `internal/server/store/sync.go`, `internal/server/store/history.go` (+ `history_test.go`) -- `advanceHead`, curseur, `Resolve`, `Changes`, `History`, `PruneHistory`, `SweepBlobs` ; tests `TestResolveClosesConflictKeepsBothVersions`, `TestResolveRefusals` (fermé, choix invalide, base périmée, autre Joueur), `TestChangesCursor`, `TestHistoryListsVersionsWithDeviceNames`, `TestCommitRestoresAnOlderVersion`, `TestPruneKeepsTenLastHeadAndOpenConflict`, `TestPruneKeepsVersionsYoungerThan30Days`, `TestSweepBlobsWaitsOneDay` -- E02-REQ-50, 53, 54, 55.
+- [x] `internal/server/api/{api.go,handlers.go,prune.go}` (+ tests) -- routes `GET /v1/blobs/{version_id}`, `GET /v1/changes`, `POST /v1/conflicts/{conflict_id}/resolution`, `GET /v1/saves/{save_id}/versions` ; `Prune` ; tests `TestAPIGetBlob` (200 octets identiques, autre Joueur 404, inconnu 404), `TestAPIResolveConflict`, `TestAPIChanges` (since invalide 400), `TestAPIHistory`, `TestAPIConcurrentCreation` (E02-REQ-48), `TestPruneDeletesSweptBlobFiles` -- E02-REQ-48, 50, 53, 55.
+- [x] `cmd/syncsave-server/main.go` -- élagueur lancé avec `serve`.
+- [x] `contracts/openapi/syncsave-v1.yaml` -- nouvelles routes, schémas, codes.
+- [x] `internal/client/service/service.go` (+ test) -- `Changes`, `GetBlob` (flux borné à la taille maximale, erreur problem+json lue comme ailleurs), `Resolve`, `History`.
+- [x] `internal/client/servicetest/servicetest.go` -- Design Notes.
+- [x] `internal/client/state/state.go` (+ test) -- champs nouveaux facultatifs ; test de relecture d'un état de 2.2.
+- [x] `internal/client/daemon/*` (+ `prepare_test.go`, `conflicts_test.go`) -- Design Notes ; tests `TestPrepareFetchesTheHeadOfAnotherDevice`, `TestPrepareOfflineIsUnverified`, `TestPrepareGateGivesUp`, `TestPrepareIdenticalContentNeedsNoConflict`, `TestPrepareDifferentContentOpensConflict`, `TestFetchedArchiveIsVerified`, `TestConflictsListsBothVersions`, `TestResolveTakesTheOtherDevice`, `TestResolveTakesThisDevice`, `TestLaterKeepsLocalVersion`, `TestRestoreOlderVersion`, `TestSessionIsRecorded`, `TestSessionDurationGoesWithTheCommit`, `TestTickPollsTheChangesFeed`, `TestUnverifiedIsRetried`, et au moins deux tests `TestNoOverwrite…` nouveaux : `TestNoOverwriteUnsentChangeOnPrepare`, `TestNoOverwriteResolveWhileEmulatorRuns` (contrôle en plus du ticket) -- E02-REQ-43 à 56.
+- [x] `internal/client/localapi/*`, `contracts/localapi/localapi-v1.yaml` (+ tests) -- routes de Design Notes.
+- [x] `cmd/syncsave/main.go` (+ `main_test.go`) -- `prepare`, `conflicts`, `resolve`, `history`, `restore` ; tests d'analyse des arguments et d'affichage (aucun « recommended »).
+- [x] `internal/e2e/twodevices_test.go` -- `TestE2ESecondDeviceFetchesUnderItsProfile`, `TestE2EOfflineEditsMakeAConflictWithTwoVersions` (puis `Conflicts` et `Resolve`), `TestE2EFirstReconciliation`, `TestE2ELaterKeepsLocalAndConflictOpen`, `TestE2ERestoreEighthVersion`, `TestE2ESessionMeasured`, `TestE2EChangesFeedNoSavesListing` -- OQ-7.
+- [x] `.github/workflows/ci.yml` -- vérifier que les jobs couvrent tout nouveau paquet (`./internal/core/...`, `./internal/client/...`, `./cmd/syncsave/...` déjà dans le job Windows) ; ne rien changer sinon.
 
 **Acceptance Criteria:**
 - E02-REQ-43: WHEN `syncsave prepare` s'exécute avec le Service joignable, the Daemon shall écrire la Tête dans le dossier local avant de rendre la main, et ne bloquer jamais plus que le délai de la porte (10 s par défaut) pour ses appels au Service.
@@ -130,7 +144,7 @@ Hypothèses prises pendant la construction (à valider par l'utilisateur) :
 - [HYPOTHÈSE : un fichier d'archive dont la suppression échoue reste orphelin (sa fiche est déjà supprimée) ; il est journalisé avec son `version_id`, sans chemin, pour un nettoyage manuel.]
 - [HYPOTHÈSE : sans réponse du Service dans le run, une Tête sans archive locale donne `behind`/`fetch_failed` (réessayée par la boucle toutes les 30 s) ; `fetch_unavailable` est réservé au 404 du Service.]
 - [HYPOTHÈSE : à la fin d'un `finish`, une Liaison `local_changes` (contenu encore instable) compte comme envoi `pending` dans la session.]
-- [HYPOTHÈSE : quand la boucle voit un émulateur se fermer, elle n'enregistre une session que si un `prepare` l'a ouverte ; un `finish` explicite en enregistre toujours une (`fetch: none` sans `prepare`), pour ne pas compter deux fois la même partie.]
+- [HYPOTHÈSE : quand la boucle voit un émulateur se fermer, elle n'enregistre une session que si un `prepare` l'a ouverte, et laisse une marque (`closed_sessions`) ; le `finish` explicite qui suit consomme la marque sans rien enregistrer ; sans marque, un `finish` explicite enregistre une session (`fetch: none` sans `prepare`). Une fermeture vue par la boucle sans session ouverte est une autre partie : elle efface la marque, et le `prepare` suivant aussi.]
 - [HYPOTHÈSE : la durée de session d'une Version en file survit à un redémarrage (portée par l'entrée de file) ; une session ouverte par le `prepare` d'un processus précédent n'a pas de durée.]
 - [HYPOTHÈSE : `conflicts`, `resolve`, `history` et `restore` lisent `GET /v1/saves` ; E02-REQ-55 (jamais de liste pendant la synchro) vise `sync`, `prepare` et la boucle.]
 - [HYPOTHÈSE : une Version choisie qui figure dans deux Conflits ouverts ferme le premier listé ; l'autre reste ouvert.]
@@ -147,9 +161,31 @@ Hypothèses prises pendant la construction (à valider par l'utilisateur) :
 - [HYPOTHÈSE : `deps.Executor` est ajouté à la CLI pour que les tests injectent un faux Démon ; nil en production.]
 - [HYPOTHÈSE : dans les e2e, le second Appareil est enrôlé sur le Joueur existant par `store.EnrollDevice`, comme `admin enroll` ; l'horloge du Service y est réelle (`store.SetClock` n'est pas exporté), l'ordre de réception repose sur des validations successives.]
 
+Correctifs de la passe de revue (voir Review Triage Log) et hypothèses qu'ils ajoutent :
+- [HYPOTHÈSE : `resolve --take` est refusé avec un nouveau code local `unsent_version` (409) tant qu'une Version de cet Appareil pour la Sauvegarde attend en file ; le message demande `syncsave sync`, puis `syncsave conflicts`.]
+- [HYPOTHÈSE : quand le Service n'a plus le Conflit ouvert (tranché ailleurs) et que rien n'attend en file, seule une Liaison dont le côté a été confirmé par le Service (un `conflict_id` reçu d'un 409) prend ce côté pour base, sans taille connue ; une Liaison d'un Conflit trouvé ici et jamais envoyé garde sa base. Une Version refusée pour de bon (4xx) qui devait rejoindre un Conflit rend à la Liaison le côté que le Service détient, pour ne jamais adopter une Version inconnue du Service.]
+- [HYPOTHÈSE : une Sauvegarde que le Service ne connaît pas encore fait redemander le flux complet à chaque run, coût accepté]
+- [HYPOTHÈSE : le sondage automatique n'envoie rien d'un émulateur en cours de partie ; seule la fermeture ou le finish l'envoie]
+- [HYPOTHÈSE : les runs que la boucle lance d'elle-même (sondage, nouvel essai, écriture en attente après une fermeture) suivent cette règle ; une liste des processus illisible n'y bloque pas l'envoi, alors qu'elle bloque l'envoi d'un `prepare`.]
+- [HYPOTHÈSE : la réponse de `conflicts` porte un champ `known_here` (l'Appareil connaît le Conflit : son jeu est ici et une synchro l'a vu) ; la CLI ne propose `resolve --later <conflict_id>` que dans ce cas. Pour un Conflit pas encore envoyé, elle n'affiche aucun `--take`, une ligne disant qu'il partira à la prochaine synchronisation, et `syncsave resolve --later` sans argument.]
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-08 — Review pass
+
+- verdicts: 10 findings — high 2, medium 4, low 4, false 0, maybe-false 0
+- `[high]` `[patch]` INV-3 : `resolve --take` prend pour base une Version de Conflit encore en file, jamais envoyée ; la synchro qui suit écrit la Tête par-dessus — `conflicts.go` Resolve pose base := `ConflictVersionID`, que `decide` avance dès `enqueue` ; `heads()` ignore l'entrée (`conflictEntry`) ; Decide(vB2, vB2, vA) = Fetch. Correctif : refus tant qu'une entrée de la Sauvegarde attend en file, test `TestNoOverwriteResolveWithQueuedVersion`.
+- `[high]` `[patch]` INV-4/5, critère « Suite de revue 2.1 » : un Conflit tranché sur un autre appareil est rouvert par l'appareil perdant — `noServiceConflict` efface `ConflictID`/`ConflictVersionID` sans adopter de base ; Decide(H0, vB, vA) = Conflict, `Store.Commit` rouvre (vA, vB). Correctif : la Version de Conflit déjà envoyée devient la base, comme dans Resolve ; test e2e `TestConflictDecidedOnOtherDeviceIsFollowed`.
+- `[medium]` `[defer]` `resolve` peut faire reculer une Tête qui n'est dans aucun des deux côtés (un envoi hors ligne sans `conflict_id` avance la Tête pendant que le Conflit reste ouvert) — `store/history.go` Resolve n'exige que base == Tête ; le Démon relit la Tête et réessaie seul. La Version dépassée reste dans l'historique et le coffre (aucune perte), mais la Tête recule sans que le joueur l'ait vue. Le corriger demande une règle du Service (un envoi qui continue un côté le fait avancer, INV-18), hors du budget de cette passe : question ouverte au fondateur.
+- `[medium]` `[patch]` E02-REQ-43 : une Sauvegarde liée pendant un run hors ligne n'apprend jamais sa Tête — le flux complet n'est demandé que si une `SaveState` naît dans le run ; `since=<curseur>` ne liste plus une Sauvegarde inchangée. Correctif : flux complet tant qu'une `SaveState` n'a pas de `SaveID`.
+- `[medium]` `[patch]` OKR-3 : une partie compte deux sessions quand la boucle voit l'émulateur se fermer avant le `finish` explicite — `run(modeClosed)` ferme la session de `prepare`, puis le `finish` sans session ouverte en enregistre une seconde ; c'est le parcours du Verify manuel. Correctif : marque par émulateur consommée par le `finish`.
+- `[medium]` `[patch]` E02-REQ-49/56 : le sondage de 15 min et les nouveaux essais envoient une sauvegarde automatique en pleine partie, sans `session_duration_ms` — `stabilize` ne regarde le processus qu'en `modePrepare`. Correctif : mode interne du sondage qui laisse un émulateur en cours en `emulator_running`.
+- `[low]` `[defer]` Course entre `SweepBlobs`/`Prune` et un nouvel envoi de la même archive — fenêtre étroite (renvoyer une Version élaguée depuis plus de 24 h) ; risque résiduel noté.
+- `[low]` `[patch]` La CLI propose `resolve --take` pour un Conflit pas encore envoyé et `resolve --later <conflict_id>` pour un jeu absent de l'appareil, qui échouent — `cmd/syncsave/main.go`. Correctif : ne plus afficher ces commandes.
+- `[low]` `[patch]` Le cas « Version élaguée : `version_gone` » ne vient pas de l'élagage réel, qui retire la ligne avant l'archive (on obtient `unknown_version`) ; `version_gone` reste atteint par une archive perdue du volume — commentaire de `servicetest.DropBlob` corrigé, matrice inchangée.
+- `[low]` `[patch]` CM-1 : 8 tests `TestNoOverwrite` au lieu des 9 attendus — le nouveau `TestNoOverwriteResolveWithQueuedVersion` fait le neuvième.
 
 ## Design Notes
 

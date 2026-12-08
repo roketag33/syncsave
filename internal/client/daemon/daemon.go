@@ -54,6 +54,7 @@ const (
 	CodeUnknownVersion     = "unknown_version"
 	CodeAmbiguousVersion   = "ambiguous_version"
 	CodeVersionGone        = "version_gone"
+	CodeUnsentVersion      = "unsent_version"
 )
 
 // OpError is an error the player can act on. Its message is meant for the

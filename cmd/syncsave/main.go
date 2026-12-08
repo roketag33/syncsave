@@ -955,7 +955,9 @@ func versionLine(v daemon.ConflictVersions) string {
 
 // printConflicts prints every open Conflict with its Versions in the order
 // the Daemon gives them (the order of reception at the Service, INV-5), and
-// the commands to choose. No Version is marked, preselected or recommended.
+// the commands to choose: none for a Conflict the Service does not know
+// yet, and no postponing by id for a Conflict this device does not know.
+// No Version is marked, preselected or recommended.
 func printConflicts(w io.Writer, res daemon.ConflictsResult) {
 	if res.Offline {
 		fmt.Fprintln(w, "The Service cannot be reached: this list holds the conflicts this device knows.")
@@ -982,14 +984,18 @@ func printConflicts(w io.Writer, res daemon.ConflictsResult) {
 		for _, v := range c.Versions {
 			fmt.Fprintln(w, "  "+versionLine(v))
 		}
+		if c.ConflictID == "" {
+			// The Service does not know it yet: no Version can be chosen.
+			fmt.Fprintln(w, "  It will be sent at the next synchronisation; then keep one of its Versions.")
+			fmt.Fprintln(w, "  Or decide later: syncsave resolve --later")
+			continue
+		}
 		fmt.Fprintln(w, "  Keep one of them (the others stay in the history):")
 		for _, v := range c.Versions {
 			fmt.Fprintf(w, "    syncsave resolve --take %s\n", hex8(v.VersionID))
 		}
-		if c.ConflictID != "" {
+		if c.KnownHere {
 			fmt.Fprintf(w, "  Or decide later: syncsave resolve --later %s\n", c.ConflictID)
-		} else {
-			fmt.Fprintln(w, "  Or decide later: syncsave resolve --later")
 		}
 	}
 }

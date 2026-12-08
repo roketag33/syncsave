@@ -508,6 +508,7 @@ func TestLocalAPIConflictErrorCodes(t *testing.T) {
 		{daemon.CodeConflictClosed, http.StatusConflict},
 		{daemon.CodeConflictOpen, http.StatusConflict},
 		{daemon.CodeAmbiguousVersion, http.StatusConflict},
+		{daemon.CodeUnsentVersion, http.StatusConflict},
 		{daemon.CodeUnknownVersion, http.StatusNotFound},
 		{daemon.CodeVersionGone, http.StatusGone},
 		{daemon.CodeUnknownSave, http.StatusNotFound},

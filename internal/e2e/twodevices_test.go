@@ -464,6 +464,105 @@ func TestE2EOfflineEditsMakeAConflictWithTwoVersions(t *testing.T) {
 	checkVaulted(t, p.b, "eden", synthtest.TitleA, versionB)
 }
 
+// TestE2EConflictDecidedOnOtherDeviceIsFollowed (E02-REQ-50, INV-4,
+// INV-5): the Conflict between the Version of A and the one of B is decided
+// on A, keeping the Version of A. B follows that choice at its next
+// synchronisation: its folder gets the Version of A, its own going to the
+// vault (INV-7); no new Conflict is opened; the Version of B stays in the
+// history.
+func TestE2EConflictDecidedOnOtherDeviceIsFollowed(t *testing.T) {
+	ctx := context.Background()
+	p := newPair(t, nil)
+	dirA, dirB := p.a.folderA("eden"), p.b.folderA("eden")
+	res, err := p.b.ops.Sync(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := itemA(t, res, "eden"); it.State != daemon.StateUpToDate || !it.Written || it.VersionID != p.head {
+		t.Fatalf("first sync of B: %+v", it)
+	}
+
+	synthtest.SwitchSave(t, p.a.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "progress of game A on the PC"})
+	resA, err := p.a.ops.Sync(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	versionA, _ := content(t, dirA)
+	if it := itemA(t, resA, "eden"); it.State != daemon.StateUpToDate || it.Head != versionA {
+		t.Fatalf("sync of A: %+v, want Head %s", it, versionA)
+	}
+	synthtest.SwitchSave(t, p.b.appdata, "eden", synthtest.ProfileB, synthtest.TitleA, map[string]string{"save.bin": "progress of game A on the Deck"})
+	resB, err := p.b.ops.Sync(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	versionB, _ := content(t, dirB)
+	itB := itemA(t, resB, "eden")
+	if itB.State != daemon.StateConflict || itB.Written || itB.ConflictID == "" || itB.VersionID != versionB {
+		t.Fatalf("sync of B: %+v, want conflict", itB)
+	}
+
+	rr, err := p.a.ops.Resolve(ctx, distinctPrefix(versionA, versionB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rr.ConflictID != itB.ConflictID || rr.Chosen != versionA || rr.Head != versionA {
+		t.Fatalf("resolve on A: %+v, want %s kept", rr, versionA)
+	}
+
+	resB, err = p.b.ops.Sync(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := itemA(t, resB, "eden"); it.State != daemon.StateUpToDate || !it.Written || it.VersionID != versionA || it.Head != versionA {
+		t.Errorf("sync of B after the choice on A: %+v, want %s written", it, versionA)
+	}
+	if id, _ := content(t, dirB); id != versionA {
+		t.Errorf("folder of B holds %s, want %s", id, versionA)
+	}
+	checkVaulted(t, p.b, "eden", synthtest.TitleA, versionB)
+	countConflicts := func() int {
+		t.Helper()
+		var n int
+		if err := p.svc.pool.QueryRow(ctx, `SELECT count(*) FROM conflicts`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if open := p.svc.openConflicts(t); len(open) != 0 {
+		t.Errorf("open conflicts at the Service: %+v, want none", open)
+	}
+	if n := countConflicts(); n != 1 {
+		t.Errorf("%d conflicts at the Service, want only the decided one", n)
+	}
+	h, err := p.b.ops.History(ctx, "eden", synthtest.TitleA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, v := range h.Versions {
+		ids = append(ids, v.VersionID)
+		if v.Head != (v.VersionID == versionA) || v.InOpenConflict {
+			t.Errorf("history entry %+v, want only %s as the Head, none in an open conflict", v, versionA)
+		}
+	}
+	if want := []string{versionB, versionA, p.head}; !slices.Equal(ids, want) {
+		t.Errorf("history %v, want both Versions of the Conflict and the first Head, newest first %v", ids, want)
+	}
+
+	// B is settled: another synchronisation changes nothing.
+	resB, err = p.b.ops.Sync(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := itemA(t, resB, "eden"); it.State != daemon.StateUpToDate || it.Written {
+		t.Errorf("second sync of B: %+v, want up_to_date, nothing written", it)
+	}
+	if n := countConflicts(); n != 1 {
+		t.Errorf("%d conflicts at the Service after a second sync, want 1", n)
+	}
+}
+
 // TestE2EFirstReconciliation (E02-REQ-46, E02-REQ-47, INV-17): B meets game
 // A for the first time, without a base. The same content as the Head
 // takes the Head as base, without a Conflict; another content is sent with

@@ -189,7 +189,11 @@ type State struct {
 	// OpenSessions maps an adapter id to the fetch outcome of its prepare,
 	// until its finish.
 	OpenSessions map[string]string `json:"open_sessions,omitempty"`
-	Sessions     []Session         `json:"sessions,omitempty"`
+	// ClosedSessions marks the adapter ids whose session the Daemon loop
+	// closed when it saw the emulator close, before an explicit finish: that
+	// finish records no second session for the same game.
+	ClosedSessions map[string]bool `json:"closed_sessions,omitempty"`
+	Sessions       []Session       `json:"sessions,omitempty"`
 }
 
 // SaveOf returns the entry of the Save of key, added when missing.

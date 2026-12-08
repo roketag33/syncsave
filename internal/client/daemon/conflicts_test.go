@@ -142,7 +142,7 @@ func TestConflictsListsBothVersions(t *testing.T) {
 		t.Fatalf("conflicts %+v", res)
 	}
 	c := res.Conflicts[0]
-	if c.Key != keyA() || c.ConflictID != id || c.Postponed || len(c.Versions) != 2 {
+	if c.Key != keyA() || c.ConflictID != id || c.Postponed || !c.KnownHere || len(c.Versions) != 2 {
 		t.Fatalf("conflict %+v", c)
 	}
 	pc, vm := c.Versions[0], c.Versions[1]
@@ -172,9 +172,10 @@ func TestConflictsListsBothVersions(t *testing.T) {
 	}
 
 	// Seen from the PC, the same two Versions, the other way round for
-	// "this device".
+	// "this device"; the PC has not synchronised since, so it does not know
+	// the Conflict yet.
 	pcView := a.conflicts()
-	if len(pcView.Conflicts) != 1 || len(pcView.Conflicts[0].Versions) != 2 {
+	if len(pcView.Conflicts) != 1 || len(pcView.Conflicts[0].Versions) != 2 || pcView.Conflicts[0].KnownHere {
 		t.Fatalf("PC view %+v", pcView)
 	}
 	if v := pcView.Conflicts[0].Versions[0]; v.VersionID != vA || !v.ThisDevice || v.Adapter != "eden" {
@@ -390,6 +391,44 @@ func TestRestoreOlderVersion(t *testing.T) {
 	}
 	if _, err := f.ops.Restore(context.Background(), "eden", synthtest.TitleA, versions[3]); codeOf(err) != daemon.CodeConflictOpen {
 		t.Errorf("restore with an open conflict: %v", err)
+	}
+}
+
+// INV-3: after deciding later, the VM plays on offline: its new Version
+// waits in the queue, attached to the open Conflict. Back online, choosing
+// the Version of the PC is refused: the Service does not know the waiting
+// Version, which the chosen Head would replace. The folder keeps it byte
+// for byte and it stays queued; the Conflict stays open.
+func TestNoOverwriteResolveWithQueuedVersion(t *testing.T) {
+	_, b, svc, vA, _, id := twoDeviceConflict(t)
+	b.later("")
+	svc.Down()
+	vB2 := b.play("eden", synthtest.TitleA, "the VM plays on offline, the conflict postponed")
+	if it := b.finish("eden")["eden/"+synthtest.TitleA]; it.Written {
+		t.Fatalf("test setup: the offline finish wrote: %+v", it)
+	}
+	queued := func() bool {
+		return slices.ContainsFunc(b.state().Queue, func(q state.QueueEntry) bool {
+			return q.VersionID == vB2 && q.ConflictID == id
+		})
+	}
+	if !queued() {
+		t.Fatalf("test setup: queue %+v, want %s attached to %s", b.state().Queue, vB2, id)
+	}
+	before := snapshot(t, b.dir("eden", synthtest.TitleA))
+	svc.Up()
+	if _, err := b.ops.Resolve(context.Background(), vA); codeOf(err) != daemon.CodeUnsentVersion {
+		t.Fatalf("resolve with a queued Version: %v, want %s", err, daemon.CodeUnsentVersion)
+	}
+	sameTree(t, before, snapshot(t, b.dir("eden", synthtest.TitleA)))
+	if got := b.idOf("eden", synthtest.TitleA); got != vB2 {
+		t.Errorf("the VM holds %s, want its unsent %s", got, vB2)
+	}
+	if !queued() {
+		t.Errorf("the unsent Version left the queue: %+v", b.state().Queue)
+	}
+	if svc.Resolved(id) || len(svc.Conflicts(keyA())) != 1 {
+		t.Errorf("conflict %s resolved %v, open %+v", id, svc.Resolved(id), svc.Conflicts(keyA()))
 	}
 }
 

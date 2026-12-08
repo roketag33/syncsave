@@ -258,6 +258,11 @@ const (
 	// the gate, without a stability window; a Service that does not answer
 	// in time leaves the Bindings unverified (E02-REQ-43, E02-REQ-44).
 	modePrepare
+	// modePoll is modeSync when the loop starts the run by itself (a poll
+	// of the changes feed, a retry, a write after an emulator closed): a
+	// Binding whose emulator runs sends nothing (local_changes,
+	// emulator_running).
+	modePoll
 )
 
 func (m mode) finish() bool { return m == modeFinish || m == modeClosed }
@@ -319,16 +324,17 @@ func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration)
 	}
 	o.bind(st, found)
 	ws := o.collect(st, found, only)
-	known := len(st.Saves)
 	for _, w := range ws {
 		if w.a != nil {
 			st.SaveOf(w.key)
 		}
 	}
 	// 2. The Service: what changed since the cursor (AD-17); offline is not
-	// an error. A Save followed for the first time asks for every Save: its
-	// Head may have moved before the cursor.
-	online, serviceCause := o.refresh(sctx, c, st, ws, len(st.Saves) > known)
+	// an error. A Save followed for the first time, or one the Service has
+	// not listed to this device yet (followed during an offline run), asks
+	// for every Save: its Head may have moved before the cursor.
+	unlisted := slices.ContainsFunc(st.Saves, func(sv state.SaveState) bool { return sv.SaveID == "" })
+	online, serviceCause := o.refresh(sctx, c, st, ws, unlisted)
 	o.fresh = online && serviceCause == ""
 	// 3, 4. One stability window for every candidate (none in a prepare).
 	if err := o.stabilize(ctx, st, ws, md); err != nil {
@@ -490,19 +496,19 @@ func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, w
 			case out.Full:
 				// The Service has no such Save.
 				st.Saves[i].ServiceHead = nil
-				o.noServiceConflict(st, ws, key)
+				o.noServiceConflict(st, ws, key, false)
 			case st.Saves[i].ServiceConflictID == "":
 				// Unchanged at the Service, which has no Conflict open for it: a
 				// Conflict found on this device and no longer queued is
 				// forgotten, as with a full list.
-				o.noServiceConflict(st, ws, key)
+				o.noServiceConflict(st, ws, key, true)
 			}
 			continue
 		}
 		st.Saves[i].SaveID = info.SaveID
 		st.Saves[i].ServiceHead = copyID(info.Head)
 		if len(info.OpenConflicts) == 0 {
-			o.noServiceConflict(st, ws, key)
+			o.noServiceConflict(st, ws, key, true)
 			continue
 		}
 		chosen := info.OpenConflicts[len(info.OpenConflicts)-1]
@@ -543,8 +549,12 @@ func validCursor(c string) bool {
 
 // noServiceConflict forgets the Conflict of a Save that the Service no
 // longer has open (closed elsewhere), unless a Version of a local Conflict
-// still waits to be sent.
-func (o *Ops) noServiceConflict(st *state.State, ws []*work, key protocol.SaveKey) {
+// still waits to be sent. With adopt, the Service still has the Save: a
+// Binding that holds a side of a Conflict the Service had open takes that
+// Version as its base, as after Resolve (the Service received it), so the
+// choice made on another device is followed instead of opening a new
+// Conflict (INV-5).
+func (o *Ops) noServiceConflict(st *state.State, ws []*work, key protocol.SaveKey, adopt bool) {
 	sv := saveState(st, key)
 	sv.ServiceConflictID = ""
 	queued := false
@@ -553,14 +563,20 @@ func (o *Ops) noServiceConflict(st *state.State, ws []*work, key protocol.SaveKe
 			queued = true
 		}
 	}
-	if !queued {
-		sv.LocalConflict = nil
-		sv.Postponed = false
+	if queued {
+		return
 	}
+	sv.LocalConflict = nil
+	sv.Postponed = false
 	for _, w := range ws {
-		if w.key == key && !queued {
-			w.b.ConflictID, w.b.ConflictVersionID = "", nil
+		if w.key != key {
+			continue
 		}
+		b := w.b
+		if adopt && b.ConflictID != "" && b.ConflictVersionID != nil && !sameID(b.BaseVersionID, b.ConflictVersionID) {
+			b.BaseVersionID, b.BaseSizeBytes = copyID(b.ConflictVersionID), nil
+		}
+		b.ConflictID, b.ConflictVersionID = "", nil
 	}
 }
 
@@ -674,30 +690,38 @@ func holder(ws []*work, key protocol.SaveKey, id string) string {
 //
 // A prepare has no window: before a game the save is not being written,
 // so a candidate is sent at once, unless its emulator runs (local_changes,
-// emulator_running): it is then sent by the finish.
+// emulator_running): it is then sent by the finish. A run the loop starts
+// by itself (modePoll) sends nothing of a game in progress either: the
+// close or the finish sends it, with the length of its session
+// (E02-REQ-49, E02-REQ-56).
 func (o *Ops) stabilize(ctx context.Context, st *state.State, ws []*work, md mode) error {
 	var cands []*work
-	wait := 0
 	for _, w := range ws {
 		if !isCandidate(st, w) {
 			continue
 		}
-		cands = append(cands, w)
-		wait = max(wait, w.a.StabilitySeconds)
-	}
-	if len(cands) == 0 {
-		return nil
-	}
-	if md == modePrepare {
-		for _, w := range cands {
+		if md == modePrepare || md == modePoll {
 			if running := o.isRunning(w.a); running != nil {
-				if on, err := running(); on || err != nil {
+				// A prepare also waits when the process list cannot be read.
+				if on, err := running(); on || (err != nil && md == modePrepare) {
 					w.unstable, w.cause = true, CauseEmulatorRunning
 					continue
 				}
 			}
+		}
+		cands = append(cands, w)
+	}
+	if md == modePrepare {
+		for _, w := range cands {
 			o.checkShrink(w)
 		}
+		return nil
+	}
+	wait := 0
+	for _, w := range cands {
+		wait = max(wait, w.a.StabilitySeconds)
+	}
+	if len(cands) == 0 {
 		return nil
 	}
 	if err := o.cfg.Clock.Sleep(ctx, time.Duration(wait)*time.Second); err != nil {
@@ -1191,12 +1215,19 @@ func (o *Ops) conflicted(st *state.State, ws []*work, e state.QueueEntry, p prot
 
 // rejected undoes the base moved to a Version the Service refused for
 // good: its Bindings get back the base of the entry, so that the Version
-// is neither lost nor written over.
+// is neither lost nor written over. A refused Version that was to join an
+// open Conflict gives back the side the Service holds, the base of the
+// entry: only a Version the Service received may become a base when the
+// Conflict is closed elsewhere.
 func (o *Ops) rejected(st *state.State, e state.QueueEntry) {
 	for i := range st.Bindings {
 		b := &st.Bindings[i]
 		if sameID(b.BaseVersionID, &e.VersionID) {
 			b.BaseVersionID, b.BaseSizeBytes = copyID(e.BaseVersionID), copyInt(e.BaseSizeBytes)
+		}
+		if e.ConflictID != "" && b.Adapter == e.Adapter && b.ProfileID == e.ProfileID && b.TitleID == e.TitleID &&
+			sameID(b.ConflictVersionID, &e.VersionID) {
+			b.ConflictVersionID = copyID(e.BaseVersionID)
 		}
 	}
 	delete(o.marks, e.VersionID)
@@ -1525,13 +1556,13 @@ func (o *Ops) Tick(ctx context.Context) error {
 		}
 		for _, b := range st.Bindings {
 			if b.PendingWrite != nil && !running[b.Adapter] {
-				_, err := o.run(ctx, "", modeSync, now)
+				_, err := o.run(ctx, "", modePoll, now)
 				return err
 			}
 		}
 	}
 	if (len(st.Queue) > 0 || retryable(st)) && (!o.ran || now-o.lastRun >= retryEvery) {
-		_, err := o.run(ctx, "", modeSync, now)
+		_, err := o.run(ctx, "", modePoll, now)
 		return err
 	}
 	// AD-17: the changes feed is polled every PollEvery on the monotonic
@@ -1542,7 +1573,7 @@ func (o *Ops) Tick(ctx context.Context) error {
 		elapsed = now - o.lastRun
 	}
 	if elapsed >= o.cfg.PollEvery {
-		_, err := o.run(ctx, "", modeSync, now)
+		_, err := o.run(ctx, "", modePoll, now)
 		return err
 	}
 	return nil
