@@ -194,6 +194,11 @@ type State struct {
 	// finish records no second session for the same game.
 	ClosedSessions map[string]bool `json:"closed_sessions,omitempty"`
 	Sessions       []Session       `json:"sessions,omitempty"`
+	// PairingDurationMS comes with story 7.1: the time between the first
+	// pairing code shown on this device and its link to the account, on a
+	// monotonic clock (OKR-5, INV-16); absent when the device did not join
+	// an account by a code. It is never sent anywhere (INV-19).
+	PairingDurationMS *int64 `json:"pairing_duration_ms,omitempty"`
 }
 
 // SaveOf returns the entry of the Save of key, added when missing.

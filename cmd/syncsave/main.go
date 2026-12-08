@@ -16,6 +16,10 @@
 //	syncsave resolve --later [<version|conflict>] decide later
 //	syncsave history <emulator> <title-id>       list the Versions kept for a save
 //	syncsave restore <emulator> <title-id> <version> make a Version the Head again
+//	syncsave account start --server URL [--name N] [--device-type T] create an account
+//	syncsave account join --server URL [--name N] [--device-type T]  join one by a code
+//	syncsave pair <code>                         approve the code of a joining device
+//	syncsave devices [rename <device> <name> | remove <device>] manage the devices
 //
 // Every command takes --state-dir (default: SYNCSAVE_STATE_DIR, then
 // %LOCALAPPDATA%\SyncSave on Windows, $XDG_STATE_HOME/syncsave or
@@ -78,10 +82,21 @@ Usage:
   syncsave history <emulator> <title-id>        list the Versions the Service keeps for a save
   syncsave restore <emulator> <title-id> <version>
                                                 make an older Version the Head again
+  syncsave account start --server URL [--name N] [--device-type T]
+                                                create an account with this device as its first one
+  syncsave account join --server URL [--name N] [--device-type T]
+                                                join an account: shows a code to approve on a linked device
+  syncsave pair <code>                          approve the pairing code of a joining device
+  syncsave devices                              list the devices of the account
+  syncsave devices rename <device> <name>       rename a device
+  syncsave devices remove <device>              remove a device; its Versions stay
   syncsave help                                 show this help
 
 A <version> is a Version id, or its first 8 hex characters or more, as
 syncsave conflicts and syncsave history print it.
+
+A <device> is a device id, or its first 8 characters or more, as syncsave
+devices prints it. --device-type is pc, steam_deck, handheld or android.
 
 Every command accepts --state-dir DIR (default: SYNCSAVE_STATE_DIR, then
 %LOCALAPPDATA%\SyncSave on Windows, ~/.local/state/syncsave elsewhere).
@@ -149,6 +164,8 @@ func run(args []string, d deps) int {
 	case "scan", "profile", "link", "enroll", "push", "sync", "finish", "status", "confirm", "saves",
 		"prepare", "conflicts", "resolve", "history", "restore":
 		return runCommand(args[0], args[1:], d)
+	case "account", "pair", "devices":
+		return runAccount(args[0], args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
 		return 2

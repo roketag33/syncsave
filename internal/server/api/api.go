@@ -7,6 +7,11 @@
 // token (E02-REQ-17). Prune and RunPruner prune the history and delete the
 // archives no Version names any more.
 //
+// The account and pairing routes (E07) let a first Device create an account
+// and the next ones join it by a pairing code, without a token; the Device
+// routes list, rename and remove the Devices of the Player. Their limits
+// per client address live in memory only.
+//
 // The routes are described by contracts/openapi/syncsave-v1.yaml.
 package api
 
@@ -18,6 +23,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"slices"
 	"sort"
 	"strings"
@@ -58,6 +64,13 @@ type Store interface {
 	Resolve(ctx context.Context, in store.ResolveInput) (store.ResolveResult, error)
 	Changes(ctx context.Context, playerID string, since int64) (protocol.ChangesResponse, error)
 	History(ctx context.Context, playerID, saveID string) (protocol.HistoryResponse, error)
+	CreateAccount(ctx context.Context, in store.NewAccount) (store.Account, error)
+	CreatePairing(ctx context.Context, in store.NewPairing) (store.Pairing, error)
+	ApprovePairing(ctx context.Context, codeSHA256 []byte, approver store.Device) (store.PairingInfo, error)
+	CollectPairing(ctx context.Context, waitSHA256, tokenSHA256 []byte) (store.Collected, error)
+	Devices(ctx context.Context, playerID string) ([]store.DeviceDetails, error)
+	RenameDevice(ctx context.Context, playerID, deviceID, name string) (store.DeviceDetails, error)
+	RemoveDevice(ctx context.Context, playerID, deviceID, currentDeviceID string) (store.DeviceDetails, error)
 }
 
 // Options configures the API.
@@ -70,6 +83,13 @@ type Options struct {
 	MaxVersionBytes int64
 	// Logger receives JSON logs; nil discards them.
 	Logger *slog.Logger
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
+	// believed when they are the TCP peer, for the limits per client address
+	// (SYNCSAVE_TRUSTED_PROXIES). Empty: the peer is the client.
+	TrustedProxies []netip.Prefix
+	// Now is the clock of the limits per client address; nil means
+	// time.Now. Every other date comes from the store clock.
+	Now func() time.Time
 }
 
 // Route is a method and an OpenAPI path.
@@ -87,6 +107,22 @@ var routes = []Route{
 	{http.MethodGet, "/v1/changes"},
 	{http.MethodPost, "/v1/conflicts/{conflict_id}/resolution"},
 	{http.MethodGet, "/v1/saves/{save_id}/versions"},
+	{http.MethodPost, "/v1/accounts"},
+	{http.MethodPost, "/v1/pairings"},
+	{http.MethodPost, "/v1/pairings/token"},
+	{http.MethodPost, "/v1/pairings/approval"},
+	{http.MethodGet, "/v1/devices"},
+	{http.MethodPatch, "/v1/devices/{device_id}"},
+	{http.MethodDelete, "/v1/devices/{device_id}"},
+}
+
+// publicRoutes need no device token: a Device without an account creates
+// one, or joins one by a pairing code. They still answer 405 and 503
+// sync_disabled like the others.
+var publicRoutes = map[Route]bool{
+	{http.MethodPost, "/v1/accounts"}:       true,
+	{http.MethodPost, "/v1/pairings"}:       true,
+	{http.MethodPost, "/v1/pairings/token"}: true,
 }
 
 // Routes lists the routes of the API, for the contract test.
@@ -99,6 +135,13 @@ type server struct {
 	log   *slog.Logger
 	// uploads holds one token per archive being checked and stored.
 	uploads chan struct{}
+	// trusted are the proxies whose X-Forwarded-For is believed.
+	trusted []netip.Prefix
+	// now is the clock of the limiters.
+	now func() time.Time
+	// codes counts wrong pairing codes, accounts successful account
+	// creations and pairings issued codes, per client address.
+	codes, accounts, pairings *limiter
 }
 
 type deviceHandler func(w http.ResponseWriter, r *http.Request, dev store.Device)
@@ -111,10 +154,23 @@ func New(opts Options) (http.Handler, error) {
 	if opts.MaxVersionBytes < 0 {
 		return nil, errors.New("api: negative MaxVersionBytes")
 	}
+	for _, p := range opts.TrustedProxies {
+		if !p.IsValid() {
+			return nil, errors.New("api: invalid trusted proxy prefix")
+		}
+	}
 	s := &server{store: opts.Store, blobs: opts.Blobs, max: opts.MaxVersionBytes, log: opts.Logger,
-		uploads: make(chan struct{}, maxConcurrentUploads)}
+		uploads: make(chan struct{}, maxConcurrentUploads),
+		trusted: slices.Clone(opts.TrustedProxies), now: opts.Now,
+		codes:    newLimiter(maxWrongCodesPerHour),
+		accounts: newLimiter(maxAccountsPerHour),
+		pairings: newLimiter(maxPairingsPerHour),
+	}
 	if s.max == 0 {
 		s.max = DefaultMaxVersionBytes
+	}
+	if s.now == nil {
+		s.now = time.Now
 	}
 	if s.log == nil {
 		s.log = slog.New(slog.NewJSONHandler(io.Discard, nil))
@@ -130,11 +186,19 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodGet, "/v1/changes"}:                             s.handleChanges,
 		{http.MethodPost, "/v1/conflicts/{conflict_id}/resolution"}: s.handleResolve,
 		{http.MethodGet, "/v1/saves/{save_id}/versions"}:            s.handleHistory,
+		{http.MethodPost, "/v1/accounts"}:                           s.handleCreateAccount,
+		{http.MethodPost, "/v1/pairings"}:                           s.handleCreatePairing,
+		{http.MethodPost, "/v1/pairings/token"}:                     s.handleCollectPairing,
+		{http.MethodPost, "/v1/pairings/approval"}:                  s.handleApprovePairing,
+		{http.MethodGet, "/v1/devices"}:                             s.handleDevices,
+		{http.MethodPatch, "/v1/devices/{device_id}"}:               s.handleRenameDevice,
+		{http.MethodDelete, "/v1/devices/{device_id}"}:              s.handleRemoveDevice,
 	}
 	if len(handlers) != len(routes) {
 		return nil, errors.New("api: the handlers do not match the routes")
 	}
 	byPath := map[string]map[string]deviceHandler{}
+	public := map[string]map[string]bool{}
 	for _, rt := range routes {
 		h, ok := handlers[rt]
 		if !ok {
@@ -142,12 +206,14 @@ func New(opts Options) (http.Handler, error) {
 		}
 		if byPath[rt.Path] == nil {
 			byPath[rt.Path] = map[string]deviceHandler{}
+			public[rt.Path] = map[string]bool{}
 		}
 		byPath[rt.Path][rt.Method] = h
+		public[rt.Path][rt.Method] = publicRoutes[rt]
 	}
 	mux := http.NewServeMux()
 	for path, methods := range byPath {
-		mux.Handle(path, s.dispatch(methods))
+		mux.Handle(path, s.dispatch(methods, public[path]))
 	}
 	mux.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) {
 		s.problem(w, r, http.StatusNotFound, protocol.CodeNotFound, "no such route")
@@ -161,8 +227,9 @@ func New(opts Options) (http.Handler, error) {
 }
 
 // dispatch routes a path by method: an unknown method is a 405 problem;
-// then synchronisation must be enabled and the device token valid.
-func (s *server) dispatch(methods map[string]deviceHandler) http.Handler {
+// then synchronisation must be enabled and, unless the method is public on
+// this path, the device token valid. A public handler gets the zero Device.
+func (s *server) dispatch(methods map[string]deviceHandler, public map[string]bool) http.Handler {
 	allowed := make([]string, 0, len(methods))
 	for m := range methods {
 		allowed = append(allowed, m)
@@ -178,6 +245,10 @@ func (s *server) dispatch(methods map[string]deviceHandler) http.Handler {
 		}
 		if s.blobs == nil {
 			s.problem(w, r, http.StatusServiceUnavailable, protocol.CodeSyncDisabled, "synchronisation is not configured on this Service")
+			return
+		}
+		if public[r.Method] {
+			h(w, r, store.Device{})
 			return
 		}
 		dev, ok := s.authenticate(w, r)

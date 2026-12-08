@@ -100,6 +100,28 @@ type Executor interface {
 	History(ctx context.Context, adapter, titleID string) (HistoryResult, error)
 	// Restore makes an older Version of a Save the Head again (E02-REQ-54).
 	Restore(ctx context.Context, adapter, titleID, ref string) (RestoreResult, error)
+
+	// Operations of story 7.1 (account.go).
+
+	// CreateAccount creates the account of a new Player with this Device as
+	// its first one, without any question (E07-REQ-01, INV-20).
+	CreateAccount(ctx context.Context, req AccountRequest) (AccountResult, error)
+	// StartJoin asks for a pairing code to join an account (E07-REQ-04).
+	StartJoin(ctx context.Context, req AccountRequest) (JoinStatus, error)
+	// JoinStatus asks once whether the code was approved, and renews an
+	// expired code (E07-REQ-10).
+	JoinStatus(ctx context.Context) (JoinStatus, error)
+	// CancelJoin forgets the pairing in progress.
+	CancelJoin(ctx context.Context) (JoinStatus, error)
+	// Pair approves, from this linked Device, the code another Device shows
+	// (E07-REQ-06).
+	Pair(ctx context.Context, code string) (PairResult, error)
+	// Devices lists the Devices of the Player (E07-REQ-15).
+	Devices(ctx context.Context) (DevicesResult, error)
+	// RenameDevice names a Device of the Player (E07-REQ-16).
+	RenameDevice(ctx context.Context, ref, name string) (DeviceResult, error)
+	// RemoveDevice removes a Device of the Player (E07-REQ-17).
+	RemoveDevice(ctx context.Context, ref string) (DeviceResult, error)
 }
 
 // ScanResult describes what a scan found and what it bound.
@@ -187,6 +209,9 @@ type Config struct {
 	// save folder kept aside after a crash); nil discards them. Its records
 	// never hold a path nor a token.
 	Logger *slog.Logger
+	// Hostname gives the default name of this Device when an account is
+	// created or joined (story 7.1); it defaults to os.Hostname.
+	Hostname func() (string, error)
 }
 
 // Defaults of Config.
@@ -218,6 +243,9 @@ type Ops struct {
 	// sessionStarts holds, by adapter, the monotonic time of the prepare
 	// that opened its session, in this process (OKR-3).
 	sessionStarts map[string]time.Duration
+	// join is the pairing in progress (story 7.1), in memory only: its wait
+	// token never goes to disk, and a restart starts the pairing again.
+	join *joining
 }
 
 var _ Executor = (*Ops)(nil)
@@ -254,6 +282,9 @@ func New(cfg Config) (*Ops, error) {
 	}
 	if cfg.PollEvery <= 0 {
 		cfg.PollEvery = DefaultPollEvery
+	}
+	if cfg.Hostname == nil {
+		cfg.Hostname = os.Hostname
 	}
 	return &Ops{cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{}}, nil
 }
@@ -622,7 +653,19 @@ func (o *Ops) Enroll(ctx context.Context, serverURL, token string) (EnrollResult
 	if err != nil {
 		return EnrollResult{}, err
 	}
-	if st.PlayerID != "" && st.PlayerID != dev.PlayerID {
+	adopt(st, base, token, dev.DeviceID, dev.PlayerID)
+	if err := o.save(st); err != nil {
+		return EnrollResult{}, err
+	}
+	return EnrollResult{ServerURL: base, DeviceID: dev.DeviceID, DeviceName: dev.Name, PlayerID: dev.PlayerID}, nil
+}
+
+// adopt stores in st the device token of the Device deviceID of playerID
+// on the Service base: by enrolment, account creation or pairing. Moving to
+// another Player clears the bases of the Bindings, the queue, the Saves and
+// the changes cursor: they named Versions of the former Player.
+func adopt(st *state.State, base, token, deviceID, playerID string) {
+	if st.PlayerID != "" && st.PlayerID != playerID {
 		for i := range st.Bindings {
 			b := &st.Bindings[i]
 			*b = state.Binding{Adapter: b.Adapter, ProfileID: b.ProfileID, TitleID: b.TitleID, Vault: b.Vault}
@@ -632,11 +675,7 @@ func (o *Ops) Enroll(ctx context.Context, serverURL, token string) (EnrollResult
 		st.Saves, st.Queue = nil, nil
 		st.ChangesCursor = ""
 	}
-	st.ServerURL, st.DeviceToken, st.DeviceID, st.PlayerID = base, token, dev.DeviceID, dev.PlayerID
-	if err := o.save(st); err != nil {
-		return EnrollResult{}, err
-	}
-	return EnrollResult{ServerURL: base, DeviceID: dev.DeviceID, DeviceName: dev.Name, PlayerID: dev.PlayerID}, nil
+	st.ServerURL, st.DeviceToken, st.DeviceID, st.PlayerID = base, token, deviceID, playerID
 }
 
 func (o *Ops) client(st *state.State) (*service.Client, error) {

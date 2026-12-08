@@ -41,7 +41,14 @@ type Device struct {
 	ID       string
 	PlayerID string
 	Name     string
+	// Type is the kind of Device: pc, steam_deck, handheld or android
+	// (protocol.DeviceType*); "pc" for a Device of EnrollDevice.
+	Type string
 }
+
+// lastSeenEvery spaces the writes of devices.last_seen_at: an authenticated
+// request stamps it only when it is unset or older than this.
+const lastSeenEvery = time.Minute
 
 // NewDevice is a Device to enrol. TokenSHA256 is the digest of the token:
 // the store never sees the token itself.
@@ -62,7 +69,8 @@ func (s *Store) EnrollDevice(ctx context.Context, in NewDevice) (Device, error) 
 		return Device{}, err
 	}
 	now := s.now().UTC()
-	dev := Device{ID: deviceID.String(), PlayerID: in.PlayerID, Name: in.Name}
+	// The type column defaults to 'pc', the only type of an enrolled Device.
+	dev := Device{ID: deviceID.String(), PlayerID: in.PlayerID, Name: in.Name, Type: protocol.DeviceTypePC}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		if dev.PlayerID == "" {
 			playerID, err := uuid.NewV7()
@@ -97,17 +105,32 @@ func (s *Store) EnrollDevice(ctx context.Context, in NewDevice) (Device, error) 
 	return dev, nil
 }
 
-// DeviceByToken returns the Device whose token has this digest.
+// DeviceByToken returns the Device whose token has this digest. The token
+// of a removed Device is unknown (E07-REQ-17). It stamps the last activity
+// of the Device with the Service time (INV-16) when it is unset or older
+// than a minute, with one conditional write.
 func (s *Store) DeviceByToken(ctx context.Context, tokenSHA256 []byte) (Device, error) {
 	var d Device
-	err := s.pool.QueryRow(ctx,
-		`SELECT id::text, player_id::text, name FROM devices WHERE token_sha256 = $1`, tokenSHA256,
-	).Scan(&d.ID, &d.PlayerID, &d.Name)
+	var lastSeen *time.Time
+	err := s.pool.QueryRow(ctx, `
+		SELECT id::text, player_id::text, name, type, last_seen_at FROM devices
+		WHERE token_sha256 = $1 AND removed_at IS NULL`, tokenSHA256,
+	).Scan(&d.ID, &d.PlayerID, &d.Name, &d.Type, &lastSeen)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Device{}, ErrUnknownToken
 	}
 	if err != nil {
 		return Device{}, fmt.Errorf("find device: %w", err)
+	}
+	now := s.now().UTC()
+	stale := now.Add(-lastSeenEvery)
+	if lastSeen == nil || lastSeen.Before(stale) {
+		if _, err := s.pool.Exec(ctx, `
+			UPDATE devices SET last_seen_at = $2
+			WHERE id = $1 AND (last_seen_at IS NULL OR last_seen_at < $3)`,
+			d.ID, now, stale); err != nil {
+			return Device{}, fmt.Errorf("stamp device activity: %w", err)
+		}
 	}
 	return d, nil
 }

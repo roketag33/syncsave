@@ -36,7 +36,12 @@ info:
     `service_error` (502), and since story 2.3 `service_unreachable` (503),
     `conflict_closed` (409), `conflict_open` (409), `ambiguous_version`
     (409), `unsent_version` (409), `unknown_version` (404), `version_gone`
-    (410); the others answer
+    (410), and since story 7.1 `already_linked` (409), `unknown_device`
+    (404), `ambiguous_device` (409), and the codes of the Service passed as
+    they are: `pairing_code_invalid` (404), `pairing_code_expired` (410),
+    `pairing_code_used` (409), `too_many_code_attempts`,
+    `too_many_accounts`, `too_many_pairings` (429), `current_device` (409),
+    `device_not_found` (404); the others answer
     400. A synchronisation that reaches the Service and gets an error does
     not fail as a request: each Binding reports `failed` with its cause in
     the answer. The `detail` of an operation error is a message for the
@@ -691,6 +696,353 @@ paths:
           $ref: '#/components/responses/ServiceError'
         '503':
           $ref: '#/components/responses/ServiceUnreachable'
+  /v1/account:
+    post:
+      operationId: createAccount
+      summary: Create an account with this Device as its first one
+      description: |
+        Creates a new Player at the Service with `POST /v1/accounts`, this
+        Device as its first Device, and stores the device token in the state
+        folder as `enroll` does (E07-REQ-01 to E07-REQ-03). No question is
+        asked: no password, no email address (INV-20). The trial dates come
+        from the Service clock (INV-16). An empty `device_name` is the host
+        name of the device; an empty `device_type` is `pc`. A Device whose
+        token the Service still accepts is refused (`already_linked`); a
+        removed one may create an account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountRequest'
+      responses:
+        '200':
+          description: The account created and this Device.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResult'
+        '400':
+          description: '`invalid_request` (no body, an unknown field, a bad name or type) or `invalid_server_url`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          $ref: '#/components/responses/AlreadyLinked'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          description: '`too_many_accounts`: too many accounts created from this network in the last hour.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
+  /v1/join:
+    post:
+      operationId: startJoin
+      summary: Ask for a pairing code to join an account
+      description: |
+        Asks the Service for a pairing code (`POST /v1/pairings`), valid 10
+        minutes and once, that a Device already linked approves
+        (E07-REQ-04). The wait token and the code stay in the memory of the
+        Daemon, never on disk; a restart starts the pairing again. While a
+        wait towards the same Service is in progress, the answer is that
+        wait. A Device whose token the Service still accepts is refused
+        (`already_linked`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountRequest'
+      responses:
+        '200':
+          description: The wait, with the code to show and its validity.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinStatus'
+        '400':
+          description: '`invalid_request` (no body, an unknown field, a bad name or type) or `invalid_server_url`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          $ref: '#/components/responses/AlreadyLinked'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          description: '`too_many_pairings`: too many pairing codes asked from this network in the last hour.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
+    get:
+      operationId: joinStatus
+      summary: Ask once whether the pairing code was approved
+      description: |
+        Asks the Service once (`POST /v1/pairings/token`). Pending: the code
+        and the validity it has left, counted on the monotonic clock of the
+        Daemon (INV-16). Approved: the device token is stored as by
+        `enroll`, the pairing duration since the first code shown is
+        written in `state.json` (OKR-5, never sent: INV-19), and the state
+        stays `linked` until the next `POST` or `DELETE`. A code expired,
+        used or unknown at the Service is replaced by a new one, the time of
+        the first code kept (E07-REQ-10). Without a pairing: `none`. The CLI
+        calls it every 2 seconds.
+      responses:
+        '200':
+          description: The pairing of this Device.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinStatus'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '429':
+          description: '`too_many_pairings`: the new code could not be asked.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          description: '`service_unreachable`: the Service cannot be reached; the wait goes on.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+    delete:
+      operationId: cancelJoin
+      summary: Forget the pairing in progress
+      description: The code expires at the Service on its own. The answer is the state `none`.
+      responses:
+        '200':
+          description: No pairing any more.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JoinStatus'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/approvals:
+    post:
+      operationId: pair
+      summary: Approve the pairing code of a joining Device
+      description: |
+        From this linked Device, approves the pairing code that a joining
+        Device shows (`POST /v1/pairings/approval`, E07-REQ-06). Spaces,
+        dashes and letter case do not matter. A code that cannot be one (not
+        8 signs of the alphabet `23456789ABCDEFGHJKMNPQRSTUVWXYZ`) is
+        refused without asking the Service. Needs the Service.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequest'
+      responses:
+        '200':
+          description: The Device that the code lets join.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairResult'
+        '400':
+          description: '`invalid_request`: no body or an unknown field.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`pairing_code_invalid`: malformed, or no code matches at the Service.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '409':
+          description: '`not_enrolled` or `pairing_code_used` (already approved).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '410':
+          description: '`pairing_code_expired`: the joining Device shows a new code.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          description: '`too_many_code_attempts`: too many wrong codes from this network in the last hour.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
+  /v1/devices:
+    get:
+      operationId: devices
+      summary: List the Devices of the account
+      description: |
+        The Devices of the Player, removed ones included, by creation: name,
+        type, last activity by the Service clock, state, and this Device
+        marked (E07-REQ-15). Needs the Service.
+      responses:
+        '200':
+          description: The Devices of the account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesResult'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
+  /v1/devices/rename:
+    post:
+      operationId: renameDevice
+      summary: Rename a Device of the account
+      description: |
+        Gives a new name to a Device of the Player, removed or not; its
+        Versions then show that name as their origin (E07-REQ-16). Needs the
+        Service.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenameRequest'
+      responses:
+        '200':
+          description: The Device renamed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceResult'
+        '400':
+          description: '`invalid_request`: no body, an unknown field, a reference shorter than 8 characters or a bad name.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          $ref: '#/components/responses/UnknownDevice'
+        '409':
+          description: '`not_enrolled` or `ambiguous_device`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
+  /v1/devices/remove:
+    post:
+      operationId: removeDevice
+      summary: Remove a Device from the account
+      description: |
+        Removes a Device of the Player: its token stops working at once, its
+        Saves and Versions stay, with it as their origin (E07-REQ-17,
+        E07-REQ-18). This Device cannot remove itself (`current_device`).
+        Removing a removed Device answers it again. Needs the Service.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RemoveRequest'
+      responses:
+        '200':
+          description: The Device, in the state `removed`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceResult'
+        '400':
+          description: '`invalid_request`: no body, an unknown field or a reference shorter than 8 characters.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          $ref: '#/components/responses/UnknownDevice'
+        '409':
+          description: '`not_enrolled`, `ambiguous_device` or `current_device`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
 components:
   securitySchemes:
     localToken:
@@ -747,6 +1099,18 @@ components:
             $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
     InternalError:
       description: '`internal_error`: unexpected failure (state folder, detection).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+    AlreadyLinked:
+      description: '`already_linked`: the Service still accepts the token of this Device; it neither creates nor joins another account.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+    UnknownDevice:
+      description: '`unknown_device` (no Device of the account matches the reference) or `device_not_found` (the Service does not know it).'
       content:
         application/problem+json:
           schema:
@@ -1302,3 +1666,158 @@ components:
         sync:
           $ref: '#/components/schemas/SyncResult'
           description: The synchronisation that followed.
+    DeviceType:
+      type: string
+      enum: [pc, steam_deck, handheld, android]
+      description: Type of a Device; `web` is reserved for the web session of story 7.3 and refused here.
+    AccountRequest:
+      type: object
+      additionalProperties: false
+      required: [server_url]
+      properties:
+        server_url:
+          type: string
+          format: uri
+          description: Address of the Service; HTTPS, or HTTP towards a loopback address.
+          examples: ['http://localhost:8080']
+        device_name:
+          type: string
+          description: Name of this Device, 1 to 64 printable characters once trimmed; empty means the host name of the device ("SyncSave device" when it has none).
+        device_type:
+          description: Type of this Device; empty means `pc`.
+          anyOf:
+            - $ref: '#/components/schemas/DeviceType'
+            - type: string
+              const: ''
+    AccountResult:
+      type: object
+      required: [server_url, player_id, device_id, device_name, device_type, trial_started_at, trial_ends_at]
+      properties:
+        server_url:
+          type: string
+        player_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        device_name:
+          type: string
+        device_type:
+          $ref: '#/components/schemas/DeviceType'
+        trial_started_at:
+          type: string
+          format: date-time
+          description: Start of the trial, by the Service clock (INV-16).
+        trial_ends_at:
+          type: string
+          format: date-time
+          description: End of the trial, 14 days later.
+    JoinStatus:
+      type: object
+      required: [state, expires_in_ms]
+      properties:
+        state:
+          type: string
+          enum: [none, waiting, linked]
+        pairing_code:
+          type: string
+          pattern: '^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$'
+          description: The code to show, as XXXX-XXXX; only while `waiting`. Never written to disk nor to a log.
+          examples: ['7K4M-Q2XD']
+        expires_in_ms:
+          type: integer
+          minimum: 0
+          description: Validity the code has left, counted on the monotonic clock of the Daemon; 0 unless `waiting`.
+        server_url:
+          type: string
+        player_id:
+          type: string
+          format: uuid
+          description: The Player joined; only once `linked`.
+        device_id:
+          type: string
+          format: uuid
+          description: This Device at the Service; only once `linked`.
+        device_name:
+          type: string
+        pairing_duration_ms:
+          type: integer
+          minimum: 0
+          description: Time from the first code shown to the link, on the monotonic clock (OKR-5); only once `linked`. Kept in `state.json`, never sent (INV-19).
+    ApprovalRequest:
+      type: object
+      additionalProperties: false
+      required: [pairing_code]
+      properties:
+        pairing_code:
+          type: string
+          description: The code shown by the joining Device; spaces, dashes and letter case do not matter.
+          examples: ['7K4M-Q2XD']
+    PairResult:
+      type: object
+      required: [device_name, device_type]
+      properties:
+        device_name:
+          type: string
+          description: Name of the Device that the code lets join.
+        device_type:
+          $ref: '#/components/schemas/DeviceType'
+    DeviceItem:
+      type: object
+      required: [device_id, name, type, state, last_seen_at, current]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        type:
+          type: string
+          description: A `DeviceType`, or `web` for a web session of story 7.3.
+        state:
+          type: string
+          enum: [active, removed]
+        last_seen_at:
+          type: [string, 'null']
+          format: date-time
+          description: Last call of the Device to the Service, by the Service clock (INV-16), to the minute; null when it never called.
+        current:
+          type: boolean
+          description: The Device is this one.
+    DevicesResult:
+      type: object
+      required: [devices]
+      properties:
+        devices:
+          type: [array, 'null']
+          description: The Devices of the Player, removed ones included, by creation.
+          items:
+            $ref: '#/components/schemas/DeviceItem'
+    DeviceResult:
+      type: object
+      required: [device]
+      properties:
+        device:
+          $ref: '#/components/schemas/DeviceItem'
+    DeviceRef:
+      type: string
+      minLength: 8
+      description: A Device id, or its first 8 characters or more, letter case ignored, as `syncsave devices` prints it.
+    RenameRequest:
+      type: object
+      additionalProperties: false
+      required: [device, name]
+      properties:
+        device:
+          $ref: '#/components/schemas/DeviceRef'
+        name:
+          type: string
+          description: New name, 1 to 64 printable characters once trimmed.
+    RemoveRequest:
+      type: object
+      additionalProperties: false
+      required: [device]
+      properties:
+        device:
+          $ref: '#/components/schemas/DeviceRef'

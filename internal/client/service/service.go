@@ -364,7 +364,10 @@ func (c *Client) send(ctx context.Context, method, path string, body io.Reader, 
 	if size >= 0 {
 		req.ContentLength = size
 	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	// An anonymous client (NewAnonymous) sends no Authorization header.
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
 	req.Header.Set(protocol.HeaderClient, c.header)
 	req.Header.Set("Accept", accept)
 	if contentType != "" {

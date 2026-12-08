@@ -36,6 +36,8 @@ type fixture struct {
 	// gateTimeout and pollEvery go to the next reopen as well.
 	gateTimeout time.Duration
 	pollEvery   time.Duration
+	// hostname goes to the next reopen too (nil: os.Hostname).
+	hostname func() (string, error)
 	// profile is the profile of the save folders of dir and play;
 	// "" means synthtest.ProfileA.
 	profile string
@@ -136,7 +138,7 @@ func (f *fixture) reopen() {
 		StateDir: f.stateDir, GOOS: "windows", Getenv: synthtest.Env(f.appdata),
 		Catalog: f.cat, Clock: f.clock, Processes: f.procs.list,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
-		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery,
+		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,
 	})
 	if err != nil {
 		f.t.Fatal(err)

@@ -327,3 +327,57 @@ func TestLoadReadsAStateOfStory22(t *testing.T) {
 		t.Errorf("%d sessions kept, last %+v; want the last %d", len(again.Sessions), last, MaxSessions)
 	}
 }
+
+// A state.json written by the Daemon of story 2.3 reads without error: the
+// pairing duration of story 7.1 is optional, absent from the file until it
+// is known, and survives a round trip.
+func TestLoadReadsAStateOfStory23(t *testing.T) {
+	dir := t.TempDir()
+	const v23 = `{
+  "server_url": "http://127.0.0.1:8080",
+  "device_token": "ssd_FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfake123",
+  "device_id": "0190a1b2-c3d4-7e5f-8a9b-000000000002",
+  "player_id": "0190a1b2-c3d4-7e5f-8a9b-000000000001",
+  "profiles": {},
+  "manual_roots": {},
+  "bindings": [],
+  "kept_bases": [],
+  "detections": {"eden": "auto"},
+  "changes_cursor": "42",
+  "open_sessions": {"eden": "ok"},
+  "sessions": [{"adapter": "eden", "fetch": "ok", "upload": "sent", "duration_ms": 1000, "unattended": true}]
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(v23), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load of a 2.3 state: %v", err)
+	}
+	if s.ChangesCursor != "42" || len(s.Sessions) != 1 || s.PairingDurationMS != nil {
+		t.Fatalf("state = %+v", s)
+	}
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "pairing_duration_ms") {
+		t.Errorf("an unknown pairing duration is written: %s", raw)
+	}
+	d := int64(40_000)
+	s.PairingDurationMS = &d
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.PairingDurationMS == nil || *again.PairingDurationMS != d || again.ChangesCursor != "42" {
+		t.Errorf("round trip: pairing duration %v, cursor %q", again.PairingDurationMS, again.ChangesCursor)
+	}
+}

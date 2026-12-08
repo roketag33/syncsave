@@ -77,6 +77,14 @@ var routes = []Route{
 	{http.MethodPost, "/v1/postponements"},
 	{http.MethodGet, "/v1/history"},
 	{http.MethodPost, "/v1/restorations"},
+	{http.MethodPost, "/v1/account"},
+	{http.MethodPost, "/v1/join"},
+	{http.MethodGet, "/v1/join"},
+	{http.MethodDelete, "/v1/join"},
+	{http.MethodPost, "/v1/approvals"},
+	{http.MethodGet, "/v1/devices"},
+	{http.MethodPost, "/v1/devices/rename"},
+	{http.MethodPost, "/v1/devices/remove"},
 }
 
 // Routes returns the routes of the local API.
@@ -141,6 +149,25 @@ type RestoreRequest struct {
 	Version string `json:"version"`
 }
 
+// ApprovalRequest is the body of POST /v1/approvals: the pairing code that
+// a joining Device shows.
+type ApprovalRequest struct {
+	PairingCode string `json:"pairing_code"`
+}
+
+// RenameRequest is the body of POST /v1/devices/rename: the Device, by its
+// full id or a prefix of 8 characters or more, and its new name.
+type RenameRequest struct {
+	Device string `json:"device"`
+	Name   string `json:"name"`
+}
+
+// RemoveRequest is the body of POST /v1/devices/remove: the Device, by its
+// full id or a prefix of 8 characters or more.
+type RemoveRequest struct {
+	Device string `json:"device"`
+}
+
 // CheckAddr refuses a listen address that is not a loopback IP address with
 // a port. "localhost" is read as 127.0.0.1.
 func CheckAddr(addr string) (string, error) {
@@ -197,6 +224,14 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/postponements", s.method(http.MethodPost, s.later))
 	mux.HandleFunc("/v1/history", s.method(http.MethodGet, s.history))
 	mux.HandleFunc("/v1/restorations", s.method(http.MethodPost, s.restore))
+	mux.HandleFunc("/v1/account", s.method(http.MethodPost, s.account))
+	mux.HandleFunc("/v1/join", s.methods(map[string]http.HandlerFunc{
+		http.MethodPost: s.startJoin, http.MethodGet: s.joinStatus, http.MethodDelete: s.cancelJoin,
+	}))
+	mux.HandleFunc("/v1/approvals", s.method(http.MethodPost, s.approve))
+	mux.HandleFunc("/v1/devices", s.method(http.MethodGet, s.devices))
+	mux.HandleFunc("/v1/devices/rename", s.method(http.MethodPost, s.renameDevice))
+	mux.HandleFunc("/v1/devices/remove", s.method(http.MethodPost, s.removeDevice))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, CodeNotFound, "")
 	})
@@ -267,6 +302,86 @@ func (s *server) method(method string, h http.HandlerFunc) http.HandlerFunc {
 		}
 		h(w, r)
 	}
+}
+
+// methods serves several methods on one path; any other gets 405 with the
+// methods it accepts in Allow.
+func (s *server) methods(hs map[string]http.HandlerFunc) http.HandlerFunc {
+	allowed := make([]string, 0, len(hs))
+	for m := range hs {
+		allowed = append(allowed, m)
+	}
+	slices.Sort(allowed)
+	allow := strings.Join(allowed, ", ")
+	return func(w http.ResponseWriter, r *http.Request) {
+		h, ok := hs[r.Method]
+		if !ok {
+			w.Header().Set("Allow", allow)
+			writeProblem(w, http.StatusMethodNotAllowed, CodeMethodNotAllowed, "")
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *server) account(w http.ResponseWriter, r *http.Request) {
+	var req daemon.AccountRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	res, err := s.exec.CreateAccount(r.Context(), req)
+	s.answer(w, res, err)
+}
+
+func (s *server) startJoin(w http.ResponseWriter, r *http.Request) {
+	var req daemon.AccountRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	res, err := s.exec.StartJoin(r.Context(), req)
+	s.answer(w, res, err)
+}
+
+func (s *server) joinStatus(w http.ResponseWriter, r *http.Request) {
+	res, err := s.exec.JoinStatus(r.Context())
+	s.answer(w, res, err)
+}
+
+func (s *server) cancelJoin(w http.ResponseWriter, r *http.Request) {
+	res, err := s.exec.CancelJoin(r.Context())
+	s.answer(w, res, err)
+}
+
+func (s *server) approve(w http.ResponseWriter, r *http.Request) {
+	var req ApprovalRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	res, err := s.exec.Pair(r.Context(), req.PairingCode)
+	s.answer(w, res, err)
+}
+
+func (s *server) devices(w http.ResponseWriter, r *http.Request) {
+	res, err := s.exec.Devices(r.Context())
+	s.answer(w, res, err)
+}
+
+func (s *server) renameDevice(w http.ResponseWriter, r *http.Request) {
+	var req RenameRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	res, err := s.exec.RenameDevice(r.Context(), req.Device, req.Name)
+	s.answer(w, res, err)
+}
+
+func (s *server) removeDevice(w http.ResponseWriter, r *http.Request) {
+	var req RemoveRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	res, err := s.exec.RemoveDevice(r.Context(), req.Device)
+	s.answer(w, res, err)
 }
 
 func (s *server) scan(w http.ResponseWriter, r *http.Request) {
@@ -447,10 +562,16 @@ func statusOf(code string) int {
 	case daemon.CodeNotEnrolled, daemon.CodeConflictClosed, daemon.CodeConflictOpen, daemon.CodeAmbiguousVersion,
 		daemon.CodeUnsentVersion:
 		return http.StatusConflict
+	case daemon.CodeAlreadyLinked, daemon.CodeAmbiguousDevice, daemon.CodePairingCodeUsed, daemon.CodeCurrentDevice:
+		return http.StatusConflict
 	case daemon.CodeEmulatorNotFound, daemon.CodeUnknownSave, daemon.CodeUnknownVersion:
 		return http.StatusNotFound
-	case daemon.CodeVersionGone:
+	case daemon.CodeUnknownDevice, daemon.CodePairingCodeInvalid, daemon.CodeDeviceNotFound:
+		return http.StatusNotFound
+	case daemon.CodeVersionGone, daemon.CodePairingCodeExpired:
 		return http.StatusGone
+	case daemon.CodeTooManyCodeAttempts, daemon.CodeTooManyAccounts, daemon.CodeTooManyPairings:
+		return http.StatusTooManyRequests
 	case daemon.CodeEmptyVersion:
 		return http.StatusUnprocessableEntity
 	case daemon.CodeServiceError:
