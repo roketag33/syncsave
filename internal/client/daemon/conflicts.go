@@ -212,11 +212,11 @@ func postponed(st *state.State, key protocol.SaveKey) bool {
 // keyOfBinding is the Save key of a stored Binding; false when its Adapter
 // left the catalogue.
 func (o *Ops) keyOfBinding(b state.Binding) (protocol.SaveKey, bool) {
-	a, ok := o.cfg.Catalog.Lookup(b.Adapter)
+	a, ok := o.cat.Lookup(b.Adapter)
 	if !ok {
 		return protocol.SaveKey{}, false
 	}
-	return protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cfg.Catalog.SaveFamily(a.FormatFamily), Slot: a.Slot}, true
+	return protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}, true
 }
 
 // holderOf returns the Adapter of a stored Binding of the Save that holds
@@ -511,12 +511,12 @@ func isUUID(s string) bool {
 // saveKey returns the Save key of a game of an emulator, with the canonical
 // title id.
 func (o *Ops) saveKey(adapter, titleID string) (protocol.SaveKey, string, error) {
-	a, ok := o.cfg.Catalog.Lookup(adapter)
+	a, ok := o.cat.Lookup(adapter)
 	if !ok {
 		return protocol.SaveKey{}, "", o.unknownAdapter(adapter)
 	}
 	title := a.CanonicalTitle(strings.TrimSpace(titleID))
-	key := protocol.SaveKey{System: a.System, TitleID: title, FormatFamily: o.cfg.Catalog.SaveFamily(a.FormatFamily), Slot: a.Slot}
+	key := protocol.SaveKey{System: a.System, TitleID: title, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
 	if err := key.Validate(); err != nil {
 		return protocol.SaveKey{}, "", opErr(CodeInvalidRequest, "%q is not a game id of %s", titleID, a.DisplayName)
 	}

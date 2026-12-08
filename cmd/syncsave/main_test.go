@@ -950,6 +950,25 @@ func TestStatusCountsSessions(t *testing.T) {
 	}
 }
 
+// E03-REQ-16, E03-REQ-17: syncsave status prints the catalogue in use, its
+// origin and the emulators it made the Daemon find.
+func TestStatusShowsTheCatalogue(t *testing.T) {
+	dv := newDevice(t)
+	f := &fakeExec{status: daemon.StatusResult{Catalog: daemon.CatalogResult{
+		Version: 2, Origin: daemon.OriginReceived, EmbeddedVersion: 1,
+		NewEmulators: []daemon.NewEmulator{{Adapter: "sample-fork", DisplayName: "Sample Fork", CatalogVersion: 2}},
+	}}}
+	r := dv.runWith(f, "status")
+	if r.code != 0 || !strings.Contains(r.stdout, "\nCatalogue version 2 (received).\nNew: Sample Fork is now supported.\n") {
+		t.Errorf("status (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	var out bytes.Buffer
+	printStatus(&out, daemon.StatusResult{Catalog: daemon.CatalogResult{Version: 1, Origin: daemon.OriginEmbedded, EmbeddedVersion: 1, NewEmulators: []daemon.NewEmulator{}}})
+	if s := out.String(); !strings.HasSuffix(s, "\nCatalogue version 1 (embedded).\n") || strings.Contains(s, "New:") {
+		t.Errorf("status with the embedded catalogue:\n%s", s)
+	}
+}
+
 // A save of an emulator no longer in the catalogue comes without a key
 // from the local API; the CLI names it without printing an empty key.
 func TestPrintWithoutAKey(t *testing.T) {

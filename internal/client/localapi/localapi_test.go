@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/client/localapi"
+	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/contracttest"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/synthtest"
@@ -271,6 +273,7 @@ type fakeExec struct {
 	later     daemon.LaterResult
 	history   daemon.HistoryResult
 	restore   daemon.RestoreResult
+	catalog   daemon.CatalogResult
 }
 
 func (f *fakeExec) record(call string) {
@@ -313,6 +316,53 @@ func (f *fakeExec) History(_ context.Context, adapter, titleID string) (daemon.H
 func (f *fakeExec) Restore(_ context.Context, adapter, titleID, ref string) (daemon.RestoreResult, error) {
 	f.record("restore " + adapter + " " + titleID + " " + ref)
 	return f.restore, f.err
+}
+
+func (f *fakeExec) Catalog(context.Context) (daemon.CatalogResult, error) {
+	f.record("catalog")
+	return f.catalog, f.err
+}
+
+// E03-REQ-16, E03-REQ-17: GET /v1/catalog gives the catalogue in use, its
+// new emulators and the last check unchanged through Handler and Client.
+func TestLocalAPICatalogRoundTrip(t *testing.T) {
+	f := &fakeExec{catalog: daemon.CatalogResult{
+		Version: 2, Origin: daemon.OriginReceived, EmbeddedVersion: 1,
+		NewEmulators: []daemon.NewEmulator{{Adapter: "sample-fork", DisplayName: "Sample Fork", CatalogVersion: 2}},
+		LastCheck:    &state.CatalogCheck{Outcome: state.CatalogRefused, Code: "invalid_signature", CatalogVersion: 3},
+	}}
+	c, srv := dialFake(t, f)
+	ctx := context.Background()
+	got, err := c.Catalog(ctx)
+	if err != nil || !reflect.DeepEqual(got, f.catalog) {
+		t.Errorf("catalog through the local API = %+v, %v; want %+v", got, err, f.catalog)
+	}
+	// Before any check: no last_check, an empty list rather than null.
+	f.catalog = daemon.CatalogResult{Version: 1, Origin: daemon.OriginEmbedded, EmbeddedVersion: 1, NewEmulators: []daemon.NewEmulator{}}
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/v1/catalog", nil)
+	req.Header.Set("Authorization", "Bearer "+fakeToken)
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `"new_emulators":[]`) || strings.Contains(string(body), "last_check") {
+		t.Errorf("GET /v1/catalog = %d %s", resp.StatusCode, body)
+	}
+	req, _ = http.NewRequest(http.MethodPost, srv.URL+"/v1/catalog", nil)
+	req.Header.Set("Authorization", "Bearer "+fakeToken)
+	resp, err = srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST /v1/catalog: status %d, want 405", resp.StatusCode)
+	}
+	if got := f.recorded(); !slices.Equal(got, []string{"catalog", "catalog"}) {
+		t.Errorf("operations called: %q", got)
+	}
 }
 
 const fakeToken = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"

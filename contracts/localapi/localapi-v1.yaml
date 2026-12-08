@@ -691,6 +691,33 @@ paths:
           $ref: '#/components/responses/ServiceError'
         '503':
           $ref: '#/components/responses/ServiceUnreachable'
+  /v1/catalog:
+    get:
+      operationId: catalog
+      summary: Catalogue of Adapters in use, without calling the Service
+      description: |
+        The catalogue the Daemon uses (E03-REQ-16): its `catalog_version`,
+        its origin (`embedded`, the catalogue of the binary, or `received`, a
+        signed catalogue from the Service that the Daemon verified and keeps
+        in its state folder) and the version of the embedded one; the
+        emulators the catalogue in use made the Daemon find when it was
+        accepted, which the catalogue before did not (E03-REQ-17); the
+        outcome of the last check of the Service. The Daemon checks the
+        Service at start, then every 24 h on its monotonic clock, 1 h after
+        a failure. Works before enrolment and offline.
+      responses:
+        '200':
+          description: The catalogue in use.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogResult'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     localToken:
@@ -1039,6 +1066,9 @@ components:
           description: The last game sessions (100 at most), oldest first; null or empty when none was recorded.
           items:
             $ref: '#/components/schemas/Session'
+        catalog:
+          $ref: '#/components/schemas/CatalogResult'
+          description: The catalogue of Adapters in use (E03-REQ-16), as `GET /v1/catalog` gives it.
     Session:
       type: object
       description: |
@@ -1302,3 +1332,68 @@ components:
         sync:
           $ref: '#/components/schemas/SyncResult'
           description: The synchronisation that followed.
+    CatalogResult:
+      type: object
+      required: [version, origin, embedded_version, new_emulators]
+      properties:
+        version:
+          type: integer
+          minimum: 1
+          description: '`catalog_version` of the catalogue in use.'
+        origin:
+          type: string
+          enum: [embedded, received]
+        embedded_version:
+          type: integer
+          minimum: 1
+          description: '`catalog_version` of the catalogue embedded in the binary.'
+        new_emulators:
+          type: array
+          description: |
+            Emulators the catalogue in use made the Daemon find when it was
+            accepted, which the catalogue before did not; replaced at each
+            accepted catalogue; never null.
+          items:
+            $ref: '#/components/schemas/NewEmulator'
+        last_check:
+          $ref: '#/components/schemas/CatalogCheck'
+    NewEmulator:
+      type: object
+      required: [adapter, display_name, catalog_version]
+      properties:
+        adapter:
+          type: string
+        display_name:
+          type: string
+        catalog_version:
+          type: integer
+          description: The catalogue that made the Daemon find it.
+    CatalogCheck:
+      type: object
+      description: |
+        Outcome of the last check of the Service, with no date (INV-16).
+        Absent before the first check.
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+          enum: [accepted, refused, ignored, none_published, unreachable, service_error]
+          description: |
+            `accepted`: a newer catalogue was verified and is now in use.
+            `refused`: the received catalogue was refused (`code`); the
+            catalogue in use did not change. `ignored`: the Service has no
+            newer catalogue (`catalog_not_newer`). `none_published`: the
+            Service has no catalogue. `unreachable`: the Service did not
+            answer (`service_unreachable`). `service_error`: the Service
+            answered with an error (`code` is its problem code).
+        code:
+          type: string
+          description: |
+            Stable code of a refusal or an error: invalid_envelope,
+            no_trusted_key, untrusted_key, invalid_signature,
+            unsupported_catalog_format, daemon_too_old, invalid_catalog,
+            catalog_changes_keys, catalog_not_newer, service_unreachable, or
+            the problem code of the Service.
+        catalog_version:
+          type: integer
+          description: The version received, when it could be read after the signature was verified.

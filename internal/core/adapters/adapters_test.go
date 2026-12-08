@@ -205,6 +205,167 @@ func TestSaveFamily(t *testing.T) {
 	}
 }
 
+// INV-2: no root, layout or save pattern of a catalogue reaches a folder or
+// a file of the deny list; the embedded catalogue still parses.
+func TestParseRejectsDeniedTargets(t *testing.T) {
+	if _, err := Embedded(); err != nil {
+		t.Fatalf("the embedded catalogue no longer parses: %v", err)
+	}
+	cases := map[string]func(m map[string]any){
+		"root ending with keys": func(m map[string]any) { first(m)["roots"] = map[string]any{"windows": []any{"{APPDATA}/eden/keys"}} },
+		"root through firmware": func(m map[string]any) {
+			first(m)["roots"] = map[string]any{"windows": []any{"{APPDATA}/firmware/eden"}}
+		},
+		"root through nand/system":  func(m map[string]any) { first(m)["roots"] = map[string]any{"linux": []any{"{HOME}/eden/nand/system"}} },
+		"root on a ROM":             func(m map[string]any) { first(m)["roots"] = map[string]any{"windows": []any{"{APPDATA}/game.xci"}} },
+		"layout nand/system inside": func(m map[string]any) { first(m)["save_layout"] = "x/nand/system/{profile}/{title_id}" },
+		"layout registered":         func(m map[string]any) { first(m)["save_layout"] = "nand/registered/{profile}/{title_id}" },
+		"layout firmware after":     func(m map[string]any) { first(m)["save_layout"] = "{profile}/{title_id}/firmware" },
+		"pattern keys folder":       func(m map[string]any) { first(m)["save_patterns"] = []any{"keys/**"} },
+		"pattern Switch content":    func(m map[string]any) { first(m)["save_patterns"] = []any{"**/*.nsp"} },
+		"pattern prod.keys":         func(m map[string]any) { first(m)["save_patterns"] = []any{"*", "prod.keys"} },
+		"pattern save states":       func(m map[string]any) { first(m)["save_patterns"] = []any{"*.state"} },
+		"second adapter keys layout": func(m map[string]any) {
+			m["adapters"].([]any)[1].(map[string]any)["save_layout"] = "a/keys/{profile}/{title_id}"
+		},
+	}
+	for name, change := range cases {
+		if _, err := Parse(mutate(t, change)); err == nil {
+			t.Errorf("%s: expected a refusal", name)
+		}
+	}
+	// What the deny list does not name stays allowed.
+	allowed := map[string]func(m map[string]any){
+		"save files": func(m map[string]any) { first(m)["save_patterns"] = []any{"*.bin", "meta/*.dat", "**"} },
+		"linux root": func(m map[string]any) {
+			first(m)["roots"] = map[string]any{"linux": []any{"{XDG_DATA_HOME}/eden", "{HOME}/.local/share/eden"}}
+		},
+		"layout under user": func(m map[string]any) { first(m)["save_layout"] = "nand/user/save/{profile}/{title_id}/data" },
+	}
+	for name, change := range allowed {
+		if _, err := Parse(mutate(t, change)); err != nil {
+			t.Errorf("%s: unexpected refusal: %v", name, err)
+		}
+	}
+}
+
+// E03-REQ-10, E03-REQ-11: the header is read without judging the rest.
+func TestReadHeader(t *testing.T) {
+	h, err := ReadHeader(catalog.V0())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h != (Header{FormatVersion: 0, CatalogVersion: 1, MinDaemonVersion: "0.1.0"}) {
+		t.Errorf("header of the embedded catalogue = %+v", h)
+	}
+	future := []byte(`{"format_version": 1, "catalog_version": 7, "min_daemon_version": "2.0.0", "something_new": {"x": 1}}`)
+	h, err = ReadHeader(future)
+	if err != nil || h.FormatVersion != 1 || h.CatalogVersion != 7 || h.MinDaemonVersion != "2.0.0" {
+		t.Errorf("header of a future catalogue = %+v, %v", h, err)
+	}
+	for _, bad := range []string{`not json`, `[1]`, `{"format_version": "1"}`, `{"format_version": 0} {}`} {
+		if _, err := ReadHeader([]byte(bad)); err == nil {
+			t.Errorf("ReadHeader(%s): expected an error", bad)
+		}
+	}
+}
+
+func TestSupportsDaemon(t *testing.T) {
+	cases := []struct {
+		min, daemon string
+		want        bool
+	}{
+		{"0.1.0", "0.1.0", true},
+		{"0.1.0", "0.1.0-dev", true},
+		{"0.1.0", "0.1.0+build.7", true},
+		{"0.1.0", "0.2.0", true},
+		{"0.1.0", "1.0.0", true},
+		{"0.1.10", "0.1.9", false},
+		{"0.2.0", "0.1.9", false},
+		{"99.0.0", "0.1.0-dev", false},
+		{"1.2.3", "1.10.0", true},
+		{"v1", "1.0.0", false},
+		{"1.0.0", "dev", false},
+		{"1.0.0", "", false},
+		{"1.0.0", "1.0", false},
+		{"1.0.0", "99999999999999999999.0.0", false},
+	}
+	for _, c := range cases {
+		if got := SupportsDaemon(c.min, c.daemon); got != c.want {
+			t.Errorf("SupportsDaemon(%q, %q) = %v, want %v", c.min, c.daemon, got, c.want)
+		}
+	}
+}
+
+// AD-09: a received catalogue keeps the keys of the Saves of the catalogue
+// in use; removing an Adapter is allowed.
+func TestKeepsKeysOf(t *testing.T) {
+	prev, err := Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prev.KeepsKeysOf(prev); err != nil {
+		t.Errorf("a catalogue keeps its own keys: %v", err)
+	}
+	parse := func(change func(map[string]any)) *Catalog {
+		t.Helper()
+		c, err := Parse(mutate(t, change))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	added := parse(func(m map[string]any) {
+		fork := map[string]any{}
+		for k, v := range first(m) {
+			fork[k] = v
+		}
+		fork["id"], fork["display_name"] = "sample-fork", "Sample Fork"
+		fork["format_family"] = "switch-fork-fs"
+		m["adapters"] = append(m["adapters"].([]any), fork)
+		m["compatible_format_families"] = []any{[]any{"switch-save-fs", "switch-fork-fs"}}
+	})
+	if err := added.KeepsKeysOf(prev); err != nil {
+		t.Errorf("a new Adapter and a family added at the end of a group: %v", err)
+	}
+	removed := parse(func(m map[string]any) { m["adapters"] = m["adapters"].([]any)[1:] })
+	if err := removed.KeepsKeysOf(prev); err != nil {
+		t.Errorf("an Adapter removed: %v", err)
+	}
+	changed := map[string]func(m map[string]any){
+		"system":        func(m map[string]any) { first(m)["system"] = "switch2" },
+		"format family": func(m map[string]any) { first(m)["format_family"] = "switch-other-fs" },
+		"slot":          func(m map[string]any) { first(m)["slot"] = "device" },
+		"save family": func(m map[string]any) {
+			m["compatible_format_families"] = []any{[]any{"switch-aaa-fs", "switch-save-fs"}}
+		},
+	}
+	for name, change := range changed {
+		if err := parse(change).KeepsKeysOf(prev); err == nil {
+			t.Errorf("%s changed: expected an error", name)
+		}
+	}
+	// Key families and strategies have one known value each today: compare
+	// catalogues built in memory.
+	base := &Catalog{Adapters: []Adapter{{ID: "x", System: "s", FormatFamily: "s-f", KeyFamily: "k1", Slot: "a", TranslationStrategy: "t1"}}}
+	for name, a := range map[string]Adapter{
+		"key family": {ID: "x", System: "s", FormatFamily: "s-f", KeyFamily: "k2", Slot: "a", TranslationStrategy: "t1"},
+		"strategy":   {ID: "x", System: "s", FormatFamily: "s-f", KeyFamily: "k1", Slot: "a", TranslationStrategy: "t2"},
+	} {
+		if err := (&Catalog{Adapters: []Adapter{a}}).KeepsKeysOf(base); err == nil {
+			t.Errorf("%s changed: expected an error", name)
+		}
+	}
+	// A group of prev that the new catalogue drops renames the Saves of its
+	// second family.
+	grouped := parse(func(m map[string]any) {
+		m["compatible_format_families"] = []any{[]any{"switch-save-fs", "switch-raw-fs"}}
+	})
+	if err := prev.KeepsKeysOf(grouped); err == nil {
+		t.Error("a group dropped: expected an error")
+	}
+}
+
 func TestExpandRoot(t *testing.T) {
 	env := map[string]string{"APPDATA": `C:\Users\p\AppData\Roaming`}
 	got, ok := ExpandRoot("{APPDATA}/eden", func(k string) string { return env[k] })

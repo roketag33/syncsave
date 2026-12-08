@@ -811,6 +811,82 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/SyncDisabled'
+  /v1/catalog:
+    get:
+      operationId: getCatalog
+      summary: Download the signed catalogue of Adapters
+      description: |
+        Returns the published signed catalogue of the highest
+        `catalog_version` (AD-09, E03-REQ-05), byte for byte as
+        `syncsave-server admin publish-catalog` kept it. The Service checked
+        its Ed25519 signature with the public keys embedded in its binary
+        before keeping it; the Daemon checks it again with its own embedded
+        keys before reading anything of the catalogue, and keeps its current
+        catalogue when the check fails. The envelope is described in
+        `contracts/catalog/signed-catalog.md`.
+
+        `ETag` is the `catalog_version` in quotes (`"2"`). A Daemon sends the
+        version it uses in `If-None-Match` and gets 304 while no newer
+        catalogue is published. There is no publication route: publishing
+        goes through the command line only (AD-19).
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+        - name: If-None-Match
+          in: header
+          required: false
+          description: |
+            Entity tags the Daemon already holds, separated by commas, or
+            `*`; compared weakly (a `W/` prefix is ignored).
+          schema:
+            type: string
+          example: '"2"'
+      responses:
+        '200':
+          description: The signed catalogue of the highest version.
+          headers:
+            ETag:
+              description: The `catalog_version` of the catalogue, in quotes.
+              schema:
+                type: string
+                pattern: '^"[1-9][0-9]*"$'
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedCatalog'
+        '304':
+          description: |
+            `If-None-Match` names the version of the published catalogue: the
+            Daemon already holds it. No body.
+          headers:
+            ETag:
+              description: The `catalog_version` of the catalogue, in quotes.
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '404':
+          description: '`catalog_not_found`: no catalogue was published yet.'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        const: catalog_not_found
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
 components:
   securitySchemes:
     deviceToken:
@@ -1061,7 +1137,12 @@ components:
             version_too_large,
             request_too_large, blob_missing, head_changed, sync_disabled,
             too_many_uploads, internal_error, conflict_not_found,
-            conflict_closed, invalid_choice.
+            conflict_closed, invalid_choice, catalog_not_found.
+            `syncsave-server admin publish-catalog` writes the same problem on
+            its standard error when it refuses an envelope: invalid_envelope
+            (400); no_trusted_key, untrusted_key, invalid_signature,
+            unsupported_catalog_format, invalid_catalog (422);
+            catalog_not_newer (409).
         detail:
           type: string
           description: |
@@ -1402,3 +1483,29 @@ components:
             by `version_id` in descending order; never null.
           items:
             $ref: '#/components/schemas/HistoryVersion'
+    SignedCatalog:
+      type: object
+      description: |
+        Signed envelope of a catalogue of Adapters (`contracts/catalog/signed-catalog.md`).
+        The signature covers the bytes `syncsave-signed-catalog-v1` + LF +
+        the decoded `catalog`; a client verifies it before it reads the
+        catalogue, whose format is `contracts/catalog/adapter.schema.json`.
+      required: [format, key_id, catalog, signature]
+      additionalProperties: false
+      properties:
+        format:
+          type: string
+          const: syncsave-signed-catalog-v1
+        key_id:
+          type: string
+          pattern: '^[0-9a-f]{16}$'
+          description: First 16 lower-case hex digits of the SHA-256 of the raw Ed25519 public key that signed it.
+        catalog:
+          type: string
+          contentEncoding: base64
+          contentMediaType: application/json
+          description: The catalogue, exact JSON bytes in standard base64 with padding.
+        signature:
+          type: string
+          contentEncoding: base64
+          description: Ed25519 signature (64 bytes) in standard base64 with padding.

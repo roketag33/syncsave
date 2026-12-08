@@ -6,7 +6,10 @@
 // The JSON format, version 0, is described by
 // contracts/catalog/adapter.schema.json. Parse also checks what a schema
 // cannot express: regular expressions compile, the layout holds {profile}
-// and {title_id} once each and never reaches a system or key folder.
+// and {title_id} once each, and no root, layout or save pattern reaches a
+// folder or a file of the deny list of the Core (keys, firmware, installed
+// content, nand/system, ROMs: INV-2). A received catalogue goes through the
+// same Parse as the embedded one.
 package adapters
 
 import (
@@ -17,6 +20,7 @@ import (
 	"io"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/roketag33/syncsave/catalog"
@@ -198,6 +202,11 @@ func (a *Adapter) validate() error {
 		if err := scope.ValidPattern(p); err != nil {
 			return fmt.Errorf("save_patterns: %w", err)
 		}
+		// INV-2: a pattern that names a denied folder or file (keys/**,
+		// **/*.nsp) is refused, although the deny list would filter its files.
+		if scope.Denied(p) {
+			return fmt.Errorf("save_patterns: %q targets a folder or file of the deny list", p)
+		}
 	}
 	for goos, names := range a.Processes {
 		if !goosPattern.MatchString(goos) {
@@ -253,6 +262,12 @@ func validateRoots(roots map[string][]string) error {
 					return fmt.Errorf("roots[%s]: %q must not contain %q", goos, tpl, seg)
 				}
 			}
+			// INV-2, AD-11: the folders after {VAR} never name a key, firmware
+			// or system folder, nor a ROM.
+			_, rest, _ := strings.Cut(tpl, "}/")
+			if scope.Denied(rest) {
+				return fmt.Errorf("roots[%s]: %q reaches a folder or file of the deny list", goos, tpl)
+			}
 		}
 	}
 	return nil
@@ -289,6 +304,128 @@ func validateLayout(layout string) error {
 	}
 	if profiles != 1 || titles != 1 {
 		return fmt.Errorf("save_layout %q must hold %s and %s once each", layout, ProfileSegment, TitleSegment)
+	}
+	// INV-2: with the placeholders filled, the layout is not on the deny list
+	// (nand/system anywhere, keys, firmware, registered...).
+	if scope.Denied(layoutProbe.Replace(layout)) {
+		return fmt.Errorf("save_layout %q reaches a folder of the deny list", layout)
+	}
+	return nil
+}
+
+// layoutProbe fills the placeholders of a layout with plain names, so that
+// the deny list judges the folders around them.
+var layoutProbe = strings.NewReplacer(ProfileSegment, "p", TitleSegment, "t")
+
+// Header is the part of a catalogue read before it is parsed: a Daemon
+// refuses a format it does not know, or a catalogue that needs a newer
+// Daemon, before it judges the rest (E03-REQ-10, E03-REQ-11).
+type Header struct {
+	FormatVersion    int    `json:"format_version"`
+	CatalogVersion   int    `json:"catalog_version"`
+	MinDaemonVersion string `json:"min_daemon_version"`
+}
+
+// ReadHeader reads format_version, catalog_version and min_daemon_version
+// of a catalogue without judging the rest: unknown fields are ignored, a
+// missing field reads as its zero value. It fails when data is not one JSON
+// object or a field has the wrong type.
+func ReadHeader(data []byte) (Header, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	var h Header
+	if err := dec.Decode(&h); err != nil {
+		return Header{}, fmt.Errorf("catalogue header: %w", err)
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return Header{}, errors.New("catalogue header: unexpected data after the JSON object")
+	}
+	return h, nil
+}
+
+// SupportsDaemon reports whether a Daemon of version daemon may use a
+// catalogue that needs min_daemon_version min. Both are MAJOR.MINOR.PATCH,
+// compared number by number; a pre-release or build suffix of the Daemon
+// ("-dev", "+abc") is ignored, so 0.1.0-dev reads a catalogue that needs
+// 0.1.0. An unreadable version gives false.
+// Assumption, to be confirmed by the user: the suffix of the Daemon is ignored.
+func SupportsDaemon(min, daemon string) bool {
+	want, ok := parseVersion(min)
+	if !ok {
+		return false
+	}
+	if i := strings.IndexAny(daemon, "-+"); i >= 0 {
+		daemon = daemon[:i]
+	}
+	have, ok := parseVersion(daemon)
+	if !ok {
+		return false
+	}
+	for i := range have {
+		if have[i] != want[i] {
+			return have[i] > want[i]
+		}
+	}
+	return true
+}
+
+func parseVersion(v string) ([3]int, bool) {
+	var out [3]int
+	if !versionPattern.MatchString(v) {
+		return out, false
+	}
+	for i, part := range strings.Split(v, ".") {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return out, false
+		}
+		out[i] = n
+	}
+	return out, true
+}
+
+// KeepsKeysOf checks that c names the Saves as prev does (AD-09): every
+// Adapter of prev still in c keeps its system, format family, key family,
+// slot and translation strategy, and every format family of prev keeps the
+// family that names its Save (SaveFamily). Otherwise a received catalogue
+// would move the Bindings to other Saves. An Adapter that c no longer holds
+// is allowed: its Bindings stay, reported with an unknown Adapter.
+// Assumption, to be confirmed by the user: removing an Adapter is allowed.
+func (c *Catalog) KeepsKeysOf(prev *Catalog) error {
+	families := map[string]bool{}
+	for i := range prev.Adapters {
+		p := &prev.Adapters[i]
+		families[p.FormatFamily] = true
+		a, ok := c.Lookup(p.ID)
+		if !ok {
+			continue
+		}
+		switch {
+		case a.System != p.System:
+			return fmt.Errorf("adapter %q changes its system from %q to %q", p.ID, p.System, a.System)
+		case a.FormatFamily != p.FormatFamily:
+			return fmt.Errorf("adapter %q changes its format_family from %q to %q", p.ID, p.FormatFamily, a.FormatFamily)
+		case a.KeyFamily != p.KeyFamily:
+			return fmt.Errorf("adapter %q changes its key_family from %q to %q", p.ID, p.KeyFamily, a.KeyFamily)
+		case a.Slot != p.Slot:
+			return fmt.Errorf("adapter %q changes its slot from %q to %q", p.ID, p.Slot, a.Slot)
+		case a.TranslationStrategy != p.TranslationStrategy:
+			return fmt.Errorf("adapter %q changes its translation_strategy from %q to %q", p.ID, p.TranslationStrategy, a.TranslationStrategy)
+		}
+	}
+	for _, group := range prev.CompatibleFormatFamilies {
+		for _, f := range group {
+			families[f] = true
+		}
+	}
+	names := make([]string, 0, len(families))
+	for f := range families {
+		names = append(names, f)
+	}
+	slices.Sort(names)
+	for _, f := range names {
+		if got, want := c.SaveFamily(f), prev.SaveFamily(f); got != want {
+			return fmt.Errorf("format family %q would name its Saves %q instead of %q", f, got, want)
+		}
 	}
 	return nil
 }

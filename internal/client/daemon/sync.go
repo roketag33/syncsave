@@ -175,6 +175,8 @@ type StatusResult struct {
 	UploadDelays []state.UploadDelay `json:"upload_delays"`
 	// Sessions are the last game sessions, from prepare to finish (OKR-3).
 	Sessions []state.Session `json:"sessions"`
+	// Catalog is the catalogue of Adapters in use (E03-REQ-16).
+	Catalog CatalogResult `json:"catalog"`
 }
 
 // StatusSave is a Save, its Bindings and its open Conflict. Key is the zero
@@ -232,7 +234,7 @@ func (o *Ops) Finish(ctx context.Context, adapter string) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if adapter != "" {
-		a, ok := o.cfg.Catalog.Lookup(adapter)
+		a, ok := o.cat.Lookup(adapter)
 		if !ok {
 			return SyncResult{}, o.unknownAdapter(adapter)
 		}
@@ -388,7 +390,7 @@ func (o *Ops) collect(st *state.State, found detect.Result, only string) []*work
 		order  int
 	}
 	order := map[string]int{}
-	for i, a := range o.cfg.Catalog.Adapters {
+	for i, a := range o.cat.Adapters {
 		order[a.ID] = i
 	}
 	refs := map[game]reference{}
@@ -398,13 +400,13 @@ func (o *Ops) collect(st *state.State, found detect.Result, only string) []*work
 		w := &work{b: b, source: only == "" || b.Adapter == only}
 		w.item = SyncItem{Adapter: b.Adapter, ProfileID: b.ProfileID, Action: ActionNone}
 		ws = append(ws, w)
-		a, ok := o.cfg.Catalog.Lookup(b.Adapter)
+		a, ok := o.cat.Lookup(b.Adapter)
 		if !ok {
 			w.fail(CauseUnknownAdapter, "this emulator is no longer in the catalogue")
 			continue
 		}
 		w.a = a
-		w.key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cfg.Catalog.SaveFamily(a.FormatFamily), Slot: a.Slot}
+		w.key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
 		w.item.Key = w.key
 		g := game{a.System, b.TitleID, a.Slot}
 		if r, seen := refs[g]; !seen || order[a.ID] < r.order {
@@ -1404,13 +1406,14 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 	if res.Sessions == nil {
 		res.Sessions = []state.Session{}
 	}
+	res.Catalog = o.catalogResult(st)
 	index := map[protocol.SaveKey]int{}
 	for _, b := range st.Bindings {
 		sb := StatusBinding{Adapter: b.Adapter, ProfileID: b.ProfileID, State: b.State, Cause: b.Cause,
 			BaseVersionID: copyID(b.BaseVersionID), PendingWrite: copyID(b.PendingWrite)}
 		var key protocol.SaveKey
-		if a, ok := o.cfg.Catalog.Lookup(b.Adapter); ok {
-			key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cfg.Catalog.SaveFamily(a.FormatFamily), Slot: a.Slot}
+		if a, ok := o.cat.Lookup(b.Adapter); ok {
+			key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
 			o.statusOf(&sb, b, a, found, st, key)
 		} else {
 			// No key: the Adapter is no longer in the catalogue.
@@ -1491,7 +1494,7 @@ func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, 
 func (o *Ops) ConfirmShrink(_ context.Context, adapter, titleID string) (ConfirmResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	a, ok := o.cfg.Catalog.Lookup(adapter)
+	a, ok := o.cat.Lookup(adapter)
 	if !ok {
 		return ConfirmResult{}, o.unknownAdapter(adapter)
 	}
@@ -1555,7 +1558,7 @@ func (o *Ops) Tick(ctx context.Context) error {
 	set, perr := o.cfg.Processes()
 	if perr == nil {
 		running := map[string]bool{}
-		for _, a := range o.cfg.Catalog.Adapters {
+		for _, a := range o.cat.Adapters {
 			for _, n := range a.Processes[o.cfg.GOOS] {
 				if set[strings.ToLower(n)] {
 					running[a.ID] = true

@@ -181,3 +181,9 @@ func (c *Client) Restore(ctx context.Context, adapter, titleID, ref string) (dae
 	var out daemon.RestoreResult
 	return out, c.call(ctx, http.MethodPost, "/v1/restorations", RestoreRequest{Adapter: adapter, TitleID: titleID, Version: ref}, &out)
 }
+
+// Catalog runs Ops.Catalog in the Daemon.
+func (c *Client) Catalog(ctx context.Context) (daemon.CatalogResult, error) {
+	var out daemon.CatalogResult
+	return out, c.call(ctx, http.MethodGet, "/v1/catalog", nil, &out)
+}

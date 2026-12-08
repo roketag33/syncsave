@@ -70,6 +70,15 @@ type Options struct {
 	MaxVersionBytes int64
 	// Logger receives JSON logs; nil discards them.
 	Logger *slog.Logger
+	// Catalogs serves the signed catalogue of Adapters (E03-REQ-05). Nil:
+	// GET /v1/catalog answers 404 catalog_not_found.
+	Catalogs CatalogStore
+}
+
+// CatalogStore is the part of the database that serves the signed
+// catalogue.
+type CatalogStore interface {
+	LatestCatalog(ctx context.Context) (store.CatalogRecord, error)
 }
 
 // Route is a method and an OpenAPI path.
@@ -87,6 +96,7 @@ var routes = []Route{
 	{http.MethodGet, "/v1/changes"},
 	{http.MethodPost, "/v1/conflicts/{conflict_id}/resolution"},
 	{http.MethodGet, "/v1/saves/{save_id}/versions"},
+	{http.MethodGet, "/v1/catalog"},
 }
 
 // Routes lists the routes of the API, for the contract test.
@@ -99,6 +109,8 @@ type server struct {
 	log   *slog.Logger
 	// uploads holds one token per archive being checked and stored.
 	uploads chan struct{}
+	// catalogs serves GET /v1/catalog; nil when none is configured.
+	catalogs CatalogStore
 }
 
 type deviceHandler func(w http.ResponseWriter, r *http.Request, dev store.Device)
@@ -113,6 +125,7 @@ func New(opts Options) (http.Handler, error) {
 	}
 	s := &server{store: opts.Store, blobs: opts.Blobs, max: opts.MaxVersionBytes, log: opts.Logger,
 		uploads: make(chan struct{}, maxConcurrentUploads)}
+	s.catalogs = opts.Catalogs
 	if s.max == 0 {
 		s.max = DefaultMaxVersionBytes
 	}
@@ -130,6 +143,7 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodGet, "/v1/changes"}:                             s.handleChanges,
 		{http.MethodPost, "/v1/conflicts/{conflict_id}/resolution"}: s.handleResolve,
 		{http.MethodGet, "/v1/saves/{save_id}/versions"}:            s.handleHistory,
+		{http.MethodGet, "/v1/catalog"}:                             s.handleCatalog,
 	}
 	if len(handlers) != len(routes) {
 		return nil, errors.New("api: the handlers do not match the routes")

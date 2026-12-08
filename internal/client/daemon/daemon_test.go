@@ -17,6 +17,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/servicetest"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/catalogsign"
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/synthtest"
@@ -36,6 +37,10 @@ type fixture struct {
 	// gateTimeout and pollEvery go to the next reopen as well.
 	gateTimeout time.Duration
 	pollEvery   time.Duration
+	// trustedKeys and daemonVersion go to the next reopen (nil and "": the
+	// embedded keys and buildinfo.Version).
+	trustedKeys   *catalogsign.KeySet
+	daemonVersion string
 	// profile is the profile of the save folders of dir and play;
 	// "" means synthtest.ProfileA.
 	profile string
@@ -137,6 +142,7 @@ func (f *fixture) reopen() {
 		Catalog: f.cat, Clock: f.clock, Processes: f.procs.list,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery,
+		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
 	})
 	if err != nil {
 		f.t.Fatal(err)

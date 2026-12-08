@@ -27,10 +27,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/buildinfo"
 	"github.com/roketag33/syncsave/internal/client/procs"
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/catalogsign"
 	"github.com/roketag33/syncsave/internal/core/detect"
 	"github.com/roketag33/syncsave/internal/core/fsx"
 	"github.com/roketag33/syncsave/internal/protocol"
@@ -100,6 +102,10 @@ type Executor interface {
 	History(ctx context.Context, adapter, titleID string) (HistoryResult, error)
 	// Restore makes an older Version of a Save the Head again (E02-REQ-54).
 	Restore(ctx context.Context, adapter, titleID, ref string) (RestoreResult, error)
+	// Catalog describes the catalogue of Adapters in use, the emulators the
+	// last accepted catalogue made the Daemon find and the last check
+	// (E03-REQ-16, E03-REQ-17).
+	Catalog(ctx context.Context) (CatalogResult, error)
 }
 
 // ScanResult describes what a scan found and what it bound.
@@ -160,8 +166,21 @@ type Config struct {
 	GOOS string
 	// Getenv expands the root templates ({APPDATA}).
 	Getenv func(string) string
-	// Catalog defaults to the embedded catalogue.
+	// Catalog defaults to the embedded catalogue. A signed catalogue of a
+	// higher version, received from the Service and kept in the state
+	// folder, replaces it while it stays valid (AD-09).
 	Catalog *adapters.Catalog
+	// TrustedKeys are the public keys that may sign a received catalogue;
+	// nil means the keys embedded in the binary (catalog/keys.json). An empty
+	// set refuses every received catalogue.
+	TrustedKeys *catalogsign.KeySet
+	// DaemonVersion is compared with the min_daemon_version of a received
+	// catalogue; empty means buildinfo.Version.
+	DaemonVersion string
+	// CatalogEvery is the period of the catalogue check on the monotonic
+	// Clock (E03-REQ-07); 0 means 24 h. After a failure the check runs again
+	// after min(1 h, CatalogEvery).
+	CatalogEvery time.Duration
 	// HTTPClient defaults to service.NewHTTPClient(), which bounds the
 	// connection, the TLS handshake and the wait for an answer.
 	HTTPClient *http.Client
@@ -218,6 +237,18 @@ type Ops struct {
 	// sessionStarts holds, by adapter, the monotonic time of the prepare
 	// that opened its session, in this process (OKR-3).
 	sessionStarts map[string]time.Duration
+
+	// cat is the catalogue in use, read and replaced under mu: embedded, the
+	// catalogue of the binary (or of Config), or the signed one received from
+	// the Service (origin). catChecked is true once a check asked the Service
+	// in this process, catLast is the monotonic time of that request and
+	// catFailed tells whether it failed (catalog.go).
+	cat        *adapters.Catalog
+	embedded   *adapters.Catalog
+	origin     string
+	catChecked bool
+	catLast    time.Duration
+	catFailed  bool
 }
 
 var _ Executor = (*Ops)(nil)
@@ -255,11 +286,26 @@ func New(cfg Config) (*Ops, error) {
 	if cfg.PollEvery <= 0 {
 		cfg.PollEvery = DefaultPollEvery
 	}
-	return &Ops{cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{}}, nil
+	if cfg.TrustedKeys == nil {
+		keys, err := catalogsign.EmbeddedKeys()
+		if err != nil {
+			return nil, err
+		}
+		cfg.TrustedKeys = keys
+	}
+	if cfg.DaemonVersion == "" {
+		cfg.DaemonVersion = buildinfo.Version
+	}
+	if cfg.CatalogEvery <= 0 {
+		cfg.CatalogEvery = DefaultCatalogEvery
+	}
+	o := &Ops{cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{}}
+	o.loadCatalog()
+	return o, nil
 }
 
 func (o *Ops) detect(st *state.State) (detect.Result, error) {
-	return detect.Detect(o.cfg.Catalog, detect.Env{OS: o.cfg.GOOS, Getenv: o.cfg.Getenv, ManualRoots: st.ManualRoots})
+	return detect.Detect(o.cat, detect.Env{OS: o.cfg.GOOS, Getenv: o.cfg.Getenv, ManualRoots: st.ManualRoots})
 }
 
 // detectRecovered detects the emulators after putting back the save folders
@@ -306,7 +352,7 @@ func (o *Ops) recoverLeftovers(st *state.State, found detect.Result) bool {
 				default:
 					continue
 				}
-				key := protocol.SaveKey{System: a.System, TitleID: title, FormatFamily: o.cfg.Catalog.SaveFamily(a.FormatFamily), Slot: a.Slot}
+				key := protocol.SaveKey{System: a.System, TitleID: title, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
 				target := ""
 				if h := knownHead(st, key, false); h != nil {
 					target = *h
@@ -383,6 +429,8 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 		id := emu.Adapter.ID
 		detected[id] = emu
 		st.Detections[id] = string(emu.Method)
+		// The catalogue that found it (OKR-6, E03-REQ-18).
+		st.DetectionCatalogs[id] = o.cat.CatalogVersion
 		profile := chooseProfile(st, emu)
 		selected[id] = profile
 		if profile == "" && len(emu.Profiles) > 1 {
@@ -399,7 +447,7 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 	saveIndex := map[protocol.SaveKey]int{}
 	addSave := func(key protocol.SaveKey, b state.Binding) {
 		// Compatible families name one Save (E02-REQ-32).
-		key.FormatFamily = o.cfg.Catalog.SaveFamily(key.FormatFamily)
+		key.FormatFamily = o.cat.SaveFamily(key.FormatFamily)
 		i, ok := saveIndex[key]
 		if !ok {
 			i = len(res.Saves)
@@ -527,7 +575,7 @@ func saveDir(found detect.Result, b state.Binding) (string, bool) {
 func (o *Ops) SetProfile(_ context.Context, adapter, profile string) (ScanResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	a, ok := o.cfg.Catalog.Lookup(adapter)
+	a, ok := o.cat.Lookup(adapter)
 	if !ok {
 		return ScanResult{}, o.unknownAdapter(adapter)
 	}
@@ -566,7 +614,7 @@ func (o *Ops) SetProfile(_ context.Context, adapter, profile string) (ScanResult
 func (o *Ops) Link(_ context.Context, adapter, path string) (ScanResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	a, ok := o.cfg.Catalog.Lookup(adapter)
+	a, ok := o.cat.Lookup(adapter)
 	if !ok {
 		return ScanResult{}, o.unknownAdapter(adapter)
 	}
@@ -586,8 +634,8 @@ func (o *Ops) Link(_ context.Context, adapter, path string) (ScanResult, error) 
 }
 
 func (o *Ops) unknownAdapter(adapter string) *OpError {
-	ids := make([]string, 0, len(o.cfg.Catalog.Adapters))
-	for _, a := range o.cfg.Catalog.Adapters {
+	ids := make([]string, 0, len(o.cat.Adapters))
+	for _, a := range o.cat.Adapters {
 		ids = append(ids, a.ID)
 	}
 	return opErr(CodeUnknownAdapter, "unknown emulator %q; known: %s", adapter, strings.Join(ids, ", "))

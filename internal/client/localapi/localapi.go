@@ -77,6 +77,7 @@ var routes = []Route{
 	{http.MethodPost, "/v1/postponements"},
 	{http.MethodGet, "/v1/history"},
 	{http.MethodPost, "/v1/restorations"},
+	{http.MethodGet, "/v1/catalog"},
 }
 
 // Routes returns the routes of the local API.
@@ -197,6 +198,7 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/postponements", s.method(http.MethodPost, s.later))
 	mux.HandleFunc("/v1/history", s.method(http.MethodGet, s.history))
 	mux.HandleFunc("/v1/restorations", s.method(http.MethodPost, s.restore))
+	mux.HandleFunc("/v1/catalog", s.method(http.MethodGet, s.catalog))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, CodeNotFound, "")
 	})
@@ -322,6 +324,11 @@ func (s *server) finish(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) status(w http.ResponseWriter, r *http.Request) {
 	res, err := s.exec.Status(r.Context())
+	s.answer(w, res, err)
+}
+
+func (s *server) catalog(w http.ResponseWriter, r *http.Request) {
+	res, err := s.exec.Catalog(r.Context())
 	s.answer(w, res, err)
 }
 
