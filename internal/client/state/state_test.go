@@ -65,6 +65,30 @@ func TestSaveRoundTrip(t *testing.T) {
 	}
 }
 
+// Save writes sorted copies and leaves the caller's slices in their order:
+// the Daemon holds pointers into Bindings across a save.
+func TestSaveKeepsTheCallersOrder(t *testing.T) {
+	dir := t.TempDir()
+	in := &State{Bindings: []Binding{
+		{Adapter: "lichii", ProfileID: "P", TitleID: "B"},
+		{Adapter: "eden", ProfileID: "P", TitleID: "A"},
+	}}
+	held := &in.Bindings[0]
+	if err := Save(dir, in); err != nil {
+		t.Fatal(err)
+	}
+	if in.Bindings[0].TitleID != "B" || held.Adapter != "lichii" {
+		t.Errorf("Save reordered the caller's bindings: %+v", in.Bindings)
+	}
+	out, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Bindings) != 2 || out.Bindings[0].TitleID != "A" {
+		t.Errorf("state.json bindings not sorted: %+v", out.Bindings)
+	}
+}
+
 func TestLoadRejectsUnknownFields(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"surprise":1}`), 0o600); err != nil {
@@ -121,7 +145,7 @@ func TestLoadReadsAStateOfStory21(t *testing.T) {
   "player_id": "0190a1b2-c3d4-7e5f-8a9b-000000000001",
   "profiles": {},
   "manual_roots": {
-    "lichii": "D:\Games\lichii"
+    "lichii": "D:\\Games\\lichii"
   },
   "bindings": [
     {

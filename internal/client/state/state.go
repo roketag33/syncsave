@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -213,12 +214,18 @@ func Load(dir string) (*State, error) {
 // Save writes the state of dir atomically: temporary file in the same
 // folder, fsync, then rename. The file is readable by its owner only: it
 // holds the device token.
+//
+// Save never reorders the slices of s: callers may hold pointers into
+// s.Bindings across a save (Ops.run does). The file holds sorted copies.
 func Save(dir string, s *State) error {
-	s.normalize()
+	out := *s
+	out.Bindings = slices.Clone(s.Bindings)
+	out.KeptBases = slices.Clone(s.KeptBases)
+	out.normalize()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create state folder: %w", err)
 	}
-	raw, err := json.MarshalIndent(s, "", "  ")
+	raw, err := json.MarshalIndent(&out, "", "  ")
 	if err != nil {
 		return err
 	}
