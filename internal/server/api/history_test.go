@@ -376,10 +376,11 @@ func TestPruneDeletesSweptBlobFiles(t *testing.T) {
 		base = &id
 	}
 	// Received more than 30 days ago, one second apart, oldest first: the
-	// two oldest are beyond the 10 latest.
+	// two oldest are beyond the 10 latest. Each became the Head when it was
+	// pushed, so its last_head_at moves back with its reception.
 	old := time.Now().Add(-40 * 24 * time.Hour)
 	for i, id := range ids {
-		if _, err := e.pool.Exec(ctx, `UPDATE versions SET received_at = $1 WHERE player_id = $2 AND version_id = $3`,
+		if _, err := e.pool.Exec(ctx, `UPDATE versions SET received_at = $1, last_head_at = $1 WHERE player_id = $2 AND version_id = $3`,
 			old.Add(time.Duration(i)*time.Second), e.player, id); err != nil {
 			t.Fatal(err)
 		}
