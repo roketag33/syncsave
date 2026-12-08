@@ -37,6 +37,12 @@ const (
 	CodeSyncDisabled       = "sync_disabled"
 	CodeTooManyUploads     = "too_many_uploads"
 	CodeInternalError      = "internal_error"
+	// CodeConflictNotFound: no Conflict of this id for the Player.
+	CodeConflictNotFound = "conflict_not_found"
+	// CodeConflictClosed: the Conflict was already resolved.
+	CodeConflictClosed = "conflict_closed"
+	// CodeInvalidChoice: the chosen Version is not one of the Conflict.
+	CodeInvalidChoice = "invalid_choice"
 )
 
 // Problem is an RFC 9457 problem detail. Code is stable and never
@@ -125,11 +131,13 @@ type CommitResponse struct {
 }
 
 // VersionInfo describes a Version as the Service received it. ReceivedAt is
-// the Service clock; it alone orders Versions (INV-16).
+// the Service clock; it alone orders Versions (INV-16). DeviceName is the
+// name of the Device that sent it, for the player to recognise it.
 type VersionInfo struct {
 	VersionID         string    `json:"version_id"`
 	ParentVersionID   *string   `json:"parent_version_id"`
 	DeviceID          string    `json:"device_id"`
+	DeviceName        string    `json:"device_name"`
 	SessionDurationMS *int64    `json:"session_duration_ms"`
 	ReceivedAt        time.Time `json:"received_at"`
 	SizeBytes         int64     `json:"size_bytes"`
@@ -155,4 +163,51 @@ type SaveInfo struct {
 // SavesResponse answers GET /v1/saves.
 type SavesResponse struct {
 	Saves []SaveInfo `json:"saves"`
+}
+
+// ChangesResponse answers GET /v1/changes?since=<cursor> (AD-17): the Saves
+// of the Player that changed after the cursor (Head written, Conflict
+// opened, moved on or resolved), with their open Conflicts. Cursor is the
+// position to ask from next time, a decimal integer. Full is true when
+// Saves lists every Save of the Player: since was 0, or beyond the cursor
+// of the Service (a Service restored from a copy).
+type ChangesResponse struct {
+	Cursor string     `json:"cursor"`
+	Full   bool       `json:"full"`
+	Saves  []SaveInfo `json:"saves"`
+}
+
+// ResolveRequest is the body of POST /v1/conflicts/{conflict_id}/resolution:
+// the player chose VersionID, one of the two Versions of the Conflict
+// (INV-5). BaseVersionID is the Head the Daemon saw; the Service refuses
+// with 409 head_changed when the Head moved since.
+type ResolveRequest struct {
+	VersionID     string  `json:"version_id"`
+	BaseVersionID *string `json:"base_version_id"`
+}
+
+// ResolveResponse answers a resolution: the Conflict is closed, both of its
+// Versions stay in the history (INV-4, INV-8), and Head is the chosen one.
+type ResolveResponse struct {
+	SaveID     string `json:"save_id"`
+	ConflictID string `json:"conflict_id"`
+	Head       string `json:"head"`
+}
+
+// HistoryVersion is a Version kept in the history of a Save; Head and
+// InOpenConflict say why it may not be pruned.
+type HistoryVersion struct {
+	VersionInfo
+	Head           bool `json:"head"`
+	InOpenConflict bool `json:"in_open_conflict"`
+}
+
+// HistoryResponse answers GET /v1/saves/{save_id}/versions: every Version
+// the Service keeps for the Save (AD-04), newest reception first, then by
+// version id.
+type HistoryResponse struct {
+	SaveID   string           `json:"save_id"`
+	Key      SaveKey          `json:"key"`
+	Head     *string          `json:"head"`
+	Versions []HistoryVersion `json:"versions"`
 }

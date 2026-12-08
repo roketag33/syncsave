@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -142,4 +143,41 @@ func (c *Client) Status(ctx context.Context) (daemon.StatusResult, error) {
 func (c *Client) ConfirmShrink(ctx context.Context, adapter, titleID string) (daemon.ConfirmResult, error) {
 	var out daemon.ConfirmResult
 	return out, c.call(ctx, http.MethodPost, "/v1/confirmations", ConfirmRequest{Adapter: adapter, TitleID: titleID}, &out)
+}
+
+// Prepare runs Ops.Prepare in the Daemon.
+func (c *Client) Prepare(ctx context.Context, adapter string) (daemon.SyncResult, error) {
+	var out daemon.SyncResult
+	return out, c.call(ctx, http.MethodPost, "/v1/prepare", PrepareRequest{Adapter: adapter}, &out)
+}
+
+// Conflicts runs Ops.Conflicts in the Daemon.
+func (c *Client) Conflicts(ctx context.Context) (daemon.ConflictsResult, error) {
+	var out daemon.ConflictsResult
+	return out, c.call(ctx, http.MethodGet, "/v1/conflicts", nil, &out)
+}
+
+// Resolve runs Ops.Resolve in the Daemon.
+func (c *Client) Resolve(ctx context.Context, ref string) (daemon.ResolveResult, error) {
+	var out daemon.ResolveResult
+	return out, c.call(ctx, http.MethodPost, "/v1/resolutions", ResolveRequest{Version: ref}, &out)
+}
+
+// Later runs Ops.Later in the Daemon.
+func (c *Client) Later(ctx context.Context, ref string) (daemon.LaterResult, error) {
+	var out daemon.LaterResult
+	return out, c.call(ctx, http.MethodPost, "/v1/postponements", LaterRequest{Ref: ref}, &out)
+}
+
+// History runs Ops.History in the Daemon.
+func (c *Client) History(ctx context.Context, adapter, titleID string) (daemon.HistoryResult, error) {
+	var out daemon.HistoryResult
+	q := url.Values{"adapter": {adapter}, "title_id": {titleID}}
+	return out, c.call(ctx, http.MethodGet, "/v1/history?"+q.Encode(), nil, &out)
+}
+
+// Restore runs Ops.Restore in the Daemon.
+func (c *Client) Restore(ctx context.Context, adapter, titleID, ref string) (daemon.RestoreResult, error) {
+	var out daemon.RestoreResult
+	return out, c.call(ctx, http.MethodPost, "/v1/restorations", RestoreRequest{Adapter: adapter, TitleID: titleID, Version: ref}, &out)
 }

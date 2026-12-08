@@ -33,7 +33,13 @@ type fixture struct {
 	// defaults).
 	serviceTimeout time.Duration
 	logger         *slog.Logger
-	ops            *daemon.Ops
+	// gateTimeout and pollEvery go to the next reopen as well.
+	gateTimeout time.Duration
+	pollEvery   time.Duration
+	// profile is the profile of the save folders of dir and play;
+	// "" means synthtest.ProfileA.
+	profile string
+	ops     *daemon.Ops
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -130,6 +136,7 @@ func (f *fixture) reopen() {
 		StateDir: f.stateDir, GOOS: "windows", Getenv: synthtest.Env(f.appdata),
 		Catalog: f.cat, Clock: f.clock, Processes: f.procs.list,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
+		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery,
 	})
 	if err != nil {
 		f.t.Fatal(err)
@@ -137,9 +144,18 @@ func (f *fixture) reopen() {
 	f.ops = ops
 }
 
-// dir is the save folder of an emulator for a title, profile A.
+// dir is the save folder of an emulator for a title, in the profile of
+// the fixture.
 func (f *fixture) dir(emulator, title string) string {
-	return filepath.Join(f.appdata, emulator, filepath.FromSlash(synthtest.SaveRoot), synthtest.ProfileA, title)
+	return filepath.Join(f.appdata, emulator, filepath.FromSlash(synthtest.SaveRoot), f.prof(), title)
+}
+
+// prof is the profile of the save folders of the fixture.
+func (f *fixture) prof() string {
+	if f.profile == "" {
+		return synthtest.ProfileA
+	}
+	return f.profile
 }
 
 // idOf is the Version id of a save folder.
@@ -244,9 +260,12 @@ func (f *fixture) scan() daemon.ScanResult {
 	return res
 }
 
-func (f *fixture) enroll(svc *servicetest.Service) {
+func (f *fixture) enroll(svc *servicetest.Service) { f.enrollToken(svc, servicetest.Token) }
+
+// enrollToken enrols with one of the device tokens of the fake Service.
+func (f *fixture) enrollToken(svc *servicetest.Service, token string) {
 	f.t.Helper()
-	if _, err := f.ops.Enroll(context.Background(), svc.URL, servicetest.Token); err != nil {
+	if _, err := f.ops.Enroll(context.Background(), svc.URL, token); err != nil {
 		f.t.Fatal(err)
 	}
 }

@@ -1,0 +1,423 @@
+package daemon_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/client/servicetest"
+	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/core/version"
+	"github.com/roketag33/syncsave/internal/synthtest"
+)
+
+func (f *fixture) conflicts() daemon.ConflictsResult {
+	f.t.Helper()
+	res, err := f.ops.Conflicts(context.Background())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return res
+}
+
+func (f *fixture) resolve(ref string) daemon.ResolveResult {
+	f.t.Helper()
+	res, err := f.ops.Resolve(context.Background(), ref)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.items(res.Sync)
+	return res
+}
+
+func (f *fixture) later(ref string) daemon.LaterResult {
+	f.t.Helper()
+	res, err := f.ops.Later(context.Background(), ref)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return res
+}
+
+func (f *fixture) history(adapter, title string) daemon.HistoryResult {
+	f.t.Helper()
+	res, err := f.ops.History(context.Background(), adapter, title)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return res
+}
+
+func (f *fixture) restore(adapter, title, ref string) daemon.RestoreResult {
+	f.t.Helper()
+	res, err := f.ops.Restore(context.Background(), adapter, title, ref)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.items(res.Sync)
+	return res
+}
+
+// sizeOf is the size of the Version a save folder holds.
+func (f *fixture) sizeOf(emulator, title string) int64 {
+	f.t.Helper()
+	m, err := version.Build(f.dir(emulator, title), []string{"**"})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return m.SizeBytes()
+}
+
+// vaulted checks that the vault of a Binding holds an archive of id.
+func (f *fixture) vaulted(adapter, title, id string) {
+	f.t.Helper()
+	b := f.binding(adapter, title)
+	for _, rel := range b.Vault {
+		if !strings.Contains(rel, strings.TrimPrefix(id, "sha256:")) {
+			continue
+		}
+		file, err := os.Open(filepath.Join(f.stateDir, filepath.FromSlash(rel)))
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		_, err = version.VerifyArchive(file, id, 1<<30)
+		file.Close()
+		if err != nil {
+			f.t.Errorf("vault archive of %s: %v", id, err)
+		}
+		return
+	}
+	f.t.Errorf("vault of %s/%s %v holds no archive of %s", adapter, title, b.Vault, id)
+}
+
+// twoDeviceConflict builds the Conflict of E02-REQ-49: the PC (A) prepares
+// Eden, plays 2 h and finishes; meanwhile the VM (B), which had the former
+// Head, saved other progress outside of any prepare and synchronises: the
+// Service keeps both Versions in a Conflict.
+func twoDeviceConflict(t *testing.T) (a, b *fixture, svc *servicetest.Service, vA, vB, conflictID string) {
+	t.Helper()
+	a, svc = synced(t)
+	b = device2(t, svc, nil)
+	if it := b.sync()["eden/"+synthtest.TitleA]; !it.Written {
+		t.Fatalf("test setup: the VM did not get the Head: %+v", it)
+	}
+	a.prepare("eden")
+	a.clock.advance(2 * time.Hour)
+	vA = a.play("eden", synthtest.TitleA, "two hours on the PC")
+	if it := a.finish("eden")["eden/"+synthtest.TitleA]; !sent(it) {
+		t.Fatalf("test setup: the PC did not send: %+v", it)
+	}
+	vB = b.play("eden", synthtest.TitleA, "played on the VM meanwhile")
+	if it := b.sync()["eden/"+synthtest.TitleA]; it.State != daemon.StateConflict || it.Written {
+		t.Fatalf("test setup: the VM %+v, want conflict", it)
+	}
+	cs := svc.Conflicts(keyA())
+	if len(cs) != 1 || cs[0].Head != vA || cs[0].Incoming != vB {
+		t.Fatalf("test setup: Service conflicts %+v", cs)
+	}
+	return a, b, svc, vA, vB, cs[0].ID
+}
+
+// E02-REQ-49, INV-5: the two Versions of a Conflict are shown alike, in the
+// order the Service received them, with where they come from, the length
+// of their session, their reception time and their size; nothing marks one
+// of them. The list reads the Service without writing the state; offline,
+// it is what this device knows.
+func TestConflictsListsBothVersions(t *testing.T) {
+	a, b, svc, vA, vB, id := twoDeviceConflict(t)
+	stateBefore, err := os.ReadFile(filepath.Join(b.stateDir, state.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := b.conflicts()
+	if res.Offline || len(res.Conflicts) != 1 {
+		t.Fatalf("conflicts %+v", res)
+	}
+	c := res.Conflicts[0]
+	if c.Key != keyA() || c.ConflictID != id || c.Postponed || len(c.Versions) != 2 {
+		t.Fatalf("conflict %+v", c)
+	}
+	pc, vm := c.Versions[0], c.Versions[1]
+	if pc.VersionID != vA || pc.DeviceName != servicetest.DeviceName || pc.ThisDevice || pc.Adapter != "" ||
+		pc.SessionDurationMS == nil || *pc.SessionDurationMS != 7_200_000 || pc.ReceivedAt == nil ||
+		pc.SizeBytes == nil || *pc.SizeBytes != a.sizeOf("eden", synthtest.TitleA) {
+		t.Errorf("Version of the PC %+v", pc)
+	}
+	if vm.VersionID != vB || vm.DeviceName != servicetest.DeviceName2 || !vm.ThisDevice || vm.Adapter != "eden" ||
+		vm.SessionDurationMS != nil || vm.ReceivedAt == nil || !vm.ReceivedAt.After(*pc.ReceivedAt) ||
+		vm.SizeBytes == nil || *vm.SizeBytes != b.sizeOf("eden", synthtest.TitleA) {
+		t.Errorf("Version of the VM %+v", vm)
+	}
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(string(raw)), "recommend") {
+		t.Errorf("a Version is marked: %s", raw)
+	}
+	stateAfter, err := os.ReadFile(filepath.Join(b.stateDir, state.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(stateBefore, stateAfter) {
+		t.Error("conflicts wrote the state")
+	}
+
+	// Seen from the PC, the same two Versions, the other way round for
+	// "this device".
+	pcView := a.conflicts()
+	if len(pcView.Conflicts) != 1 || len(pcView.Conflicts[0].Versions) != 2 {
+		t.Fatalf("PC view %+v", pcView)
+	}
+	if v := pcView.Conflicts[0].Versions[0]; v.VersionID != vA || !v.ThisDevice || v.Adapter != "eden" {
+		t.Errorf("PC view of its Version %+v", v)
+	}
+	if v := pcView.Conflicts[0].Versions[1]; v.VersionID != vB || v.ThisDevice || v.Adapter != "" || v.DeviceName != servicetest.DeviceName2 {
+		t.Errorf("PC view of the VM Version %+v", v)
+	}
+
+	// Offline: the Conflicts known here, with what this device knows.
+	svc.Down()
+	off := b.conflicts()
+	if !off.Offline || len(off.Conflicts) != 1 || off.Conflicts[0].ConflictID != id || len(off.Conflicts[0].Versions) != 2 {
+		t.Fatalf("offline conflicts %+v", off)
+	}
+	ids := []string{}
+	for _, v := range off.Conflicts[0].Versions {
+		ids = append(ids, v.VersionID)
+		if v.ReceivedAt != nil {
+			t.Errorf("offline, a reception time is known: %+v", v)
+		}
+		if v.VersionID == vB && (!v.ThisDevice || v.Adapter != "eden") {
+			t.Errorf("offline Version of the VM %+v", v)
+		}
+	}
+	if !slices.Contains(ids, vA) || !slices.Contains(ids, vB) {
+		t.Errorf("offline Versions %v", ids)
+	}
+}
+
+// E02-REQ-50, INV-4, INV-7, INV-8: the player of the VM keeps the Version
+// of the PC: the Conflict is closed with it as the Head, both Versions stay
+// in the history, the VM folder now holds it and its own version is in the
+// vault.
+func TestResolveTakesTheOtherDevice(t *testing.T) {
+	_, b, svc, vA, vB, id := twoDeviceConflict(t)
+	res := b.resolve(strings.TrimPrefix(vA, "sha256:")[:8])
+	if res.Chosen != vA || res.Head != vA || res.ConflictID != id || res.Key != keyA() {
+		t.Errorf("resolve %+v", res)
+	}
+	it := b.items(res.Sync)["eden/"+synthtest.TitleA]
+	if it.State != daemon.StateUpToDate || !it.Written || it.Head != vA {
+		t.Errorf("sync after the choice: %+v", it)
+	}
+	if head, _ := svc.Head(keyA()); head != vA {
+		t.Errorf("Head %s, want %s", head, vA)
+	}
+	if !svc.Resolved(id) || len(svc.Conflicts(keyA())) != 0 {
+		t.Errorf("conflict %s resolved %v, open %+v", id, svc.Resolved(id), svc.Conflicts(keyA()))
+	}
+	if vs := svc.Versions(keyA()); !slices.Contains(vs, vA) || !slices.Contains(vs, vB) {
+		t.Errorf("history %v lost a Version of the Conflict", vs)
+	}
+	if got := b.idOf("eden", synthtest.TitleA); got != vA {
+		t.Errorf("the VM holds %s, want %s", got, vA)
+	}
+	b.vaulted("eden", synthtest.TitleA, vB)
+	bb := b.binding("eden", synthtest.TitleA)
+	if bb.ConflictID != "" || bb.ConflictVersionID != nil || bb.BaseVersionID == nil || *bb.BaseVersionID != vA {
+		t.Errorf("Binding %+v", bb)
+	}
+	for _, sv := range b.state().Saves {
+		if sv.Key == keyA() && (sv.ServiceConflictID != "" || sv.LocalConflict != nil || sv.Postponed) {
+			t.Errorf("Save state %+v", sv)
+		}
+	}
+
+	// The Conflict is gone: the same choice names nothing any more.
+	if _, err := b.ops.Resolve(context.Background(), vA); codeOf(err) != daemon.CodeUnknownVersion {
+		t.Errorf("second resolve: %v", err)
+	}
+	if _, err := b.ops.Resolve(context.Background(), "abc"); codeOf(err) != daemon.CodeInvalidRequest {
+		t.Errorf("resolve of a short reference: %v", err)
+	}
+	svc.Down()
+	if _, err := b.ops.Resolve(context.Background(), vA); codeOf(err) != daemon.CodeServiceUnreachable {
+		t.Errorf("resolve offline: %v", err)
+	}
+}
+
+// E02-REQ-50: the player of the VM keeps its own Version: it becomes the
+// Head, the VM folder is not touched, and the PC gets it at its next
+// synchronisation.
+func TestResolveTakesThisDevice(t *testing.T) {
+	a, b, svc, vA, vB, _ := twoDeviceConflict(t)
+	before := snapshot(t, b.dir("eden", synthtest.TitleA))
+	res := b.resolve(vB)
+	if res.Chosen != vB || res.Head != vB {
+		t.Errorf("resolve %+v", res)
+	}
+	if it := b.items(res.Sync)["eden/"+synthtest.TitleA]; it.State != daemon.StateUpToDate || it.Written {
+		t.Errorf("sync after the choice: %+v", it)
+	}
+	sameTree(t, before, snapshot(t, b.dir("eden", synthtest.TitleA)))
+	if head, _ := svc.Head(keyA()); head != vB {
+		t.Errorf("Head %s, want %s", head, vB)
+	}
+	if vs := svc.Versions(keyA()); !slices.Contains(vs, vA) {
+		t.Errorf("history %v lost the Version of the PC", vs)
+	}
+	items := a.sync()
+	for _, emu := range []string{"eden", "lichii"} {
+		if it := items[emu+"/"+synthtest.TitleA]; it.State != daemon.StateUpToDate || !it.Written {
+			t.Errorf("PC %s: %+v", emu, it)
+		}
+		if got := a.idOf(emu, synthtest.TitleA); got != vB {
+			t.Errorf("PC %s holds %s, want %s", emu, got, vB)
+		}
+	}
+	a.vaulted("eden", synthtest.TitleA, vA)
+}
+
+// E02-REQ-51, E02-REQ-52, INV-18: deciding later asks nothing of the
+// Service and writes nothing: the version of the VM stays in place, the
+// Conflict stays open, a prepare leaves the folder alone; the next Version
+// of the VM is attached to the open Conflict.
+func TestLaterKeepsLocalVersion(t *testing.T) {
+	_, b, svc, vA, _, id := twoDeviceConflict(t)
+	before := snapshot(t, b.dir("eden", synthtest.TitleA))
+	commits, changes, saves := svc.Commits(), svc.Calls("GET", "/v1/changes"), svc.Calls("GET", "/v1/saves")
+	res := b.later("")
+	if len(res.Conflicts) != 1 || res.Conflicts[0].Key != keyA() || res.Conflicts[0].ConflictID != id {
+		t.Fatalf("later %+v", res)
+	}
+	if svc.Commits() != commits || svc.Calls("GET", "/v1/changes") != changes || svc.Calls("GET", "/v1/saves") != saves {
+		t.Error("later called the Service")
+	}
+	sameTree(t, before, snapshot(t, b.dir("eden", synthtest.TitleA)))
+
+	if it := b.prepare("eden")["eden/"+synthtest.TitleA]; it.State != daemon.StateConflict || it.Written {
+		t.Errorf("prepare after later: %+v", it)
+	}
+	sameTree(t, before, snapshot(t, b.dir("eden", synthtest.TitleA)))
+	if cs := b.conflicts(); len(cs.Conflicts) != 1 || !cs.Conflicts[0].Postponed || cs.Conflicts[0].ConflictID != id {
+		t.Errorf("conflicts after later %+v", cs)
+	}
+
+	vB2 := b.play("eden", synthtest.TitleA, "the VM plays on, the conflict postponed")
+	if it := b.finish("eden")["eden/"+synthtest.TitleA]; it.State != daemon.StateConflict || it.Written {
+		t.Errorf("finish: %+v", it)
+	}
+	cs := svc.Conflicts(keyA())
+	if len(cs) != 1 || cs[0].ID != id || cs[0].Head != vA || cs[0].Incoming != vB2 {
+		t.Errorf("Service conflicts %+v, want %s attached to %s", cs, vB2, id)
+	}
+	if got := b.idOf("eden", synthtest.TitleA); got != vB2 {
+		t.Errorf("the VM holds %s, want %s", got, vB2)
+	}
+
+	// A reference that names no Conflict of this device.
+	if _, err := b.ops.Later(context.Background(), "0190a1b2-c3d4-7e5f-8a9b-999999999999"); codeOf(err) != daemon.CodeUnknownVersion {
+		t.Errorf("later of an unknown conflict: %v", err)
+	}
+}
+
+// E02-REQ-53, E02-REQ-54, INV-7: the history lists the Versions newest
+// first; restoring the 8th of 10 makes it the Head and writes it, the
+// local version going to the vault. A pruned archive is gone; a Save with
+// an open Conflict is decided first.
+func TestRestoreOlderVersion(t *testing.T) {
+	f, svc := synced(t)
+	head, _ := svc.Head(keyA())
+	versions := []string{head}
+	for i := 1; i < 10; i++ {
+		v := f.play("eden", synthtest.TitleA, fmt.Sprintf("progress %d", i))
+		if it := f.sync()["eden/"+synthtest.TitleA]; !sent(it) {
+			t.Fatalf("Version %d: %+v", i, it)
+		}
+		versions = append(versions, v)
+	}
+	h := f.history("eden", synthtest.TitleA)
+	if h.Key != keyA() || h.SaveID == "" || len(h.Versions) != 10 {
+		t.Fatalf("history %+v", h)
+	}
+	for i, v := range h.Versions {
+		if v.VersionID != versions[9-i] || v.Head != (i == 0) || v.DeviceName != servicetest.DeviceName || v.ReceivedAt == nil {
+			t.Errorf("history[%d] = %+v, want %s", i, v, versions[9-i])
+		}
+	}
+
+	res := f.restore("eden", synthtest.TitleA, versions[7])
+	if res.VersionID != versions[7] || res.Head != versions[7] || res.Key != keyA() {
+		t.Errorf("restore %+v", res)
+	}
+	if got, _ := svc.Head(keyA()); got != versions[7] {
+		t.Errorf("Head %s, want the 8th Version", got)
+	}
+	for _, emu := range []string{"eden", "lichii"} {
+		if got := f.idOf(emu, synthtest.TitleA); got != versions[7] {
+			t.Errorf("%s holds %s, want the 8th Version", emu, got)
+		}
+	}
+	f.vaulted("eden", synthtest.TitleA, versions[9])
+	if h := f.history("eden", synthtest.TitleA); len(h.Versions) != 10 {
+		t.Errorf("restoring added a Version: %d", len(h.Versions))
+	}
+
+	if _, err := f.ops.Restore(context.Background(), "eden", synthtest.TitleA, "deadbeef"); codeOf(err) != daemon.CodeUnknownVersion {
+		t.Errorf("unknown Version: %v", err)
+	}
+	svc.DropBlob(versions[2])
+	if _, err := f.ops.Restore(context.Background(), "eden", synthtest.TitleA, versions[2]); codeOf(err) != daemon.CodeVersionGone {
+		t.Errorf("pruned Version: %v", err)
+	}
+	if _, err := f.ops.History(context.Background(), "eden", "0400000000FF9000"); codeOf(err) != daemon.CodeUnknownSave {
+		t.Errorf("history of an unknown save: %v", err)
+	}
+
+	svc.SetHead(keyA(), "sha256:"+strings.Repeat("e", 64))
+	f.play("eden", synthtest.TitleA, "progress against another Head")
+	if it := f.sync()["eden/"+synthtest.TitleA]; it.State != daemon.StateConflict {
+		t.Fatalf("test setup: %+v, want conflict", it)
+	}
+	if _, err := f.ops.Restore(context.Background(), "eden", synthtest.TitleA, versions[3]); codeOf(err) != daemon.CodeConflictOpen {
+		t.Errorf("restore with an open conflict: %v", err)
+	}
+}
+
+// INV-3: the player keeps the Version of the PC while Eden runs on the VM:
+// nothing is written (behind, emulator_running); the write happens once
+// the loop sees Eden close.
+func TestNoOverwriteResolveWhileEmulatorRuns(t *testing.T) {
+	_, b, _, vA, vB, _ := twoDeviceConflict(t)
+	b.procs.set("eden.exe")
+	before := snapshot(t, b.dir("eden", synthtest.TitleA))
+	res := b.resolve(vA)
+	it := b.items(res.Sync)["eden/"+synthtest.TitleA]
+	if it.State != daemon.StateBehind || it.Cause != daemon.CauseEmulatorRunning || it.Written || it.Head != vA {
+		t.Errorf("while Eden runs: %+v, want behind (emulator_running)", it)
+	}
+	sameTree(t, before, snapshot(t, b.dir("eden", synthtest.TitleA)))
+	if bb := b.binding("eden", synthtest.TitleA); bb.PendingWrite == nil || *bb.PendingWrite != vA {
+		t.Errorf("pending write %v", bb.PendingWrite)
+	}
+	b.tick() // Eden still runs
+	sameTree(t, before, snapshot(t, b.dir("eden", synthtest.TitleA)))
+	b.procs.set()
+	b.tick() // Eden closed: the chosen Version is written
+	if got := b.idOf("eden", synthtest.TitleA); got != vA {
+		t.Errorf("after Eden closed: %s, want %s", got, vA)
+	}
+	b.vaulted("eden", synthtest.TitleA, vB)
+	if bb := b.binding("eden", synthtest.TitleA); bb.PendingWrite != nil || bb.State != daemon.StateUpToDate {
+		t.Errorf("Binding after the write %+v", bb)
+	}
+}

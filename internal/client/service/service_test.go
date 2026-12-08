@@ -213,3 +213,98 @@ func TestStallConnSetsADeadlinePerWrite(t *testing.T) {
 		t.Errorf("write through stallConn: %v", err)
 	}
 }
+
+// Story 2.3: the changes feed, the download of an archive, a resolution and
+// the history of a Save.
+func TestClientCallsOfStory23(t *testing.T) {
+	head := "sha256:" + strings.Repeat("c", 64)
+	archive := []byte("archive bytes")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+testToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v1/changes":
+			if got := r.URL.Query().Get("since"); got != "0" && got != "7" {
+				t.Errorf("since=%q", got)
+			}
+			_ = json.NewEncoder(w).Encode(protocol.ChangesResponse{Cursor: "9", Full: r.URL.Query().Get("since") == "0", Saves: []protocol.SaveInfo{}})
+		case "GET /v1/blobs/" + head:
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write(archive)
+		case "GET /v1/blobs/sha256:" + strings.Repeat("d", 64):
+			w.Header().Set("Content-Type", protocol.MediaTypeProblem)
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(protocol.Problem{Status: 404, Code: protocol.CodeNotFound})
+		case "POST /v1/conflicts/c-1/resolution":
+			var req protocol.ResolveRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.VersionID != head || req.BaseVersionID != nil {
+				t.Errorf("resolution body %+v, %v", req, err)
+			}
+			_ = json.NewEncoder(w).Encode(protocol.ResolveResponse{SaveID: "s-1", ConflictID: "c-1", Head: head})
+		case "POST /v1/conflicts/c-2/resolution":
+			w.Header().Set("Content-Type", protocol.MediaTypeProblem)
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(protocol.Problem{Status: 409, Code: protocol.CodeConflictClosed})
+		case "GET /v1/saves/s-1/versions":
+			_ = json.NewEncoder(w).Encode(protocol.HistoryResponse{SaveID: "s-1", Head: &head, Versions: []protocol.HistoryVersion{{VersionInfo: protocol.VersionInfo{VersionID: head, DeviceName: "PC"}, Head: true}}})
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, testToken, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	if ch, err := c.Changes(ctx, ""); err != nil || ch.Cursor != "9" || !ch.Full {
+		t.Errorf("Changes(\"\") = %+v, %v", ch, err)
+	}
+	if ch, err := c.Changes(ctx, "7"); err != nil || ch.Cursor != "9" || ch.Full {
+		t.Errorf("Changes(7) = %+v, %v", ch, err)
+	}
+	for _, bad := range []string{"-1", "1&x=2", "abc", "12345678901234567890"} {
+		if _, err := c.Changes(ctx, bad); err == nil {
+			t.Errorf("Changes(%q): expected an error", bad)
+		}
+	}
+
+	body, err := c.GetBlob(ctx, head, int64(len(archive)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(body)
+	body.Close()
+	if err != nil || string(got) != string(archive) {
+		t.Errorf("GetBlob = %q, %v", got, err)
+	}
+	if body, err := c.GetBlob(ctx, head, int64(len(archive))-1); err == nil {
+		_, err = io.ReadAll(body)
+		body.Close()
+		if !errors.Is(err, ErrBlobTooLarge) {
+			t.Errorf("GetBlob past its limit: %v", err)
+		}
+	} else if !errors.Is(err, ErrBlobTooLarge) {
+		t.Errorf("GetBlob past its limit: %v", err)
+	}
+	if _, err := c.GetBlob(ctx, "sha256:"+strings.Repeat("d", 64), 100); !IsCode(err, protocol.CodeNotFound) {
+		t.Errorf("GetBlob of a missing archive: %v", err)
+	}
+	if _, err := c.GetBlob(ctx, "not-an-id", 100); err == nil {
+		t.Error("GetBlob of an invalid id: expected an error")
+	}
+
+	if res, err := c.Resolve(ctx, "c-1", protocol.ResolveRequest{VersionID: head}); err != nil || res.Head != head || res.ConflictID != "c-1" {
+		t.Errorf("Resolve = %+v, %v", res, err)
+	}
+	if _, err := c.Resolve(ctx, "c-2", protocol.ResolveRequest{VersionID: head}); !IsCode(err, protocol.CodeConflictClosed) {
+		t.Errorf("Resolve of a closed conflict: %v", err)
+	}
+	if h, err := c.History(ctx, "s-1"); err != nil || len(h.Versions) != 1 || !h.Versions[0].Head || h.Versions[0].DeviceName != "PC" {
+		t.Errorf("History = %+v, %v", h, err)
+	}
+}

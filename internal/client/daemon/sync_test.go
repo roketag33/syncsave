@@ -44,7 +44,7 @@ func synced(t *testing.T) (*fixture, *servicetest.Service) {
 // play writes new progress in a save folder, as the emulator does.
 func (f *fixture) play(emulator, title, progress string) string {
 	f.t.Helper()
-	synthtest.SwitchSave(f.t, f.appdata, emulator, synthtest.ProfileA, title, map[string]string{"save.bin": progress})
+	synthtest.SwitchSave(f.t, f.appdata, emulator, f.prof(), title, map[string]string{"save.bin": progress})
 	return f.idOf(emulator, title)
 }
 

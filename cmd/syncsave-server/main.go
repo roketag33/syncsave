@@ -175,6 +175,23 @@ func serve(logOut io.Writer) int {
 		MaxHeaderBytes:    32 << 10,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),
 	}
+
+	// With synchronisation on, the pruner removes the Versions the Service
+	// no longer keeps and their archives a day later (AD-04, AD-20). It stops
+	// with the server, before the store closes (defers run in reverse).
+	if blobs != nil {
+		pruneCtx, cancelPrune := context.WithCancel(ctx)
+		pruned := make(chan struct{})
+		go func() {
+			defer close(pruned)
+			api.RunPruner(pruneCtx, st, blobs, web.NewLogger(logOut), api.DefaultPruneEvery)
+		}()
+		defer func() {
+			cancelPrune()
+			<-pruned
+		}()
+	}
+
 	errs := make(chan error, 1)
 	go func() {
 		log.Info("listening", "addr", cfg.HTTPAddr)

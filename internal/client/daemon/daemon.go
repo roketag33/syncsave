@@ -3,7 +3,8 @@
 // saves, report their states and list the Saves. The CLI and the local API
 // both call Ops (E02-REQ-20).
 //
-// Only Sync and Finish write a received Version into an emulator folder,
+// Only the synchronisations (Sync, Finish, Prepare, and the one that ends
+// Resolve and Restore) write a received Version into an emulator folder,
 // through package fsx: it replaces a folder that still holds its base,
 // while the emulator is closed, after the local Version went to the vault
 // (INV-3, INV-7). Before they read the save folders, Sync, Finish, Status
@@ -46,6 +47,13 @@ const (
 	CodeInvalidServerURL   = "invalid_server_url"
 	CodeInvalidDeviceToken = "invalid_device_token"
 	CodeServiceError       = "service_error"
+	// Codes of story 2.3.
+	CodeServiceUnreachable = "service_unreachable"
+	CodeConflictClosed     = "conflict_closed"
+	CodeConflictOpen       = "conflict_open"
+	CodeUnknownVersion     = "unknown_version"
+	CodeAmbiguousVersion   = "ambiguous_version"
+	CodeVersionGone        = "version_gone"
 )
 
 // OpError is an error the player can act on. Its message is meant for the
@@ -75,6 +83,22 @@ type Executor interface {
 	Status(ctx context.Context) (StatusResult, error)
 	ConfirmShrink(ctx context.Context, adapter, titleID string) (ConfirmResult, error)
 	Saves(ctx context.Context) (protocol.SavesResponse, error)
+	// Prepare fetches the Heads before a game, under a bounded gate
+	// (E02-REQ-43, E02-REQ-44); adapter "" prepares every emulator.
+	Prepare(ctx context.Context, adapter string) (SyncResult, error)
+	// Conflicts lists the open Conflicts without marking any Version
+	// (E02-REQ-49, INV-5).
+	Conflicts(ctx context.Context) (ConflictsResult, error)
+	// Resolve closes the Conflict that holds the Version ref with that
+	// Version as the Head (E02-REQ-50).
+	Resolve(ctx context.Context, ref string) (ResolveResult, error)
+	// Later postpones the Conflict named by ref (a Version or a Conflict
+	// id), or every Conflict when ref is "" (E02-REQ-51, INV-18).
+	Later(ctx context.Context, ref string) (LaterResult, error)
+	// History lists the Versions the Service keeps for a Save (E02-REQ-53).
+	History(ctx context.Context, adapter, titleID string) (HistoryResult, error)
+	// Restore makes an older Version of a Save the Head again (E02-REQ-54).
+	Restore(ctx context.Context, adapter, titleID, ref string) (RestoreResult, error)
 }
 
 // ScanResult describes what a scan found and what it bound.
@@ -149,11 +173,27 @@ type Config struct {
 	// Processes lists the running executables in lower case; it defaults
 	// to procs.Running. An error counts as "an emulator may run".
 	Processes func() (map[string]bool, error)
+	// GateTimeout bounds every call to the Service of a prepare (the gate,
+	// E02-REQ-44); 0 means 10 s.
+	GateTimeout time.Duration
+	// FetchTimeout bounds the download of one archive outside a prepare;
+	// 0 means 5 min.
+	FetchTimeout time.Duration
+	// PollEvery is the period of the poll of the changes feed by the loop
+	// (AD-17); 0 means 15 min.
+	PollEvery time.Duration
 	// Logger receives the events the player may need to know of later (a
 	// save folder kept aside after a crash); nil discards them. Its records
 	// never hold a path nor a token.
 	Logger *slog.Logger
 }
+
+// Defaults of Config.
+const (
+	DefaultGateTimeout  = 10 * time.Second
+	DefaultFetchTimeout = 5 * time.Minute
+	DefaultPollEvery    = 15 * time.Minute
+)
 
 // Ops runs the operations on one state folder, one at a time.
 type Ops struct {
@@ -174,6 +214,9 @@ type Ops struct {
 	// fresh is true during a run once the Heads of the Service were read
 	// in that run (see knownHead).
 	fresh bool
+	// sessionStarts holds, by adapter, the monotonic time of the prepare
+	// that opened its session, in this process (OKR-3).
+	sessionStarts map[string]time.Duration
 }
 
 var _ Executor = (*Ops)(nil)
@@ -202,7 +245,16 @@ func New(cfg Config) (*Ops, error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
-	return &Ops{cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}}, nil
+	if cfg.GateTimeout <= 0 {
+		cfg.GateTimeout = DefaultGateTimeout
+	}
+	if cfg.FetchTimeout <= 0 {
+		cfg.FetchTimeout = DefaultFetchTimeout
+	}
+	if cfg.PollEvery <= 0 {
+		cfg.PollEvery = DefaultPollEvery
+	}
+	return &Ops{cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{}}, nil
 }
 
 func (o *Ops) detect(st *state.State) (detect.Result, error) {
@@ -577,6 +629,7 @@ func (o *Ops) Enroll(ctx context.Context, serverURL, token string) (EnrollResult
 		st.KeptBases = nil
 		// The queue and the Saves named Versions of the former Player.
 		st.Saves, st.Queue = nil, nil
+		st.ChangesCursor = ""
 	}
 	st.ServerURL, st.DeviceToken, st.DeviceID, st.PlayerID = base, token, dev.DeviceID, dev.PlayerID
 	if err := o.save(st); err != nil {

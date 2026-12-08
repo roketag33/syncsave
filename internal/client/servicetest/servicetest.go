@@ -1,13 +1,17 @@
 // Package servicetest is an in-memory stand-in of the Service /v1 API for
 // the Daemon tests that run without Postgres (the windows CI job). It
-// verifies every archive with version.VerifyArchive and applies the
-// conditional commit of AD-06; internal/e2e runs the real Service.
+// verifies every archive with version.VerifyArchive, keeps its bytes for
+// downloads, applies the conditional commit of AD-06, closes Conflicts and
+// keeps a changes cursor and a history as the store does; internal/e2e runs
+// the real Service.
 package servicetest
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sort"
@@ -15,23 +19,65 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
-// Token is the only device token the fake Service knows.
-const Token = "ssd_FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfake123"
-
-// Ids of the fake Device and Player.
+// Token and Token2 are the device tokens the fake Service knows: two
+// Devices of one Player.
 const (
-	PlayerID = "0190a1b2-c3d4-7e5f-8a9b-000000000001"
-	DeviceID = "0190a1b2-c3d4-7e5f-8a9b-000000000002"
+	Token  = "ssd_FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfake123"
+	Token2 = "ssd_SECONDsecondSECONDsecondSECONDsecondSECOND1"
 )
+
+// Ids of the fake Player and of its two Devices.
+const (
+	PlayerID  = "0190a1b2-c3d4-7e5f-8a9b-000000000001"
+	DeviceID  = "0190a1b2-c3d4-7e5f-8a9b-000000000002"
+	DeviceID2 = "0190a1b2-c3d4-7e5f-8a9b-000000000003"
+)
+
+// Names of the two Devices.
+const (
+	DeviceName  = "PC"
+	DeviceName2 = "VM"
+)
+
+// receivedBase is the reception time of the first Version; each next one
+// is received one second later (the Service clock, INV-16).
+var receivedBase = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+
+type device struct{ id, name string }
+
+var devices = map[string]device{
+	Token:  {DeviceID, DeviceName},
+	Token2: {DeviceID2, DeviceName2},
+}
+
+func nameOf(id string) string {
+	for _, d := range devices {
+		if d.id == id {
+			return d.name
+		}
+	}
+	return ""
+}
 
 type conflict struct {
 	id, head, incoming string
 	base               *string
+	opened             time.Time
+}
+
+type ver struct {
+	id       string
+	parent   *string
+	device   string
+	duration *int64
+	received time.Time
+	size     int64
 }
 
 type save struct {
@@ -39,27 +85,39 @@ type save struct {
 	key       protocol.SaveKey
 	head      *string
 	conflicts []conflict
+	versions  []ver
+	change    int
+}
+
+type blob struct {
+	info version.Info
+	data []byte
 }
 
 // Service is a running fake Service.
 type Service struct {
 	URL string
 
-	mu      sync.Mutex
-	blobs   map[string]version.Info
-	puts    int
-	commits int
-	saves   map[protocol.SaveKey]*save
-	seq     int
-	down    bool
+	mu       sync.Mutex
+	blobs    map[string]blob
+	puts     int
+	commits  int
+	saves    map[protocol.SaveKey]*save
+	seq      int
+	received int
+	change   int
+	closed   map[string]bool
+	calls    map[string]int
+	down     bool
 	// hang makes every request wait without an answer until the client
 	// gives up; stop ends the waits when the test ends.
 	hang bool
 	stop chan struct{}
 	// failNext is the answer of the next commit, failNextList the answer of
-	// the next GET /v1/saves, when set.
+	// the next GET /v1/saves or GET /v1/changes, when set.
 	failNext     *failure
 	failNextList *failure
+	corruptNext  bool
 }
 
 type failure struct {
@@ -69,14 +127,21 @@ type failure struct {
 
 // New starts a fake Service, stopped at the end of the test.
 func New(t testing.TB) *Service {
-	s := &Service{blobs: map[string]version.Info{}, saves: map[protocol.SaveKey]*save{}, stop: make(chan struct{})}
+	s := &Service{
+		blobs: map[string]blob{}, saves: map[protocol.SaveKey]*save{}, closed: map[string]bool{},
+		calls: map[string]int{}, stop: make(chan struct{}),
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/device", s.auth(func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, protocol.DeviceInfo{DeviceID: DeviceID, PlayerID: PlayerID, Name: "PC"})
+	mux.HandleFunc("GET /v1/device", s.auth(func(w http.ResponseWriter, _ *http.Request, d device) {
+		writeJSON(w, http.StatusOK, protocol.DeviceInfo{DeviceID: d.id, PlayerID: PlayerID, Name: d.name})
 	}))
 	mux.HandleFunc("PUT /v1/blobs/{version_id}", s.auth(s.putBlob))
+	mux.HandleFunc("GET /v1/blobs/{version_id}", s.auth(s.getBlob))
 	mux.HandleFunc("POST /v1/commits", s.auth(s.commit))
 	mux.HandleFunc("GET /v1/saves", s.auth(s.list))
+	mux.HandleFunc("GET /v1/changes", s.auth(s.changes))
+	mux.HandleFunc("POST /v1/conflicts/{conflict_id}/resolution", s.auth(s.resolve))
+	mux.HandleFunc("GET /v1/saves/{save_id}/versions", s.auth(s.history))
 	srv := httptest.NewServer(s.reachable(mux))
 	t.Cleanup(srv.Close)
 	// Cleanups run last in, first out: the waits of Hang end before Close
@@ -98,6 +163,14 @@ func (s *Service) Commits() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.commits
+}
+
+// Calls returns the number of requests received for a method and a path
+// (without query), reachable or not.
+func (s *Service) Calls(method, path string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.calls[method+" "+path]
 }
 
 // Down makes the Service unreachable: every connection is closed without
@@ -132,12 +205,21 @@ func (s *Service) FailNextCommit(status int, code string) {
 	s.failNext = &failure{status: status, code: code}
 }
 
-// FailNextList makes the next GET /v1/saves answer status with a problem
-// of code; an empty code answers a body that is not JSON.
+// FailNextList makes the next GET /v1/saves or GET /v1/changes answer
+// status with a problem of code; an empty code answers a body that is not
+// JSON.
 func (s *Service) FailNextList(status int, code string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failNextList = &failure{status: status, code: code}
+}
+
+// CorruptNextBlob makes the next download answer the archive with its
+// second half garbled, as a damaged copy would.
+func (s *Service) CorruptNextBlob() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.corruptNext = true
 }
 
 // Conflict is an open Conflict of the fake Service.
@@ -158,11 +240,70 @@ func (s *Service) Conflicts(key protocol.SaveKey) []Conflict {
 	return out
 }
 
-// reachable closes the connection of every request while the Service is
-// down.
+// Resolved reports whether a Conflict was closed by a resolution.
+func (s *Service) Resolved(conflictID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closed[conflictID]
+}
+
+// Version returns a Version the Service keeps, in any Save.
+func (s *Service) Version(id string) (protocol.VersionInfo, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sv := range s.saves {
+		for _, v := range sv.versions {
+			if v.id == id {
+				return v.info(), true
+			}
+		}
+	}
+	return protocol.VersionInfo{}, false
+}
+
+// Versions returns the ids of the Versions kept for a Save, oldest
+// reception first.
+func (s *Service) Versions(key protocol.SaveKey) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	if sv, ok := s.saves[key]; ok {
+		for _, v := range sv.versions {
+			out = append(out, v.id)
+		}
+	}
+	return out
+}
+
+// DropVersion removes a Version and its archive, as the pruning does.
+func (s *Service) DropVersion(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.blobs, id)
+	for _, sv := range s.saves {
+		for i, v := range sv.versions {
+			if v.id == id {
+				sv.versions = append(sv.versions[:i], sv.versions[i+1:]...)
+				break
+			}
+		}
+	}
+}
+
+// DropBlob removes the archive of a Version and keeps its row, as a sweep
+// that ran ahead of the history would.
+func (s *Service) DropBlob(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.blobs, id)
+}
+
+// reachable counts every request and closes its connection while the
+// Service is down.
 func (s *Service) reachable(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
+		s.calls[r.Method+" "+r.URL.Path]++
 		down, hang := s.down, s.hang
 		s.mu.Unlock()
 		if hang {
@@ -196,36 +337,52 @@ func (s *Service) Head(key protocol.SaveKey) (string, bool) {
 	return *sv.head, true
 }
 
-// SetHead moves the Head of a Save as another Device would.
+// SetHead moves the Head of a Save as another Device would; the Service
+// holds no archive of id unless one was uploaded.
 func (s *Service) SetHead(key protocol.SaveKey, id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.saveOf(key).head = &id
+	sv := s.saveOf(key)
+	sv.head = &id
+	s.bump(sv)
 }
 
 func (s *Service) saveOf(key protocol.SaveKey) *save {
 	sv, ok := s.saves[key]
 	if !ok {
 		s.seq++
-		sv = &save{id: "save-" + strconv.Itoa(s.seq), key: key}
+		sv = &save{id: fmt.Sprintf("0190a1b2-c3d4-7e5f-8a9b-1%011d", s.seq), key: key}
 		s.saves[key] = sv
 	}
 	return sv
 }
 
-func (s *Service) auth(next http.HandlerFunc) http.HandlerFunc {
+// bump moves the changes cursor for a mutation of sv.
+func (s *Service) bump(sv *save) {
+	s.change++
+	sv.change = s.change
+}
+
+func (s *Service) auth(next func(http.ResponseWriter, *http.Request, device)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+Token {
+		h := r.Header.Get("Authorization")
+		d, ok := devices[strings.TrimPrefix(h, "Bearer ")]
+		if !ok || !strings.HasPrefix(h, "Bearer ") {
 			problem(w, http.StatusUnauthorized, protocol.CodeInvalidDeviceToken)
 			return
 		}
-		next(w, r)
+		next(w, r, d)
 	}
 }
 
-func (s *Service) putBlob(w http.ResponseWriter, r *http.Request) {
+func (s *Service) putBlob(w http.ResponseWriter, r *http.Request, _ device) {
 	id := r.PathValue("version_id")
-	info, err := version.VerifyArchive(r.Body, id, 1<<30)
+	data, err := io.ReadAll(io.LimitReader(r.Body, 1<<30))
+	if err != nil {
+		problem(w, http.StatusBadRequest, protocol.CodeInvalidRequest)
+		return
+	}
+	info, err := version.VerifyArchive(bytes.NewReader(data), id, 1<<30)
 	switch {
 	case errors.Is(err, version.ErrForbidden):
 		problem(w, http.StatusUnprocessableEntity, protocol.CodeForbiddenFile)
@@ -241,13 +398,45 @@ func (s *Service) putBlob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	s.blobs[id] = info
+	s.blobs[id] = blob{info: info, data: data}
 	s.puts++
 	s.mu.Unlock()
-	writeJSON(w, http.StatusCreated, protocol.BlobInfo{VersionID: id, CompressedBytes: r.ContentLength, SizeBytes: info.SizeBytes, FileCount: info.FileCount})
+	writeJSON(w, http.StatusCreated, protocol.BlobInfo{VersionID: id, CompressedBytes: int64(len(data)), SizeBytes: info.SizeBytes, FileCount: info.FileCount})
 }
 
-func (s *Service) commit(w http.ResponseWriter, r *http.Request) {
+func (s *Service) getBlob(w http.ResponseWriter, r *http.Request, _ device) {
+	id := r.PathValue("version_id")
+	if !protocol.ValidVersionID(id) {
+		problem(w, http.StatusBadRequest, protocol.CodeInvalidVersionID)
+		return
+	}
+	s.mu.Lock()
+	b, ok := s.blobs[id]
+	corrupt := ok && s.corruptNext
+	if corrupt {
+		s.corruptNext = false
+	}
+	s.mu.Unlock()
+	if !ok {
+		problem(w, http.StatusNotFound, protocol.CodeNotFound)
+		return
+	}
+	data := b.data
+	if corrupt {
+		data = bytes.Clone(data)
+		for i := len(data) / 2; i < len(data); i++ {
+			data[i] ^= 0xff
+		}
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
+}
+
+func same(a, b *string) bool { return (a == nil && b == nil) || (a != nil && b != nil && *a == *b) }
+
+func (s *Service) commit(w http.ResponseWriter, r *http.Request, d device) {
 	var req protocol.CommitRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Key.Validate() != nil {
 		problem(w, http.StatusBadRequest, protocol.CodeInvalidRequest)
@@ -261,12 +450,13 @@ func (s *Service) commit(w http.ResponseWriter, r *http.Request) {
 		fail(w, f)
 		return
 	}
-	if _, ok := s.blobs[req.VersionID]; !ok {
+	b, ok := s.blobs[req.VersionID]
+	if !ok {
 		problem(w, http.StatusUnprocessableEntity, protocol.CodeBlobMissing)
 		return
 	}
 	sv := s.saveOf(req.Key)
-	same := func(a, b *string) bool { return (a == nil && b == nil) || (a != nil && b != nil && *a == *b) }
+	s.addVersion(sv, req, d, b.info.SizeBytes)
 	if sv.head != nil && *sv.head != req.VersionID && req.ConflictID != nil {
 		// Same rule as store.attachToConflict (INV-18).
 		for i := range sv.conflicts {
@@ -286,6 +476,7 @@ func (s *Service) commit(w http.ResponseWriter, r *http.Request) {
 					id = other
 				} else {
 					c.incoming = req.VersionID
+					s.bump(sv)
 				}
 			}
 			headChanged(w, sv, id)
@@ -297,6 +488,7 @@ func (s *Service) commit(w http.ResponseWriter, r *http.Request) {
 	case sv.head == nil || same(sv.head, req.BaseVersionID): // same rule as store.Commit
 		id := req.VersionID
 		sv.head = &id
+		s.bump(sv)
 	default:
 		var c *conflict
 		for i := range sv.conflicts {
@@ -306,8 +498,12 @@ func (s *Service) commit(w http.ResponseWriter, r *http.Request) {
 		}
 		if c == nil {
 			s.seq++
-			sv.conflicts = append(sv.conflicts, conflict{id: fmt.Sprintf("0190a1b2-c3d4-7e5f-8a9b-%012d", s.seq), head: *sv.head, incoming: req.VersionID, base: req.BaseVersionID})
+			sv.conflicts = append(sv.conflicts, conflict{
+				id: fmt.Sprintf("0190a1b2-c3d4-7e5f-8a9b-%012d", s.seq), head: *sv.head, incoming: req.VersionID,
+				base: copyStr(req.BaseVersionID), opened: s.now(),
+			})
 			c = &sv.conflicts[len(sv.conflicts)-1]
+			s.bump(sv)
 		}
 		headChanged(w, sv, c.id)
 		return
@@ -315,9 +511,32 @@ func (s *Service) commit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, protocol.CommitResponse{SaveID: sv.id, Head: *sv.head})
 }
 
+// now is the next reception time of the Service clock.
+func (s *Service) now() time.Time {
+	s.received++
+	return receivedBase.Add(time.Duration(s.received) * time.Second)
+}
+
+// addVersion records a Version the first time a commit names it; a
+// Version committed again (a restoration) keeps its first reception.
+func (s *Service) addVersion(sv *save, req protocol.CommitRequest, d device, size int64) {
+	for _, v := range sv.versions {
+		if v.id == req.VersionID {
+			return
+		}
+	}
+	sv.versions = append(sv.versions, ver{
+		id: req.VersionID, parent: copyStr(req.BaseVersionID), device: d.id,
+		duration: copyInt(req.SessionDurationMS), received: s.now(), size: size,
+	})
+}
+
 // headChanged answers 409 head_changed with the Head and a Conflict.
 func headChanged(w http.ResponseWriter, sv *save, conflictID string) {
-	head := *sv.head
+	head := ""
+	if sv.head != nil {
+		head = *sv.head
+	}
 	w.Header().Set("Content-Type", protocol.MediaTypeProblem)
 	w.WriteHeader(http.StatusConflict)
 	_ = json.NewEncoder(w).Encode(protocol.Problem{
@@ -326,7 +545,54 @@ func headChanged(w http.ResponseWriter, sv *save, conflictID string) {
 	})
 }
 
-func (s *Service) list(w http.ResponseWriter, _ *http.Request) {
+func (v ver) info() protocol.VersionInfo {
+	return protocol.VersionInfo{
+		VersionID: v.id, ParentVersionID: copyStr(v.parent), DeviceID: v.device, DeviceName: nameOf(v.device),
+		SessionDurationMS: copyInt(v.duration), ReceivedAt: v.received, SizeBytes: v.size,
+	}
+}
+
+// versionInfo describes a Version of sv; one set by SetHead has no row.
+func (sv *save) versionInfo(id string) protocol.VersionInfo {
+	for _, v := range sv.versions {
+		if v.id == id {
+			return v.info()
+		}
+	}
+	return protocol.VersionInfo{VersionID: id}
+}
+
+// info is the Save as GET /v1/saves and GET /v1/changes give it: the
+// Versions of a Conflict ordered by reception at the Service.
+func (sv *save) info() protocol.SaveInfo {
+	out := protocol.SaveInfo{SaveID: sv.id, Key: sv.key, Head: copyStr(sv.head), OpenConflicts: []protocol.ConflictInfo{}}
+	for _, c := range sv.conflicts {
+		vs := []protocol.VersionInfo{sv.versionInfo(c.head), sv.versionInfo(c.incoming)}
+		sort.SliceStable(vs, func(i, j int) bool {
+			if !vs[i].ReceivedAt.Equal(vs[j].ReceivedAt) {
+				return vs[i].ReceivedAt.Before(vs[j].ReceivedAt)
+			}
+			return vs[i].VersionID < vs[j].VersionID
+		})
+		out.OpenConflicts = append(out.OpenConflicts, protocol.ConflictInfo{
+			ConflictID: c.id, BaseVersionID: copyStr(c.base), OpenedAt: c.opened, Versions: vs,
+		})
+	}
+	return out
+}
+
+func (s *Service) sortedSaves(keep func(*save) bool) []protocol.SaveInfo {
+	out := []protocol.SaveInfo{}
+	for _, sv := range s.saves {
+		if keep(sv) {
+			out = append(out, sv.info())
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.Compare(out[i].Key.TitleID, out[j].Key.TitleID) < 0 })
+	return out
+}
+
+func (s *Service) list(w http.ResponseWriter, _ *http.Request, _ device) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if f := s.failNextList; f != nil {
@@ -334,19 +600,119 @@ func (s *Service) list(w http.ResponseWriter, _ *http.Request) {
 		fail(w, f)
 		return
 	}
-	out := protocol.SavesResponse{Saves: []protocol.SaveInfo{}}
+	writeJSON(w, http.StatusOK, protocol.SavesResponse{Saves: s.sortedSaves(func(*save) bool { return true })})
+}
+
+// changes answers GET /v1/changes with the same rules as store.Changes.
+func (s *Service) changes(w http.ResponseWriter, r *http.Request, _ device) {
+	since := 0
+	if vals, ok := r.URL.Query()["since"]; ok {
+		n, err := strconv.Atoi(vals[0])
+		if len(vals) != 1 || err != nil || n < 0 || !isDigits(vals[0]) {
+			problem(w, http.StatusBadRequest, protocol.CodeInvalidRequest)
+			return
+		}
+		since = n
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if f := s.failNextList; f != nil {
+		s.failNextList = nil
+		fail(w, f)
+		return
+	}
+	full := since == 0 || since > s.change
+	saves := s.sortedSaves(func(sv *save) bool { return full || sv.change > since })
+	writeJSON(w, http.StatusOK, protocol.ChangesResponse{Cursor: strconv.Itoa(s.change), Full: full, Saves: saves})
+}
+
+func isDigits(v string) bool {
+	if v == "" {
+		return false
+	}
+	for i := 0; i < len(v); i++ {
+		if v[i] < '0' || v[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// resolve answers POST /v1/conflicts/{id}/resolution with the same rules
+// as store.Resolve.
+func (s *Service) resolve(w http.ResponseWriter, r *http.Request, _ device) {
+	id := r.PathValue("conflict_id")
+	var req protocol.ResolveRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		problem(w, http.StatusBadRequest, protocol.CodeInvalidRequest)
+		return
+	}
+	if !protocol.ValidVersionID(req.VersionID) || (req.BaseVersionID != nil && !protocol.ValidVersionID(*req.BaseVersionID)) {
+		problem(w, http.StatusBadRequest, protocol.CodeInvalidVersionID)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed[id] {
+		problem(w, http.StatusConflict, protocol.CodeConflictClosed)
+		return
+	}
 	for _, sv := range s.saves {
-		info := protocol.SaveInfo{SaveID: sv.id, Key: sv.key, Head: sv.head, OpenConflicts: []protocol.ConflictInfo{}}
+		for i, c := range sv.conflicts {
+			if c.id != id {
+				continue
+			}
+			if req.VersionID != c.head && req.VersionID != c.incoming {
+				problem(w, http.StatusUnprocessableEntity, protocol.CodeInvalidChoice)
+				return
+			}
+			if !same(sv.head, req.BaseVersionID) {
+				headChanged(w, sv, id)
+				return
+			}
+			chosen := req.VersionID
+			sv.head = &chosen
+			sv.conflicts = append(sv.conflicts[:i], sv.conflicts[i+1:]...)
+			s.closed[id] = true
+			s.bump(sv)
+			writeJSON(w, http.StatusOK, protocol.ResolveResponse{SaveID: sv.id, ConflictID: id, Head: chosen})
+			return
+		}
+	}
+	problem(w, http.StatusNotFound, protocol.CodeConflictNotFound)
+}
+
+// history answers GET /v1/saves/{id}/versions: newest reception first, then
+// by version id.
+func (s *Service) history(w http.ResponseWriter, r *http.Request, _ device) {
+	id := r.PathValue("save_id")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sv := range s.saves {
+		if sv.id != id {
+			continue
+		}
+		open := map[string]bool{}
 		for _, c := range sv.conflicts {
-			info.OpenConflicts = append(info.OpenConflicts, protocol.ConflictInfo{
-				ConflictID: c.id, BaseVersionID: c.base,
-				Versions: []protocol.VersionInfo{{VersionID: c.head, DeviceID: DeviceID}, {VersionID: c.incoming, DeviceID: DeviceID}},
+			open[c.head], open[c.incoming] = true, true
+		}
+		out := protocol.HistoryResponse{SaveID: sv.id, Key: sv.key, Head: copyStr(sv.head), Versions: []protocol.HistoryVersion{}}
+		for _, v := range sv.versions {
+			out.Versions = append(out.Versions, protocol.HistoryVersion{
+				VersionInfo: v.info(), Head: sv.head != nil && *sv.head == v.id, InOpenConflict: open[v.id],
 			})
 		}
-		out.Saves = append(out.Saves, info)
+		sort.SliceStable(out.Versions, func(i, j int) bool {
+			a, b := out.Versions[i], out.Versions[j]
+			if !a.ReceivedAt.Equal(b.ReceivedAt) {
+				return a.ReceivedAt.After(b.ReceivedAt)
+			}
+			return a.VersionID > b.VersionID
+		})
+		writeJSON(w, http.StatusOK, out)
+		return
 	}
-	sort.Slice(out.Saves, func(i, j int) bool { return strings.Compare(out.Saves[i].Key.TitleID, out.Saves[j].Key.TitleID) < 0 })
-	writeJSON(w, http.StatusOK, out)
+	problem(w, http.StatusNotFound, protocol.CodeNotFound)
 }
 
 // fail answers an injected failure: a problem of its code, or a body that
@@ -371,4 +737,20 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func copyStr(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func copyInt(p *int64) *int64 {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
 }

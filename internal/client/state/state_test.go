@@ -241,3 +241,89 @@ func TestQueueEntryBaseSizeIsOptional(t *testing.T) {
 		t.Errorf("base size after a round trip: %v", got)
 	}
 }
+
+// A state.json written by the Daemon of story 2.2 reads without error: the
+// fields of story 2.3 are optional, and they survive a round trip.
+func TestLoadReadsAStateOfStory22(t *testing.T) {
+	dir := t.TempDir()
+	const v22 = `{
+  "server_url": "http://127.0.0.1:8080",
+  "device_token": "ssd_FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfake123",
+  "device_id": "0190a1b2-c3d4-7e5f-8a9b-000000000002",
+  "player_id": "0190a1b2-c3d4-7e5f-8a9b-000000000001",
+  "profiles": {},
+  "manual_roots": {},
+  "bindings": [
+    {
+      "adapter": "eden",
+      "profile_id": "6A0F3C2E9B1D4E7F8A5C3B2D1E0F9A8B",
+      "title_id": "0400000000AB1000",
+      "base_version_id": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "state": "conflict",
+      "local_version_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base_size_bytes": 12,
+      "conflict_id": "0190a1b2-c3d4-7e5f-8a9b-000000000009",
+      "conflict_version_id": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "vault": ["vault/eden/0400000000AB1000/1.tar.zst"]
+    }
+  ],
+  "kept_bases": [],
+  "detections": {"eden": "auto"},
+  "saves": [
+    {
+      "key": {"system": "switch", "title_id": "0400000000AB1000", "format_family": "switch-save-fs", "slot": "account"},
+      "service_head": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "service_conflict_id": "0190a1b2-c3d4-7e5f-8a9b-000000000009"
+    }
+  ],
+  "queue": [
+    {
+      "key": {"system": "switch", "title_id": "0400000000AB1000", "format_family": "switch-save-fs", "slot": "account"},
+      "adapter": "eden", "profile_id": "6A0F3C2E9B1D4E7F8A5C3B2D1E0F9A8B", "title_id": "0400000000AB1000",
+      "version_id": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "base_version_id": null, "base_size_bytes": 12, "size_bytes": 14, "from_finish": true
+    }
+  ],
+  "upload_delays": [{"version_id": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd", "delay_ms": 1200}]
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(v22), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load of a 2.2 state: %v", err)
+	}
+	if len(s.Saves) != 1 || s.Saves[0].ServiceConflictID == "" || len(s.Queue) != 1 || s.Bindings[0].ConflictID == "" {
+		t.Fatalf("state = %+v", s)
+	}
+	if s.ChangesCursor != "" || len(s.OpenSessions) != 0 || len(s.Sessions) != 0 || s.Saves[0].SaveID != "" ||
+		s.Saves[0].Postponed || s.Queue[0].SessionDurationMS != nil {
+		t.Errorf("fields of story 2.3 not empty: %+v", s)
+	}
+
+	d := int64(7_200_000)
+	s.ChangesCursor = "42"
+	s.OpenSessions = map[string]string{"eden": FetchOK}
+	s.Saves[0].SaveID, s.Saves[0].Postponed = "0190a1b2-c3d4-7e5f-8a9b-100000000001", true
+	s.Queue[0].SessionDurationMS = &d
+	for i := 0; i < MaxSessions+3; i++ {
+		s.Sessions = append(s.Sessions, Session{Adapter: "eden", Fetch: FetchNone, Upload: UploadNothing, DurationMS: nil})
+	}
+	s.Sessions[len(s.Sessions)-1] = Session{Adapter: "eden", Fetch: FetchOK, Upload: UploadSent, DurationMS: &d, Unattended: true}
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := again.Sessions[len(again.Sessions)-1]
+	if again.ChangesCursor != "42" || again.OpenSessions["eden"] != FetchOK || again.Saves[0].SaveID == "" || !again.Saves[0].Postponed ||
+		again.Queue[0].SessionDurationMS == nil || *again.Queue[0].SessionDurationMS != d {
+		t.Errorf("round trip lost the fields of story 2.3: %+v", again)
+	}
+	if len(again.Sessions) != MaxSessions || last.DurationMS == nil || *last.DurationMS != d || !last.Unattended {
+		t.Errorf("%d sessions kept, last %+v; want the last %d", len(again.Sessions), last, MaxSessions)
+	}
+}

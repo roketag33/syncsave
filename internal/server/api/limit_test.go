@@ -44,6 +44,18 @@ func (memoryStore) Saves(context.Context, string) ([]protocol.SaveInfo, error) {
 	return nil, errors.New("not used")
 }
 
+func (memoryStore) Resolve(context.Context, store.ResolveInput) (store.ResolveResult, error) {
+	return store.ResolveResult{}, errors.New("not used")
+}
+
+func (memoryStore) Changes(context.Context, string, int64) (protocol.ChangesResponse, error) {
+	return protocol.ChangesResponse{}, errors.New("not used")
+}
+
+func (memoryStore) History(context.Context, string, string) (protocol.HistoryResponse, error) {
+	return protocol.HistoryResponse{}, errors.New("not used")
+}
+
 // startedReader signals once that the upload route reads the body, which
 // happens only after it took an upload slot.
 type startedReader struct {

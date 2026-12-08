@@ -33,14 +33,27 @@ info:
     `not_enrolled` (409), `unknown_adapter`, `emulator_not_found` (404),
     `unknown_save` (404), `empty_version` (422), `unknown_profile`,
     `invalid_path`, `invalid_server_url`, `invalid_device_token`,
-    `service_error` (502); the others answer 400. A synchronisation that
-    reaches the Service and gets an error does not fail as a request: each
-    Binding reports `failed` with its cause in the answer.
-    The `detail` of an operation error is a message for the player; it
-    never holds a token.
+    `service_error` (502), and since story 2.3 `service_unreachable` (503),
+    `conflict_closed` (409), `conflict_open` (409), `ambiguous_version`
+    (409), `unknown_version` (404), `version_gone` (410); the others answer
+    400. A synchronisation that reaches the Service and gets an error does
+    not fail as a request: each Binding reports `failed` with its cause in
+    the answer. The `detail` of an operation error is a message for the
+    player; it never holds a token nor a path.
 
     **Bodies.** JSON request bodies are at most 64 KiB, hold one object and
-    no unknown field. The body of `POST /v1/finish` may be empty.
+    no unknown field. The bodies of `POST /v1/finish`, `POST /v1/prepare`
+    and `POST /v1/postponements` may be empty.
+
+    **Version references.** Where a request names a Version (`version`,
+    `ref`), it gives its full id (`sha256:` and 64 hex characters) or a hex
+    prefix of 8 characters or more, with or without `sha256:`. A prefix
+    that names no Version answers `unknown_version`; one that names several
+    answers `ambiguous_version`.
+
+    **Conflicts (INV-5).** No answer marks, preselects or recommends a
+    Version of a Conflict: the Versions come in the order the Service
+    received them, then the Versions this Device has not sent yet.
 servers:
   - url: http://127.0.0.1:{port}
     description: Address of the local API, as written in `localapi.addr`.
@@ -290,7 +303,8 @@ paths:
         for a save folder that changed since or was never synchronised; the
         open Conflict of each Save with the Versions and the emulator of
         this Device that holds each one; the length of the queue; the last
-        upload delays (OKR-4). Works before enrolment and offline.
+        upload delays (OKR-4); the last game sessions, from prepare to
+        finish (OKR-3). Works before enrolment and offline.
       responses:
         '200':
           description: The state of every Save of this Device.
@@ -381,6 +395,294 @@ paths:
           $ref: '#/components/responses/InternalError'
         '502':
           $ref: '#/components/responses/ServiceError'
+  /v1/prepare:
+    post:
+      operationId: prepare
+      summary: Fetch the Heads before a game
+      description: |
+        The synchronisation of `POST /v1/sync` before a game (E02-REQ-43,
+        E02-REQ-44): the Bindings of `adapter` (every emulator when it is
+        empty or the body is empty) receive the Head of the Service, written
+        under the profile of this Device (E02-REQ-45), before the answer.
+        Every call to the Service of a prepare is bounded by one gate (10 s
+        by default): when the Service cannot be reached in time, nothing is
+        written and the Bindings that would be `up_to_date` or `behind` are
+        `unverified` with the cause `offline`. Opens the game session of
+        each prepared emulator (OKR-3). A `conflict` or `unverified` Binding
+        is not an error.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PrepareRequest'
+      responses:
+        '200':
+          description: The outcome of every Binding.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncResult'
+        '400':
+          description: '`invalid_request` or `unknown_adapter`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/conflicts:
+    get:
+      operationId: conflicts
+      summary: List the open Conflicts and their Versions
+      description: |
+        The open Conflicts of the Player (E02-REQ-49), each with its
+        Versions in the order the Service received them, then the Versions
+        this Device has not sent yet; no Version is marked, preselected or
+        recommended (INV-5). Each Version says where it comes from, how long
+        its session lasted, when the Service received it and its size; a
+        field this Device does not know is null. Reads the Service and
+        writes nothing. When the Service cannot be reached, the answer holds
+        the Conflicts this Device knows, with `offline: true`.
+      responses:
+        '200':
+          description: The open Conflicts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConflictsResult'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+  /v1/resolutions:
+    post:
+      operationId: resolve
+      summary: Close a Conflict, keeping one of its Versions
+      description: |
+        The explicit choice of the player (E02-REQ-50, INV-5): the Conflict
+        that holds the Version `version` is closed at the Service with that
+        Version as the Head; both Versions stay in the history (INV-4). A
+        synchronisation follows: it writes the chosen Version into the
+        Bindings of this Device, the local Version going to the vault first
+        (INV-7), or keeps a change not sent yet in a new Conflict (INV-3).
+        Needs the Service.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveRequest'
+      responses:
+        '200':
+          description: The closed Conflict and the synchronisation that followed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolveResult'
+        '400':
+          description: '`invalid_request`: no body, an unknown field or an empty `version`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          $ref: '#/components/responses/UnknownVersion'
+        '409':
+          description: '`not_enrolled`, `conflict_closed` (the Conflict was closed meanwhile) or `ambiguous_version`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
+  /v1/postponements:
+    post:
+      operationId: later
+      summary: Decide a Conflict later
+      description: |
+        Postpones the Conflict named by `ref` (a Version of it or its
+        Conflict id), or every open Conflict when `ref` is empty or the body
+        is empty (E02-REQ-51, INV-18). The Conflict stays open and the
+        version of this Device stays in place: no call to the Service, no
+        write in a save folder.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LaterRequest'
+      responses:
+        '200':
+          description: The postponed Conflicts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LaterResult'
+        '400':
+          description: '`invalid_request`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          $ref: '#/components/responses/UnknownVersion'
+        '409':
+          description: '`ambiguous_version`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/history:
+    get:
+      operationId: history
+      summary: List the Versions the Service keeps for a Save
+      description: |
+        The history of a Save of this Device (E02-REQ-53, AD-04), newest
+        reception first: the Service keeps the 10 last Versions, those under
+        30 days, the Head and the Versions of an open Conflict. Needs the
+        Service.
+      parameters:
+        - name: adapter
+          in: query
+          required: true
+          description: Emulator of this Device that holds the Save.
+          schema:
+            type: string
+            minLength: 1
+            examples: [eden]
+        - name: title_id
+          in: query
+          required: true
+          description: Title id of the Save (matched without regard to case).
+          schema:
+            type: string
+            minLength: 1
+            examples: ['0100000000010000']
+      responses:
+        '200':
+          description: The Versions of the Save.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryResult'
+        '400':
+          description: '`invalid_request` (a parameter is missing or empty) or `unknown_adapter`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`unknown_save`: no Binding of this emulator for this title, or the Service does not know the Save.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
+  /v1/restorations:
+    post:
+      operationId: restore
+      summary: Make an older Version of a Save the Head again
+      description: |
+        Makes the Version `version` of the history of the Save the Head
+        again (E02-REQ-54), without sending its archive again, then
+        synchronises: the Version is written into the Bindings of this
+        Device, the local Version going to the vault first (INV-7). When the
+        Head moved meanwhile, the Service keeps the Version in a Conflict
+        and the answer says so. Refused while a Conflict of the Save is
+        open. Needs the Service.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RestoreRequest'
+      responses:
+        '200':
+          description: The restored Version and the synchronisation that followed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestoreResult'
+        '400':
+          description: '`invalid_request` (no body, an unknown field or an empty field) or `unknown_adapter`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`unknown_save` or `unknown_version` (not in the history of the Save).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '409':
+          description: '`not_enrolled`, `conflict_open` (resolve the Conflict first) or `ambiguous_version`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '410':
+          description: '`version_gone`: the Service no longer keeps the archive of this Version.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
 components:
   securitySchemes:
     localToken:
@@ -419,6 +721,18 @@ components:
             $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
     ServiceError:
       description: '`service_error`: the Service could not be reached or answered an error.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+    ServiceUnreachable:
+      description: '`service_unreachable`: the operation needs the Service, which cannot be reached.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+    UnknownVersion:
+      description: '`unknown_version`: no Version matches the reference.'
       content:
         application/problem+json:
           schema:
@@ -571,18 +885,68 @@ components:
           type: string
           description: Title id of the save (matched without regard to case).
           examples: ['0100000000010000']
+    PrepareRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        adapter:
+          type: string
+          description: Emulator about to start; empty or absent for every emulator.
+          examples: [eden]
+    VersionRef:
+      type: string
+      minLength: 8
+      pattern: '^(sha256:)?[0-9a-fA-F]{8,64}$'
+      description: Full Version id, or a hex prefix of 8 characters or more, with or without `sha256:`.
+      examples: [1a2b3c4d]
+    ResolveRequest:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version:
+          $ref: '#/components/schemas/VersionRef'
+    LaterRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        ref:
+          type: string
+          description: |
+            A Version of the Conflict (see `VersionRef`) or its Conflict id;
+            empty or absent for every open Conflict.
+    RestoreRequest:
+      type: object
+      additionalProperties: false
+      required: [adapter, title_id, version]
+      properties:
+        adapter:
+          type: string
+          minLength: 1
+          examples: [eden]
+        title_id:
+          type: string
+          minLength: 1
+          description: Title id of the Save (matched without regard to case).
+          examples: ['0100000000010000']
+        version:
+          $ref: '#/components/schemas/VersionRef'
     State:
       type: string
       description: |
-        State of a Binding (INV-9, E02-REQ-40). `unverified` is produced by
-        story 2.3 only.
+        State of a Binding (INV-9, E02-REQ-40). `unverified` (cause
+        `offline`) means the Service could not be reached in time during a
+        prepare: nothing was written and the Daemon tries again.
       enum: [up_to_date, local_changes, behind, conflict, unverified, upload_pending, failed]
     Cause:
       type: string
       description: |
         Why a Binding is in its state; always set for `failed`. Causes of
         the Daemon: `save_absent`, `format_family_incompatible`, `unstable`,
-        `shrink_unconfirmed`, `emulator_running`, `fetch_unavailable`,
+        `shrink_unconfirmed`, `emulator_running`, `fetch_unavailable` (the
+        Service has no archive of the Head yet), `fetch_invalid` (the
+        archive received was not valid; nothing was written), `fetch_failed`
+        (the download failed; tried again), `offline` (with `unverified`),
         `storage_error` (a 5xx of the Service without a known code),
         `non_portable_path`, `unknown_adapter`, `invalid_path`,
         `read_error`, `write_error`, `archive_missing`, `head_unknown`,
@@ -647,7 +1011,7 @@ components:
           description: Explanation of a `failed` state for the player; never a path nor a token.
     StatusResult:
       type: object
-      required: [saves, queue_length, upload_delays]
+      required: [saves, queue_length, upload_delays, sessions]
       properties:
         saves:
           type: array
@@ -662,6 +1026,36 @@ components:
           description: The last measured delays (100 at most), oldest first.
           items:
             $ref: '#/components/schemas/UploadDelay'
+        sessions:
+          type: [array, 'null']
+          description: The last game sessions (100 at most), oldest first; null or empty when none was recorded.
+          items:
+            $ref: '#/components/schemas/Session'
+    Session:
+      type: object
+      description: |
+        A game session of an emulator, from `prepare` to `finish` (OKR-3).
+        `unattended` is true when the session needed nothing from the
+        player: the fetch was `ok` and the upload `sent` or `nothing`.
+      required: [adapter, fetch, upload, duration_ms, unattended]
+      properties:
+        adapter:
+          type: string
+          examples: [eden]
+        fetch:
+          type: string
+          description: Outcome of the prepare; `none` when the session had no prepare.
+          enum: [ok, unverified, conflict, failed, none]
+        upload:
+          type: string
+          description: Outcome of the finish.
+          enum: [sent, nothing, pending, conflict, failed]
+        duration_ms:
+          type: [integer, 'null']
+          minimum: 0
+          description: Monotonic time from prepare to finish; null when the session did not start in the same Daemon process.
+        unattended:
+          type: boolean
     StatusSave:
       type: object
       required: [bindings]
@@ -746,3 +1140,154 @@ components:
         version_id:
           type: string
           pattern: '^sha256:[0-9a-f]{64}$'
+    ConflictsResult:
+      type: object
+      required: [conflicts, offline]
+      properties:
+        conflicts:
+          type: [array, 'null']
+          description: The open Conflicts; null or empty when there is none.
+          items:
+            $ref: '#/components/schemas/ConflictEntry'
+        offline:
+          type: boolean
+          description: |
+            True when the Service could not be reached: the list holds the
+            Conflicts this Device knows, with what it knows of them.
+    ConflictEntry:
+      type: object
+      description: |
+        An open Conflict. Its Versions come in the order the Service
+        received them, then those this Device has not sent yet (INV-5,
+        INV-16); none is marked, preselected or recommended.
+      required: [key, conflict_id, postponed, versions]
+      properties:
+        key:
+          $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+        conflict_id:
+          type: string
+          description: Id of the Conflict at the Service (a UUID); empty for a Conflict found on this Device and not sent yet.
+        postponed:
+          type: boolean
+          description: The player chose to decide later (INV-18); the Conflict stays open.
+        versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConflictVersions'
+    ConflictVersions:
+      type: object
+      description: |
+        A Version of a Conflict, described for the player to recognise it:
+        where it comes from, how long its session lasted, when the Service
+        received it and its size. A field this Device does not know is null.
+      required: [version_id, this_device, adapter, device_name, session_duration_ms, received_at, size_bytes]
+      properties:
+        version_id:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+        this_device:
+          type: boolean
+          description: True for a Version sent by this Device, or waiting on it.
+        adapter:
+          type: string
+          description: Emulator of this Device that holds the Version; empty when none does.
+        device_name:
+          type: string
+          description: Name of the Device that sent the Version; empty when unknown.
+        session_duration_ms:
+          type: [integer, 'null']
+          minimum: 0
+          description: Duration of the game session that made the Version (OKR-3); null when unknown.
+        received_at:
+          type: [string, 'null']
+          format: date-time
+          description: When the Service received the Version, at the clock of the Service; null for a Version not sent yet.
+        size_bytes:
+          type: [integer, 'null']
+          minimum: 0
+          description: Size of the archive of the Version; null when unknown.
+    ResolveResult:
+      type: object
+      required: [key, conflict_id, chosen, head, sync]
+      properties:
+        key:
+          $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+        conflict_id:
+          type: string
+          format: uuid
+        chosen:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: The Version the player kept.
+        head:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: Head of the Save at the Service after the resolution.
+        sync:
+          $ref: '#/components/schemas/SyncResult'
+          description: The synchronisation that followed.
+    LaterResult:
+      type: object
+      required: [conflicts]
+      properties:
+        conflicts:
+          type: [array, 'null']
+          description: The postponed Conflicts; null or empty when there was none to postpone.
+          items:
+            $ref: '#/components/schemas/LaterConflict'
+    LaterConflict:
+      type: object
+      required: [key, conflict_id]
+      properties:
+        key:
+          $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+        conflict_id:
+          type: string
+          description: Id of the Conflict at the Service; empty for a Conflict found on this Device and not sent yet.
+    HistoryResult:
+      type: object
+      required: [key, save_id, versions]
+      properties:
+        key:
+          $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+        save_id:
+          type: string
+          format: uuid
+        versions:
+          type: [array, 'null']
+          description: The Versions the Service keeps, newest reception first.
+          items:
+            $ref: '#/components/schemas/HistoryEntry'
+    HistoryEntry:
+      description: A Version of the history; `head` and `in_open_conflict` say why the Service may not prune it.
+      allOf:
+        - $ref: '#/components/schemas/ConflictVersions'
+        - type: object
+          required: [head, in_open_conflict]
+          properties:
+            head:
+              type: boolean
+              description: The Version is the Head of the Save.
+            in_open_conflict:
+              type: boolean
+              description: The Version belongs to an open Conflict of the Save.
+    RestoreResult:
+      type: object
+      required: [key, version_id, head, sync]
+      properties:
+        key:
+          $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+        version_id:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: The Version the player restored.
+        head:
+          type: string
+          description: |
+            Head of the Save at the Service afterwards (`sha256:` and 64 hex
+            characters): `version_id` when the restoration succeeded; another
+            Version, or empty when unknown, when the Service kept
+            `version_id` in a Conflict.
+        sync:
+          $ref: '#/components/schemas/SyncResult'
+          description: The synchronisation that followed.

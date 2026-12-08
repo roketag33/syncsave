@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -70,6 +71,12 @@ var routes = []Route{
 	{http.MethodGet, "/v1/status"},
 	{http.MethodPost, "/v1/confirmations"},
 	{http.MethodGet, "/v1/saves"},
+	{http.MethodPost, "/v1/prepare"},
+	{http.MethodGet, "/v1/conflicts"},
+	{http.MethodPost, "/v1/resolutions"},
+	{http.MethodPost, "/v1/postponements"},
+	{http.MethodGet, "/v1/history"},
+	{http.MethodPost, "/v1/restorations"},
 }
 
 // Routes returns the routes of the local API.
@@ -105,6 +112,33 @@ type ConfirmRequest struct {
 type EnrollRequest struct {
 	ServerURL string `json:"server_url"`
 	Token     string `json:"token"`
+}
+
+// PrepareRequest is the body of POST /v1/prepare, which may be empty: no
+// adapter means every emulator.
+type PrepareRequest struct {
+	Adapter string `json:"adapter"`
+}
+
+// ResolveRequest is the body of POST /v1/resolutions: the Version to keep,
+// its full id or a hex prefix of 8 characters or more, with or without
+// "sha256:".
+type ResolveRequest struct {
+	Version string `json:"version"`
+}
+
+// LaterRequest is the body of POST /v1/postponements, which may be empty: no
+// ref (a Version or a Conflict id) means every open Conflict.
+type LaterRequest struct {
+	Ref string `json:"ref"`
+}
+
+// RestoreRequest is the body of POST /v1/restorations: the Save, by its
+// emulator and title id, and the Version to make the Head again.
+type RestoreRequest struct {
+	Adapter string `json:"adapter"`
+	TitleID string `json:"title_id"`
+	Version string `json:"version"`
 }
 
 // CheckAddr refuses a listen address that is not a loopback IP address with
@@ -157,6 +191,12 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/status", s.method(http.MethodGet, s.status))
 	mux.HandleFunc("/v1/confirmations", s.method(http.MethodPost, s.confirm))
 	mux.HandleFunc("/v1/saves", s.method(http.MethodGet, s.saves))
+	mux.HandleFunc("/v1/prepare", s.method(http.MethodPost, s.prepare))
+	mux.HandleFunc("/v1/conflicts", s.method(http.MethodGet, s.conflicts))
+	mux.HandleFunc("/v1/resolutions", s.method(http.MethodPost, s.resolve))
+	mux.HandleFunc("/v1/postponements", s.method(http.MethodPost, s.later))
+	mux.HandleFunc("/v1/history", s.method(http.MethodGet, s.history))
+	mux.HandleFunc("/v1/restorations", s.method(http.MethodPost, s.restore))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, CodeNotFound, "")
 	})
@@ -299,6 +339,70 @@ func (s *server) saves(w http.ResponseWriter, r *http.Request) {
 	s.answer(w, res, err)
 }
 
+func (s *server) prepare(w http.ResponseWriter, r *http.Request) {
+	var req PrepareRequest
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	res, err := s.exec.Prepare(r.Context(), req.Adapter)
+	s.answer(w, res, err)
+}
+
+func (s *server) conflicts(w http.ResponseWriter, r *http.Request) {
+	res, err := s.exec.Conflicts(r.Context())
+	s.answer(w, res, err)
+}
+
+func (s *server) resolve(w http.ResponseWriter, r *http.Request) {
+	var req ResolveRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Version) == "" {
+		writeProblem(w, http.StatusBadRequest, daemon.CodeInvalidRequest, "give the Version to keep")
+		return
+	}
+	res, err := s.exec.Resolve(r.Context(), req.Version)
+	s.answer(w, res, err)
+}
+
+func (s *server) later(w http.ResponseWriter, r *http.Request) {
+	var req LaterRequest
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	res, err := s.exec.Later(r.Context(), req.Ref)
+	s.answer(w, res, err)
+}
+
+func (s *server) history(w http.ResponseWriter, r *http.Request) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, daemon.CodeInvalidRequest, "the query string cannot be read")
+		return
+	}
+	adapter, title := q.Get("adapter"), q.Get("title_id")
+	if strings.TrimSpace(adapter) == "" || strings.TrimSpace(title) == "" {
+		writeProblem(w, http.StatusBadRequest, daemon.CodeInvalidRequest, "give the adapter and title_id query parameters")
+		return
+	}
+	res, err := s.exec.History(r.Context(), adapter, title)
+	s.answer(w, res, err)
+}
+
+func (s *server) restore(w http.ResponseWriter, r *http.Request) {
+	var req RestoreRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Adapter) == "" || strings.TrimSpace(req.TitleID) == "" || strings.TrimSpace(req.Version) == "" {
+		writeProblem(w, http.StatusBadRequest, daemon.CodeInvalidRequest, "give the adapter, the title_id and the Version to restore")
+		return
+	}
+	res, err := s.exec.Restore(r.Context(), req.Adapter, req.TitleID, req.Version)
+	s.answer(w, res, err)
+}
+
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	dec.DisallowUnknownFields()
@@ -340,14 +444,18 @@ func decodeOptional(w http.ResponseWriter, r *http.Request, v any) bool {
 // statusOf maps an operation error code to an HTTP status.
 func statusOf(code string) int {
 	switch code {
-	case daemon.CodeNotEnrolled:
+	case daemon.CodeNotEnrolled, daemon.CodeConflictClosed, daemon.CodeConflictOpen, daemon.CodeAmbiguousVersion:
 		return http.StatusConflict
-	case daemon.CodeEmulatorNotFound, daemon.CodeUnknownSave:
+	case daemon.CodeEmulatorNotFound, daemon.CodeUnknownSave, daemon.CodeUnknownVersion:
 		return http.StatusNotFound
+	case daemon.CodeVersionGone:
+		return http.StatusGone
 	case daemon.CodeEmptyVersion:
 		return http.StatusUnprocessableEntity
 	case daemon.CodeServiceError:
 		return http.StatusBadGateway
+	case daemon.CodeServiceUnreachable:
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusBadRequest
 	}

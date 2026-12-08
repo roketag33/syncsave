@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -249,6 +251,299 @@ func TestServeWritesAndRemovesItsFiles(t *testing.T) {
 	}
 	if _, err := localapi.Dial(stateDir, nil); !errors.Is(err, localapi.ErrNotReady) {
 		t.Errorf("Dial after shutdown: %v", err)
+	}
+}
+
+// fakeExec answers the operations of story 2.3 with canned results and
+// records what the handler passed to them, so that these tests do not
+// depend on the behaviour of the Daemon. The other operations are not
+// called: the embedded Executor is nil.
+type fakeExec struct {
+	daemon.Executor
+
+	mu    sync.Mutex
+	calls []string
+	err   error
+
+	prepare   daemon.SyncResult
+	conflicts daemon.ConflictsResult
+	resolve   daemon.ResolveResult
+	later     daemon.LaterResult
+	history   daemon.HistoryResult
+	restore   daemon.RestoreResult
+}
+
+func (f *fakeExec) record(call string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
+}
+
+func (f *fakeExec) recorded() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+func (f *fakeExec) Prepare(_ context.Context, adapter string) (daemon.SyncResult, error) {
+	f.record("prepare " + adapter)
+	return f.prepare, f.err
+}
+
+func (f *fakeExec) Conflicts(context.Context) (daemon.ConflictsResult, error) {
+	f.record("conflicts")
+	return f.conflicts, f.err
+}
+
+func (f *fakeExec) Resolve(_ context.Context, ref string) (daemon.ResolveResult, error) {
+	f.record("resolve " + ref)
+	return f.resolve, f.err
+}
+
+func (f *fakeExec) Later(_ context.Context, ref string) (daemon.LaterResult, error) {
+	f.record("later " + ref)
+	return f.later, f.err
+}
+
+func (f *fakeExec) History(_ context.Context, adapter, titleID string) (daemon.HistoryResult, error) {
+	f.record("history " + adapter + " " + titleID)
+	return f.history, f.err
+}
+
+func (f *fakeExec) Restore(_ context.Context, adapter, titleID, ref string) (daemon.RestoreResult, error) {
+	f.record("restore " + adapter + " " + titleID + " " + ref)
+	return f.restore, f.err
+}
+
+const fakeToken = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+
+// dialFake serves exec on a test server and returns a Client dialled the
+// way the CLI does it, from the files of a state folder.
+func dialFake(t *testing.T, exec daemon.Executor) (*localapi.Client, *httptest.Server) {
+	t.Helper()
+	srv := httptest.NewServer(localapi.Handler(exec, fakeToken, nil))
+	t.Cleanup(srv.Close)
+	stateDir := t.TempDir()
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	if err := os.WriteFile(filepath.Join(stateDir, localapi.AddrFile), []byte(addr+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stateDir, localapi.TokenFile), []byte(fakeToken+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := localapi.Dial(stateDir, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c, srv
+}
+
+func ptr[T any](v T) *T { return &v }
+
+var (
+	keyA       = protocol.SaveKey{System: "switch", TitleID: synthtest.TitleA, FormatFamily: "switch-save-fs", Slot: "account"}
+	versionA   = "sha256:" + strings.Repeat("1a", 32)
+	versionB   = "sha256:" + strings.Repeat("5e", 32)
+	conflictID = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5"
+	saveID     = "0b1c2d3e-4f5a-4b6c-9d7e-8f9a0b1c2d3e"
+)
+
+// E02-REQ-43, E02-REQ-49 to E02-REQ-54: every route of story 2.3 gives the
+// result of the operation unchanged through Handler and Client, with the
+// arguments the CLI passed; the Versions of a Conflict keep the order the
+// Daemon gave (INV-5).
+func TestLocalAPIConflictRoutesRoundTrip(t *testing.T) {
+	received := time.Date(2026, 12, 1, 12, 0, 1, 0, time.UTC)
+	synced := daemon.SyncResult{Items: []daemon.SyncItem{
+		{Key: keyA, Adapter: "eden", ProfileID: "p", State: daemon.StateUnverified, Cause: "offline", Action: daemon.ActionNone},
+		{Key: keyA, Adapter: "lichii", ProfileID: "p", State: daemon.StateConflict, Action: daemon.ActionConflict,
+			VersionID: versionB, Head: versionA, ConflictID: conflictID, ExcludedFiles: 2},
+	}}
+	versions := []daemon.ConflictVersions{
+		{VersionID: versionB, ThisDevice: true, Adapter: "eden"},
+		{VersionID: versionA, DeviceName: "PC", SessionDurationMS: ptr(int64(7200000)), ReceivedAt: &received, SizeBytes: ptr(int64(1024))},
+	}
+	f := &fakeExec{
+		prepare: synced,
+		conflicts: daemon.ConflictsResult{Offline: true, Conflicts: []daemon.ConflictEntry{
+			{Key: keyA, ConflictID: conflictID, Postponed: true, Versions: versions},
+		}},
+		resolve: daemon.ResolveResult{Key: keyA, ConflictID: conflictID, Chosen: versionA, Head: versionA, Sync: synced},
+		later:   daemon.LaterResult{Conflicts: []daemon.LaterConflict{{Key: keyA, ConflictID: conflictID}}},
+		history: daemon.HistoryResult{Key: keyA, SaveID: saveID, Versions: []daemon.HistoryEntry{
+			{ConflictVersions: versions[1], Head: true},
+			{ConflictVersions: versions[0], InOpenConflict: true},
+		}},
+		restore: daemon.RestoreResult{Key: keyA, VersionID: versionA, Head: versionA, Sync: synced},
+	}
+	c, srv := dialFake(t, f)
+	ctx := context.Background()
+
+	check := func(name string, got, want any, err error) {
+		t.Helper()
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			return
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s through the local API differs:\n%+v\nwant\n%+v", name, got, want)
+		}
+	}
+	prepared, err := c.Prepare(ctx, "eden")
+	check("prepare", prepared, f.prepare, err)
+	prepared, err = c.Prepare(ctx, "")
+	check("prepare of every emulator", prepared, f.prepare, err)
+	listed, err := c.Conflicts(ctx)
+	check("conflicts", listed, f.conflicts, err)
+	resolved, err := c.Resolve(ctx, "1a1a1a1a")
+	check("resolve", resolved, f.resolve, err)
+	postponed, err := c.Later(ctx, "")
+	check("later", postponed, f.later, err)
+	postponed, err = c.Later(ctx, conflictID)
+	check("later of one conflict", postponed, f.later, err)
+	history, err := c.History(ctx, "eden", strings.ToLower(synthtest.TitleA))
+	check("history", history, f.history, err)
+	restored, err := c.Restore(ctx, "eden", synthtest.TitleA, versionA)
+	check("restore", restored, f.restore, err)
+
+	// The bodies that may be empty: no adapter, no ref.
+	for _, path := range []string{"/v1/prepare", "/v1/postponements"} {
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, nil)
+		req.Header.Set("Authorization", "Bearer "+fakeToken)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Errorf("POST %s without a body: status %d", path, resp.StatusCode)
+		}
+	}
+
+	want := []string{
+		"prepare eden", "prepare ", "conflicts", "resolve 1a1a1a1a", "later ", "later " + conflictID,
+		"history eden " + strings.ToLower(synthtest.TitleA), "restore eden " + synthtest.TitleA + " " + versionA,
+		"prepare ", "later ",
+	}
+	if got := f.recorded(); !slices.Equal(got, want) {
+		t.Errorf("operations called:\n%q\nwant\n%q", got, want)
+	}
+}
+
+// The routes of story 2.3 refuse a bad request with a problem before any
+// operation runs.
+func TestLocalAPIConflictRoutesRefuseBadRequests(t *testing.T) {
+	f := &fakeExec{}
+	_, srv := dialFake(t, f)
+	cases := []struct {
+		method, path, body string
+		status             int
+		code               string
+	}{
+		{http.MethodGet, "/v1/prepare", "", http.StatusMethodNotAllowed, localapi.CodeMethodNotAllowed},
+		{http.MethodPost, "/v1/prepare", "{", http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/prepare", `{"emulator":"eden"}`, http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/conflicts", "", http.StatusMethodNotAllowed, localapi.CodeMethodNotAllowed},
+		{http.MethodGet, "/v1/resolutions", "", http.StatusMethodNotAllowed, localapi.CodeMethodNotAllowed},
+		{http.MethodPost, "/v1/resolutions", "", http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/resolutions", `{}`, http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/resolutions", `{"version":""}`, http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/resolutions", `{"version":"  "}`, http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/resolutions", `{"ref":"1a1a1a1a"}`, http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/resolutions", `{"version":"1a1a1a1a"} {}`, http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/resolutions", `{"version":"` + strings.Repeat("a", 70<<10) + `"}`, http.StatusRequestEntityTooLarge, localapi.CodeRequestTooLarge},
+		{http.MethodGet, "/v1/postponements", "", http.StatusMethodNotAllowed, localapi.CodeMethodNotAllowed},
+		{http.MethodPost, "/v1/postponements", `{"version":"1a1a1a1a"}`, http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/history", "", http.StatusMethodNotAllowed, localapi.CodeMethodNotAllowed},
+		{http.MethodGet, "/v1/history", "", http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodGet, "/v1/history?adapter=eden", "", http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodGet, "/v1/history?title_id=" + synthtest.TitleA, "", http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodGet, "/v1/history?adapter=eden&title_id=", "", http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodGet, "/v1/history?adapter=eden&title_id=%zz", "", http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodGet, "/v1/restorations", "", http.StatusMethodNotAllowed, localapi.CodeMethodNotAllowed},
+		{http.MethodPost, "/v1/restorations", "", http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/restorations", `{"adapter":"eden","title_id":"` + synthtest.TitleA + `"}`, http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/restorations", `{"adapter":"","title_id":"` + synthtest.TitleA + `","version":"1a1a1a1a"}`, http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/restorations", `{"adapter":"eden","title_id":"","version":"1a1a1a1a"}`, http.StatusBadRequest, daemon.CodeInvalidRequest},
+		{http.MethodPost, "/v1/restorations", `{"adapter":"eden","title_id":"` + synthtest.TitleA + `","version":"1a1a1a1a","extra":1}`, http.StatusBadRequest, daemon.CodeInvalidRequest},
+	}
+	for _, c := range cases {
+		req, _ := http.NewRequest(c.method, srv.URL+c.path, strings.NewReader(c.body))
+		req.Header.Set("Authorization", "Bearer "+fakeToken)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != c.status {
+			t.Errorf("%s %s %.40q: status %d, want %d", c.method, c.path, c.body, resp.StatusCode, c.status)
+		}
+		if p := problemOf(t, resp); p.Code != c.code {
+			t.Errorf("%s %s %.40q: code %q, want %q", c.method, c.path, c.body, p.Code, c.code)
+		}
+	}
+	if calls := f.recorded(); len(calls) != 0 {
+		t.Errorf("operations ran on refused requests: %q", calls)
+	}
+	// Without the token, the new routes answer 401 like the others.
+	for _, r := range []localapi.Route{{Method: http.MethodGet, Path: "/v1/conflicts"}, {Method: http.MethodGet, Path: "/v1/history"}} {
+		req, _ := http.NewRequest(r.Method, srv.URL+r.Path, nil)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := problemOf(t, resp); resp.StatusCode != http.StatusUnauthorized || p.Code != localapi.CodeInvalidLocalToken {
+			t.Errorf("%s %s without the token: status %d, code %q", r.Method, r.Path, resp.StatusCode, p.Code)
+		}
+	}
+}
+
+// The error codes of story 2.3 have their HTTP status, and the Client gives
+// them back as the *daemon.OpError the operation returned.
+func TestLocalAPIConflictErrorCodes(t *testing.T) {
+	cases := []struct {
+		code   string
+		status int
+	}{
+		{daemon.CodeServiceUnreachable, http.StatusServiceUnavailable},
+		{daemon.CodeConflictClosed, http.StatusConflict},
+		{daemon.CodeConflictOpen, http.StatusConflict},
+		{daemon.CodeAmbiguousVersion, http.StatusConflict},
+		{daemon.CodeUnknownVersion, http.StatusNotFound},
+		{daemon.CodeVersionGone, http.StatusGone},
+		{daemon.CodeUnknownSave, http.StatusNotFound},
+	}
+	for _, c := range cases {
+		const message = "a message for the player"
+		f := &fakeExec{err: &daemon.OpError{Code: c.code, Message: message}}
+		client, srv := dialFake(t, f)
+
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/resolutions", strings.NewReader(`{"version":"1a1a1a1a"}`))
+		req.Header.Set("Authorization", "Bearer "+fakeToken)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != c.status {
+			t.Errorf("%s: status %d, want %d", c.code, resp.StatusCode, c.status)
+		}
+		if p := problemOf(t, resp); p.Code != c.code || p.Detail != message {
+			t.Errorf("%s: problem %+v", c.code, p)
+		}
+
+		ctx := context.Background()
+		errs := map[string]error{}
+		_, errs["prepare"] = client.Prepare(ctx, "eden")
+		_, errs["conflicts"] = client.Conflicts(ctx)
+		_, errs["resolve"] = client.Resolve(ctx, "1a1a1a1a")
+		_, errs["later"] = client.Later(ctx, "")
+		_, errs["history"] = client.History(ctx, "eden", synthtest.TitleA)
+		_, errs["restore"] = client.Restore(ctx, "eden", synthtest.TitleA, "1a1a1a1a")
+		for name, err := range errs {
+			var opErr *daemon.OpError
+			if !errors.As(err, &opErr) || opErr.Code != c.code || opErr.Message != message {
+				t.Errorf("%s: %s through the Client: %v", c.code, name, err)
+			}
+		}
 	}
 }
 

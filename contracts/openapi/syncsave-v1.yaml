@@ -5,10 +5,12 @@ info:
   summary: Synchronisation of in-game saves between the Devices of a Player.
   description: |
     The /v1 API of the self-hosted SyncSave Service (AD-23). The Daemon of
-    each Device uploads checked Version archives, commits the Head of a Save
-    conditionally (AD-06) and lists the Saves of its Player. The handlers are
-    in `internal/server/api`; the JSON types and error codes are in
-    `internal/protocol`.
+    each Device uploads checked Version archives and downloads those of its
+    other Devices, commits the Head of a Save conditionally (AD-06), lists
+    the Saves of its Player, follows their changes through a cursor (AD-17),
+    resolves a Conflict with the Version the player chose (INV-5) and lists
+    the history of a Save (AD-04). The handlers are in `internal/server/api`;
+    the JSON types and error codes are in `internal/protocol`.
 
     **Authentication.** Every operation needs the device token of an enrolled
     Device as a bearer token. A request only ever sees the data of the Player
@@ -69,6 +71,84 @@ paths:
         '503':
           $ref: '#/components/responses/SyncDisabled'
   /v1/blobs/{version_id}:
+    get:
+      operationId: getBlob
+      summary: Download the archive of a Version
+      description: |
+        Returns the archive of the Version `version_id` exactly as the Service
+        stored it for the Player of the token
+        (`contracts/archive/version-format.md`). The Daemon checks it against
+        `version_id` before writing anything (E02-REQ-43). Only an archive
+        recorded for this Player is served: the archive of another Player, an
+        unknown Version, or an archive whose file is missing from storage
+        answer 404 `not_found` alike (E02-REQ-17).
+
+        The body is streamed. `Content-Length` is the size recorded at upload
+        (`compressed_bytes` of `BlobInfo`). The Service gives a download 10
+        minutes to be answered. If the stored file cannot be read to its end
+        once the status is sent, the body is cut short: the client receives
+        fewer bytes than `Content-Length` and the archive fails its check.
+      parameters:
+        - $ref: '#/components/parameters/VersionIdPath'
+        - $ref: '#/components/parameters/SyncSaveClient'
+      responses:
+        '200':
+          description: The archive of the Version, byte for byte as uploaded.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Content-Length:
+              description: Size in bytes of the archive, as recorded at upload.
+              schema:
+                type: integer
+                format: int64
+                minimum: 1
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+                contentMediaType: application/zstd
+        '400':
+          description: |
+            `invalid_version_id`: the `version_id` of the path is not
+            `sha256:` followed by 64 lower-case hex digits.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 400
+                      code:
+                        const: invalid_version_id
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '404':
+          description: |
+            `not_found`: no archive of `version_id` is recorded for the Player
+            of the token, or its file is missing from storage.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        const: not_found
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
     put:
       operationId: putBlob
       summary: Upload the archive of a Version
@@ -291,6 +371,13 @@ paths:
 
         The decision compares Version ids only, never dates (INV-6, INV-16),
         and a Conflict keeps both Versions (INV-4).
+
+        A Version already recorded in the Save keeps its first
+        `received_at`, `parent_version_id`, Device and session duration:
+        committing an older Version of the history on the current Head makes
+        it the Head again (a restore, E02-REQ-54) without making it look new.
+        A moved Head, a new Conflict and a Version attached to a Conflict
+        advance the changes cursor of the Player (`GET /v1/changes`).
       parameters:
         - $ref: '#/components/parameters/SyncSaveClient'
       requestBody:
@@ -440,6 +527,284 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/SyncDisabled'
+  /v1/changes:
+    get:
+      operationId: listChanges
+      summary: List the Saves that changed after a cursor
+      description: |
+        Changes feed of the Player of the token (AD-17). Every write that
+        moves the Head of a Save, opens a Conflict, attaches a Version to an
+        open Conflict (`conflict_id` of `POST /v1/commits`) or resolves one
+        advances the cursor of the Player by one and stamps the Save with the
+        new value. `since` is the `cursor` of the previous answer; the answer
+        lists the Saves stamped after it, in the shape and order of
+        `GET /v1/saves`, with their current Head and open Conflicts.
+
+        When `since` is absent or 0, or greater than the cursor of the Service
+        (a Service restored from an older copy), `full` is true and every Save
+        of the Player is listed: a Save the client knew that is not listed no
+        longer exists for it. Otherwise `full` is false and a Save that is not
+        listed did not change.
+
+        The answer is read from one consistent snapshot: a client that always
+        asks from the last `cursor` it received misses no change. Pruning the
+        history changes no Save and does not advance the cursor.
+      parameters:
+        - $ref: '#/components/parameters/Since'
+        - $ref: '#/components/parameters/SyncSaveClient'
+      responses:
+        '200':
+          description: The Saves that changed after `since`, and the cursor to ask from next time.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChangesResponse'
+        '400':
+          description: |
+            `invalid_request`: `since` is present but is not a decimal integer
+            of 0 or more that fits in 63 bits (empty, signed, not digits only,
+            too large, or given more than once), or the query string is
+            malformed.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 400
+                      code:
+                        const: invalid_request
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/conflicts/{conflict_id}/resolution:
+    post:
+      operationId: resolveConflict
+      summary: Close an open Conflict with the Version the player chose
+      description: |
+        The player chose `version_id`, one of the two Versions of the open
+        Conflict `conflict_id`: its Head or its incoming Version (INV-5). Only
+        this explicit choice closes a Conflict. The Service checks, in this
+        order:
+
+        1. `conflict_id` is a UUID in its 36-character form (404
+           `conflict_not_found`, answered before the body is read);
+        2. the body is a valid resolution request (400, 413);
+        3. the Conflict belongs to the Player of the token (404
+           `conflict_not_found`);
+        4. it is still open (409 `conflict_closed`);
+        5. `version_id` is one of its two Versions (422 `invalid_choice`);
+        6. the Head of the Save is still `base_version_id` (409
+           `head_changed`, with the current Head): the player chose without
+           seeing the latest Head. Read the Save again and ask again.
+
+        Then, in one transaction, `version_id` becomes the Head unless it
+        already is, the Conflict is closed with the Service time, the Device
+        of the token and the chosen Version, and the changes cursor advances.
+        A refusal changes nothing.
+
+        No Version is deleted: both Versions of the Conflict stay in the
+        history of the Save (INV-4, INV-8). Other open Conflicts of the Save
+        stay open. A later commit that opposes the same two Versions opens a
+        new Conflict.
+      parameters:
+        - $ref: '#/components/parameters/ConflictIdPath'
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: |
+          One JSON object, at most 64 KiB (65536 bytes). The Service does not
+          check `Content-Type` and parses the body as JSON. Unknown fields are
+          ignored; data after the object is refused.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveRequest'
+      responses:
+        '200':
+          description: |
+            The Conflict is resolved and `head` is the chosen Version, the Head
+            of the Save.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolveResponse'
+        '400':
+          description: |
+            Nothing changed. Codes:
+
+            - `invalid_request`: the body is not a JSON resolution request
+              (empty, malformed, wrong field types, or data after the object);
+            - `invalid_version_id`: `version_id`, or a non-null
+              `base_version_id`, is not `sha256:` followed by 64 lower-case hex
+              digits.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 400
+                      code:
+                        enum: [invalid_request, invalid_version_id]
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '404':
+          description: |
+            `conflict_not_found`: `conflict_id` is not a UUID, or names no
+            Conflict of the Player of the token. Nothing changed.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        const: conflict_not_found
+        '409':
+          description: |
+            Nothing changed. Codes:
+
+            - `conflict_closed`: the Conflict is already resolved;
+            - `head_changed`: the Head of the Save is not `base_version_id`;
+              the Conflict stays open. The problem carries the extensions
+              `head` (current Head), `save_id` and `conflict_id`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 409
+                      code:
+                        enum: [conflict_closed, head_changed]
+              example:
+                type: 'about:blank'
+                title: 'Conflict'
+                status: 409
+                code: 'head_changed'
+                detail: 'the head is not the expected base; the conflict stays open'
+                head: 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+                save_id: '01938a6e-6c2b-7c3e-9f00-5a4b3c2d1e0f'
+                conflict_id: '01938a6f-1d4e-7a21-8b33-0c9d8e7f6a5b'
+        '413':
+          description: |
+            `request_too_large`: the body is larger than 64 KiB. Nothing
+            changed.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 413
+                      code:
+                        const: request_too_large
+        '422':
+          description: |
+            `invalid_choice`: `version_id` is neither the Head nor the incoming
+            Version of the Conflict. Nothing changed.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 422
+                      code:
+                        const: invalid_choice
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/saves/{save_id}/versions:
+    get:
+      operationId: listVersions
+      summary: List the Versions kept for a Save
+      description: |
+        Returns every Version the Service keeps for the Save `save_id` of the
+        Player of the token (AD-04), newest `received_at` first, then by
+        `version_id` in descending order. `head` marks the Head of the Save
+        and `in_open_conflict` the Versions of an open Conflict. A Version
+        committed again (a restore) keeps its first `received_at`. There is
+        no pagination.
+
+        Pruning runs in the Service every hour. For each Save it keeps the 10
+        latest Versions, every Version received less than 30 days ago (Service
+        clock), the Head and the Versions of open Conflicts (INV-8); it
+        removes the others with the resolved Conflicts that name them. The
+        archive of a removed Version is deleted one day later at the earliest
+        (AD-20); until then `GET /v1/blobs/{version_id}` may still serve it.
+      parameters:
+        - $ref: '#/components/parameters/SaveIdPath'
+        - $ref: '#/components/parameters/SyncSaveClient'
+      responses:
+        '200':
+          description: The Versions kept for the Save.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryResponse'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '404':
+          description: |
+            `not_found`: `save_id` is not a UUID in its 36-character form, or
+            names no Save of the Player of the token.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        const: not_found
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
 components:
   securitySchemes:
     deviceToken:
@@ -470,9 +835,39 @@ components:
       name: version_id
       in: path
       required: true
-      description: Id of the Version whose archive is the body.
+      description: Id of the Version whose archive is uploaded (the body) or downloaded.
       schema:
         $ref: '#/components/schemas/VersionId'
+    ConflictIdPath:
+      name: conflict_id
+      in: path
+      required: true
+      description: |
+        Id of the Conflict, as `conflict_id` of `ConflictInfo` or of a 409
+        `head_changed` answer: a UUID in its 36-character form.
+      schema:
+        type: string
+        format: uuid
+    SaveIdPath:
+      name: save_id
+      in: path
+      required: true
+      description: Id of the Save, as `save_id` of `SaveInfo`; a UUID in its 36-character form.
+      schema:
+        type: string
+        format: uuid
+    Since:
+      name: since
+      in: query
+      required: false
+      description: |
+        `cursor` of the previous answer of `GET /v1/changes`: a decimal
+        integer of 0 or more, digits only. Absent means 0: every Save is
+        listed.
+      schema:
+        type: string
+        pattern: '^[0-9]+$'
+      example: '42'
   headers:
     X-Request-Id:
       description: Random id of the request (16 lower-case hex digits), also written in the Service logs.
@@ -628,7 +1023,8 @@ components:
       description: |
         RFC 9457 problem details, the body of every error. `code` is stable
         and never translated (AD-22). `head`, `save_id` and `conflict_id` are
-        extensions present only in the 409 `head_changed` answer.
+        extensions present only in the 409 `head_changed` answers (of a
+        commit and of a resolution).
       required: [type, title, status, code]
       properties:
         type:
@@ -658,7 +1054,8 @@ components:
             version_mismatch, non_portable_path, forbidden_file, empty_version,
             version_too_large,
             request_too_large, blob_missing, head_changed, sync_disabled,
-            too_many_uploads, internal_error.
+            too_many_uploads, internal_error, conflict_not_found,
+            conflict_closed, invalid_choice.
         detail:
           type: string
           description: |
@@ -670,7 +1067,7 @@ components:
         save_id:
           type: string
           format: uuid
-          description: Only in 409 `head_changed`; the Save of the commit.
+          description: Only in 409 `head_changed`; the Save of the commit or of the Conflict.
         conflict_id:
           type: string
           format: uuid
@@ -795,7 +1192,7 @@ components:
       description: |
         A Version as the Service received it in a Save. `received_at` is the
         Service clock; it alone orders Versions (INV-16).
-      required: [version_id, parent_version_id, device_id, session_duration_ms, received_at, size_bytes]
+      required: [version_id, parent_version_id, device_id, device_name, session_duration_ms, received_at, size_bytes]
       properties:
         version_id:
           $ref: '#/components/schemas/VersionId'
@@ -809,6 +1206,14 @@ components:
           type: string
           format: uuid
           description: Device whose commit first recorded this Version in this Save.
+        device_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: |
+            Name given at enrolment to that Device, for the player to
+            recognise where the Version comes from. Never a recommendation:
+            no Version of a Conflict is marked as preferred (INV-5).
         session_duration_ms:
           type: [integer, 'null']
           format: int64
@@ -879,3 +1284,102 @@ components:
           description: The Saves of the Player; empty when there is none, never null.
           items:
             $ref: '#/components/schemas/SaveInfo'
+    ChangesResponse:
+      type: object
+      description: Answer of `GET /v1/changes`.
+      required: [cursor, full, saves]
+      properties:
+        cursor:
+          type: string
+          pattern: '^[0-9]+$'
+          description: |
+            Position of the Player in its changes feed after this answer: a
+            decimal integer of at most 63 bits, as a string so that clients
+            keep it exactly. Send it as `since` next time. It only grows,
+            unless the Service is restored from an older copy.
+          examples:
+            - '42'
+        full:
+          type: boolean
+          description: |
+            True when `saves` lists every Save of the Player: `since` was
+            absent or 0, or greater than `cursor`. False when `saves` lists
+            only the Saves that changed after `since`.
+        saves:
+          type: array
+          description: |
+            The Saves that changed after `since` (every Save when `full`),
+            with their current Head and open Conflicts, sorted as in
+            `GET /v1/saves`; empty when none changed, never null.
+          items:
+            $ref: '#/components/schemas/SaveInfo'
+    ResolveRequest:
+      type: object
+      description: |
+        Body of `POST /v1/conflicts/{conflict_id}/resolution`: the Version the
+        player chose, and the Head of the Save the Daemon saw.
+      required: [version_id]
+      properties:
+        version_id:
+          $ref: '#/components/schemas/VersionId'
+          description: The chosen Version, the Head or the incoming Version of the Conflict.
+        base_version_id:
+          type: [string, 'null']
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: |
+            Head of the Save when the player chose (`head` of `SaveInfo`). The
+            resolution is refused with 409 `head_changed` when the Head is
+            another one. An absent field counts as null, which matches only a
+            Save without Head.
+    ResolveResponse:
+      type: object
+      description: Answer of a successful resolution.
+      required: [save_id, conflict_id, head]
+      properties:
+        save_id:
+          type: string
+          format: uuid
+          description: Save of the Conflict.
+        conflict_id:
+          type: string
+          format: uuid
+          description: The Conflict, now resolved.
+        head:
+          $ref: '#/components/schemas/VersionId'
+          description: Head of the Save after the resolution, the chosen `version_id`.
+    HistoryVersion:
+      description: |
+        A Version kept in the history of a Save; `head` and `in_open_conflict`
+        say why pruning may not remove it.
+      allOf:
+        - $ref: '#/components/schemas/VersionInfo'
+        - type: object
+          required: [head, in_open_conflict]
+          properties:
+            head:
+              type: boolean
+              description: True for the Head of the Save.
+            in_open_conflict:
+              type: boolean
+              description: True when the Version is the Head or the incoming Version of an open Conflict of the Save.
+    HistoryResponse:
+      type: object
+      description: Answer of `GET /v1/saves/{save_id}/versions`.
+      required: [save_id, key, head, versions]
+      properties:
+        save_id:
+          type: string
+          format: uuid
+        key:
+          $ref: '#/components/schemas/SaveKey'
+        head:
+          type: [string, 'null']
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: Current Head of the Save; null when it has none.
+        versions:
+          type: array
+          description: |
+            Every Version kept for the Save, newest `received_at` first, then
+            by `version_id` in descending order; never null.
+          items:
+            $ref: '#/components/schemas/HistoryVersion'

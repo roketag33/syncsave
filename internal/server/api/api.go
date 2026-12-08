@@ -1,8 +1,11 @@
 // Package api serves the synchronisation API of the Service under /v1
-// (AD-23): device tokens, checked upload of Version archives, conditional
-// commit of the Head (AD-06) and the list of Saves. Every error is an RFC
-// 9457 problem with a stable snake_case code (E02-REQ-19). Every request is
-// filtered on the Player of its device token (E02-REQ-17).
+// (AD-23): device tokens, checked upload and download of Version archives,
+// conditional commit of the Head (AD-06), the list of Saves, the changes
+// feed (AD-17), the resolution of Conflicts (INV-5) and the history of a
+// Save (AD-04). Every error is an RFC 9457 problem with a stable snake_case
+// code (E02-REQ-19). Every request is filtered on the Player of its device
+// token (E02-REQ-17). Prune and RunPruner prune the history and delete the
+// archives no Version names any more.
 //
 // The routes are described by contracts/openapi/syncsave-v1.yaml.
 package api
@@ -52,6 +55,9 @@ type Store interface {
 	Blob(ctx context.Context, playerID, versionID string) (store.BlobRecord, error)
 	Commit(ctx context.Context, in store.CommitInput) (store.CommitResult, error)
 	Saves(ctx context.Context, playerID string) ([]protocol.SaveInfo, error)
+	Resolve(ctx context.Context, in store.ResolveInput) (store.ResolveResult, error)
+	Changes(ctx context.Context, playerID string, since int64) (protocol.ChangesResponse, error)
+	History(ctx context.Context, playerID, saveID string) (protocol.HistoryResponse, error)
 }
 
 // Options configures the API.
@@ -74,9 +80,13 @@ type Route struct {
 
 var routes = []Route{
 	{http.MethodGet, "/v1/device"},
+	{http.MethodGet, "/v1/blobs/{version_id}"},
 	{http.MethodPut, "/v1/blobs/{version_id}"},
 	{http.MethodPost, "/v1/commits"},
 	{http.MethodGet, "/v1/saves"},
+	{http.MethodGet, "/v1/changes"},
+	{http.MethodPost, "/v1/conflicts/{conflict_id}/resolution"},
+	{http.MethodGet, "/v1/saves/{save_id}/versions"},
 }
 
 // Routes lists the routes of the API, for the contract test.
@@ -112,17 +122,28 @@ func New(opts Options) (http.Handler, error) {
 	s.log = s.log.With("component", "api")
 
 	handlers := map[Route]deviceHandler{
-		routes[0]: s.handleDevice,
-		routes[1]: s.handlePutBlob,
-		routes[2]: s.handleCommit,
-		routes[3]: s.handleSaves,
+		{http.MethodGet, "/v1/device"}:                              s.handleDevice,
+		{http.MethodGet, "/v1/blobs/{version_id}"}:                  s.handleGetBlob,
+		{http.MethodPut, "/v1/blobs/{version_id}"}:                  s.handlePutBlob,
+		{http.MethodPost, "/v1/commits"}:                            s.handleCommit,
+		{http.MethodGet, "/v1/saves"}:                               s.handleSaves,
+		{http.MethodGet, "/v1/changes"}:                             s.handleChanges,
+		{http.MethodPost, "/v1/conflicts/{conflict_id}/resolution"}: s.handleResolve,
+		{http.MethodGet, "/v1/saves/{save_id}/versions"}:            s.handleHistory,
+	}
+	if len(handlers) != len(routes) {
+		return nil, errors.New("api: the handlers do not match the routes")
 	}
 	byPath := map[string]map[string]deviceHandler{}
 	for _, rt := range routes {
+		h, ok := handlers[rt]
+		if !ok {
+			return nil, fmt.Errorf("api: no handler for %s %s", rt.Method, rt.Path)
+		}
 		if byPath[rt.Path] == nil {
 			byPath[rt.Path] = map[string]deviceHandler{}
 		}
-		byPath[rt.Path][rt.Method] = handlers[rt]
+		byPath[rt.Path][rt.Method] = h
 	}
 	mux := http.NewServeMux()
 	for path, methods := range byPath {

@@ -20,6 +20,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/lock"
 	"github.com/roketag33/syncsave/internal/client/servicetest"
 	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/synthtest"
 )
 
@@ -117,6 +118,12 @@ func TestUsage(t *testing.T) {
 		{[]string{"enroll", "--server", "http://127.0.0.1:1"}, 2},
 		{[]string{"daemon", "--listen", "0.0.0.0:47820"}, 2},
 		{[]string{"daemon", "--listen", ":47820"}, 2},
+		{[]string{"prepare", "eden", "lichii"}, 2},
+		{[]string{"conflicts", "extra"}, 2},
+		{[]string{"resolve"}, 2},
+		{[]string{"resolve", "--take", "1a2b3c4d", "--later"}, 2},
+		{[]string{"history", "eden"}, 2},
+		{[]string{"restore", "eden", synthtest.TitleA}, 2},
 	}
 	for _, c := range cases {
 		if r := dv.run("", c.args...); r.code != c.code {
@@ -126,6 +133,14 @@ func TestUsage(t *testing.T) {
 	if r := dv.run("", "help"); !strings.Contains(r.stdout, "syncsave scan") || !strings.Contains(r.stdout, "syncsave finish [<emulator>]") || !strings.Contains(r.stdout, "syncsave status") {
 		t.Errorf("help: %q", r.stdout)
 	}
+	help := dv.run("", "help").stdout
+	for _, want := range []string{"syncsave prepare [<emulator>]", "syncsave conflicts", "syncsave resolve --take <version>",
+		"syncsave resolve --later [<version|conflict>]", "syncsave history <emulator> <title-id>", "syncsave restore <emulator> <title-id> <version>"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help lacks %q", want)
+		}
+	}
+	noRecommendation(t, help)
 	if _, err := os.Stat(dv.stateDir()); !os.IsNotExist(err) {
 		t.Errorf("a refused command created the state folder: %v", err)
 	}
@@ -526,6 +541,381 @@ func TestStateDirIsProtected(t *testing.T) {
 	}
 	if perm := info.Mode().Perm(); perm != 0o700 {
 		t.Errorf("state folder mode %v, want 0700", perm)
+	}
+}
+
+// fakeExec answers the operations of story 2.3 and status with canned
+// results and records the arguments the CLI passed, so that these tests
+// check the CLI alone. The other operations are not called: the embedded
+// Executor is nil.
+type fakeExec struct {
+	daemon.Executor
+
+	mu    sync.Mutex
+	calls []string
+
+	prepare    daemon.SyncResult
+	conflicts  daemon.ConflictsResult
+	resolve    daemon.ResolveResult
+	resolveErr error
+	later      daemon.LaterResult
+	history    daemon.HistoryResult
+	restore    daemon.RestoreResult
+	status     daemon.StatusResult
+}
+
+func (f *fakeExec) record(call string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, call)
+}
+
+func (f *fakeExec) recorded() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.calls)
+}
+
+func (f *fakeExec) Prepare(_ context.Context, adapter string) (daemon.SyncResult, error) {
+	f.record("prepare " + adapter)
+	return f.prepare, nil
+}
+
+func (f *fakeExec) Conflicts(context.Context) (daemon.ConflictsResult, error) {
+	f.record("conflicts")
+	return f.conflicts, nil
+}
+
+func (f *fakeExec) Resolve(_ context.Context, ref string) (daemon.ResolveResult, error) {
+	f.record("resolve " + ref)
+	return f.resolve, f.resolveErr
+}
+
+func (f *fakeExec) Later(_ context.Context, ref string) (daemon.LaterResult, error) {
+	f.record("later " + ref)
+	return f.later, nil
+}
+
+func (f *fakeExec) History(_ context.Context, adapter, titleID string) (daemon.HistoryResult, error) {
+	f.record("history " + adapter + " " + titleID)
+	return f.history, nil
+}
+
+func (f *fakeExec) Restore(_ context.Context, adapter, titleID, ref string) (daemon.RestoreResult, error) {
+	f.record("restore " + adapter + " " + titleID + " " + ref)
+	return f.restore, nil
+}
+
+func (f *fakeExec) Status(context.Context) (daemon.StatusResult, error) {
+	f.record("status")
+	return f.status, nil
+}
+
+// runWith runs the command line with exec as the operations.
+func (dv *device) runWith(exec daemon.Executor, args ...string) result {
+	dv.t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := run(args, deps{
+		Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr,
+		Getenv: dv.getenv, GOOS: "windows", Context: context.Background(),
+		Clock: &instantClock{}, Processes: noEmulator, Executor: exec,
+	})
+	return result{code, stdout.String(), stderr.String()}
+}
+
+func ptr[T any](v T) *T { return &v }
+
+var (
+	keyA        = protocol.SaveKey{System: "switch", TitleID: synthtest.TitleA, FormatFamily: "switch-save-fs", Slot: "account"}
+	describedA  = synthtest.TitleA + " (switch, switch-save-fs, account)"
+	versionPC   = "sha256:1a2b3c4d" + strings.Repeat("0", 56)
+	versionHere = "sha256:5e6f7a8b" + strings.Repeat("1", 56)
+	conflictID  = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5"
+	receivedPC  = time.Date(2026, 12, 1, 12, 0, 1, 0, time.UTC)
+)
+
+// noRecommendation fails the test when an output ranks a Version (INV-5).
+func noRecommendation(t *testing.T, out string) {
+	t.Helper()
+	if strings.Contains(strings.ToLower(out), "recommend") {
+		t.Errorf("the output recommends a Version:\n%s", out)
+	}
+}
+
+// E02-REQ-49, INV-5: syncsave conflicts prints each Version on one line of
+// the same shape (short id, origin, session, reception by the Service,
+// size), in the order the Daemon gives, with no Version marked or
+// recommended, then the commands to choose.
+func TestConflictsShowsEveryVersionAlike(t *testing.T) {
+	dv := newDevice(t)
+	f := &fakeExec{conflicts: daemon.ConflictsResult{Conflicts: []daemon.ConflictEntry{{
+		Key: keyA, ConflictID: conflictID,
+		Versions: []daemon.ConflictVersions{
+			{VersionID: versionPC, DeviceName: "PC", SessionDurationMS: ptr(int64(7200000)), ReceivedAt: &receivedPC, SizeBytes: ptr(int64(1024))},
+			{VersionID: versionHere, ThisDevice: true, Adapter: "eden", DeviceName: "Steam Deck", SizeBytes: ptr(int64(2048))},
+		},
+	}}}}
+	r := dv.runWith(f, "conflicts")
+	if r.code != 0 {
+		t.Fatalf("conflicts (code %d): %s %s", r.code, r.stdout, r.stderr)
+	}
+	lines := strings.Split(r.stdout, "\n")
+	iPC := slices.Index(lines, "  1a2b3c4d  from PC  session 2h00m  received 2026-12-01T12:00:01Z  1024 bytes")
+	iHere := slices.Index(lines, "  5e6f7a8b  Eden on this PC  session unknown  not sent yet  2048 bytes")
+	if iPC < 0 || iHere < 0 || iPC > iHere {
+		t.Errorf("Version lines missing or out of the order of the Daemon (%d, %d):\n%s", iPC, iHere, r.stdout)
+	}
+	for _, want := range []string{
+		describedA + ": conflict " + conflictID + ", 2 Versions kept:\n",
+		"    syncsave resolve --take 1a2b3c4d\n",
+		"    syncsave resolve --take 5e6f7a8b\n",
+		"syncsave resolve --later " + conflictID + "\n",
+	} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("output lacks %q:\n%s", want, r.stdout)
+		}
+	}
+	if strings.Contains(r.stdout, "offline") || strings.Contains(r.stdout, "cannot be reached") || strings.Contains(r.stdout, "postponed") {
+		t.Errorf("an online conflict not postponed reads as offline or postponed:\n%s", r.stdout)
+	}
+	noRecommendation(t, r.stdout+r.stderr)
+	if calls := f.recorded(); !slices.Equal(calls, []string{"conflicts"}) {
+		t.Errorf("operations called: %q", calls)
+	}
+}
+
+// INV-5, INV-16: the order is the one the Daemon gives, even when the first
+// Version was received after the second; offline, the list says it comes
+// from this device; a postponed Conflict and one not sent yet say so.
+func TestConflictsKeepsTheOrderOfTheDaemon(t *testing.T) {
+	dv := newDevice(t)
+	receivedLater := receivedPC.Add(time.Hour)
+	f := &fakeExec{conflicts: daemon.ConflictsResult{Offline: true, Conflicts: []daemon.ConflictEntry{
+		{Key: keyA, ConflictID: conflictID, Postponed: true, Versions: []daemon.ConflictVersions{
+			{VersionID: versionHere, SessionDurationMS: ptr(int64(5400000 + 59999)), ReceivedAt: &receivedLater},
+			{VersionID: versionPC, DeviceName: "PC", ReceivedAt: &receivedPC, SizeBytes: ptr(int64(1024))},
+		}},
+		{Key: protocol.SaveKey{System: "switch", TitleID: synthtest.TitleB, FormatFamily: "switch-save-fs", Slot: "account"}, Versions: []daemon.ConflictVersions{
+			{VersionID: versionPC, ThisDevice: true, Adapter: "lichii", SessionDurationMS: ptr(int64(59999)), SizeBytes: ptr(int64(3))},
+		}},
+	}}}
+	r := dv.runWith(f, "conflicts")
+	if r.code != 0 {
+		t.Fatalf("conflicts (code %d): %s %s", r.code, r.stdout, r.stderr)
+	}
+	lines := strings.Split(r.stdout, "\n")
+	iFirst := slices.Index(lines, "  5e6f7a8b  from another device  session 1h30m  received 2026-12-01T13:00:01Z  size unknown")
+	iSecond := slices.Index(lines, "  1a2b3c4d  from PC  session unknown  received 2026-12-01T12:00:01Z  1024 bytes")
+	if iFirst < 0 || iSecond < 0 || iFirst > iSecond {
+		t.Errorf("Version lines missing or reordered (%d, %d):\n%s", iFirst, iSecond, r.stdout)
+	}
+	for _, want := range []string{
+		"The Service cannot be reached: this list holds the conflicts this device knows.\n",
+		describedA + ": conflict " + conflictID + ", 2 Versions kept, postponed:\n",
+		synthtest.TitleB + " (switch, switch-save-fs, account): conflict found on this device, not sent yet, 1 Version kept:\n",
+		"  1a2b3c4d  Lichii on this PC  session 0h00m  not sent yet  3 bytes\n",
+		"  Or decide later: syncsave resolve --later\n",
+	} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("output lacks %q:\n%s", want, r.stdout)
+		}
+	}
+	noRecommendation(t, r.stdout+r.stderr)
+
+	f.conflicts = daemon.ConflictsResult{}
+	if r := dv.runWith(f, "conflicts"); r.code != 0 || r.stdout != "No open conflict.\n" {
+		t.Errorf("no conflict (code %d): %q", r.code, r.stdout)
+	}
+}
+
+// E02-REQ-50 to E02-REQ-54: resolve, resolve --later, history and restore
+// print their outcome and the synchronisation that followed; an operation
+// error exits with 1.
+func TestResolveLaterHistoryRestoreOutput(t *testing.T) {
+	dv := newDevice(t)
+	written := daemon.SyncResult{Items: []daemon.SyncItem{
+		{Key: keyA, Adapter: "eden", ProfileID: "p", State: daemon.StateUpToDate, Action: daemon.ActionFetch, Head: versionPC, Written: true},
+	}}
+	receivedLater := receivedPC.Add(time.Hour)
+	f := &fakeExec{
+		resolve: daemon.ResolveResult{Key: keyA, ConflictID: conflictID, Chosen: versionPC, Head: versionPC, Sync: written},
+		later:   daemon.LaterResult{Conflicts: []daemon.LaterConflict{{Key: keyA, ConflictID: conflictID}}},
+		history: daemon.HistoryResult{Key: keyA, SaveID: "0b1c2d3e-4f5a-4b6c-9d7e-8f9a0b1c2d3e", Versions: []daemon.HistoryEntry{
+			{ConflictVersions: daemon.ConflictVersions{VersionID: versionPC, DeviceName: "PC", SessionDurationMS: ptr(int64(7200000)),
+				ReceivedAt: &receivedLater, SizeBytes: ptr(int64(1024))}, Head: true, InOpenConflict: true},
+			{ConflictVersions: daemon.ConflictVersions{VersionID: versionHere, ThisDevice: true, Adapter: "eden", DeviceName: "Steam Deck",
+				ReceivedAt: &receivedPC, SizeBytes: ptr(int64(2048))}},
+		}},
+		restore: daemon.RestoreResult{Key: keyA, VersionID: versionHere, Head: versionHere, Sync: written},
+	}
+	var out strings.Builder
+
+	r := dv.runWith(f, "resolve", "--take", "1a2b3c4d")
+	out.WriteString(r.stdout + r.stderr)
+	if r.code != 0 || !strings.Contains(r.stdout, "Conflict closed: kept 1a2b3c4d for "+describedA) ||
+		!strings.Contains(r.stdout, "Eden on this PC: received sha256:1a2b3c4d") {
+		t.Errorf("resolve --take (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+
+	r = dv.runWith(f, "resolve", "--later")
+	out.WriteString(r.stdout + r.stderr)
+	if r.code != 0 || !strings.Contains(r.stdout, "Postponed: conflict "+conflictID+" on "+describedA+".") ||
+		!strings.Contains(r.stdout, "The version on this device stays in place and the conflict stays open") {
+		t.Errorf("resolve --later (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+
+	r = dv.runWith(f, "history", "eden", synthtest.TitleA)
+	out.WriteString(r.stdout + r.stderr)
+	lines := strings.Split(r.stdout, "\n")
+	iHead := slices.Index(lines, "  1a2b3c4d  from PC  session 2h00m  received 2026-12-01T13:00:01Z  1024 bytes head in conflict")
+	iOld := slices.Index(lines, "  5e6f7a8b  Eden on this PC  session unknown  received 2026-12-01T12:00:01Z  2048 bytes")
+	if r.code != 0 || iHead < 0 || iOld < 0 || iHead > iOld ||
+		!strings.Contains(r.stdout, "syncsave restore eden "+synthtest.TitleA+" <8 hex>") {
+		t.Errorf("history (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+
+	r = dv.runWith(f, "restore", "eden", synthtest.TitleA, "5e6f7a8b")
+	out.WriteString(r.stdout + r.stderr)
+	if r.code != 0 || !strings.Contains(r.stdout, "Version 5e6f7a8b is the Head again for "+describedA+".") ||
+		!strings.Contains(r.stdout, "1 written;") {
+		t.Errorf("restore (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	// The Head moved meanwhile: the Service kept the Version in a Conflict.
+	f.restore = daemon.RestoreResult{Key: keyA, VersionID: versionHere, Head: versionPC}
+	r = dv.runWith(f, "restore", "eden", synthtest.TitleA, "5e6f7a8b")
+	out.WriteString(r.stdout + r.stderr)
+	if r.code != 0 || !strings.Contains(r.stdout, "Version 5e6f7a8b of "+describedA+" is kept in a conflict by the Service") ||
+		strings.Contains(r.stdout, "is the Head again") || strings.Contains(r.stdout, "Nothing to synchronise") {
+		t.Errorf("restore kept in a conflict (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	// A failed Binding in the synchronisation that followed exits with 1.
+	f.restore = daemon.RestoreResult{Key: keyA, VersionID: versionHere, Head: versionHere, Sync: daemon.SyncResult{Items: []daemon.SyncItem{
+		{Key: keyA, Adapter: "eden", ProfileID: "p", State: daemon.StateFailed, Cause: daemon.CauseWriteError, Action: daemon.ActionFetch},
+	}}}
+	if r := dv.runWith(f, "restore", "eden", synthtest.TitleA, "5e6f7a8b"); r.code != 1 || !strings.Contains(r.stdout, "failed (write_error)") {
+		t.Errorf("restore with a failed write (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+
+	f.resolveErr = &daemon.OpError{Code: daemon.CodeConflictClosed, Message: "this conflict is already closed"}
+	r = dv.runWith(f, "resolve", "--take", "1a2b3c4d")
+	out.WriteString(r.stdout + r.stderr)
+	if r.code != 1 || !strings.Contains(r.stderr, "syncsave resolve: this conflict is already closed") {
+		t.Errorf("resolve of a closed conflict (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	noRecommendation(t, out.String())
+}
+
+// The arguments of the commands of story 2.3: resolve takes exactly one of
+// --take <version> and --later [<ref>]; a wrong count is a usage error
+// (exit 2) and runs no operation.
+func TestConflictCommandsArguments(t *testing.T) {
+	dv := newDevice(t)
+	f := &fakeExec{}
+	for _, args := range [][]string{
+		{"resolve"},
+		{"resolve", "--take"},
+		{"resolve", "--take", ""},
+		{"resolve", "--take", "1a2b3c4d", "--later"},
+		{"resolve", "--later", "--take", "1a2b3c4d"},
+		{"resolve", "--take", "1a2b3c4d", "5e6f7a8b"},
+		{"resolve", "--later", "1a2b3c4d", "5e6f7a8b"},
+		{"resolve", "1a2b3c4d"},
+		{"resolve", "--keep", "1a2b3c4d"},
+		{"conflicts", "extra"},
+		{"prepare", "eden", "lichii"},
+		{"history", "eden"},
+		{"history", "eden", synthtest.TitleA, "extra"},
+		{"restore", "eden", synthtest.TitleA},
+		{"restore", "eden", synthtest.TitleA, "1a2b3c4d", "extra"},
+	} {
+		if r := dv.runWith(f, args...); r.code != 2 || r.stderr == "" {
+			t.Errorf("%q: exit code %d, want 2 (stderr %q)", args, r.code, r.stderr)
+		}
+	}
+	if calls := f.recorded(); len(calls) != 0 {
+		t.Errorf("operations ran on usage errors: %q", calls)
+	}
+
+	cases := []struct {
+		args []string
+		call string
+	}{
+		{[]string{"resolve", "--take", "1a2b3c4d"}, "resolve 1a2b3c4d"},
+		{[]string{"resolve", "--take=sha256:1a2b3c4d"}, "resolve sha256:1a2b3c4d"},
+		{[]string{"resolve", "--later"}, "later "},
+		{[]string{"resolve", "--later", conflictID}, "later " + conflictID},
+		{[]string{"resolve", "--later", "5e6f7a8b"}, "later 5e6f7a8b"},
+		{[]string{"conflicts"}, "conflicts"},
+		{[]string{"prepare"}, "prepare "},
+		{[]string{"prepare", "lichii"}, "prepare lichii"},
+		{[]string{"history", "eden", synthtest.TitleA}, "history eden " + synthtest.TitleA},
+		{[]string{"restore", "eden", synthtest.TitleA, "1a2b3c4d"}, "restore eden " + synthtest.TitleA + " 1a2b3c4d"},
+	}
+	for _, c := range cases {
+		before := len(f.recorded())
+		if r := dv.runWith(f, c.args...); r.code != 0 {
+			t.Errorf("%q: exit code %d (stderr %q)", c.args, r.code, r.stderr)
+		}
+		if calls := f.recorded(); len(calls) != before+1 || calls[before] != c.call {
+			t.Errorf("%q: operations called %q, want %q", c.args, calls[before:], c.call)
+		}
+	}
+}
+
+// E02-REQ-43, E02-REQ-44: prepare prints every Binding like sync; a save not
+// verified or in conflict exits with 0, a failed one with 1.
+func TestPrepareExitCode(t *testing.T) {
+	dv := newDevice(t)
+	f := &fakeExec{prepare: daemon.SyncResult{Items: []daemon.SyncItem{
+		{Key: keyA, Adapter: "eden", ProfileID: "p", State: daemon.StateUnverified, Cause: "offline", Action: daemon.ActionNone},
+		{Key: keyA, Adapter: "lichii", ProfileID: "p", State: daemon.StateConflict, Action: daemon.ActionConflict, ConflictID: conflictID},
+		{Key: keyA, Adapter: "eden", ProfileID: "q", State: daemon.StateBehind, Cause: "fetch_invalid", Action: daemon.ActionFetch, Head: versionPC},
+	}}}
+	r := dv.runWith(f, "prepare", "eden")
+	if r.code != 0 ||
+		!strings.Contains(r.stdout, describedA+", Eden on this PC: not verified: the Service could not be reached\n") ||
+		!strings.Contains(r.stdout, "1 not verified: the Service could not be reached in time") ||
+		!strings.Contains(r.stdout, "the archive received was not valid, nothing was written") ||
+		!strings.Contains(r.stdout, "1 conflicts,") {
+		t.Errorf("prepare offline (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	f.prepare.Items = append(f.prepare.Items, daemon.SyncItem{
+		Key: keyA, Adapter: "lichii", ProfileID: "q", State: daemon.StateFailed, Cause: daemon.CauseStorageError,
+		Action: daemon.ActionUpload, Error: "the Service answered 500",
+	})
+	r = dv.runWith(f, "prepare")
+	if r.code != 1 || !strings.Contains(r.stdout, "failed (storage_error): the Service answered 500") || !strings.Contains(r.stdout, "1 failed.") {
+		t.Errorf("prepare with a failure (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if calls := f.recorded(); !slices.Equal(calls, []string{"prepare eden", "prepare "}) {
+		t.Errorf("operations called: %q", calls)
+	}
+}
+
+// OKR-3: status counts the recorded sessions and those that needed nothing
+// from the player.
+func TestStatusCountsSessions(t *testing.T) {
+	dv := newDevice(t)
+	f := &fakeExec{status: daemon.StatusResult{Sessions: []state.Session{
+		{Adapter: "eden", Fetch: state.FetchOK, Upload: state.UploadSent, DurationMS: ptr(int64(7200000)), Unattended: true},
+		{Adapter: "eden", Fetch: state.FetchNone, Upload: state.UploadSent},
+		{Adapter: "lichii", Fetch: state.FetchOK, Upload: state.UploadNothing, Unattended: true},
+	}}}
+	if r := dv.runWith(f, "status"); r.code != 0 || !strings.Contains(r.stdout, "\n3 sessions, 2 without intervention.\n") {
+		t.Errorf("status (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	for _, c := range []struct {
+		sessions []state.Session
+		want     string
+	}{
+		{nil, "0 sessions, 0 without intervention.\n"},
+		{[]state.Session{{Adapter: "eden", Fetch: state.FetchUnverified, Upload: state.UploadPending}}, "1 session, 0 without intervention.\n"},
+	} {
+		var out bytes.Buffer
+		printStatus(&out, daemon.StatusResult{Sessions: c.sessions})
+		if !strings.HasSuffix(out.String(), c.want) {
+			t.Errorf("status of %d sessions:\n%s", len(c.sessions), out.String())
+		}
 	}
 }
 

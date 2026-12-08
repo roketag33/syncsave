@@ -74,6 +74,12 @@ type SaveState struct {
 	ServiceConflictID string `json:"service_conflict_id,omitempty"`
 	// LocalConflict holds the Versions in conflict found on this device.
 	LocalConflict *LocalConflict `json:"local_conflict,omitempty"`
+	// SaveID is the id of the Save at the Service, once known (story 2.3).
+	SaveID string `json:"save_id,omitempty"`
+	// Postponed marks a Conflict the player chose to decide later (syncsave
+	// resolve --later): the version of this device stays in place and the
+	// Conflict stays open (INV-18).
+	Postponed bool `json:"postponed,omitempty"`
 }
 
 // LocalConflict lists Versions of a Save in conflict and the Adapter of
@@ -106,6 +112,10 @@ type QueueEntry struct {
 	// FromFinish marks a Version found when an emulator closed: its upload
 	// delay is measured (OKR-4).
 	FromFinish bool `json:"from_finish,omitempty"`
+	// SessionDurationMS is the time between syncsave prepare and syncsave
+	// finish of the session that made this Version, on a monotonic clock
+	// (OKR-3); nil when unknown. It goes with the commit.
+	SessionDurationMS *int64 `json:"session_duration_ms,omitempty"`
 }
 
 // UploadDelay is the time between an emulator closing and the Service
@@ -119,6 +129,37 @@ type UploadDelay struct {
 
 // MaxUploadDelays bounds the delays kept in the state.
 const MaxUploadDelays = 100
+
+// Outcomes of the fetch of a session (prepare), and of its upload (finish).
+const (
+	FetchOK         = "ok"
+	FetchUnverified = "unverified"
+	FetchConflict   = "conflict"
+	FetchFailed     = "failed"
+	FetchNone       = "none"
+
+	UploadSent     = "sent"
+	UploadNothing  = "nothing"
+	UploadPending  = "pending"
+	UploadConflict = "conflict"
+	UploadFailed   = "failed"
+)
+
+// Session is one game session of an emulator, from syncsave prepare to
+// syncsave finish (OKR-3). DurationMS is measured on a monotonic clock, nil
+// when the session did not start in this process. Unattended means the
+// session needed nothing from the player: the fetch was ok and the upload
+// was sent or had nothing to send.
+type Session struct {
+	Adapter    string `json:"adapter"`
+	Fetch      string `json:"fetch"`
+	Upload     string `json:"upload"`
+	DurationMS *int64 `json:"duration_ms"`
+	Unattended bool   `json:"unattended"`
+}
+
+// MaxSessions bounds the sessions kept in the state.
+const MaxSessions = 100
 
 // State is the content of state.json.
 type State struct {
@@ -142,6 +183,13 @@ type State struct {
 	Saves        []SaveState   `json:"saves,omitempty"`
 	Queue        []QueueEntry  `json:"queue,omitempty"`
 	UploadDelays []UploadDelay `json:"upload_delays,omitempty"`
+	// ChangesCursor, OpenSessions and Sessions come with story 2.3.
+	// ChangesCursor is the cursor of the changes feed of the Service (AD-17).
+	ChangesCursor string `json:"changes_cursor,omitempty"`
+	// OpenSessions maps an adapter id to the fetch outcome of its prepare,
+	// until its finish.
+	OpenSessions map[string]string `json:"open_sessions,omitempty"`
+	Sessions     []Session         `json:"sessions,omitempty"`
 }
 
 // SaveOf returns the entry of the Save of key, added when missing.
@@ -178,6 +226,9 @@ func (s *State) normalize() {
 	sortBindings(s.KeptBases)
 	if len(s.UploadDelays) > MaxUploadDelays {
 		s.UploadDelays = s.UploadDelays[len(s.UploadDelays)-MaxUploadDelays:]
+	}
+	if len(s.Sessions) > MaxSessions {
+		s.Sessions = s.Sessions[len(s.Sessions)-MaxSessions:]
 	}
 }
 

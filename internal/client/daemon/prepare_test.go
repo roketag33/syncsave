@@ -1,0 +1,435 @@
+package daemon_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/client/servicetest"
+	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/synthtest"
+)
+
+func (f *fixture) prepare(adapter string) map[string]daemon.SyncItem {
+	f.t.Helper()
+	res, err := f.ops.Prepare(context.Background(), adapter)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return f.items(res)
+}
+
+// device2 is a second Device of the Player of svc (token Token2, named VM):
+// Eden only, profile B, with the folder of TitleA holding files (nil: an
+// empty folder, a game launched once and never saved).
+func device2(t *testing.T, svc *servicetest.Service, files map[string]string) *fixture {
+	t.Helper()
+	f := newFixture(t)
+	f.profile = synthtest.ProfileB
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileB, synthtest.TitleA, files)
+	f.enrollToken(svc, servicetest.Token2)
+	f.scan()
+	return f
+}
+
+// codeOf is the code of an operation error, "" for another error.
+func codeOf(err error) string {
+	var oe *daemon.OpError
+	if errors.As(err, &oe) {
+		return oe.Code
+	}
+	return ""
+}
+
+// E02-REQ-43, E02-REQ-45, INV-14, E02-REQ-55: a second Device prepares the
+// game: it downloads the Head sent by the first one, verifies it and
+// writes it under its own profile, through the changes feed, never the
+// list of the Saves; no folder of another profile is created.
+func TestPrepareFetchesTheHeadOfAnotherDevice(t *testing.T) {
+	a, svc := synced(t)
+	head, _ := svc.Head(keyA())
+	b := device2(t, svc, nil)
+	if svc.Calls("GET", "/v1/saves") != 0 {
+		t.Fatal("test setup: a list of the Saves")
+	}
+
+	items := b.prepare("eden")
+	it := items["eden/"+synthtest.TitleA]
+	if it.State != daemon.StateUpToDate || !it.Written || it.Action != daemon.ActionFetch || it.ProfileID != synthtest.ProfileB || it.Head != head {
+		t.Fatalf("prepare: %+v", it)
+	}
+	if len(items) != 1 {
+		t.Errorf("items %+v, want the Binding of TitleA only", items)
+	}
+	if got := b.idOf("eden", synthtest.TitleA); got != head {
+		t.Errorf("B holds %s, want %s", got, head)
+	}
+	if got := readFile(t, filepath.Join(b.dir("eden", synthtest.TitleA), "save.bin")); got != readFile(t, filepath.Join(a.dir("eden", synthtest.TitleA), "save.bin")) {
+		t.Errorf("save.bin of B: %q", got)
+	}
+	for _, p := range []string{
+		filepath.Join(b.appdata, "eden", filepath.FromSlash(synthtest.SaveRoot), synthtest.ProfileA),
+		filepath.Join(b.appdata, "eden", filepath.FromSlash(synthtest.SaveRoot), synthtest.ProfileB, synthtest.TitleB),
+		filepath.Join(b.appdata, "lichii"),
+	} {
+		if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("prepare created a folder: %v", err)
+		}
+	}
+	if n := svc.Calls("GET", "/v1/blobs/"+head); n != 1 {
+		t.Errorf("%d downloads of the Head, want 1", n)
+	}
+	if n := svc.Calls("GET", "/v1/saves"); n != 0 {
+		t.Errorf("%d lists of the Saves during prepare, want 0", n)
+	}
+	st := b.state()
+	if st.ChangesCursor == "" || st.OpenSessions["eden"] != state.FetchOK {
+		t.Errorf("cursor %q, open sessions %v", st.ChangesCursor, st.OpenSessions)
+	}
+	if bb := b.binding("eden", synthtest.TitleA); bb.BaseVersionID == nil || *bb.BaseVersionID != head || bb.State != daemon.StateUpToDate {
+		t.Errorf("Binding %+v", bb)
+	}
+	if len(b.clock.slept) != 0 {
+		t.Errorf("prepare waited a stability window: %v", b.clock.slept)
+	}
+	noLeftovers(t, b.dir("eden", synthtest.TitleA))
+}
+
+// E02-REQ-44, INV-9: the Service refuses the connection: the prepared
+// Bindings are unverified (cause offline), nothing is written, and the
+// fetch of the session is unverified.
+func TestPrepareOfflineIsUnverified(t *testing.T) {
+	f, svc := synced(t)
+	svc.SetHead(keyA(), "sha256:"+strings.Repeat("d", 64))
+	svc.Down()
+	before := snapshot(t, f.appdata)
+	items := f.prepare("eden")
+	for _, title := range []string{synthtest.TitleA, synthtest.TitleB} {
+		it := items["eden/"+title]
+		if it.State != daemon.StateUnverified || it.Cause != daemon.CauseOffline || it.Written {
+			t.Errorf("eden %s: %+v, want unverified (offline)", title, it)
+		}
+	}
+	sameTree(t, before, snapshot(t, f.appdata))
+	if got := f.state().OpenSessions["eden"]; got != state.FetchUnverified {
+		t.Errorf("fetch of the session %q", got)
+	}
+	for _, s := range f.status().Saves {
+		for _, b := range s.Bindings {
+			if b.Adapter == "eden" && (b.State != daemon.StateUnverified || b.Cause != daemon.CauseOffline) {
+				t.Errorf("status of eden %s: %+v", s.Key.TitleID, b)
+			}
+		}
+	}
+}
+
+// E02-REQ-44: a Service that takes the connection and never answers: the
+// prepare gives up when the gate elapses (50 ms here), not after the time
+// limit of a call, and the Bindings are unverified.
+func TestPrepareGateGivesUp(t *testing.T) {
+	f, svc := synced(t)
+	f.gateTimeout = 50 * time.Millisecond
+	f.reopen()
+	svc.Hang()
+	before := snapshot(t, f.appdata)
+	start := time.Now()
+	items := f.prepare("eden")
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("prepare took %v with a gate of 50 ms", d)
+	}
+	for _, title := range []string{synthtest.TitleA, synthtest.TitleB} {
+		if it := items["eden/"+title]; it.State != daemon.StateUnverified || it.Cause != daemon.CauseOffline || it.Written {
+			t.Errorf("eden %s: %+v, want unverified (offline)", title, it)
+		}
+	}
+	sameTree(t, before, snapshot(t, f.appdata))
+	svc.Up()
+}
+
+// E02-REQ-46, INV-17: first reconciliation with the same content as the
+// Head: the Head becomes the base, nothing is sent, no Conflict.
+func TestPrepareIdenticalContentNeedsNoConflict(t *testing.T) {
+	_, svc := synced(t)
+	head, _ := svc.Head(keyA())
+	puts, commits := svc.Puts(), svc.Commits()
+	b := device2(t, svc, map[string]string{"save.bin": "progress of game A", "meta/system.dat": "game A metadata"})
+	if got := b.idOf("eden", synthtest.TitleA); got != head {
+		t.Fatalf("test data: B holds %s, want the Head %s", got, head)
+	}
+	before := snapshot(t, b.appdata)
+	it := b.prepare("eden")["eden/"+synthtest.TitleA]
+	if it.State != daemon.StateUpToDate || it.Written || it.Action != daemon.ActionNothing {
+		t.Errorf("prepare: %+v", it)
+	}
+	sameTree(t, before, snapshot(t, b.appdata))
+	if bb := b.binding("eden", synthtest.TitleA); bb.BaseVersionID == nil || *bb.BaseVersionID != head {
+		t.Errorf("base %v, want %s", bb.BaseVersionID, head)
+	}
+	if cs := svc.Conflicts(keyA()); len(cs) != 0 {
+		t.Errorf("conflicts %+v", cs)
+	}
+	if svc.Puts() != puts || svc.Commits() != commits {
+		t.Errorf("%d archives and %d commits, want none more", svc.Puts()-puts, svc.Commits()-commits)
+	}
+}
+
+// E02-REQ-47, INV-17, INV-3: first reconciliation with another content:
+// the Version of B goes with no base, the Service opens a Conflict with
+// two Versions, nothing is written over.
+func TestPrepareDifferentContentOpensConflict(t *testing.T) {
+	_, svc := synced(t)
+	head, _ := svc.Head(keyA())
+	b := device2(t, svc, map[string]string{"save.bin": "older progress kept on the VM"})
+	mine := b.idOf("eden", synthtest.TitleA)
+	before := snapshot(t, b.appdata)
+	it := b.prepare("eden")["eden/"+synthtest.TitleA]
+	if it.State != daemon.StateConflict || it.Written || it.Action != daemon.ActionConflict || it.ConflictID == "" {
+		t.Errorf("prepare: %+v", it)
+	}
+	sameTree(t, before, snapshot(t, b.appdata))
+	cs := svc.Conflicts(keyA())
+	if len(cs) != 1 || cs[0].Head != head || cs[0].Incoming != mine || cs[0].ID != it.ConflictID {
+		t.Errorf("Service conflicts %+v", cs)
+	}
+	if bb := b.binding("eden", synthtest.TitleA); bb.BaseVersionID != nil || bb.ConflictVersionID == nil || *bb.ConflictVersionID != mine {
+		t.Errorf("Binding %+v", bb)
+	}
+	if got := b.state().OpenSessions["eden"]; got != state.FetchConflict {
+		t.Errorf("fetch of the session %q", got)
+	}
+}
+
+// E02-REQ-43: an archive that does not match its id is never written: the
+// Binding stays behind (fetch_invalid), no file is left in the versions
+// folder; the next synchronisation downloads it again.
+func TestFetchedArchiveIsVerified(t *testing.T) {
+	_, svc := synced(t)
+	head, _ := svc.Head(keyA())
+	b := device2(t, svc, nil)
+	svc.CorruptNextBlob()
+	before := snapshot(t, b.appdata)
+	it := b.prepare("eden")["eden/"+synthtest.TitleA]
+	if it.State != daemon.StateBehind || it.Cause != daemon.CauseFetchInvalid || it.Written || it.Head != head {
+		t.Errorf("corrupt archive: %+v, want behind (fetch_invalid)", it)
+	}
+	sameTree(t, before, snapshot(t, b.appdata))
+	if entries, err := os.ReadDir(filepath.Join(b.stateDir, "versions")); err == nil && len(entries) != 0 {
+		names := []string{}
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Errorf("versions folder after a refused download: %v", names)
+	}
+	if got := b.state().OpenSessions["eden"]; got != state.FetchFailed {
+		t.Errorf("fetch of the session %q", got)
+	}
+	if it := b.sync()["eden/"+synthtest.TitleA]; it.State != daemon.StateUpToDate || !it.Written {
+		t.Errorf("next sync: %+v", it)
+	}
+	if got := b.idOf("eden", synthtest.TitleA); got != head {
+		t.Errorf("B holds %s, want %s", got, head)
+	}
+}
+
+// E02-REQ-55, AD-17: the loop polls the changes feed every PollEvery of
+// the monotonic clock: a Head sent by the other Device arrives without a
+// command, with no list of the Saves.
+func TestTickPollsTheChangesFeed(t *testing.T) {
+	a, svc := synced(t)
+	b := device2(t, svc, nil)
+	b.prepare("eden")
+	cursor := b.state().ChangesCursor
+	newA := a.play("eden", synthtest.TitleA, "played on the PC")
+	if !sent(a.sync()["eden/"+synthtest.TitleA]) {
+		t.Fatal("test setup: the PC did not send its Version")
+	}
+	calls := svc.Calls("GET", "/v1/changes")
+	b.clock.advance(daemon.DefaultPollEvery - time.Minute)
+	b.tick()
+	if svc.Calls("GET", "/v1/changes") != calls {
+		t.Fatal("the feed was polled before PollEvery")
+	}
+	if got := b.idOf("eden", synthtest.TitleA); got == newA {
+		t.Fatal("written before the poll")
+	}
+	b.clock.advance(time.Minute)
+	b.tick()
+	if svc.Calls("GET", "/v1/changes") != calls+1 {
+		t.Errorf("%d polls of the feed, want 1", svc.Calls("GET", "/v1/changes")-calls)
+	}
+	if got := b.idOf("eden", synthtest.TitleA); got != newA {
+		t.Errorf("B holds %s after the poll, want %s", got, newA)
+	}
+	if got := b.state().ChangesCursor; got == cursor || got == "" {
+		t.Errorf("cursor %q, was %q", got, cursor)
+	}
+	if n := svc.Calls("GET", "/v1/saves"); n != 0 {
+		t.Errorf("%d lists of the Saves, want 0", n)
+	}
+}
+
+// E02-REQ-44, E02-REQ-41: an unverified Binding is verified again by the
+// loop retryEvery after the prepare, with no command; the Head then
+// arrives.
+func TestUnverifiedIsRetried(t *testing.T) {
+	_, svc := synced(t)
+	head, _ := svc.Head(keyA())
+	b := device2(t, svc, nil)
+	svc.Down()
+	if it := b.prepare("eden")["eden/"+synthtest.TitleA]; it.State != daemon.StateUnverified || it.Written {
+		t.Fatalf("offline prepare: %+v", it)
+	}
+	svc.Up()
+	b.clock.advance(29 * time.Second)
+	b.tick()
+	if bb := b.binding("eden", synthtest.TitleA); bb.State != daemon.StateUnverified {
+		t.Fatalf("tried again before retryEvery: %+v", bb)
+	}
+	b.clock.advance(time.Second)
+	b.tick()
+	if bb := b.binding("eden", synthtest.TitleA); bb.State != daemon.StateUpToDate || bb.BaseVersionID == nil || *bb.BaseVersionID != head {
+		t.Errorf("after the retry: %+v", bb)
+	}
+	if got := b.idOf("eden", synthtest.TitleA); got != head {
+		t.Errorf("B holds %s, want %s", got, head)
+	}
+}
+
+// INV-3: a change of B not sent yet meets a newer Head: prepare never
+// writes over it. While Eden runs, the change is not sent (local_changes,
+// emulator_running); once Eden is closed it is sent and the Service keeps
+// both Versions in a Conflict.
+func TestNoOverwriteUnsentChangeOnPrepare(t *testing.T) {
+	a, svc := synced(t)
+	b := device2(t, svc, nil)
+	b.prepare("eden")
+	vault := len(b.binding("eden", synthtest.TitleA).Vault)
+	newA := a.play("eden", synthtest.TitleA, "played on the PC")
+	a.sync()
+	mine := b.play("eden", synthtest.TitleA, "played on the VM, not sent")
+	before := snapshot(t, b.dir("eden", synthtest.TitleA))
+	puts := svc.Puts()
+
+	b.procs.set("eden.exe")
+	it := b.prepare("eden")["eden/"+synthtest.TitleA]
+	if it.State != daemon.StateLocalChanges || it.Cause != daemon.CauseEmulatorRunning || it.Written {
+		t.Errorf("Eden running: %+v, want local_changes (emulator_running)", it)
+	}
+	if svc.Puts() != puts {
+		t.Error("sent while Eden runs")
+	}
+	sameTree(t, before, snapshot(t, b.dir("eden", synthtest.TitleA)))
+
+	b.procs.set()
+	it = b.prepare("eden")["eden/"+synthtest.TitleA]
+	if it.State != daemon.StateConflict || it.Written {
+		t.Errorf("Eden closed: %+v, want conflict", it)
+	}
+	sameTree(t, before, snapshot(t, b.dir("eden", synthtest.TitleA)))
+	if got := b.idOf("eden", synthtest.TitleA); got != mine {
+		t.Errorf("B holds %s, want its own %s", got, mine)
+	}
+	if cs := svc.Conflicts(keyA()); len(cs) != 1 || cs[0].Head != newA || cs[0].Incoming != mine {
+		t.Errorf("Service conflicts %+v", cs)
+	}
+	if n := len(b.binding("eden", synthtest.TitleA).Vault); n != vault {
+		t.Errorf("vault grew from %d to %d: something was replaced", vault, n)
+	}
+}
+
+// OKR-3: a session from prepare to finish in one process: fetch ok, the
+// Version sent, 2 h measured on the monotonic clock, no intervention. A
+// finish without prepare has no fetch nor duration; an upload left in the
+// queue is pending.
+func TestSessionIsRecorded(t *testing.T) {
+	a, svc := synced(t)
+	b := device2(t, svc, nil)
+	if it := b.prepare("eden")["eden/"+synthtest.TitleA]; !it.Written {
+		t.Fatalf("prepare: %+v", it)
+	}
+	b.clock.advance(2 * time.Hour)
+	b.play("eden", synthtest.TitleA, "two hours on the VM")
+	if it := b.finish("eden")["eden/"+synthtest.TitleA]; !sent(it) {
+		t.Fatalf("finish: %+v", it)
+	}
+	st := b.state()
+	if len(st.Sessions) != 1 || len(st.OpenSessions) != 0 {
+		t.Fatalf("sessions %+v, open %v", st.Sessions, st.OpenSessions)
+	}
+	s := st.Sessions[0]
+	if s.Adapter != "eden" || s.Fetch != state.FetchOK || s.Upload != state.UploadSent || s.DurationMS == nil || *s.DurationMS != 7_200_000 || !s.Unattended {
+		t.Errorf("session %+v (duration %v)", s, s.DurationMS)
+	}
+	if got := b.status().Sessions; len(got) != 1 || got[0].Upload != state.UploadSent {
+		t.Errorf("status sessions %+v", got)
+	}
+
+	// A finish without prepare, once the PC has the Version of the VM.
+	a.sync()
+	a.play("eden", synthtest.TitleA, "no prepare on the PC")
+	a.finish("eden")
+	if ss := a.state().Sessions; len(ss) != 1 || ss[0].Fetch != state.FetchNone || ss[0].Upload != state.UploadSent || ss[0].DurationMS != nil || ss[0].Unattended {
+		t.Errorf("finish without prepare: %+v", ss)
+	}
+
+	// The Service is down: unverified fetch, pending upload.
+	svc.Down()
+	a.prepare("eden")
+	a.clock.advance(10 * time.Minute)
+	a.play("eden", synthtest.TitleA, "offline on the PC")
+	a.finish("eden")
+	ss := a.state().Sessions
+	last := ss[len(ss)-1]
+	if len(ss) != 2 || last.Fetch != state.FetchUnverified || last.Upload != state.UploadPending || last.DurationMS == nil || *last.DurationMS != 600_000 || last.Unattended {
+		t.Errorf("offline session %+v", ss)
+	}
+	// The loop seeing Eden close after an explicit finish adds no session.
+	a.procs.set("eden.exe")
+	a.tick()
+	a.procs.set()
+	a.tick()
+	if got := len(a.state().Sessions); got != 2 {
+		t.Errorf("%d sessions after the loop saw Eden close, want 2", got)
+	}
+}
+
+// OKR-3: the duration of the session goes with the commit of its Version,
+// also when the Version waited in the queue across a restart.
+func TestSessionDurationGoesWithTheCommit(t *testing.T) {
+	f, svc := synced(t)
+	f.prepare("eden")
+	f.clock.advance(90 * time.Minute)
+	v := f.play("eden", synthtest.TitleA, "an hour and a half")
+	f.finish("eden")
+	if info, ok := svc.Version(v); !ok || info.SessionDurationMS == nil || *info.SessionDurationMS != 5_400_000 {
+		t.Errorf("Version at the Service %+v", info)
+	}
+
+	svc.Down()
+	f.prepare("eden")
+	f.clock.advance(30 * time.Minute)
+	v2 := f.play("eden", synthtest.TitleA, "half an hour offline")
+	f.finish("eden")
+	if q := f.state().Queue; len(q) != 1 || q[0].SessionDurationMS == nil || *q[0].SessionDurationMS != 1_800_000 {
+		t.Fatalf("queue %+v", q)
+	}
+	f.reopen()
+	svc.Up()
+	if it := f.sync()["eden/"+synthtest.TitleA]; !sent(it) || it.VersionID != v2 {
+		t.Errorf("sync after the restart: %+v", it)
+	}
+	if info, ok := svc.Version(v2); !ok || info.SessionDurationMS == nil || *info.SessionDurationMS != 1_800_000 {
+		t.Errorf("queued Version at the Service %+v", info)
+	}
+	// A sync is not a session: its Version has no duration.
+	v3 := f.play("eden", synthtest.TitleA, "synchronised by hand")
+	f.sync()
+	if info, ok := svc.Version(v3); !ok || info.SessionDurationMS != nil {
+		t.Errorf("Version of a sync %+v", info)
+	}
+}

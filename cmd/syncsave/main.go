@@ -10,13 +10,21 @@
 //	syncsave status                              state of every save, without the Service
 //	syncsave confirm <emulator> <title-id>       send a save much smaller than before
 //	syncsave saves                               list the Saves on the Service
+//	syncsave prepare [<emulator>]                fetch the Heads before a game
+//	syncsave conflicts                           list the open Conflicts
+//	syncsave resolve --take <version>            close a Conflict, keeping that Version
+//	syncsave resolve --later [<version|conflict>] decide later
+//	syncsave history <emulator> <title-id>       list the Versions kept for a save
+//	syncsave restore <emulator> <title-id> <version> make a Version the Head again
 //
 // Every command takes --state-dir (default: SYNCSAVE_STATE_DIR, then
 // %LOCALAPPDATA%\SyncSave on Windows, $XDG_STATE_HOME/syncsave or
 // ~/.local/state/syncsave elsewhere). While a Daemon holds the state folder,
 // the commands go through its local API; otherwise they take the lock and
-// run in this process (E02-REQ-20). sync, push, finish, status and confirm
-// exit with 1 when a save is in the failed state.
+// run in this process (E02-REQ-20). sync, push, finish, prepare, status,
+// confirm, resolve --take and restore exit with 1 when a save is in the
+// failed state. No output marks or recommends a Version of a Conflict
+// (INV-5), and none holds a path of the device or a token.
 package main
 
 import (
@@ -63,7 +71,17 @@ Usage:
   syncsave status                               state of every save, without the Service
   syncsave confirm <emulator> <title-id>        send a save much smaller than before
   syncsave saves                                list the Saves on the Service
+  syncsave prepare [<emulator>]                 fetch the Heads before a game (10 s at most)
+  syncsave conflicts                            list the open conflicts and their Versions
+  syncsave resolve --take <version>             close a conflict, keeping that Version
+  syncsave resolve --later [<version|conflict>] decide later; the version on this device stays
+  syncsave history <emulator> <title-id>        list the Versions the Service keeps for a save
+  syncsave restore <emulator> <title-id> <version>
+                                                make an older Version the Head again
   syncsave help                                 show this help
+
+A <version> is a Version id, or its first 8 hex characters or more, as
+syncsave conflicts and syncsave history print it.
 
 Every command accepts --state-dir DIR (default: SYNCSAVE_STATE_DIR, then
 %LOCALAPPDATA%\SyncSave on Windows, ~/.local/state/syncsave elsewhere).
@@ -89,6 +107,10 @@ type deps struct {
 	Processes func() (map[string]bool, error)
 	// TickEvery is the period of the Daemon loop; 0 means 5 s.
 	TickEvery time.Duration
+	// Executor, when set, runs the operations of the commands instead of
+	// the operations of the state folder (in this process or through the
+	// local API of a running Daemon). Tests inject a fake.
+	Executor daemon.Executor
 }
 
 func main() {
@@ -124,7 +146,8 @@ func run(args []string, d deps) int {
 		return 0
 	case "daemon":
 		return runDaemon(args[1:], d)
-	case "scan", "profile", "link", "enroll", "push", "sync", "finish", "status", "confirm", "saves":
+	case "scan", "profile", "link", "enroll", "push", "sync", "finish", "status", "confirm", "saves",
+		"prepare", "conflicts", "resolve", "history", "restore":
 		return runCommand(args[0], args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
@@ -324,22 +347,39 @@ func runCommand(name string, args []string, d deps) int {
 	fs := flag.NewFlagSet("syncsave "+name, flag.ContinueOnError)
 	fs.SetOutput(d.Stderr)
 	stateFlag := fs.String("state-dir", "", "state folder")
-	var server, tokenFile string
-	if name == "enroll" {
+	var server, tokenFile, take string
+	var later bool
+	switch name {
+	case "enroll":
 		fs.StringVar(&server, "server", "", "address of the Service, https://… (http only towards a loopback address)")
 		fs.StringVar(&tokenFile, "token-file", "", "file holding the device token, or - to read it from standard input")
+	case "resolve":
+		fs.StringVar(&take, "take", "", "Version to keep: its id, or its first 8 hex characters or more")
+		fs.BoolVar(&later, "later", false, "decide later: the version on this device stays in place, the conflict stays open")
 	}
 	minArgs, maxArgs := 0, 0
 	switch name {
-	case "profile", "link", "confirm":
+	case "profile", "link", "confirm", "history":
 		minArgs, maxArgs = 2, 2
-	case "finish":
+	case "restore":
+		minArgs, maxArgs = 3, 3
+	case "finish", "prepare", "resolve":
 		maxArgs = 1
 	}
 	if code, ok := parse(fs, args, minArgs, maxArgs, d); !ok {
 		return code
 	}
 	pos := fs.Args()
+	if name == "resolve" {
+		switch {
+		case (take != "") == later:
+			fmt.Fprintf(d.Stderr, "syncsave resolve: give either --take <version> or --later\n\n%s", usage)
+			return 2
+		case take != "" && len(pos) > 0:
+			fmt.Fprintf(d.Stderr, "syncsave resolve: --take takes one Version and no other argument\n\n%s", usage)
+			return 2
+		}
+	}
 
 	// Read what comes from the command line before taking the lock.
 	var linkPath, token string
@@ -369,10 +409,13 @@ func runCommand(name string, args []string, d deps) int {
 		fmt.Fprintf(d.Stderr, "syncsave %s: %v\n", name, err)
 		return 1
 	}
-	exec, release, err := executor(dir, d)
-	if err != nil {
-		fmt.Fprintf(d.Stderr, "syncsave %s: %v\n", name, err)
-		return 1
+	exec, release := d.Executor, func() {}
+	if exec == nil {
+		exec, release, err = executor(dir, d)
+		if err != nil {
+			fmt.Fprintf(d.Stderr, "syncsave %s: %v\n", name, err)
+			return 1
+		}
 	}
 	defer release()
 
@@ -452,6 +495,65 @@ func runCommand(name string, args []string, d deps) int {
 			return fail(d, name, err)
 		}
 		printSaves(d.Stdout, res)
+	case "prepare":
+		adapter := ""
+		if len(pos) == 1 {
+			adapter = pos[0]
+		}
+		res, err := exec.Prepare(ctx, adapter)
+		if err != nil {
+			return fail(d, name, err)
+		}
+		// A conflict or a save not verified is no failure (exit 0).
+		if printSync(d.Stdout, res) {
+			return 1
+		}
+	case "conflicts":
+		res, err := exec.Conflicts(ctx)
+		if err != nil {
+			return fail(d, name, err)
+		}
+		printConflicts(d.Stdout, res)
+	case "resolve":
+		if later {
+			ref := ""
+			if len(pos) == 1 {
+				ref = pos[0]
+			}
+			res, err := exec.Later(ctx, ref)
+			if err != nil {
+				return fail(d, name, err)
+			}
+			printLater(d.Stdout, res)
+			return 0
+		}
+		res, err := exec.Resolve(ctx, take)
+		if err != nil {
+			return fail(d, name, err)
+		}
+		fmt.Fprintf(d.Stdout, "Conflict closed: kept %s for %s; the other Versions stay in the history.\n", hex8(res.Chosen), describeKey(res.Key))
+		if printFollowUp(d.Stdout, res.Sync) {
+			return 1
+		}
+	case "history":
+		res, err := exec.History(ctx, pos[0], pos[1])
+		if err != nil {
+			return fail(d, name, err)
+		}
+		title := res.Key.TitleID
+		if title == "" {
+			title = pos[1]
+		}
+		printHistory(d.Stdout, res, pos[0], title)
+	case "restore":
+		res, err := exec.Restore(ctx, pos[0], pos[1], pos[2])
+		if err != nil {
+			return fail(d, name, err)
+		}
+		fmt.Fprintln(d.Stdout, describeRestore(res))
+		if printFollowUp(d.Stdout, res.Sync) {
+			return 1
+		}
 	}
 	return 0
 }
@@ -636,11 +738,23 @@ func printSync(w io.Writer, res daemon.SyncResult) bool {
 	fmt.Fprintf(w, "%d sent, %d written; %d up to date, %d local changes, %d behind, %d conflicts, %d waiting to be sent, %d failed.\n",
 		sent, written, counts[daemon.StateUpToDate], counts[daemon.StateLocalChanges], counts[daemon.StateBehind],
 		counts[daemon.StateConflict], counts[daemon.StateUploadPending], counts[daemon.StateFailed])
+	if n := counts[daemon.StateUnverified]; n > 0 {
+		fmt.Fprintf(w, "%d not verified: the Service could not be reached in time; they are verified at the next synchronisation.\n", n)
+	}
 	if excluded > 0 {
 		// Counts only: the paths of the device are never printed.
 		fmt.Fprintf(w, "%s left out by the deny list (keys, ROMs, BIOS, firmware, save states): they never leave this device.\n", fileCount(excluded))
 	}
 	return counts[daemon.StateFailed] > 0
+}
+
+// printFollowUp prints the synchronisation that followed a resolve or a
+// restore, when there was one, and reports whether a Binding failed.
+func printFollowUp(w io.Writer, res daemon.SyncResult) bool {
+	if len(res.Items) == 0 {
+		return false
+	}
+	return printSync(w, res)
 }
 
 // describeItem tells the player the state of a Binding after a sync.
@@ -674,6 +788,16 @@ func describeItem(it daemon.SyncItem) string {
 			s += "; this Version comes from another device and cannot be downloaded yet"
 		case daemon.CauseHeadUnknown:
 			s += "; the Head of the Service is not known yet"
+		case daemon.CauseFetchInvalid:
+			s += "; the archive received was not valid, nothing was written"
+		case daemon.CauseFetchFailed:
+			s += "; the download failed, it is tried again"
+		}
+		return s
+	case daemon.StateUnverified:
+		s := "not verified: the Service could not be reached"
+		if it.Cause != "" && it.Cause != daemon.CauseOffline {
+			s += " (" + it.Cause + ")"
 		}
 		return s
 	case daemon.StateConflict:
@@ -752,7 +876,177 @@ func printStatus(w io.Writer, res daemon.StatusResult) bool {
 		}
 		fmt.Fprintf(w, "Last upload delays after an emulator closed: %s.\n", strings.Join(parts, ", "))
 	}
+	// OKR-3: the sessions from prepare to finish, and those that needed
+	// nothing from the player.
+	unattended := 0
+	for _, s := range res.Sessions {
+		if s.Unattended {
+			unattended++
+		}
+	}
+	fmt.Fprintf(w, "%s, %d without intervention.\n", sessionCount(len(res.Sessions)), unattended)
 	return failed
+}
+
+func versionCount(n int) string {
+	if n == 1 {
+		return "1 Version"
+	}
+	return fmt.Sprintf("%d Versions", n)
+}
+
+func sessionCount(n int) string {
+	if n == 1 {
+		return "1 session"
+	}
+	return fmt.Sprintf("%d sessions", n)
+}
+
+// hex8 is the short form of a Version id that the player types: its first
+// 8 hex characters, without "sha256:".
+func hex8(id string) string {
+	h := strings.TrimPrefix(id, "sha256:")
+	if len(h) > 8 {
+		return h[:8]
+	}
+	return h
+}
+
+// versionOrigin names where a Version of a Conflict or of the history comes
+// from: an emulator of this device that holds it, else the device that
+// sent it.
+func versionOrigin(v daemon.ConflictVersions) string {
+	switch {
+	case v.ThisDevice && v.Adapter != "":
+		return origin(v.Adapter)
+	case v.DeviceName != "":
+		return "from " + v.DeviceName
+	case v.ThisDevice:
+		return "from this device"
+	default:
+		return "from another device"
+	}
+}
+
+// sessionLength is the duration of the game session that made a Version,
+// in whole minutes.
+func sessionLength(ms *int64) string {
+	if ms == nil {
+		return "session unknown"
+	}
+	minutes := max(*ms, 0) / 60000
+	return fmt.Sprintf("session %dh%02dm", minutes/60, minutes%60)
+}
+
+// versionLine describes a Version in one line, the same for the conflicts
+// and the history: short id, origin, session, reception by the Service (at
+// the clock of the Service), size. Nothing in it ranks the Version.
+func versionLine(v daemon.ConflictVersions) string {
+	received := "not sent yet"
+	if v.ReceivedAt != nil {
+		received = "received " + v.ReceivedAt.UTC().Format(time.RFC3339)
+	}
+	size := "size unknown"
+	if v.SizeBytes != nil {
+		size = fmt.Sprintf("%d bytes", *v.SizeBytes)
+	}
+	return strings.Join([]string{hex8(v.VersionID), versionOrigin(v), sessionLength(v.SessionDurationMS), received, size}, "  ")
+}
+
+// printConflicts prints every open Conflict with its Versions in the order
+// the Daemon gives them (the order of reception at the Service, INV-5), and
+// the commands to choose. No Version is marked, preselected or recommended.
+func printConflicts(w io.Writer, res daemon.ConflictsResult) {
+	if res.Offline {
+		fmt.Fprintln(w, "The Service cannot be reached: this list holds the conflicts this device knows.")
+	}
+	if len(res.Conflicts) == 0 {
+		fmt.Fprintln(w, "No open conflict.")
+		return
+	}
+	for i, c := range res.Conflicts {
+		if i > 0 {
+			fmt.Fprintln(w)
+		}
+		head := describeKey(c.Key) + ": conflict"
+		if c.ConflictID != "" {
+			head += " " + c.ConflictID
+		} else {
+			head += " found on this device, not sent yet"
+		}
+		head += ", " + versionCount(len(c.Versions)) + " kept"
+		if c.Postponed {
+			head += ", postponed"
+		}
+		fmt.Fprintln(w, head+":")
+		for _, v := range c.Versions {
+			fmt.Fprintln(w, "  "+versionLine(v))
+		}
+		fmt.Fprintln(w, "  Keep one of them (the others stay in the history):")
+		for _, v := range c.Versions {
+			fmt.Fprintf(w, "    syncsave resolve --take %s\n", hex8(v.VersionID))
+		}
+		if c.ConflictID != "" {
+			fmt.Fprintf(w, "  Or decide later: syncsave resolve --later %s\n", c.ConflictID)
+		} else {
+			fmt.Fprintln(w, "  Or decide later: syncsave resolve --later")
+		}
+	}
+}
+
+// printLater prints the postponed Conflicts (INV-18).
+func printLater(w io.Writer, res daemon.LaterResult) {
+	if len(res.Conflicts) == 0 {
+		fmt.Fprintln(w, "No open conflict to postpone.")
+		return
+	}
+	for _, c := range res.Conflicts {
+		id := c.ConflictID
+		if id == "" {
+			id = "found on this device"
+		}
+		fmt.Fprintf(w, "Postponed: conflict %s on %s.\n", id, describeKey(c.Key))
+	}
+	fmt.Fprintln(w, "The version on this device stays in place and the conflict stays open; choose later with syncsave conflicts.")
+}
+
+// printHistory prints the Versions the Service keeps for a Save, in the
+// order the Daemon gives them (newest reception first), and the command to
+// restore one.
+func printHistory(w io.Writer, res daemon.HistoryResult, adapter, title string) {
+	if len(res.Versions) == 0 {
+		fmt.Fprintf(w, "The Service keeps no Version of %s.\n", describeKey(res.Key))
+		return
+	}
+	fmt.Fprintf(w, "Versions of %s kept by the Service, newest first:\n", describeKey(res.Key))
+	for _, v := range res.Versions {
+		line := "  " + versionLine(v.ConflictVersions)
+		if v.Head {
+			line += " head"
+		}
+		if v.InOpenConflict {
+			line += " in conflict"
+		}
+		fmt.Fprintln(w, line)
+	}
+	fmt.Fprintf(w, "To make one the Head again: syncsave restore %s %s <8 hex>\n", adapter, title)
+}
+
+// describeRestore tells the player the outcome of a restore: the Version is
+// the Head again, or the Service kept it in a Conflict because the Head
+// changed meanwhile, or it is the Head and a change of this device not sent
+// yet is kept in a Conflict with it (INV-3).
+func describeRestore(res daemon.RestoreResult) string {
+	short, key := hex8(res.VersionID), describeKey(res.Key)
+	if res.Head != res.VersionID {
+		return fmt.Sprintf("Version %s of %s is kept in a conflict by the Service: the Head changed meanwhile. See syncsave conflicts.", short, key)
+	}
+	for _, it := range res.Sync.Items {
+		if it.Key == res.Key && it.State == daemon.StateConflict {
+			return fmt.Sprintf("Version %s is the Head again for %s; a change of this device not sent yet is kept in a conflict with it. See syncsave conflicts.", short, key)
+		}
+	}
+	return fmt.Sprintf("Version %s is the Head again for %s.", short, key)
 }
 
 func fileCount(n int) string {

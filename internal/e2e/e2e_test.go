@@ -38,6 +38,46 @@ type service struct {
 	h        http.Handler
 	srv      *httptest.Server
 	addr     string
+	// requests records every request the Service received.
+	requests *requestLog
+}
+
+// request is a request the Service received: its method, its path, its
+// query and the device token it carried.
+type request struct {
+	method, path, query, token string
+}
+
+// requestLog records the requests of the Service, so that a test can tell
+// which routes a device called. It only records: the answers are those of
+// the Service.
+type requestLog struct {
+	mu   sync.Mutex
+	list []request
+}
+
+func (l *requestLog) wrap(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		l.mu.Lock()
+		l.list = append(l.list, request{method: r.Method, path: r.URL.Path, query: r.URL.RawQuery, token: token})
+		l.mu.Unlock()
+		h.ServeHTTP(w, r)
+	})
+}
+
+// of returns the requests with this method and path that the device of
+// token sent, in the order the Service received them.
+func (l *requestLog) of(token, method, path string) []request {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []request
+	for _, r := range l.list {
+		if r.token == token && r.method == method && r.path == path {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 func startService(t *testing.T) *service {
@@ -63,7 +103,9 @@ func startService(t *testing.T) *service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &service{st: st, pool: pool, blobRoot: root, h: h, srv: httptest.NewServer(h)}
+	requests := &requestLog{}
+	h = requests.wrap(h)
+	s := &service{st: st, pool: pool, blobRoot: root, h: h, srv: httptest.NewServer(h), requests: requests}
 	s.url, s.addr = s.srv.URL, s.srv.Listener.Addr().String()
 	t.Cleanup(func() { s.srv.Close() })
 	return s

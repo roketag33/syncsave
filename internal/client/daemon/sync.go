@@ -22,8 +22,8 @@ import (
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
-// States of a Binding (INV-9, E02-REQ-40). Unverified exists for story
-// 2.3, which produces it; this Daemon never does.
+// States of a Binding (INV-9, E02-REQ-40). Unverified is given by a
+// prepare whose Service did not answer within the gate (cause offline).
 const (
 	StateUpToDate      = "up_to_date"
 	StateLocalChanges  = "local_changes"
@@ -47,14 +47,22 @@ const (
 	CauseShrinkUnconfirmed  = "shrink_unconfirmed"
 	CauseEmulatorRunning    = "emulator_running"
 	CauseFetchUnavailable   = "fetch_unavailable"
-	CauseStorageError       = "storage_error"
-	CauseNonPortablePath    = "non_portable_path"
-	CauseUnknownAdapter     = "unknown_adapter"
-	CauseInvalidPath        = "invalid_path"
-	CauseReadError          = "read_error"
-	CauseWriteError         = "write_error"
-	CauseArchiveMissing     = "archive_missing"
-	CauseHeadUnknown        = "head_unknown"
+	// CauseFetchInvalid: the archive received for the Head did not match
+	// its id; nothing was written.
+	CauseFetchInvalid = "fetch_invalid"
+	// CauseFetchFailed: the download of the Head failed (unreachable,
+	// 5xx); it is tried again.
+	CauseFetchFailed = "fetch_failed"
+	// CauseOffline explains unverified: the Service did not answer in time.
+	CauseOffline         = "offline"
+	CauseStorageError    = "storage_error"
+	CauseNonPortablePath = "non_portable_path"
+	CauseUnknownAdapter  = "unknown_adapter"
+	CauseInvalidPath     = "invalid_path"
+	CauseReadError       = "read_error"
+	CauseWriteError      = "write_error"
+	CauseArchiveMissing  = "archive_missing"
+	CauseHeadUnknown     = "head_unknown"
 	// CauseEmpty explains an up_to_date Binding that holds no file in scope
 	// and never held one: there is nothing to synchronise.
 	CauseEmpty = "empty"
@@ -165,6 +173,8 @@ type StatusResult struct {
 	// UploadDelays are the last measured delays between an emulator
 	// closing and the Service accepting its Version (OKR-4).
 	UploadDelays []state.UploadDelay `json:"upload_delays"`
+	// Sessions are the last game sessions, from prepare to finish (OKR-3).
+	Sessions []state.Session `json:"sessions"`
 }
 
 // StatusSave is a Save, its Bindings and its open Conflict. Key is the zero
@@ -211,7 +221,7 @@ func (o *Ops) Push(ctx context.Context) (PushResult, error) { return o.Sync(ctx)
 func (o *Ops) Sync(ctx context.Context) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.run(ctx, "", false, o.cfg.Clock.Now())
+	return o.run(ctx, "", modeSync, o.cfg.Clock.Now())
 }
 
 // Finish is Sync when an emulator has just closed (E02-REQ-29, E02-REQ-36):
@@ -228,8 +238,29 @@ func (o *Ops) Finish(ctx context.Context, adapter string) (SyncResult, error) {
 		}
 		adapter = a.ID
 	}
-	return o.run(ctx, adapter, true, o.cfg.Clock.Now())
+	return o.run(ctx, adapter, modeFinish, o.cfg.Clock.Now())
 }
+
+// mode is the kind of a run.
+type mode int
+
+const (
+	// modeSync: every Binding is a source; a stability window.
+	modeSync mode = iota
+	// modeFinish: an emulator was closed by the player (syncsave finish):
+	// its Bindings are the sources; the upload delay is measured from the
+	// mark (OKR-4) and its session ends (OKR-3).
+	modeFinish
+	// modeClosed is modeFinish when the loop saw the emulator close: its
+	// session ends only if a prepare opened one.
+	modeClosed
+	// modePrepare: before a game, every call to the Service is bounded by
+	// the gate, without a stability window; a Service that does not answer
+	// in time leaves the Bindings unverified (E02-REQ-43, E02-REQ-44).
+	modePrepare
+)
+
+func (m mode) finish() bool { return m == modeFinish || m == modeClosed }
 
 // work is one Binding during a run.
 type work struct {
@@ -256,10 +287,11 @@ func (w *work) fail(cause, message string) {
 	w.candidate = false
 }
 
-// run is Sync (only == "", finish false) and Finish. mark is the monotonic
-// time the emulator closed, from which the upload delay of a finish is
-// measured (OKR-4).
-func (o *Ops) run(ctx context.Context, only string, finish bool, mark time.Duration) (SyncResult, error) {
+// run is Sync (only == "", modeSync), Finish, the finish of the loop and
+// Prepare. mark is the monotonic time the emulator closed, from which the
+// upload delay and the session of a finish are measured (OKR-4, OKR-3),
+// or the start of a prepare.
+func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration) (SyncResult, error) {
 	o.lastRun, o.ran = o.cfg.Clock.Now(), true
 	o.fresh = false
 	defer func() { o.fresh = false }()
@@ -271,6 +303,14 @@ func (o *Ops) run(ctx context.Context, only string, finish bool, mark time.Durat
 	if err != nil {
 		return SyncResult{}, err
 	}
+	// The gate: one time limit for every call to the Service of a prepare
+	// (changes, downloads, queue).
+	sctx := ctx
+	if md == modePrepare {
+		var cancel context.CancelFunc
+		sctx, cancel = context.WithTimeout(ctx, o.cfg.GateTimeout)
+		defer cancel()
+	}
 	// 1. Undo what a crash during a write left, detect and bind again, as
 	// scan does, without asking anything.
 	found, err := o.detectRecovered(st)
@@ -279,39 +319,49 @@ func (o *Ops) run(ctx context.Context, only string, finish bool, mark time.Durat
 	}
 	o.bind(st, found)
 	ws := o.collect(st, found, only)
+	known := len(st.Saves)
 	for _, w := range ws {
 		if w.a != nil {
 			st.SaveOf(w.key)
 		}
 	}
-	// 2. The Service: Heads and open Conflicts; offline is not an error.
-	online, serviceCause := o.refresh(ctx, c, st, ws)
+	// 2. The Service: what changed since the cursor (AD-17); offline is not
+	// an error. A Save followed for the first time asks for every Save: its
+	// Head may have moved before the cursor.
+	online, serviceCause := o.refresh(sctx, c, st, ws, len(st.Saves) > known)
 	o.fresh = online && serviceCause == ""
-	// 3, 4. One stability window for every candidate.
-	if err := o.stabilize(ctx, st, ws); err != nil {
+	// 3, 4. One stability window for every candidate (none in a prepare).
+	if err := o.stabilize(ctx, st, ws, md); err != nil {
 		return SyncResult{}, err
 	}
 	// 5. Decide.
-	if err := o.decide(st, ws, finish, mark); err != nil {
+	if err := o.decide(st, ws, md.finish(), mark); err != nil {
 		return SyncResult{}, err
 	}
 	if err := o.save(st); err != nil {
 		return SyncResult{}, err
 	}
-	// 6. Write the known Heads into the Bindings that wait for them.
-	o.propagate(st, ws)
+	// 6. Write the known Heads into the Bindings that wait for them,
+	// downloaded first when this device has no archive of them.
+	o.propagate(sctx, c, st, ws, md)
 	if err := o.save(st); err != nil {
 		return SyncResult{}, err
 	}
 	// 7. Send the queue.
-	if online && serviceCause == "" {
-		if err := o.flush(ctx, c, st, ws); err != nil {
+	if o.fresh {
+		if err := o.flush(sctx, c, st, ws); err != nil {
 			return SyncResult{}, err
 		}
 	}
-	// 8. States; 9. archives no longer needed.
-	res := o.settle(st, ws, serviceCause)
+	// 8. States; 9. archives no longer needed; 10. sessions.
+	res := o.settle(st, ws, serviceCause, md)
 	o.gc(st)
+	switch md {
+	case modePrepare:
+		o.openSessions(st, ws, only, res, mark)
+	case modeFinish, modeClosed:
+		o.closeSessions(st, only, res, mark, md == modeFinish)
+	}
 	if err := o.save(st); err != nil {
 		return SyncResult{}, err
 	}
@@ -408,11 +458,17 @@ func (o *Ops) measure(w *work) bool {
 	return true
 }
 
-// refresh reads the Heads and open Conflicts of the Service. It reports
-// whether the Service answered, and the cause of its refusal when it
-// answered with an error.
-func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, ws []*work) (bool, string) {
-	out, err := c.Saves(ctx)
+// refresh reads what changed at the Service since the cursor of the
+// changes feed (AD-17, E02-REQ-55): the Heads and open Conflicts of the
+// Saves that changed, or of every Save when all is true or the Service
+// answers a full list. It reports whether the Service answered, and the
+// cause of its refusal when it answered with an error.
+func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, ws []*work, all bool) (bool, string) {
+	cursor := st.ChangesCursor
+	if all || !validCursor(cursor) {
+		cursor = ""
+	}
+	out, err := c.Changes(ctx, cursor)
 	var pe *service.ProblemError
 	switch {
 	case errors.As(err, &pe) && pe.Status == 503 && pe.Problem.Code == protocol.CodeTooManyUploads:
@@ -430,10 +486,20 @@ func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, w
 		key := st.Saves[i].Key
 		info, ok := infos[key]
 		if !ok {
-			st.Saves[i].ServiceHead = nil
-			o.noServiceConflict(st, ws, key)
+			switch {
+			case out.Full:
+				// The Service has no such Save.
+				st.Saves[i].ServiceHead = nil
+				o.noServiceConflict(st, ws, key)
+			case st.Saves[i].ServiceConflictID == "":
+				// Unchanged at the Service, which has no Conflict open for it: a
+				// Conflict found on this device and no longer queued is
+				// forgotten, as with a full list.
+				o.noServiceConflict(st, ws, key)
+			}
 			continue
 		}
+		st.Saves[i].SaveID = info.SaveID
 		st.Saves[i].ServiceHead = copyID(info.Head)
 		if len(info.OpenConflicts) == 0 {
 			o.noServiceConflict(st, ws, key)
@@ -457,7 +523,22 @@ func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, w
 			sv.LocalConflict = lc
 		}
 	}
+	st.ChangesCursor = out.Cursor
 	return true, ""
+}
+
+// validCursor reports whether a stored cursor of the changes feed can be
+// sent as it is.
+func validCursor(c string) bool {
+	if c == "" || len(c) > 19 {
+		return false
+	}
+	for i := 0; i < len(c); i++ {
+		if c[i] < '0' || c[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // noServiceConflict forgets the Conflict of a Save that the Service no
@@ -474,6 +555,7 @@ func (o *Ops) noServiceConflict(st *state.State, ws []*work, key protocol.SaveKe
 	}
 	if !queued {
 		sv.LocalConflict = nil
+		sv.Postponed = false
 	}
 	for _, w := range ws {
 		if w.key == key && !queued {
@@ -589,7 +671,11 @@ func holder(ws []*work, key protocol.SaveKey, id string) string {
 // them again (E02-REQ-34); a candidate that changed meanwhile is unstable.
 // A candidate much smaller than its base waits for a confirmation
 // (E02-REQ-35).
-func (o *Ops) stabilize(ctx context.Context, st *state.State, ws []*work) error {
+//
+// A prepare has no window: before a game the save is not being written,
+// so a candidate is sent at once, unless its emulator runs (local_changes,
+// emulator_running): it is then sent by the finish.
+func (o *Ops) stabilize(ctx context.Context, st *state.State, ws []*work, md mode) error {
 	var cands []*work
 	wait := 0
 	for _, w := range ws {
@@ -600,6 +686,18 @@ func (o *Ops) stabilize(ctx context.Context, st *state.State, ws []*work) error 
 		wait = max(wait, w.a.StabilitySeconds)
 	}
 	if len(cands) == 0 {
+		return nil
+	}
+	if md == modePrepare {
+		for _, w := range cands {
+			if running := o.isRunning(w.a); running != nil {
+				if on, err := running(); on || err != nil {
+					w.unstable, w.cause = true, CauseEmulatorRunning
+					continue
+				}
+			}
+			o.checkShrink(w)
+		}
 		return nil
 	}
 	if err := o.cfg.Clock.Sleep(ctx, time.Duration(wait)*time.Second); err != nil {
@@ -614,14 +712,20 @@ func (o *Ops) stabilize(ctx context.Context, st *state.State, ws []*work) error 
 			w.unstable, w.cause = true, CauseUnstable
 			continue
 		}
-		b := w.b
-		if w.local != nil && b.BaseSizeBytes != nil && *b.BaseSizeBytes > 0 && w.size*2 < *b.BaseSizeBytes && !sameID(b.ShrinkConfirmed, w.local) {
-			w.fail(CauseShrinkUnconfirmed, fmt.Sprintf("this save is much smaller than before; confirm it with: syncsave confirm %s %s", b.Adapter, b.TitleID))
-			continue
-		}
-		w.candidate = true
+		o.checkShrink(w)
 	}
 	return nil
+}
+
+// checkShrink makes a stable candidate of w, unless it is much smaller than
+// its base and not confirmed (E02-REQ-35).
+func (o *Ops) checkShrink(w *work) {
+	b := w.b
+	if w.local != nil && b.BaseSizeBytes != nil && *b.BaseSizeBytes > 0 && w.size*2 < *b.BaseSizeBytes && !sameID(b.ShrinkConfirmed, w.local) {
+		w.fail(CauseShrinkUnconfirmed, fmt.Sprintf("this save is much smaller than before; confirm it with: syncsave confirm %s %s", b.Adapter, b.TitleID))
+		return
+	}
+	w.candidate = true
 }
 
 // isCandidate reports whether w holds new content this run may send: a
@@ -763,6 +867,12 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 		Key: w.key, Adapter: b.Adapter, ProfileID: b.ProfileID, TitleID: b.TitleID,
 		VersionID: id, SizeBytes: w.size, FromFinish: finish,
 	}
+	// OKR-3: the session of a finish lasted from its prepare to the mark,
+	// when that prepare ran in this process; the duration goes with the
+	// commit.
+	if start, ok := o.sessionStarts[b.Adapter]; ok && finish && mark >= start {
+		entry.SessionDurationMS = ptrInt((mark - start).Milliseconds())
+	}
 	if i := slices.IndexFunc(st.Queue, func(e state.QueueEntry) bool {
 		return e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID
 	}); i >= 0 {
@@ -814,8 +924,12 @@ func (o *Ops) isRunning(a *adapters.Adapter) func() (bool, error) {
 // still hold their base (E02-REQ-24 to E02-REQ-28): never over a local
 // change, never over a Version of the queue that the Service will not take
 // as it is (a 409 is coming: the Conflict keeps it), never while a Conflict
-// is open, never while the emulator runs.
-func (o *Ops) propagate(st *state.State, ws []*work) {
+// is open, never while the emulator runs. A Head of another Device is
+// downloaded first, once per run, when the Service answered in this run
+// (E02-REQ-43); it arrives in the folder of the local Binding, under the
+// profile of this device (E02-REQ-45).
+func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State, ws []*work, md mode) {
+	fetched := map[string]string{} // Head -> cause of a failed download
 	for _, w := range ws {
 		b := w.b
 		if w.failed || w.unstable {
@@ -835,9 +949,15 @@ func (o *Ops) propagate(st *state.State, ws []*work) {
 		}
 		archive := o.archivePath(*head)
 		if _, err := os.Stat(archive); err != nil {
-			// A Head of another Device: downloading it comes with story 2.3.
-			b.PendingWrite, w.cause = nil, CauseFetchUnavailable
-			continue
+			cause, tried := fetched[*head]
+			if !tried {
+				cause = o.fetch(ctx, c, *head, md)
+				fetched[*head] = cause
+			}
+			if cause != "" {
+				b.PendingWrite, w.cause = nil, cause
+				continue
+			}
 		}
 		res, err := fsx.Apply(fsx.Params{
 			Dir: w.dir, ArchivePath: archive, TargetID: *head, ExpectID: b.BaseVersionID,
@@ -957,7 +1077,7 @@ func (o *Ops) send(ctx context.Context, c *service.Client, e state.QueueEntry) (
 		outcome, cause := classify(err)
 		return outcome, cause, "", protocol.Problem{}
 	}
-	req := protocol.CommitRequest{Key: e.Key, VersionID: e.VersionID, BaseVersionID: e.BaseVersionID}
+	req := protocol.CommitRequest{Key: e.Key, VersionID: e.VersionID, BaseVersionID: e.BaseVersionID, SessionDurationMS: e.SessionDurationMS}
 	if e.ConflictID != "" {
 		req.ConflictID = &e.ConflictID
 	}
@@ -1054,6 +1174,19 @@ func (o *Ops) conflicted(st *state.State, ws []*work, e state.QueueEntry, p prot
 	}
 	addConflictVersion(sv, e.VersionID, e.Adapter)
 	delete(o.marks, e.VersionID)
+	// The items of the Save say what happened: the Binding of the entry is
+	// in the Conflict; a fetch decided before the 409 wrote nothing.
+	for _, w := range ws {
+		if w.failed || w.key != e.Key {
+			continue
+		}
+		switch {
+		case w.b.Adapter == e.Adapter && w.b.ProfileID == e.ProfileID && w.b.TitleID == e.TitleID:
+			w.item.Action = ActionConflict
+		case w.item.Action == ActionFetch && !w.item.Written:
+			w.item.Action = ActionNone
+		}
+	}
 }
 
 // rejected undoes the base moved to a Version the Service refused for
@@ -1072,7 +1205,11 @@ func (o *Ops) rejected(st *state.State, e state.QueueEntry) {
 // settle gives every Binding its state (E02-REQ-40), in this order:
 // failed, conflict, upload_pending, local_changes, behind, an emptied
 // folder (failed), up_to_date.
-func (o *Ops) settle(st *state.State, ws []*work, serviceCause string) SyncResult {
+//
+// In a prepare, a source Binding that would be up_to_date or behind is
+// unverified (cause offline) when the Service did not answer within the
+// gate, or its Head could not be downloaded in it (E02-REQ-44).
+func (o *Ops) settle(st *state.State, ws []*work, serviceCause string, md mode) SyncResult {
 	res := SyncResult{Items: make([]SyncItem, 0, len(ws))}
 	for _, w := range ws {
 		b := w.b
@@ -1090,7 +1227,7 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string) SyncResul
 		case queued(st, w.key, w.local):
 			s = StateUploadPending
 		case w.unstable:
-			s, cause = StateLocalChanges, CauseUnstable
+			s, cause = StateLocalChanges, w.cause
 		case w.local != nil && !sameID(w.local, b.BaseVersionID):
 			s = StateLocalChanges
 		case head != nil && !sameID(head, b.BaseVersionID):
@@ -1105,6 +1242,10 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string) SyncResul
 			s = StateUpToDate
 		default:
 			s, cause = StateBehind, CauseHeadUnknown
+		}
+		if md == modePrepare && w.source && w.a != nil && (s == StateUpToDate || s == StateBehind) &&
+			(!o.fresh || cause == CauseFetchFailed) {
+			s, cause = StateUnverified, CauseOffline
 		}
 		if w.a != nil {
 			b.State, b.Cause = s, cause
@@ -1190,6 +1331,10 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 	res := StatusResult{Saves: []StatusSave{}, QueueLength: len(st.Queue), UploadDelays: slices.Clone(st.UploadDelays)}
 	if res.UploadDelays == nil {
 		res.UploadDelays = []state.UploadDelay{}
+	}
+	res.Sessions = slices.Clone(st.Sessions)
+	if res.Sessions == nil {
+		res.Sessions = []state.Session{}
 	}
 	index := map[protocol.SaveKey]int{}
 	for _, b := range st.Bindings {
@@ -1325,8 +1470,9 @@ func (o *Ops) ConfirmShrink(_ context.Context, adapter, titleID string) (Confirm
 // a finish; else a Binding whose pending write may now happen gets a sync;
 // else, retryEvery after the last synchronisation, a sync is run again for
 // a queue that waits, a save that was not stable yet (it is sent once
-// stable) or a failure that may pass (retryable). Nothing happens before
-// enrolment.
+// stable) or a failure that may pass (retryable); else, PollEvery after
+// the last synchronisation, a sync polls the changes feed (AD-17). Nothing
+// happens before enrolment.
 func (o *Ops) Tick(ctx context.Context) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -1371,7 +1517,7 @@ func (o *Ops) Tick(ctx context.Context) error {
 					mark = now
 				}
 				delete(o.seen, id)
-				if _, err := o.run(ctx, id, true, mark); err != nil {
+				if _, err := o.run(ctx, id, modeClosed, mark); err != nil {
 					errs = append(errs, err)
 				}
 			}
@@ -1379,13 +1525,24 @@ func (o *Ops) Tick(ctx context.Context) error {
 		}
 		for _, b := range st.Bindings {
 			if b.PendingWrite != nil && !running[b.Adapter] {
-				_, err := o.run(ctx, "", false, now)
+				_, err := o.run(ctx, "", modeSync, now)
 				return err
 			}
 		}
 	}
 	if (len(st.Queue) > 0 || retryable(st)) && (!o.ran || now-o.lastRun >= retryEvery) {
-		_, err := o.run(ctx, "", false, now)
+		_, err := o.run(ctx, "", modeSync, now)
+		return err
+	}
+	// AD-17: the changes feed is polled every PollEvery on the monotonic
+	// clock, so that a Head sent by another Device arrives without a
+	// command.
+	elapsed := now
+	if o.ran {
+		elapsed = now - o.lastRun
+	}
+	if elapsed >= o.cfg.PollEvery {
+		_, err := o.run(ctx, "", modeSync, now)
 		return err
 	}
 	return nil
@@ -1404,12 +1561,15 @@ var transientCauses = map[string]bool{
 
 // retryable reports whether a Binding waits for a synchronisation that may
 // succeed later without the player: content that was still changing
-// (local_changes, unstable: E02-REQ-34, E02-REQ-36), or a failure of
-// transientCauses.
+// (local_changes, unstable: E02-REQ-34, E02-REQ-36), a Binding a prepare
+// left unverified, a Head whose download failed (behind, fetch_failed), or
+// a failure of transientCauses.
 func retryable(st *state.State) bool {
 	for _, b := range st.Bindings {
 		switch {
 		case b.State == StateLocalChanges && b.Cause == CauseUnstable,
+			b.State == StateUnverified,
+			b.State == StateBehind && b.Cause == CauseFetchFailed,
 			b.State == StateFailed && transientCauses[b.Cause]:
 			return true
 		}

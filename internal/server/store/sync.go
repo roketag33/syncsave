@@ -20,7 +20,9 @@ var (
 )
 
 // HeadChangedError reports a commit whose base is no longer the Head: the
-// Version is kept and a Conflict is open (AD-06, INV-4).
+// Version is kept and a Conflict is open (AD-06, INV-4). Resolve returns it
+// too when the Head moved since the player chose: the Conflict stays open
+// and nothing changes.
 type HeadChangedError struct {
 	SaveID     string
 	Head       string
@@ -170,10 +172,13 @@ type CommitResult struct {
 //   - the archive of the Version must be recorded for the Player
 //     (ErrBlobMissing otherwise);
 //   - the Save of the key is created if needed, then locked;
-//   - the Version is recorded, immutable;
+//   - the Version is recorded, immutable: a Version already recorded in the
+//     Save keeps its first reception time, so restoring an older Version
+//     (E02-REQ-54) does not make it look new; its archive is no longer
+//     marked for deletion;
 //   - if it already is the Head, nothing changes;
-//   - if the Head is the expected base, a single conditional update makes the
-//     Version the Head: it is the only statement that writes a Head;
+//   - if the Head is the expected base, advanceHead makes the Version the
+//     Head;
 //   - with a ConflictID naming an open Conflict of this Save and Player
 //     whose incoming Version is BaseVersionID, the Version takes the place
 //     of that incoming Version (the Player played on from it) and the Head
@@ -183,6 +188,9 @@ type CommitResult struct {
 //     path below;
 //   - otherwise the Version stays, a Conflict opposes it to the Head (reused
 //     if already open) and Commit returns *HeadChangedError after COMMIT.
+//
+// A moved Head, a new Conflict and a Version attached to a Conflict advance
+// the changes cursor of the Player (AD-17).
 //
 // A Save without Head has nothing to lose: the Version becomes its Head
 // whatever the base. Assumption, to be confirmed by the user: a defensive
@@ -234,13 +242,27 @@ func (s *Store) Commit(ctx context.Context, in CommitInput) (CommitResult, error
 		); err != nil {
 			return fmt.Errorf("insert version: %w", err)
 		}
+		// A Version row names the archive again: SweepBlobs must keep it
+		// (AD-20), even if pruning marked it before.
+		if _, err := tx.Exec(ctx, `
+			UPDATE blobs SET unreferenced_since = NULL
+			WHERE player_id = $1 AND version_id = $2 AND unreferenced_since IS NOT NULL`,
+			in.PlayerID, in.VersionID,
+		); err != nil {
+			return fmt.Errorf("keep blob: %w", err)
+		}
 
 		if head != nil && *head != in.VersionID {
-			attached, err := attachToConflict(ctx, tx, in, res.SaveID)
+			attached, moved, err := attachToConflict(ctx, tx, in, res.SaveID)
 			if err != nil {
 				return err
 			}
 			if attached != "" {
+				if moved {
+					if err := bumpCursor(ctx, tx, in.PlayerID, res.SaveID); err != nil {
+						return err
+					}
+				}
 				conflict = &HeadChangedError{SaveID: res.SaveID, Head: *head, ConflictID: attached}
 				return nil
 			}
@@ -251,23 +273,24 @@ func (s *Store) Commit(ctx context.Context, in CommitInput) (CommitResult, error
 			res.Head, res.Changed = in.VersionID, false
 			return nil
 		case head == nil || sameVersion(head, in.BaseVersionID):
-			tag, err := tx.Exec(ctx, `
-				UPDATE saves SET head_version_id = $3, updated_at = $4
-				WHERE id = $1 AND player_id = $2 AND head_version_id IS NOT DISTINCT FROM $5`,
-				res.SaveID, in.PlayerID, in.VersionID, now, head)
-			if err != nil {
-				return fmt.Errorf("update head: %w", err)
+			if err := advanceHead(ctx, tx, in.PlayerID, res.SaveID, head, in.VersionID, now); err != nil {
+				return err
 			}
-			if tag.RowsAffected() != 1 {
-				return errors.New("store: conditional head update matched no row")
+			if err := bumpCursor(ctx, tx, in.PlayerID, res.SaveID); err != nil {
+				return err
 			}
 			res.Head, res.Changed = in.VersionID, true
 			return nil
 		}
 
-		conflictID, err := openConflict(ctx, tx, in, res.SaveID, *head, now)
+		conflictID, opened, err := openConflict(ctx, tx, in, res.SaveID, *head, now)
 		if err != nil {
 			return err
+		}
+		if opened {
+			if err := bumpCursor(ctx, tx, in.PlayerID, res.SaveID); err != nil {
+				return err
+			}
 		}
 		conflict = &HeadChangedError{SaveID: res.SaveID, Head: *head, ConflictID: conflictID}
 		return nil
@@ -288,35 +311,79 @@ func sameVersion(a, b *string) bool {
 	return *a == *b
 }
 
+// advanceHead makes newHead the Head of the Save if its Head is still head.
+// It holds the only statement of the Service that writes a Head (AD-06):
+// Commit and Resolve both go through it, under the row lock of the Save. A
+// Head that moved in between matches no row and fails the transaction: the
+// conditional update never replaces a Head it did not see (INV-3, INV-4).
+func advanceHead(ctx context.Context, tx pgx.Tx, playerID, saveID string, head *string, newHead string, now time.Time) error {
+	tag, err := tx.Exec(ctx, `
+		UPDATE saves SET head_version_id = $3, updated_at = $4
+		WHERE id = $1 AND player_id = $2 AND head_version_id IS NOT DISTINCT FROM $5`,
+		saveID, playerID, newHead, now, head)
+	if err != nil {
+		return fmt.Errorf("update head: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return errors.New("store: conditional head update matched no row")
+	}
+	return nil
+}
+
+// bumpCursor advances the changes cursor of the Player and stamps the Save
+// with it (AD-17). It runs last in its transaction: the locks are always
+// taken on the Save row, then on Conflicts, then on the Player row, so that
+// two writers never wait on each other in a cycle. The row lock of the
+// Player orders the writers of one Player until COMMIT, so a reader never
+// sees a cursor value whose earlier values are not committed yet.
+func bumpCursor(ctx context.Context, tx pgx.Tx, playerID, saveID string) error {
+	var seq int64
+	if err := tx.QueryRow(ctx,
+		`UPDATE players SET change_seq = change_seq + 1 WHERE id = $1 RETURNING change_seq`, playerID,
+	).Scan(&seq); err != nil {
+		return fmt.Errorf("advance changes cursor: %w", err)
+	}
+	tag, err := tx.Exec(ctx, `UPDATE saves SET change_seq = $3 WHERE id = $1 AND player_id = $2`, saveID, playerID, seq)
+	if err != nil {
+		return fmt.Errorf("stamp save change: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return errors.New("store: changed save not found")
+	}
+	return nil
+}
+
 // attachToConflict handles the ConflictID of a commit (INV-18). It returns
 // the id of the open Conflict the commit answers with, or "" when the
 // Conflict is not open for this Save and Player (the usual path applies).
 // When the incoming Version of the Conflict is the base of the commit, the
-// Version becomes the incoming Version, unless that pair is already open in
-// another Conflict, which is then returned unchanged.
-func attachToConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID string) (string, error) {
+// Version becomes the incoming Version (moved is then true), unless that
+// pair is already open in another Conflict, which is then returned
+// unchanged.
+func attachToConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID string) (id string, moved bool, err error) {
 	if in.ConflictID == nil {
-		return "", nil
+		return "", false, nil
 	}
-	id, err := uuid.Parse(*in.ConflictID)
+	parsed, err := uuid.Parse(*in.ConflictID)
 	if err != nil {
-		return "", nil
+		return "", false, nil
 	}
+	id = parsed.String()
 	var head, incoming string
 	err = tx.QueryRow(ctx, `
 		SELECT head_version_id, incoming_version_id FROM conflicts
 		WHERE id = $1 AND player_id = $2 AND save_id = $3 AND status = 'open'
 		FOR UPDATE`,
-		id.String(), in.PlayerID, saveID,
+		id, in.PlayerID, saveID,
 	).Scan(&head, &incoming)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return "", false, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("find conflict: %w", err)
+		return "", false, fmt.Errorf("find conflict: %w", err)
 	}
 	if in.BaseVersionID == nil || *in.BaseVersionID != incoming || in.VersionID == incoming {
-		return id.String(), nil
+		return id, false, nil
 	}
 	var other string
 	err = tx.QueryRow(ctx, `
@@ -325,29 +392,29 @@ func attachToConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID str
 		in.PlayerID, saveID, head, in.VersionID,
 	).Scan(&other)
 	if err == nil {
-		return other, nil
+		return other, false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", fmt.Errorf("find open conflict: %w", err)
+		return "", false, fmt.Errorf("find open conflict: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE conflicts SET incoming_version_id = $3
 		WHERE id = $1 AND player_id = $2 AND status = 'open'`,
-		id.String(), in.PlayerID, in.VersionID,
+		id, in.PlayerID, in.VersionID,
 	); err != nil {
-		return "", fmt.Errorf("attach to conflict: %w", err)
+		return "", false, fmt.Errorf("attach to conflict: %w", err)
 	}
-	return id.String(), nil
+	return id, true, nil
 }
 
 // openConflict opens the Conflict between head and the incoming Version, or
-// returns the one already open: a repeated push opens no duplicate.
-func openConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID, head string, now time.Time) (string, error) {
+// returns the one already open: a repeated push opens no duplicate. opened
+// is true when a new Conflict row was created.
+func openConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID, head string, now time.Time) (conflictID string, opened bool, err error) {
 	id, err := uuid.NewV7()
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
-	var conflictID string
 	err = tx.QueryRow(ctx, `
 		INSERT INTO conflicts (id, player_id, save_id, base_version_id, head_version_id, incoming_version_id, status, opened_by_device_id, opened_at)
 		VALUES ($1, $2, $3, $4, $5, $6, 'open', $7, $8)
@@ -356,10 +423,10 @@ func openConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID, head s
 		id.String(), in.PlayerID, saveID, in.BaseVersionID, head, in.VersionID, in.DeviceID, now,
 	).Scan(&conflictID)
 	if err == nil {
-		return conflictID, nil
+		return conflictID, true, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", fmt.Errorf("insert conflict: %w", err)
+		return "", false, fmt.Errorf("insert conflict: %w", err)
 	}
 	err = tx.QueryRow(ctx, `
 		SELECT id::text FROM conflicts
@@ -367,18 +434,36 @@ func openConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID, head s
 		in.PlayerID, saveID, head, in.VersionID,
 	).Scan(&conflictID)
 	if err != nil {
-		return "", fmt.Errorf("find open conflict: %w", err)
+		return "", false, fmt.Errorf("find open conflict: %w", err)
 	}
-	return conflictID, nil
+	return conflictID, false, nil
 }
 
 // Saves returns the Saves of a Player with their Head and open Conflicts.
 // Versions of a Conflict are ordered by reception at the Service (INV-16).
 func (s *Store) Saves(ctx context.Context, playerID string) ([]protocol.SaveInfo, error) {
-	rows, err := s.pool.Query(ctx, `
+	return readSaves(ctx, s.pool, playerID, allSaves)
+}
+
+// querier runs queries on the pool or in a transaction.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// allSaves asks readSaves for every Save: change_seq is never negative.
+const allSaves int64 = -1
+
+// readSaves returns the Saves of a Player whose change_seq is above after
+// (allSaves for every Save), ordered by key, with their Head and their open
+// Conflicts; each Version of a Conflict carries the name of its Device.
+// Every query filters on the Player (AD-14). Run it in a REPEATABLE READ
+// transaction for a consistent picture.
+func readSaves(ctx context.Context, q querier, playerID string, after int64) ([]protocol.SaveInfo, error) {
+	rows, err := q.Query(ctx, `
 		SELECT id::text, system, title_id, format_family, slot, head_version_id
-		FROM saves WHERE player_id = $1
-		ORDER BY system, title_id, format_family, slot`, playerID)
+		FROM saves WHERE player_id = $1 AND change_seq > $2
+		ORDER BY system, title_id, format_family, slot`, playerID, after)
 	if err != nil {
 		return nil, fmt.Errorf("list saves: %w", err)
 	}
@@ -391,18 +476,20 @@ func (s *Store) Saves(ctx context.Context, playerID string) ([]protocol.SaveInfo
 	if err != nil {
 		return nil, fmt.Errorf("list saves: %w", err)
 	}
-	if saves == nil {
-		saves = []protocol.SaveInfo{}
+	if len(saves) == 0 {
+		return []protocol.SaveInfo{}, nil
 	}
 	index := make(map[string]int, len(saves))
 	for i, si := range saves {
 		index[si.SaveID] = i
 	}
 
-	rows, err = s.pool.Query(ctx, `
-		SELECT id::text, save_id::text, base_version_id, opened_at
-		FROM conflicts WHERE player_id = $1 AND status = 'open'
-		ORDER BY opened_at, id`, playerID)
+	rows, err = q.Query(ctx, `
+		SELECT c.id::text, c.save_id::text, c.base_version_id, c.opened_at
+		FROM conflicts c
+		JOIN saves s ON s.id = c.save_id AND s.player_id = $1
+		WHERE c.player_id = $1 AND c.status = 'open' AND s.change_seq > $2
+		ORDER BY c.opened_at, c.id`, playerID, after)
 	if err != nil {
 		return nil, fmt.Errorf("list conflicts: %w", err)
 	}
@@ -424,14 +511,16 @@ func (s *Store) Saves(ctx context.Context, playerID string) ([]protocol.SaveInfo
 		return saves, nil
 	}
 
-	rows, err = s.pool.Query(ctx, `
-		SELECT c.id::text, v.version_id, v.parent_version_id, v.device_id::text,
+	rows, err = q.Query(ctx, `
+		SELECT c.id::text, v.version_id, v.parent_version_id, v.device_id::text, d.name,
 		       v.session_duration_ms, v.received_at, v.size_bytes
 		FROM conflicts c
+		JOIN saves s ON s.id = c.save_id AND s.player_id = $1
 		JOIN versions v ON v.save_id = c.save_id
 		                AND v.version_id IN (c.head_version_id, c.incoming_version_id)
-		WHERE c.player_id = $1 AND c.status = 'open' AND v.player_id = $1
-		ORDER BY v.received_at, v.version_id`, playerID)
+		JOIN devices d ON d.id = v.device_id AND d.player_id = $1
+		WHERE c.player_id = $1 AND c.status = 'open' AND v.player_id = $1 AND s.change_seq > $2
+		ORDER BY v.received_at, v.version_id`, playerID, after)
 	if err != nil {
 		return nil, fmt.Errorf("list conflict versions: %w", err)
 	}
@@ -441,7 +530,7 @@ func (s *Store) Saves(ctx context.Context, playerID string) ([]protocol.SaveInfo
 	}
 	versions, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (versionRow, error) {
 		var v versionRow
-		err := r.Scan(&v.conflictID, &v.info.VersionID, &v.info.ParentVersionID, &v.info.DeviceID,
+		err := r.Scan(&v.conflictID, &v.info.VersionID, &v.info.ParentVersionID, &v.info.DeviceID, &v.info.DeviceName,
 			&v.info.SessionDurationMS, &v.info.ReceivedAt, &v.info.SizeBytes)
 		v.info.ReceivedAt = v.info.ReceivedAt.UTC()
 		return v, err

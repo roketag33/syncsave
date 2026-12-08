@@ -214,23 +214,128 @@ func (c *Client) Saves(ctx context.Context) (protocol.SavesResponse, error) {
 	return out, err
 }
 
+// Changes returns the Saves that changed after cursor (AD-17); an empty
+// cursor asks for every Save.
+func (c *Client) Changes(ctx context.Context, cursor string) (protocol.ChangesResponse, error) {
+	var out protocol.ChangesResponse
+	if cursor == "" {
+		cursor = "0"
+	}
+	if !digits(cursor) {
+		return out, fmt.Errorf("invalid changes cursor %q", cursor)
+	}
+	ctx, cancel := c.metadata(ctx)
+	defer cancel()
+	err := c.do(ctx, http.MethodGet, "/v1/changes?since="+cursor, nil, -1, "", &out)
+	if err == nil && !digits(out.Cursor) {
+		return protocol.ChangesResponse{}, fmt.Errorf("GET /v1/changes: invalid cursor in the answer")
+	}
+	return out, err
+}
+
+func digits(s string) bool {
+	if s == "" || len(s) > 19 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// ErrBlobTooLarge is returned by a read of GetBlob past its limit.
+var ErrBlobTooLarge = errors.New("archive larger than its limit")
+
+// GetBlob downloads the archive of a Version. The caller reads the body,
+// verifies it (version.VerifyArchive) and closes it; reading past limit
+// bytes fails with ErrBlobTooLarge. ctx bounds the whole download, body
+// included. An error answer is a *ProblemError, as for the other calls.
+func (c *Client) GetBlob(ctx context.Context, versionID string, limit int64) (io.ReadCloser, error) {
+	if !protocol.ValidVersionID(versionID) {
+		return nil, fmt.Errorf("invalid version id %q", versionID)
+	}
+	path := "/v1/blobs/" + versionID
+	resp, err := c.send(ctx, http.MethodGet, path, nil, -1, "", "application/octet-stream, "+protocol.MediaTypeProblem)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 300 {
+		defer resp.Body.Close()
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+		if err != nil {
+			return nil, fmt.Errorf("GET %s: read answer: %w", path, err)
+		}
+		return nil, problemOf(resp.StatusCode, raw)
+	}
+	if resp.ContentLength > limit {
+		resp.Body.Close()
+		return nil, fmt.Errorf("GET %s: %w", path, ErrBlobTooLarge)
+	}
+	return &limitedBody{rc: resp.Body, left: limit}, nil
+}
+
+// limitedBody fails a read that goes past its limit.
+type limitedBody struct {
+	rc   io.ReadCloser
+	left int64
+}
+
+func (b *limitedBody) Read(p []byte) (int, error) {
+	if b.left <= 0 {
+		// One more byte would pass the limit: check that the body ends.
+		var one [1]byte
+		n, err := b.rc.Read(one[:])
+		if n > 0 {
+			return 0, ErrBlobTooLarge
+		}
+		return 0, err
+	}
+	if int64(len(p)) > b.left {
+		p = p[:b.left]
+	}
+	n, err := b.rc.Read(p)
+	b.left -= int64(n)
+	return n, err
+}
+
+func (b *limitedBody) Close() error { return b.rc.Close() }
+
+// Resolve closes an open Conflict with the Version the player chose
+// (INV-5). A Head that moved since req.BaseVersionID gives a *ProblemError
+// with code head_changed.
+func (c *Client) Resolve(ctx context.Context, conflictID string, req protocol.ResolveRequest) (protocol.ResolveResponse, error) {
+	var out protocol.ResolveResponse
+	if conflictID == "" {
+		return out, errors.New("empty conflict id")
+	}
+	raw, err := json.Marshal(req)
+	if err != nil {
+		return out, err
+	}
+	ctx, cancel := c.metadata(ctx)
+	defer cancel()
+	err = c.do(ctx, http.MethodPost, "/v1/conflicts/"+url.PathEscape(conflictID)+"/resolution", bytes.NewReader(raw), int64(len(raw)), "application/json", &out)
+	return out, err
+}
+
+// History lists the Versions the Service keeps for a Save.
+func (c *Client) History(ctx context.Context, saveID string) (protocol.HistoryResponse, error) {
+	var out protocol.HistoryResponse
+	if saveID == "" {
+		return out, errors.New("empty save id")
+	}
+	ctx, cancel := c.metadata(ctx)
+	defer cancel()
+	err := c.do(ctx, http.MethodGet, "/v1/saves/"+url.PathEscape(saveID)+"/versions", nil, -1, "", &out)
+	return out, err
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body io.Reader, size int64, contentType string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	resp, err := c.send(ctx, method, path, body, size, contentType, "application/json, "+protocol.MediaTypeProblem)
 	if err != nil {
 		return err
-	}
-	if size >= 0 {
-		req.ContentLength = size
-	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set(protocol.HeaderClient, c.header)
-	req.Header.Set("Accept", "application/json, "+protocol.MediaTypeProblem)
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("%s %s: %w", method, path, stripURL(err))
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
@@ -241,16 +346,52 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader, si
 		return fmt.Errorf("%s %s: answer larger than %d bytes", method, path, maxResponseBytes)
 	}
 	if resp.StatusCode >= 300 {
-		pe := &ProblemError{Status: resp.StatusCode}
-		if json.Unmarshal(raw, &pe.Problem) != nil || pe.Problem.Code == "" {
-			pe.Problem = protocol.Problem{Status: resp.StatusCode, Code: "http_" + strconv.Itoa(resp.StatusCode), Title: http.StatusText(resp.StatusCode)}
-		}
-		return pe
+		return problemOf(resp.StatusCode, raw)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return fmt.Errorf("%s %s: invalid answer: %w", method, path, err)
 	}
 	return nil
+}
+
+// send sends one request with the token and the client header; the caller
+// closes the body of the answer.
+func (c *Client) send(ctx context.Context, method, path string, body io.Reader, size int64, contentType, accept string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
+	if err != nil {
+		return nil, err
+	}
+	if size >= 0 {
+		req.ContentLength = size
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set(protocol.HeaderClient, c.header)
+	req.Header.Set("Accept", accept)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%s %s: %w", method, trimQuery(path), stripURL(err))
+	}
+	return resp, nil
+}
+
+// problemOf reads an error answer: a problem with its code, or, for a body
+// that is not one (a proxy), the code http_<status>.
+func problemOf(status int, raw []byte) *ProblemError {
+	pe := &ProblemError{Status: status}
+	if json.Unmarshal(raw, &pe.Problem) != nil || pe.Problem.Code == "" {
+		pe.Problem = protocol.Problem{Status: status, Code: "http_" + strconv.Itoa(status), Title: http.StatusText(status)}
+	}
+	return pe
+}
+
+func trimQuery(path string) string {
+	if i := strings.IndexByte(path, '?'); i >= 0 {
+		return path[:i]
+	}
+	return path
 }
 
 // stripURL keeps the cause of a transport error without repeating the URL.

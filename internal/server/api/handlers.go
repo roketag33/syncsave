@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
+	"log/slog"
 	"net/http"
+	"net/url"
+	"os"
 	"strconv"
 	"time"
 
@@ -15,6 +19,7 @@ import (
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/blob"
 	"github.com/roketag33/syncsave/internal/server/store"
+	"github.com/roketag33/syncsave/internal/server/web"
 )
 
 // handleDevice answers GET /v1/device: the Device of the token.
@@ -35,20 +40,8 @@ func (s *server) handleSaves(w http.ResponseWriter, r *http.Request, dev store.D
 // handleCommit answers POST /v1/commits (AD-06): 200 with the new Head, or
 // 409 head_changed with the current Head and the open Conflict.
 func (s *server) handleCommit(w http.ResponseWriter, r *http.Request, dev store.Device) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBytes)
 	var req protocol.CommitRequest
-	dec := json.NewDecoder(r.Body)
-	if err := dec.Decode(&req); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			s.problem(w, r, http.StatusRequestEntityTooLarge, protocol.CodeRequestTooLarge, "the request body is too large")
-			return
-		}
-		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "the body must be a JSON commit request")
-		return
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "unexpected data after the JSON object")
+	if !s.decodeJSON(w, r, &req, "the body must be a JSON commit request") {
 		return
 	}
 	if err := req.Key.Validate(); err != nil {
@@ -100,6 +93,228 @@ func (s *server) handleCommit(w http.ResponseWriter, r *http.Request, dev store.
 		return
 	}
 	writeJSON(w, http.StatusOK, protocol.CommitResponse{SaveID: res.SaveID, Head: res.Head})
+}
+
+// decodeJSON reads one JSON object of at most maxJSONBytes into v. Unknown
+// fields are ignored; data after the object is refused. On failure it
+// answers 413 request_too_large or 400 invalid_request (with detail as the
+// explanation of a malformed body) and returns false.
+func (s *server) decodeJSON(w http.ResponseWriter, r *http.Request, v any, detail string) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBytes)
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(v); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			s.problem(w, r, http.StatusRequestEntityTooLarge, protocol.CodeRequestTooLarge, "the request body is too large")
+			return false
+		}
+		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, detail)
+		return false
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "unexpected data after the JSON object")
+		return false
+	}
+	return true
+}
+
+// validUUID reports whether id is a UUID in its 36-character form.
+func validUUID(id string) bool {
+	if len(id) != 36 {
+		return false
+	}
+	_, err := uuid.Parse(id)
+	return err == nil
+}
+
+// handleGetBlob answers GET /v1/blobs/{version_id}: the archive of a
+// Version of the Player, streamed as stored (AD-04). The Daemon checks it
+// against its id before writing anything (E02-REQ-43). A Version whose
+// archive is not recorded for this Player, or whose file is gone, answers
+// 404 not_found: the archive of another Player is never served (E02-REQ-17).
+func (s *server) handleGetBlob(w http.ResponseWriter, r *http.Request, dev store.Device) {
+	id := r.PathValue("version_id")
+	if !protocol.ValidVersionID(id) {
+		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidVersionID, "version ids are sha256:<64 lower-case hex>")
+		return
+	}
+	rec, err := s.store.Blob(r.Context(), dev.PlayerID, id)
+	if errors.Is(err, store.ErrBlobMissing) {
+		s.problem(w, r, http.StatusNotFound, protocol.CodeNotFound, "no archive of this version for this player")
+		return
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	key, err := version.BlobKey(dev.PlayerID, id)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	body, err := s.blobs.Get(r.Context(), key)
+	if errors.Is(err, blob.ErrNotFound) {
+		s.problem(w, r, http.StatusNotFound, protocol.CodeNotFound, "no archive of this version for this player")
+		return
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	defer body.Close()
+	extendDeadlines(w)
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("Content-Length", strconv.FormatInt(rec.CompressedBytes, 10))
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(http.StatusOK)
+	// The status is sent: a failure now can only cut the body short, which
+	// the Daemon detects by the length and by checking the archive.
+	if n, err := io.CopyN(w, body, rec.CompressedBytes); err != nil {
+		s.log.LogAttrs(r.Context(), slog.LevelWarn, "archive download cut short",
+			slog.String("request_id", web.RequestID(r.Context())),
+			slog.Int64("bytes", n),
+			slog.Int64("compressed_bytes", rec.CompressedBytes),
+			slog.String("error", errorWithoutPath(err)),
+		)
+	}
+}
+
+// handleChanges answers GET /v1/changes?since=<cursor> (AD-17): the Saves
+// that changed after the cursor, or every Save when since is absent, 0, or
+// beyond the cursor of the Service. since is a decimal integer of at most
+// 63 bits, without sign; anything else answers 400 invalid_request.
+func (s *server) handleChanges(w http.ResponseWriter, r *http.Request, dev store.Device) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "malformed query string")
+		return
+	}
+	var since int64
+	if values, ok := query["since"]; ok {
+		n, ok := parseCursor(values)
+		if !ok {
+			s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "since must be an integer of 0 or more")
+			return
+		}
+		since = n
+	}
+	changes, err := s.store.Changes(r.Context(), dev.PlayerID, since)
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, changes)
+}
+
+// parseCursor reads the only value of since: decimal digits only (no sign,
+// no space), within int64.
+func parseCursor(values []string) (int64, bool) {
+	if len(values) != 1 || values[0] == "" {
+		return 0, false
+	}
+	for _, c := range []byte(values[0]) {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.ParseInt(values[0], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
+
+// handleResolve answers POST /v1/conflicts/{conflict_id}/resolution: the
+// player chose one of the two Versions of an open Conflict (INV-5). The
+// Conflict is closed, both Versions stay in the history (INV-4, INV-8) and
+// the chosen one is the Head, unless the Head moved since the Daemon read
+// it (409 head_changed, nothing changes).
+func (s *server) handleResolve(w http.ResponseWriter, r *http.Request, dev store.Device) {
+	conflictID := r.PathValue("conflict_id")
+	if !validUUID(conflictID) {
+		s.problem(w, r, http.StatusNotFound, protocol.CodeConflictNotFound, "no such conflict")
+		return
+	}
+	var req protocol.ResolveRequest
+	if !s.decodeJSON(w, r, &req, "the body must be a JSON resolution request") {
+		return
+	}
+	if !protocol.ValidVersionID(req.VersionID) || (req.BaseVersionID != nil && !protocol.ValidVersionID(*req.BaseVersionID)) {
+		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidVersionID, "version ids are sha256:<64 lower-case hex>")
+		return
+	}
+	res, err := s.store.Resolve(r.Context(), store.ResolveInput{
+		PlayerID:      dev.PlayerID,
+		DeviceID:      dev.ID,
+		ConflictID:    conflictID,
+		VersionID:     req.VersionID,
+		BaseVersionID: req.BaseVersionID,
+	})
+	var changed *store.HeadChangedError
+	switch {
+	case errors.As(err, &changed):
+		head := changed.Head
+		s.writeProblem(w, r, protocol.Problem{
+			Status:     http.StatusConflict,
+			Code:       protocol.CodeHeadChanged,
+			Detail:     "the head is not the expected base; the conflict stays open",
+			Head:       &head,
+			SaveID:     changed.SaveID,
+			ConflictID: changed.ConflictID,
+		})
+		return
+	case errors.Is(err, store.ErrConflictNotFound):
+		s.problem(w, r, http.StatusNotFound, protocol.CodeConflictNotFound, "no such conflict")
+		return
+	case errors.Is(err, store.ErrConflictClosed):
+		s.problem(w, r, http.StatusConflict, protocol.CodeConflictClosed, "the conflict is already resolved")
+		return
+	case errors.Is(err, store.ErrInvalidChoice):
+		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeInvalidChoice, "choose one of the two versions of the conflict")
+		return
+	case err != nil:
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, protocol.ResolveResponse{SaveID: res.SaveID, ConflictID: res.ConflictID, Head: res.Head})
+}
+
+// handleHistory answers GET /v1/saves/{save_id}/versions: every Version
+// the Service keeps for a Save of the Player (AD-04). A Save of another
+// Player answers 404 not_found, like an unknown one.
+func (s *server) handleHistory(w http.ResponseWriter, r *http.Request, dev store.Device) {
+	saveID := r.PathValue("save_id")
+	if !validUUID(saveID) {
+		s.problem(w, r, http.StatusNotFound, protocol.CodeNotFound, "no such save")
+		return
+	}
+	history, err := s.store.History(r.Context(), dev.PlayerID, saveID)
+	if errors.Is(err, store.ErrSaveNotFound) {
+		s.problem(w, r, http.StatusNotFound, protocol.CodeNotFound, "no such save")
+		return
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, history)
+}
+
+// errorWithoutPath returns the text of err without the file path that an
+// *fs.PathError or *os.LinkError carries: logs never hold a path (arch-spine
+// conventions, "Journaux").
+func errorWithoutPath(err error) string {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return pathErr.Op + ": " + pathErr.Err.Error()
+	}
+	var linkErr *os.LinkError
+	if errors.As(err, &linkErr) {
+		return linkErr.Op + ": " + linkErr.Err.Error()
+	}
+	return err.Error()
 }
 
 // handlePutBlob answers PUT /v1/blobs/{version_id}: the archive is checked
