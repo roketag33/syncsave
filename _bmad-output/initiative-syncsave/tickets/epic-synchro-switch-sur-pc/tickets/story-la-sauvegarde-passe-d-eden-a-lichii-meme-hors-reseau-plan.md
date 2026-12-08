@@ -3,7 +3,7 @@ title: "La sauvegarde passe d'Eden à Lichii sur le même PC, même hors réseau
 type: feature
 ticket: '2'
 created: '2026-12-07'
-status: in-review
+status: built
 baseline_revision: 'e11fd0c7139928850638d5661fb78d048de0f9ef'
 route: full
 route_source: auto
@@ -214,3 +214,18 @@ Revue `quick` du 2026-12-08, 11 constats, tous corrigés, aucun écarté ; aucun
 
 **Manual checks (if no CLI):**
 - Verify du ticket par le fondateur, sur une copie de sa sauvegarde : Service arrêté, modifier la copie dans Eden, `syncsave finish`, ouvrir Lichii et retrouver la progression ; relancer le Service, `syncsave status` montre « up_to_date » et `upload_delays` un délai. Spike OQ-23 (même famille pour Eden et Lichii) et rejeu des cas fixes sur les 25 fichiers réels : à faire par lui, ce poste n'utilise que des données synthétiques.
+
+## Auto Run Result
+
+Status: built
+
+**Déroulement.** Le constructeur (`bmad-build-auto`) a commité la story au commit `07aca33` puis s'est arrêté sans rapport pendant sa revue (aucun progrès pendant 600 s). Il restait un correctif non commité : `state.Save` réordonnait les tranches de l'appelant. Ce correctif a été repris au commit `8bc6512`, avec la fixture JSON de `TestLoadReadsAStateOfStory21`, dont les barres obliques inverses avaient été avalées par un heredoc du shell, et un test de non-régression. Une revue de suivi indépendante (Opus, effort xhigh) a ensuite relevé 0 bloquant, 3 importants et 8 mineurs ; tous sont corrigés au commit `8bac214` (Review Triage Log).
+
+**Preuve CI (2026-12-08).** Le workflow `ci` est vert sur `8bc6512` puis sur `8bac21462c5b695e8cd2bfa388bc5f5dfcd6eb9e`, avec ses trois jobs :
+- « Go checks, tests and build » : `go test -count=1 ./...` avec Postgres embarqué, aucun `FAIL`, et l'étape CM-1 avec 7 lignes `--- PASS: TestNoOverwrite` ;
+- « Windows tests (Core, Daemon, CLI) » : aucun `FAIL`, CM-1 avec les mêmes 7 tests ;
+- « Compose config and image build ».
+
+Le statut passe de `in-review` à `built` avec `tickets.py mark`.
+
+**Reste à faire, hors de ce poste.** Le Verify du fondateur sur une copie de sa sauvegarde, et le spike OQ-23 sur les 25 fichiers réels (section Verification). Les hypothèses des Implementation Notes restent à relire par l'utilisateur.

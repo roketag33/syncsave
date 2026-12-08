@@ -1,6 +1,6 @@
 # Notes de reprise — SyncSave
 
-À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-07 au soir, sur le second PC de l'utilisateur. Ce jour-là : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4.
+À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-08 au matin, sur le second PC de l'utilisateur. Le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4. Le 2026-12-08 : story 2.2, sa revue et ses correctifs.
 
 ## 1. Où on en est
 
@@ -24,6 +24,7 @@ Le projet est piloté avec la BMad Method 7.2.1 (modules Core Tools et Method), 
 | Story 1.1 : page et liste d'attente | construite (`built`), CI verte ; le Verify avec Docker Compose n'a jamais tourné | `cmd/syncsave-server`, `internal/server/`, `i18n/`, `web/`, `deploy/roketlab/` |
 | Story 2.1 : le Démon trouve Eden et Lichii et envoie une Version | construite (`built`), revue de suivi faite et corrigée, CI verte (Linux et Windows, run 11) ; le Verify manuel sur le PC du fondateur n'a pas tourné | `cmd/syncsave`, `internal/core/`, `internal/client/`, `internal/server/{api,blob}`, `contracts/`, `catalog/` |
 | Story 1.4 : la page reflète les décisions | construite (`built`), CI verte sur la fusion (commit 1d1ed5f) ; mentions légales en attente de l'identité de l'éditeur | `web/`, `i18n/`, `internal/server/web` |
+| Story 2.2 : la sauvegarde passe d'Eden à Lichii, même hors réseau | construite (`built`), revue de suivi faite (0 bloquant, 3 importants, 8 mineurs, tous corrigés), CI verte (Linux et Windows) ; le Verify manuel sur une copie de la sauvegarde du fondateur et le spike OQ-23 n'ont pas tourné | `internal/core/{engine,fsx}`, `internal/client/{daemon,procs,state}`, `cmd/syncsave` (`sync`, `finish`, `status`, `confirm`) |
 
 Les hypothèses prises à la place de l'utilisateur sont marquées `[HYPOTHÈSE : …]` dans chaque document et dans les plans des stories. Les questions qui restent à l'utilisateur sont en section 4.
 
@@ -59,6 +60,8 @@ Le dépôt GitHub est **privé** : `roketag33/syncsave`, branche `main`. Il n'y 
 - `gh` n'est pas connecté : la CI se lit dans le Chrome de l'utilisateur (page Actions du dépôt), ou après un `gh auth login` fait par l'utilisateur. Le journal brut d'un job s'ouvre à l'adresse `https://github.com/roketag33/syncsave/commit/<sha complet>/checks/<id du job>/logs` ; on y filtre les lignes `--- FAIL`, `FAIL` et `ok`.
 - Les sous-agents lancés en worktree créent leurs dossiers sous `.claude/worktrees/`. Ils sont exclus localement par `.git/info/exclude` (`/.claude/worktrees/`), pour qu'un `git add -A` du dossier principal ne les ajoute pas comme sous-modules. À refaire sur un nouveau poste.
 - Ne pas faire tourner en même temps deux agents qui écrivent dans le même dossier : `bmad-build-auto` veut un arbre propre et compare tout depuis son point de départ. Les passes de documents vont dans un worktree, fusionné après la construction.
+- Un sous-agent de construction peut s'arrêter sans rapport (« stalled », 600 s sans progrès) : regarder `git log`, `git status` et le `status` du plan de la story avant de relancer quoi que ce soit. Pour la 2.2, le code était commité et la revue entamée ; il restait un correctif non commité.
+- Le shell des agents peut avaler les `\` d'un heredoc : une fixture JSON de la story 2.2 a perdu ses échappements. Écrire chemins Windows, JSON et regex avec un outil d'édition de fichier.
 
 ## 3. Décisions déjà prises par l'utilisateur
 
@@ -109,14 +112,13 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 
 ## 6. Prochaines étapes, dans l'ordre
 
-Fait le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées et leur report dans tous les documents, stories 1.1, 2.1 (avec sa revue de suivi) et 1.4. Il reste :
+Fait le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées et leur report dans tous les documents, stories 1.1, 2.1 (avec sa revue de suivi) et 1.4. Fait le 2026-12-08 : story 2.2 (avec sa revue de suivi). Il reste :
 
-1. **Story 2.2** (prête, risque élevé) : « La sauvegarde passe d'Eden à Lichii sur le même PC, même hors réseau ». Commencer par les suites de la revue de 2.1 notées dans son ticket : règle de portabilité des chemins Windows, ACL du dossier d'état, lien entre un envoi et un Conflit ouvert.
-2. **Story 2.3** ensuite (deux Démons simulés en CI ; `hitl: true` pour l'essai à la main sur la VM Windows de roketlab) : elle doit aussi fermer les Conflits résolus.
-3. **Ce qui attend l'utilisateur** (section 4) : la story 1.3 attend le domaine, la 1.2 attend les comptes Paddle et Polar, la 2.4 attend la 1.3.
-4. **Les Verify manuels jamais lancés**, à faire sur une machine qui a Docker et peut exécuter les binaires : la pile `deploy/roketlab/compose.dev.yaml` (page, migrations 0001 à 0003, volume des blobs en écriture pour l'utilisateur nonroot) ; puis, sur le PC du fondateur, `admin enroll`, `syncsave enroll`, `scan`, `push`, et un push à base périmée qui doit ouvrir un Conflit.
-5. **Les relectures recommandées** : correctifs F1 et F2 de la story 1.4 ; traductions anglaise et espagnole de la page, à faire relire par un locuteur ; texte de confidentialité, à faire relire par un juriste avant l'ouverture publique.
-6. **Facultatif** : Winston fait un `arch-epic` pour E02 ; Sally fait le `website-design` de la page ; Sofia affine E03 et E07, les epics qui suivent dans l'ordre de construction.
+1. **Story 2.3** maintenant (deux Démons simulés en CI ; `hitl: true` pour l'essai à la main sur la VM Windows de roketlab) : elle doit aussi fermer les Conflits résolus.
+2. **Ce qui attend l'utilisateur** (section 4) : la story 1.3 attend le domaine, la 1.2 attend les comptes Paddle et Polar, la 2.4 attend la 1.3.
+3. **Les Verify manuels jamais lancés**, à faire sur une machine qui a Docker et peut exécuter les binaires : la pile `deploy/roketlab/compose.dev.yaml` (page, migrations 0001 à 0003, volume des blobs en écriture pour l'utilisateur nonroot) ; puis, sur le PC du fondateur, `admin enroll`, `syncsave enroll`, `scan`, `push`, et un push à base périmée qui doit ouvrir un Conflit ; enfin le Verify de la 2.2 sur une copie de la sauvegarde (Service arrêté, `syncsave finish`, progression retrouvée dans Lichii, puis `syncsave status`) et le spike OQ-23 sur les 25 fichiers réels.
+4. **Les relectures recommandées** : hypothèses de la story 2.2 (Implementation Notes de son plan : orphelins `.syncsave-orphan-` jamais supprimés, causes réessayées toutes les 30 s, journaux JSON de la CLI sur la sortie d'erreur…) ; correctifs F1 et F2 de la story 1.4 ; traductions anglaise et espagnole de la page, à faire relire par un locuteur ; texte de confidentialité, à faire relire par un juriste avant l'ouverture publique.
+5. **Facultatif** : Winston fait un `arch-epic` pour E02 ; Sally fait le `website-design` de la page ; Sofia affine E03 et E07, les epics qui suivent dans l'ordre de construction.
 
 ## Annexe A — Prompt du sous-agent PRD (John)
 

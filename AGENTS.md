@@ -48,5 +48,6 @@ Contrats d'API et de format : `contracts/` ; déploiement roketlab (Compose, Doc
 - Ne pas exiger un code précis pour la redirection de `/v1` vers `/v1/` : Go 1.27 répond 307, pas 301 ; tester un 3xx et l'en-tête `Location`.
 - Dans un test qui simule un autre `GOOS`, ne pas juger un chemin avec `filepath.IsAbs`, qui suit l'hôte ; utiliser la règle du système simulé (`path.IsAbs` pour POSIX).
 - Écrire les `pattern` des schémas JSON (compilés par `santhosh-tekuri/jsonschema`) en regex Go RE2 : pas de lookahead ni de backreference.
+- Ne pas écrire de texte qui contient des `\` (chemins Windows, JSON, regex) par un heredoc du shell, qui peut les avaler : une fixture JSON de la story 2.2 a ainsi perdu ses échappements ; passer par un outil d'édition de fichier.
 
 <!-- /bmad:context -->
