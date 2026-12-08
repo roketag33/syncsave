@@ -192,6 +192,14 @@ func runDaemon(args []string, d deps) int {
 		fmt.Fprintf(d.Stderr, "syncsave daemon: %v\n", err)
 		return 1
 	}
+	// OKR-3: the sessions a prepare of an earlier process left open have no
+	// start in this process: they are dropped, never counted. A failure is
+	// logged without its error text, which may hold a personal path.
+	if n, err := ops.AbandonOrphanSessions(d.Context); err != nil {
+		logger.Warn("open game sessions of an earlier process could not be dropped")
+	} else if n > 0 {
+		logger.Info("open game sessions of an earlier process dropped", "sessions", n)
+	}
 	ln, err := localapi.Listen(*listen)
 	if err != nil {
 		fmt.Fprintf(d.Stderr, "syncsave daemon: %v\n", err)
@@ -956,8 +964,10 @@ func versionLine(v daemon.ConflictVersions) string {
 // printConflicts prints every open Conflict with its Versions in the order
 // the Daemon gives them (the order of reception at the Service, INV-5), and
 // the commands to choose: none for a Conflict the Service does not know
-// yet, and no postponing by id for a Conflict this device does not know.
-// No Version is marked, preselected or recommended.
+// yet, none either when the list comes from this device because the
+// Service cannot be reached (choosing needs it; postponing does not), and
+// no postponing by id for a Conflict this device does not know. No Version
+// is marked, preselected or recommended.
 func printConflicts(w io.Writer, res daemon.ConflictsResult) {
 	if res.Offline {
 		fmt.Fprintln(w, "The Service cannot be reached: this list holds the conflicts this device knows.")
@@ -990,9 +1000,15 @@ func printConflicts(w io.Writer, res daemon.ConflictsResult) {
 			fmt.Fprintln(w, "  Or decide later: syncsave resolve --later")
 			continue
 		}
-		fmt.Fprintln(w, "  Keep one of them (the others stay in the history):")
-		for _, v := range c.Versions {
-			fmt.Fprintf(w, "    syncsave resolve --take %s\n", hex8(v.VersionID))
+		if res.Offline {
+			// Choosing needs the Service (resolve --take would refuse with
+			// service_unreachable); postponing does not.
+			fmt.Fprintln(w, "  Keeping one of its Versions needs the Service; run syncsave conflicts again when it is reachable.")
+		} else {
+			fmt.Fprintln(w, "  Keep one of them (the others stay in the history):")
+			for _, v := range c.Versions {
+				fmt.Fprintf(w, "    syncsave resolve --take %s\n", hex8(v.VersionID))
+			}
 		}
 		if c.KnownHere {
 			fmt.Fprintf(w, "  Or decide later: syncsave resolve --later %s\n", c.ConflictID)

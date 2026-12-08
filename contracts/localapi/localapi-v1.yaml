@@ -408,8 +408,10 @@ paths:
         Every call to the Service of a prepare is bounded by one gate (10 s
         by default): when the Service cannot be reached in time, nothing is
         written and the Bindings that would be `up_to_date` or `behind` are
-        `unverified` with the cause `offline`. Opens the game session of
-        each prepared emulator (OKR-3). A `conflict` or `unverified` Binding
+        `unverified` with the cause `offline`. Opens the game session of the
+        named emulator (OKR-3); a prepare of every emulator opens none, and a
+        session open longer than 6 hours is dropped uncounted. A `conflict`
+        or `unverified` Binding
         is not an error.
       requestBody:
         required: false
@@ -452,7 +454,10 @@ paths:
         its session lasted, when the Service received it and its size; a
         field this Device does not know is null. Reads the Service and
         writes nothing. When the Service cannot be reached, the answer holds
-        the Conflicts this Device knows, with `offline: true`.
+        the Conflicts this Device knows, with `offline: true`; none of their
+        Versions can then be chosen (`/v1/resolutions` needs the Service),
+        postponing works. A Service that answers with an error (a 5xx,
+        `sync_disabled`) is not offline: the answer is `service_error`.
       responses:
         '200':
           description: The open Conflicts.

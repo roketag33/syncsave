@@ -16,6 +16,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/servicetest"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/version"
+	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/synthtest"
 )
 
@@ -458,5 +459,123 @@ func TestNoOverwriteResolveWhileEmulatorRuns(t *testing.T) {
 	b.vaulted("eden", synthtest.TitleA, vB)
 	if bb := b.binding("eden", synthtest.TitleA); bb.PendingWrite != nil || bb.State != daemon.StateUpToDate {
 		t.Errorf("Binding after the write %+v", bb)
+	}
+}
+
+// INV-4, INV-5, follow-up review M-2: resolving a Conflict clears only the
+// Bindings of that Conflict; a Binding that holds a side of another open
+// Conflict of the same Save keeps it, and nothing is written while that
+// Conflict stays open (INV-3).
+func TestResolveKeepsTheSideOfAnotherConflict(t *testing.T) {
+	f, svc, e, l := setupLocalConflict(t)
+	f.sync()
+	svc.Up()
+	f.sync()
+	cs := svc.Conflicts(keyA())
+	if len(cs) != 1 || cs[0].Head != e || cs[0].Incoming != l {
+		t.Fatalf("test setup: Service conflicts %+v", cs)
+	}
+	first := cs[0].ID
+	// A second Conflict of the same Save, whose Head side Eden holds.
+	other := "sha256:" + strings.Repeat("f", 64)
+	second := svc.AddConflict(keyA(), e, other)
+	st := f.state()
+	for i := range st.Bindings {
+		if b := &st.Bindings[i]; b.Adapter == "eden" && b.TitleID == synthtest.TitleA {
+			side := e
+			b.ConflictID, b.ConflictVersionID = second, &side
+		}
+	}
+	if err := state.Save(f.stateDir, st); err != nil {
+		t.Fatal(err)
+	}
+
+	res := f.resolve(strings.TrimPrefix(l, "sha256:")[:8])
+	if res.ConflictID != first || res.Head != l || !svc.Resolved(first) {
+		t.Fatalf("resolve %+v, resolved %v", res, svc.Resolved(first))
+	}
+	if eden := f.binding("eden", synthtest.TitleA); eden.ConflictID != second || eden.ConflictVersionID == nil || *eden.ConflictVersionID != e {
+		t.Errorf("Eden lost its side of the other Conflict: %+v", eden)
+	}
+	if lichii := f.binding("lichii", synthtest.TitleA); lichii.ConflictID != "" || lichii.ConflictVersionID != nil || lichii.BaseVersionID == nil || *lichii.BaseVersionID != l {
+		t.Errorf("Lichii after the choice: %+v", lichii)
+	}
+	if got := f.idOf("eden", synthtest.TitleA); got != e {
+		t.Errorf("Eden was written while a Conflict of its Save stays open: %s", got)
+	}
+	if cs := svc.Conflicts(keyA()); len(cs) != 1 || cs[0].ID != second {
+		t.Errorf("Service conflicts %+v, want the other one still open", cs)
+	}
+	for _, sv := range f.state().Saves {
+		if sv.Key == keyA() && sv.ServiceConflictID != second {
+			t.Errorf("Save state %+v, want it to follow the Conflict still open", sv)
+		}
+	}
+}
+
+// INV-3, INV-5, follow-up review M-3: a Version attached to a Conflict
+// whose incoming side moved meanwhile is kept by the Service without
+// becoming a side; the Binding then holds no side. When the Conflict is
+// decided elsewhere, that Version, never offered to the choice, is not
+// taken for its outcome: the folder keeps it and a new Conflict offers it.
+func TestNoOverwriteAttachToAMovedConflict(t *testing.T) {
+	a, b, svc, vA, vB, id := twoDeviceConflict(t)
+	svc.Down()
+	vB2 := b.play("eden", synthtest.TitleA, "the VM plays on from its side, offline")
+	b.finish("eden")
+	if q := b.state().Queue; len(q) != 1 || q[0].VersionID != vB2 || q[0].ConflictID != id || q[0].BaseVersionID == nil || *q[0].BaseVersionID != vB {
+		t.Fatalf("test setup: queue %+v", q)
+	}
+	other := "sha256:" + strings.Repeat("e", 64)
+	svc.SetIncoming(id, other) // another Binding moved the incoming side
+	svc.Up()
+
+	it := b.sync()["eden/"+synthtest.TitleA]
+	if it.State != daemon.StateConflict || it.Written {
+		t.Fatalf("sync of the attached Version: %+v, want conflict", it)
+	}
+	if bb := b.binding("eden", synthtest.TitleA); bb.ConflictID != id || bb.ConflictVersionID != nil {
+		t.Errorf("Binding %+v, want no side of the Conflict", bb)
+	}
+	if vs := svc.Versions(keyA()); !slices.Contains(vs, vB2) {
+		t.Errorf("history %v lost the attached Version", vs)
+	}
+	if cs := svc.Conflicts(keyA()); len(cs) != 1 || cs[0].Head != vA || cs[0].Incoming != other {
+		t.Fatalf("Service conflicts %+v", cs)
+	}
+
+	// The PC decides the Conflict: the VM does not adopt its Version as the
+	// outcome; its folder keeps it and a new Conflict offers it.
+	a.resolve(strings.TrimPrefix(vA, "sha256:")[:8])
+	it = b.sync()["eden/"+synthtest.TitleA]
+	if it.State != daemon.StateConflict || it.Written {
+		t.Errorf("sync after the choice on the PC: %+v, want conflict", it)
+	}
+	if got := b.idOf("eden", synthtest.TitleA); got != vB2 {
+		t.Errorf("the VM holds %s, want its own %s", got, vB2)
+	}
+	if cs := svc.Conflicts(keyA()); len(cs) != 1 || cs[0].Head != vA || cs[0].Incoming != vB2 {
+		t.Errorf("Service conflicts %+v, want a Conflict offering %s", cs, vB2)
+	}
+}
+
+// Follow-up review M-5: a Service that answers with an error is not
+// offline: conflicts returns service_error, as the other operations do;
+// only an unreachable Service gives the list of this device.
+func TestConflictsServiceErrorIsNotOffline(t *testing.T) {
+	_, b, svc, _, _, _ := twoDeviceConflict(t)
+	for _, c := range []struct {
+		status int
+		code   string
+	}{{500, protocol.CodeInternalError}, {503, protocol.CodeSyncDisabled}} {
+		svc.FailNextList(c.status, c.code)
+		res, err := b.ops.Conflicts(context.Background())
+		if codeOf(err) != daemon.CodeServiceError {
+			t.Errorf("%d %s: conflicts = %+v, %v; want service_error", c.status, c.code, res, err)
+		}
+	}
+	svc.Down()
+	if res := b.conflicts(); !res.Offline || len(res.Conflicts) != 1 {
+		t.Errorf("unreachable: %+v, want the offline list", res)
 	}
 }

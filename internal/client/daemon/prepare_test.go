@@ -1,8 +1,10 @@
 package daemon_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -543,5 +545,168 @@ func TestPollSendsNothingOfARunningGame(t *testing.T) {
 	want := (daemon.DefaultPollEvery + time.Minute).Milliseconds()
 	if info, ok := svc.Version(v); !ok || info.SessionDurationMS == nil || *info.SessionDurationMS != want {
 		t.Errorf("Version at the Service %+v, want a session of %d ms", info, want)
+	}
+}
+
+// OKR-3, follow-up review I-1: a prepare of every emulator does not say
+// which game is played: it opens no session. The finish that follows is a
+// finish without prepare.
+func TestPrepareOfEveryEmulatorOpensNoSession(t *testing.T) {
+	f, _ := synced(t)
+	f.prepare("")
+	if st := f.state(); len(st.OpenSessions) != 0 {
+		t.Fatalf("open sessions after a prepare of every emulator: %v", st.OpenSessions)
+	}
+	f.clock.advance(time.Hour)
+	f.play("eden", synthtest.TitleA, "a game after a prepare of every emulator")
+	f.finish("eden")
+	ss := f.state().Sessions
+	if len(ss) != 1 || ss[0].Fetch != state.FetchNone || ss[0].DurationMS != nil || ss[0].Unattended {
+		t.Errorf("sessions %+v, want one finish without prepare", ss)
+	}
+}
+
+// OKR-3, follow-up review I-1: a session open longer than six hours of the
+// monotonic clock was not played: it is dropped without being counted and
+// gives no session_duration_ms, whether the loop or a finish meets it.
+// Six hours exactly still count.
+func TestSessionOpenTooLongIsDropped(t *testing.T) {
+	f, svc := synced(t)
+
+	// Six hours exactly: counted, with its length.
+	f.prepare("eden")
+	f.clock.advance(daemon.MaxSessionAge)
+	v := f.play("eden", synthtest.TitleA, "six hours")
+	f.finish("eden")
+	ss := f.state().Sessions
+	if len(ss) != 1 || ss[0].Fetch != state.FetchOK || ss[0].DurationMS == nil || *ss[0].DurationMS != daemon.MaxSessionAge.Milliseconds() {
+		t.Fatalf("session of six hours: %+v", ss)
+	}
+	if info, ok := svc.Version(v); !ok || info.SessionDurationMS == nil || *info.SessionDurationMS != daemon.MaxSessionAge.Milliseconds() {
+		t.Errorf("Version of six hours at the Service %+v", info)
+	}
+
+	// A prepare, then nothing for longer: the poll of the loop drops it.
+	f.prepare("eden")
+	f.clock.advance(daemon.MaxSessionAge + time.Minute)
+	f.tick()
+	if st := f.state(); len(st.OpenSessions) != 0 || len(st.Sessions) != 1 {
+		t.Fatalf("after the poll: open %v, sessions %+v", st.OpenSessions, st.Sessions)
+	}
+
+	// A prepare, then a finish three days later: the old session is not
+	// counted, the finish is one without prepare and its Version carries
+	// no duration.
+	f.prepare("eden")
+	f.clock.advance(72 * time.Hour)
+	v = f.play("eden", synthtest.TitleA, "three days later")
+	f.finish("eden")
+	ss = f.state().Sessions
+	last := ss[len(ss)-1]
+	if len(ss) != 2 || last.Fetch != state.FetchNone || last.DurationMS != nil || last.Unattended {
+		t.Errorf("sessions %+v, want the old prepare dropped", ss)
+	}
+	if info, ok := svc.Version(v); !ok || info.SessionDurationMS != nil {
+		t.Errorf("Version three days after its prepare at the Service %+v, want no duration", info)
+	}
+}
+
+// OKR-3, follow-up review I-1: when the Daemon starts, the sessions a
+// prepare of an earlier process left open have no start in memory: they
+// are dropped, never counted. A session of this process stays.
+func TestDaemonStartDropsOrphanSessions(t *testing.T) {
+	f, _ := synced(t)
+	f.prepare("eden")
+	f.reopen()
+	f.prepare("lichii")
+	n, err := f.ops.AbandonOrphanSessions(context.Background())
+	if err != nil || n != 1 {
+		t.Fatalf("AbandonOrphanSessions = %d, %v; want 1", n, err)
+	}
+	st := f.state()
+	if _, ok := st.OpenSessions["eden"]; ok || st.OpenSessions["lichii"] != state.FetchOK || len(st.Sessions) != 0 {
+		t.Fatalf("open %v, sessions %+v", st.OpenSessions, st.Sessions)
+	}
+	if n, err := f.ops.AbandonOrphanSessions(context.Background()); err != nil || n != 0 {
+		t.Errorf("second call = %d, %v; want 0", n, err)
+	}
+	f.play("eden", synthtest.TitleA, "a game of eden")
+	f.finish("eden")
+	if ss := f.state().Sessions; len(ss) != 1 || ss[0].Fetch != state.FetchNone {
+		t.Errorf("finish of eden after the restart: %+v, want one without prepare", ss)
+	}
+}
+
+// OKR-3, follow-up review M-7: a finish of every emulator also consumes the
+// marks the loop left, so that a later game of that emulator is counted.
+func TestFinishOfEveryEmulatorConsumesLoopMarks(t *testing.T) {
+	f, _ := synced(t)
+	f.prepare("eden")
+	f.procs.set("eden.exe")
+	f.tick() // the loop sees Eden run
+	f.clock.advance(time.Hour)
+	f.play("eden", synthtest.TitleA, "an hour, Eden closed before the finish")
+	f.procs.set()
+	f.tick() // the loop sees Eden close: the session ends, a mark stays
+	if st := f.state(); len(st.Sessions) != 1 || !st.ClosedSessions["eden"] {
+		t.Fatalf("after the loop saw Eden close: sessions %+v, marks %v", st.Sessions, st.ClosedSessions)
+	}
+	f.finish("")
+	st := f.state()
+	if len(st.Sessions) != 1 || len(st.ClosedSessions) != 0 || len(st.OpenSessions) != 0 {
+		t.Fatalf("after a finish of every emulator: sessions %+v, marks %v, open %v", st.Sessions, st.ClosedSessions, st.OpenSessions)
+	}
+	// The next game, without a prepare: its finish counts it.
+	f.play("eden", synthtest.TitleA, "the next game")
+	f.finish("eden")
+	if ss := f.state().Sessions; len(ss) != 2 || ss[1].Fetch != state.FetchNone || ss[1].Upload != state.UploadSent {
+		t.Errorf("sessions %+v, want the next game counted", ss)
+	}
+}
+
+// Follow-up review M-4: the downloaded archive cannot be written on this
+// device (a full disk): a local, transient failure, behind (fetch_failed)
+// and tried again, never fetch_invalid; the log says the error is local and
+// names no path. Nothing is left in the versions folder.
+func TestFetchWriteErrorIsLocal(t *testing.T) {
+	_, svc := synced(t)
+	head, _ := svc.Head(keyA())
+	b := device2(t, svc, nil)
+	var logs bytes.Buffer
+	b.logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	b.reopen()
+	restore := daemon.SetCreateTemp(func(dir, pattern string) (*os.File, error) {
+		tmp, err := os.CreateTemp(dir, pattern)
+		if err != nil {
+			return nil, err
+		}
+		name := tmp.Name()
+		if err := tmp.Close(); err != nil {
+			return nil, err
+		}
+		return os.Open(name) // read only: every write fails
+	})
+	before := snapshot(t, b.appdata)
+	it := b.sync()["eden/"+synthtest.TitleA]
+	restore()
+	if it.State != daemon.StateBehind || it.Cause != daemon.CauseFetchFailed || it.Written || it.Head != head {
+		t.Fatalf("sync with a failing write: %+v, want behind (fetch_failed)", it)
+	}
+	sameTree(t, before, snapshot(t, b.appdata))
+	if entries, err := os.ReadDir(filepath.Join(b.stateDir, "versions")); err == nil && len(entries) != 0 {
+		t.Errorf("versions folder after a failed write: %d entries", len(entries))
+	}
+	out := logs.String()
+	if !strings.Contains(out, "local error") || strings.Contains(out, "does not match") {
+		t.Errorf("log of a local write failure:\n%s", out)
+	}
+	if base := filepath.Base(filepath.Dir(b.stateDir)); strings.Contains(out, base) {
+		t.Errorf("the log names a path of the device:\n%s", out)
+	}
+	if it := b.sync()["eden/"+synthtest.TitleA]; it.State != daemon.StateUpToDate || !it.Written {
+		t.Errorf("next sync: %+v", it)
+	}
+	if got := b.idOf("eden", synthtest.TitleA); got != head {
+		t.Errorf("B holds %s, want %s", got, head)
 	}
 }

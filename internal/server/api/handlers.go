@@ -77,12 +77,13 @@ func (s *server) handleCommit(w http.ResponseWriter, r *http.Request, dev store.
 	case errors.As(err, &changed):
 		head := changed.Head
 		s.writeProblem(w, r, protocol.Problem{
-			Status:     http.StatusConflict,
-			Code:       protocol.CodeHeadChanged,
-			Detail:     "the head is not the expected base; both versions are kept in an open conflict",
-			Head:       &head,
-			SaveID:     changed.SaveID,
-			ConflictID: changed.ConflictID,
+			Status:           http.StatusConflict,
+			Code:             protocol.CodeHeadChanged,
+			Detail:           "the head is not the expected base; both versions are kept in an open conflict",
+			Head:             &head,
+			SaveID:           changed.SaveID,
+			ConflictID:       changed.ConflictID,
+			ConflictVersions: changed.ConflictVersions,
 		})
 		return
 	case errors.Is(err, store.ErrBlobMissing):
@@ -257,12 +258,13 @@ func (s *server) handleResolve(w http.ResponseWriter, r *http.Request, dev store
 	case errors.As(err, &changed):
 		head := changed.Head
 		s.writeProblem(w, r, protocol.Problem{
-			Status:     http.StatusConflict,
-			Code:       protocol.CodeHeadChanged,
-			Detail:     "the head is not the expected base; the conflict stays open",
-			Head:       &head,
-			SaveID:     changed.SaveID,
-			ConflictID: changed.ConflictID,
+			Status:           http.StatusConflict,
+			Code:             protocol.CodeHeadChanged,
+			Detail:           "the head is not the expected base; the conflict stays open",
+			Head:             &head,
+			SaveID:           changed.SaveID,
+			ConflictID:       changed.ConflictID,
+			ConflictVersions: changed.ConflictVersions,
 		})
 		return
 	case errors.Is(err, store.ErrConflictNotFound):

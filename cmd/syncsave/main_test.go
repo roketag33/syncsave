@@ -699,7 +699,7 @@ func TestConflictsKeepsTheOrderOfTheDaemon(t *testing.T) {
 	dv := newDevice(t)
 	receivedLater := receivedPC.Add(time.Hour)
 	f := &fakeExec{conflicts: daemon.ConflictsResult{Offline: true, Conflicts: []daemon.ConflictEntry{
-		{Key: keyA, ConflictID: conflictID, Postponed: true, Versions: []daemon.ConflictVersions{
+		{Key: keyA, ConflictID: conflictID, Postponed: true, KnownHere: true, Versions: []daemon.ConflictVersions{
 			{VersionID: versionHere, SessionDurationMS: ptr(int64(5400000 + 59999)), ReceivedAt: &receivedLater},
 			{VersionID: versionPC, DeviceName: "PC", ReceivedAt: &receivedPC, SizeBytes: ptr(int64(1024))},
 		}},
@@ -724,15 +724,32 @@ func TestConflictsKeepsTheOrderOfTheDaemon(t *testing.T) {
 		"  1a2b3c4d  Lichii on this PC  session 0h00m  not sent yet  3 bytes\n",
 		"  It will be sent at the next synchronisation; then keep one of its Versions.\n",
 		"  Or decide later: syncsave resolve --later\n",
+		// Offline, choosing needs the Service: no --take, postponing stays.
+		"  Keeping one of its Versions needs the Service; run syncsave conflicts again when it is reachable.\n",
+		"  Or decide later: syncsave resolve --later " + conflictID + "\n",
 	} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("output lacks %q:\n%s", want, r.stdout)
 		}
 	}
-	// The Conflict not sent yet has no Version to choose at the Service:
-	// only the two Versions of the other Conflict get a --take hint.
+	if n := strings.Count(r.stdout, "syncsave resolve --take "); n != 0 {
+		t.Errorf("%d --take hints offline, want none (resolve needs the Service):\n%s", n, r.stdout)
+	}
+	noRecommendation(t, r.stdout+r.stderr)
+
+	// Online, the Conflict not sent yet has no Version to choose at the
+	// Service: only the two Versions of the other Conflict get a --take
+	// hint, and the list does not say it needs the Service.
+	f.conflicts.Offline = false
+	r = dv.runWith(f, "conflicts")
+	if r.code != 0 {
+		t.Fatalf("conflicts online (code %d): %s %s", r.code, r.stdout, r.stderr)
+	}
 	if n := strings.Count(r.stdout, "syncsave resolve --take "); n != 2 {
 		t.Errorf("%d --take hints, want 2 (none for the conflict not sent yet):\n%s", n, r.stdout)
+	}
+	if strings.Contains(r.stdout, "needs the Service") || strings.Contains(r.stdout, "cannot be reached") {
+		t.Errorf("an online list reads as offline:\n%s", r.stdout)
 	}
 	noRecommendation(t, r.stdout+r.stderr)
 

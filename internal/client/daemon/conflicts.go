@@ -14,7 +14,9 @@ import (
 
 // ConflictsResult lists the open Conflicts of the Player (E02-REQ-49).
 // Offline is true when the Service could not be reached: the list then
-// holds the Conflicts this device knows, with what it knows of them.
+// holds the Conflicts this device knows, with what it knows of them; none
+// of their Versions can be chosen until the Service is reachable (Resolve
+// needs it), while postponing (Later) works offline.
 type ConflictsResult struct {
 	Conflicts []ConflictEntry `json:"conflicts"`
 	Offline   bool            `json:"offline"`
@@ -102,9 +104,11 @@ type RestoreResult struct {
 // Conflicts lists the open Conflicts of the Player (E02-REQ-49): with the
 // Service reachable, every open Conflict of the account (GET /v1/saves,
 // read only: the state is not written), then the Conflicts found on this
-// device and not sent yet; else the Conflicts this device knows, with
-// Offline set. The Versions keep the order of reception at the Service and
-// none is marked (INV-5).
+// device and not sent yet; when the Service cannot be reached, the
+// Conflicts this device knows, with Offline set. A Service that answers
+// with an error (a 5xx, sync_disabled) is not offline: its error is
+// returned (service_error), as for the other operations. The Versions keep
+// the order of reception at the Service and none is marked (INV-5).
 func (o *Ops) Conflicts(ctx context.Context) (ConflictsResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -117,10 +121,14 @@ func (o *Ops) Conflicts(ctx context.Context) (ConflictsResult, error) {
 		return ConflictsResult{}, err
 	}
 	out, err := c.Saves(ctx)
-	if err != nil {
-		if service.IsCode(err, protocol.CodeInvalidDeviceToken) {
-			return ConflictsResult{}, opErr(CodeInvalidDeviceToken, "the Service no longer knows the device token: enrol again")
-		}
+	var pe *service.ProblemError
+	switch {
+	case errors.As(err, &pe):
+		// The Service answered with an error (a 5xx, sync_disabled, a
+		// token it no longer knows): not offline.
+		return ConflictsResult{}, serviceError(err, "list the conflicts")
+	case err != nil:
+		// Unreachable: what this device knows.
 		return o.knownConflicts(st), nil
 	}
 	res := ConflictsResult{Conflicts: []ConflictEntry{}}
@@ -348,9 +356,10 @@ func (o *Ops) Resolve(ctx context.Context, ref string) (ResolveResult, error) {
 		return ResolveResult{}, serviceError(err, "decide a conflict")
 	}
 
-	// The Service closed the Conflict: each Binding that holds a side takes
-	// that Version as its base (the Service knows it), so the next
-	// decision writes the Head over it only if the folder still holds it.
+	// The Service closed the Conflict: each Binding that holds a side of it
+	// takes that Version as its base (the Service knows it), so the next
+	// decision writes the Head over it only if the folder still holds it. A
+	// Binding of another open Conflict of the Save keeps its side.
 	sizes := map[string]int64{}
 	for _, v := range cf.Versions {
 		if !v.ReceivedAt.IsZero() {
@@ -366,16 +375,22 @@ func (o *Ops) Resolve(ctx context.Context, ref string) (ResolveResult, error) {
 	sv.ServiceHead, sv.SaveID = copyID(&resp.Head), resp.SaveID
 	for i := range st.Bindings {
 		b := &st.Bindings[i]
-		if k, ok := o.keyOfBinding(*b); !ok || k != si.Key || b.ConflictVersionID == nil {
+		if k, ok := o.keyOfBinding(*b); !ok || k != si.Key || !strings.EqualFold(b.ConflictID, cf.ConflictID) {
 			continue
 		}
-		b.BaseVersionID, b.BaseSizeBytes = copyID(b.ConflictVersionID), nil
-		if n, ok := sizes[*b.ConflictVersionID]; ok {
-			b.BaseSizeBytes = ptrInt(n)
+		if b.ConflictVersionID != nil {
+			b.BaseVersionID, b.BaseSizeBytes = copyID(b.ConflictVersionID), nil
+			if n, ok := sizes[*b.ConflictVersionID]; ok {
+				b.BaseSizeBytes = ptrInt(n)
+			}
 		}
 		b.ConflictID, b.ConflictVersionID = "", nil
 	}
-	sv.ServiceConflictID, sv.LocalConflict, sv.Postponed = "", nil, false
+	// The state of the Save follows the resolved Conflict only; another one
+	// it follows stays until the next synchronisation reads the Service.
+	if sv.ServiceConflictID == "" || strings.EqualFold(sv.ServiceConflictID, cf.ConflictID) {
+		sv.ServiceConflictID, sv.LocalConflict, sv.Postponed = "", nil, false
+	}
 	if err := o.save(st); err != nil {
 		return ResolveResult{}, err
 	}

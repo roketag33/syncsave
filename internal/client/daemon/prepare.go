@@ -25,8 +25,8 @@ const maxArchiveBytes = maxVersionBytes + 64<<20
 // Service that does not answer in time leaves the Bindings unverified
 // (cause offline) and the game starts with what the device holds. A local
 // change that waits is sent at once, without a stability window: before a
-// game the save is not being written. It opens the session of each
-// prepared emulator (OKR-3).
+// game the save is not being written. It opens the session of the named
+// emulator (OKR-3); a prepare of every emulator opens none.
 func (o *Ops) Prepare(ctx context.Context, adapter string) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -59,9 +59,14 @@ func (o *Ops) fetch(ctx context.Context, c *service.Client, id string, md mode) 
 	err := o.download(ctx, c, id)
 	var pe *service.ProblemError
 	var bad *invalidArchive
+	var local *localWriteError
 	switch {
 	case err == nil:
 		return ""
+	case errors.As(err, &local):
+		// The error text of the file system names a path: it is not logged.
+		o.cfg.Logger.Warn("an archive received from the Service could not be written in the state folder (a local error, such as a full disk); it will be downloaded again", "version_id", id)
+		return CauseFetchFailed
 	case errors.As(err, &bad):
 		o.cfg.Logger.Warn("an archive received from the Service does not match its version id; nothing was written", "version_id", id)
 		return CauseFetchInvalid
@@ -78,6 +83,14 @@ type invalidArchive struct{ err error }
 func (e *invalidArchive) Error() string { return "invalid archive: " + e.err.Error() }
 func (e *invalidArchive) Unwrap() error { return e.err }
 
+// localWriteError is a failure of this device to keep a downloaded archive
+// (the versions folder, the temporary file, its sync or its renaming): a
+// transient local cause such as a full disk, never the archive itself.
+type localWriteError struct{ err error }
+
+func (e *localWriteError) Error() string { return "write the archive: " + e.err.Error() }
+func (e *localWriteError) Unwrap() error { return e.err }
+
 // readRecorder keeps the first error of the reads of a download, to tell a
 // broken connection from an archive that does not match.
 type readRecorder struct {
@@ -93,23 +106,47 @@ func (r *readRecorder) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// writeRecorder keeps the first error of the writes into the temporary
+// file, to tell a local failure from an archive that does not match.
+type writeRecorder struct {
+	w   io.Writer
+	err error
+}
+
+func (w *writeRecorder) Write(p []byte) (int, error) {
+	n, err := w.w.Write(p)
+	if err == nil && n < len(p) {
+		err = io.ErrShortWrite
+	}
+	if err != nil && w.err == nil {
+		w.err = err
+	}
+	return n, err
+}
+
+// createTemp creates the temporary file of a download; tests replace it.
+var createTemp = os.CreateTemp
+
 // download writes the archive of id to <state>/versions/<64 hex>.tar.zst:
 // a temporary file of that folder receives the stream while
 // version.VerifyArchive reads it, then it is synced and renamed. On any
-// failure the temporary file is removed and nothing else changes.
+// failure the temporary file is removed and nothing else changes. A failure
+// on the side of the writes is a *localWriteError, one of the stream is
+// returned as it is (tried again), an archive that does not match its id
+// is an *invalidArchive.
 func (o *Ops) download(ctx context.Context, c *service.Client, id string) error {
 	path := o.archivePath(id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+		return &localWriteError{err: err}
 	}
 	body, err := c.GetBlob(ctx, id, maxArchiveBytes)
 	if err != nil {
 		return err
 	}
 	defer body.Close()
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".fetch-*")
+	tmp, err := createTemp(filepath.Dir(path), ".fetch-*")
 	if err != nil {
-		return err
+		return &localWriteError{err: err}
 	}
 	name := tmp.Name()
 	done := false
@@ -120,8 +157,11 @@ func (o *Ops) download(ctx context.Context, c *service.Client, id string) error 
 		}
 	}()
 	rec := &readRecorder{r: body}
-	if _, err := version.VerifyArchive(io.TeeReader(rec, tmp), id, maxVersionBytes); err != nil {
+	out := &writeRecorder{w: tmp}
+	if _, err := version.VerifyArchive(io.TeeReader(rec, out), id, maxVersionBytes); err != nil {
 		switch {
+		case out.err != nil:
+			return &localWriteError{err: out.err}
 		case errors.Is(rec.err, service.ErrBlobTooLarge):
 			return &invalidArchive{err: rec.err}
 		case rec.err != nil:
@@ -131,71 +171,102 @@ func (o *Ops) download(ctx context.Context, c *service.Client, id string) error 
 	}
 	// The end of the stream the verification did not need (the end of the
 	// compressed frame) belongs to the archive as well.
-	if _, err := io.Copy(tmp, rec); err != nil {
-		if errors.Is(err, service.ErrBlobTooLarge) {
+	if _, err := io.Copy(out, rec); err != nil {
+		switch {
+		case out.err != nil:
+			return &localWriteError{err: out.err}
+		case errors.Is(err, service.ErrBlobTooLarge):
 			return &invalidArchive{err: err}
 		}
 		return err
 	}
 	if err := tmp.Sync(); err != nil {
-		return err
+		return &localWriteError{err: err}
 	}
 	if err := tmp.Close(); err != nil {
-		return err
+		return &localWriteError{err: err}
 	}
 	if err := os.Rename(name, path); err != nil {
-		return err
+		return &localWriteError{err: err}
 	}
 	done = true
 	return nil
 }
 
-// sessionAdapters lists the adapters of a run: only, or every adapter of a
-// Binding of the run.
-func sessionAdapters(ws []*work, only string) []string {
-	if only != "" {
-		return []string{only}
-	}
-	var out []string
-	for _, w := range ws {
-		if w.a != nil && !slices.Contains(out, w.b.Adapter) {
-			out = append(out, w.b.Adapter)
-		}
-	}
-	slices.Sort(out)
-	return out
-}
+// maxSessionAge is how long a session may stay open (OKR-3): a session
+// opened by a prepare longer ago than that, on the monotonic clock of this
+// process, and never closed, was not played (a prepare without a game). It
+// is dropped without being counted and gives no session_duration_ms. A
+// measure, not a decision of synchronisation: the monotonic clock of the
+// process is allowed (AD-16).
+const maxSessionAge = 6 * time.Hour
 
-// openSessions starts the session of every prepared emulator at start
-// (OKR-3) and notes the outcome of its fetch: conflict when a Binding is
-// in conflict, else unverified, else failed when a Binding failed or stays
-// behind, else ok.
-func (o *Ops) openSessions(st *state.State, ws []*work, only string, res SyncResult, start time.Duration) {
+// openSessions starts the session of the prepared emulator only at start
+// (OKR-3) and notes the outcome of its fetch: conflict when a Binding is in
+// conflict, else unverified, else failed when a Binding failed or stays
+// behind, else ok. A prepare of every emulator opens none: it does not say
+// which game is played.
+func (o *Ops) openSessions(st *state.State, only string, res SyncResult, start time.Duration) {
 	if st.OpenSessions == nil {
 		st.OpenSessions = map[string]string{}
 	}
-	for _, a := range sessionAdapters(ws, only) {
-		has := func(states ...string) bool {
-			for _, it := range res.Items {
-				if it.Adapter == a && slices.Contains(states, it.State) {
-					return true
-				}
+	has := func(states ...string) bool {
+		for _, it := range res.Items {
+			if it.Adapter == only && slices.Contains(states, it.State) {
+				return true
 			}
-			return false
 		}
-		fetch := state.FetchOK
-		switch {
-		case has(StateConflict):
-			fetch = state.FetchConflict
-		case has(StateUnverified):
-			fetch = state.FetchUnverified
-		case has(StateFailed, StateBehind):
-			fetch = state.FetchFailed
-		}
-		st.OpenSessions[a] = fetch
-		o.sessionStarts[a] = start
-		delete(st.ClosedSessions, a)
+		return false
 	}
+	fetch := state.FetchOK
+	switch {
+	case has(StateConflict):
+		fetch = state.FetchConflict
+	case has(StateUnverified):
+		fetch = state.FetchUnverified
+	case has(StateFailed, StateBehind):
+		fetch = state.FetchFailed
+	}
+	st.OpenSessions[only] = fetch
+	o.sessionStarts[only] = start
+	delete(st.ClosedSessions, only)
+}
+
+// expireSessions drops, without counting them, the sessions opened in this
+// process more than maxSessionAge before now (OKR-3).
+func (o *Ops) expireSessions(st *state.State, now time.Duration) {
+	for a, start := range o.sessionStarts {
+		if now >= start && now-start > maxSessionAge {
+			delete(o.sessionStarts, a)
+			delete(st.OpenSessions, a)
+			o.cfg.Logger.Info("a game session opened by a prepare and never closed was dropped", "adapter", a)
+		}
+	}
+}
+
+// AbandonOrphanSessions drops, without counting them, the open sessions of
+// the state whose start is not in the memory of this process: they were
+// opened by a prepare of an earlier process, whose length is unknown. The
+// Daemon calls it once when it starts (OKR-3); it returns how many it
+// dropped.
+func (o *Ops) AbandonOrphanSessions(_ context.Context) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for a := range st.OpenSessions {
+		if _, ok := o.sessionStarts[a]; !ok {
+			delete(st.OpenSessions, a)
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return n, o.save(st)
 }
 
 // closeSessions ends the session of the emulator of a finish (only, or
@@ -208,6 +279,8 @@ func (o *Ops) openSessions(st *state.State, ws []*work, only string, res SyncRes
 // the loop: the explicit finish of the same game that follows consumes the
 // mark and records nothing, so one game counts once (OKR-3). A close seen
 // by the loop without an open session is another game: it drops the mark.
+// A finish of every emulator consumes every mark left by the loop as well,
+// so that no mark outlives it and makes a later game go uncounted.
 func (o *Ops) closeSessions(st *state.State, only string, res SyncResult, mark time.Duration, explicit bool) {
 	var adapters []string
 	if only != "" {
@@ -215,6 +288,11 @@ func (o *Ops) closeSessions(st *state.State, only string, res SyncResult, mark t
 	} else {
 		for a := range st.OpenSessions {
 			adapters = append(adapters, a)
+		}
+		for a := range st.ClosedSessions {
+			if !slices.Contains(adapters, a) {
+				adapters = append(adapters, a)
+			}
 		}
 		slices.Sort(adapters)
 	}
@@ -257,7 +335,7 @@ func (o *Ops) closeSessions(st *state.State, only string, res SyncResult, mark t
 			}
 		}
 		s := state.Session{Adapter: a, Fetch: fetch, Upload: upload}
-		if start, ok := o.sessionStarts[a]; ok && open && mark >= start {
+		if start, ok := o.sessionStarts[a]; ok && open && mark >= start && mark-start <= maxSessionAge {
 			s.DurationMS = ptrInt((mark - start).Milliseconds())
 		}
 		s.Unattended = fetch == state.FetchOK && (upload == state.UploadSent || upload == state.UploadNothing)

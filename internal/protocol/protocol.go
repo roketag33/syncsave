@@ -46,8 +46,8 @@ const (
 )
 
 // Problem is an RFC 9457 problem detail. Code is stable and never
-// translated (AD-22). Head, SaveID and ConflictID are extensions of the 409
-// head_changed answer.
+// translated (AD-22). Head, SaveID, ConflictID and ConflictVersions are
+// extensions of the 409 head_changed answer.
 type Problem struct {
 	Type       string  `json:"type"`
 	Title      string  `json:"title"`
@@ -57,6 +57,11 @@ type Problem struct {
 	Head       *string `json:"head,omitempty"`
 	SaveID     string  `json:"save_id,omitempty"`
 	ConflictID string  `json:"conflict_id,omitempty"`
+	// ConflictVersions names the two Versions the Conflict of ConflictID
+	// opposes: its Head side, then its incoming side. A committed Version
+	// that is not one of them was kept in the history without joining the
+	// Conflict (a commit attached to a Conflict whose incoming side moved).
+	ConflictVersions []string `json:"conflict_versions,omitempty"`
 }
 
 // SaveKey is the canonical key of a Save (AD-08): system, game id, format

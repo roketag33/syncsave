@@ -460,6 +460,9 @@ paths:
                 head: 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
                 save_id: '01938a6e-6c2b-7c3e-9f00-5a4b3c2d1e0f'
                 conflict_id: '01938a6f-1d4e-7a21-8b33-0c9d8e7f6a5b'
+                conflict_versions:
+                  - 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+                  - 'sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210'
         '413':
           description: |
             `request_too_large`: the body is larger than 64 KiB. Nothing
@@ -713,6 +716,9 @@ paths:
                 head: 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
                 save_id: '01938a6e-6c2b-7c3e-9f00-5a4b3c2d1e0f'
                 conflict_id: '01938a6f-1d4e-7a21-8b33-0c9d8e7f6a5b'
+                conflict_versions:
+                  - 'sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+                  - 'sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210'
         '413':
           description: |
             `request_too_large`: the body is larger than 64 KiB. Nothing
@@ -1022,9 +1028,9 @@ components:
       type: object
       description: |
         RFC 9457 problem details, the body of every error. `code` is stable
-        and never translated (AD-22). `head`, `save_id` and `conflict_id` are
-        extensions present only in the 409 `head_changed` answers (of a
-        commit and of a resolution).
+        and never translated (AD-22). `head`, `save_id`, `conflict_id` and
+        `conflict_versions` are extensions present only in the 409
+        `head_changed` answers (of a commit and of a resolution).
       required: [type, title, status, code]
       properties:
         type:
@@ -1072,6 +1078,19 @@ components:
           type: string
           format: uuid
           description: Only in 409 `head_changed`; the open Conflict that keeps both Versions.
+        conflict_versions:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/VersionId'
+          description: |
+            Only in 409 `head_changed`; the two Versions the Conflict of
+            `conflict_id` opposes: its Head side, then its incoming side. A
+            committed Version that is not one of them is kept in the history
+            without joining the Conflict (a commit attached to a Conflict
+            whose incoming side moved meanwhile); a client then holds no side
+            of it.
     SaveKey:
       type: object
       description: |

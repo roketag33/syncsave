@@ -308,6 +308,9 @@ func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration)
 	if err != nil {
 		return SyncResult{}, err
 	}
+	// OKR-3: a session left open too long was not played (a prepare without
+	// a game): it is dropped before this run may count it.
+	o.expireSessions(st, mark)
 	// The gate: one time limit for every call to the Service of a prepare
 	// (changes, downloads, queue).
 	sctx := ctx
@@ -364,7 +367,9 @@ func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration)
 	o.gc(st)
 	switch md {
 	case modePrepare:
-		o.openSessions(st, ws, only, res, mark)
+		if only != "" {
+			o.openSessions(st, only, res, mark)
+		}
 	case modeFinish, modeClosed:
 		o.closeSessions(st, only, res, mark, md == modeFinish)
 	}
@@ -892,9 +897,9 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 		VersionID: id, SizeBytes: w.size, FromFinish: finish,
 	}
 	// OKR-3: the session of a finish lasted from its prepare to the mark,
-	// when that prepare ran in this process; the duration goes with the
-	// commit.
-	if start, ok := o.sessionStarts[b.Adapter]; ok && finish && mark >= start {
+	// when that prepare ran in this process less than maxSessionAge before;
+	// the duration goes with the commit.
+	if start, ok := o.sessionStarts[b.Adapter]; ok && finish && mark >= start && mark-start <= maxSessionAge {
 		entry.SessionDurationMS = ptrInt((mark - start).Milliseconds())
 	}
 	if i := slices.IndexFunc(st.Queue, func(e state.QueueEntry) bool {
@@ -1053,13 +1058,13 @@ const (
 func (o *Ops) flush(ctx context.Context, c *service.Client, st *state.State, ws []*work) error {
 	for i := 0; i < len(st.Queue); {
 		e := st.Queue[i]
-		outcome, cause, head, problem := o.send(ctx, c, e)
+		outcome, cause, resp, problem := o.send(ctx, c, e)
 		switch outcome {
 		case sendOffline:
 			return nil
 		case sentOK:
 			st.Queue = slices.Delete(st.Queue, i, i+1)
-			o.accepted(st, e, head)
+			o.accepted(st, e, resp)
 			// The Version of this Binding went to the Service in this run, even
 			// when it was queued by an earlier one.
 			for _, w := range ws {
@@ -1087,19 +1092,19 @@ func (o *Ops) flush(ctx context.Context, c *service.Client, st *state.State, ws 
 
 // send uploads and commits one entry. For sendOffline, cause is
 // too_many_uploads when the Service is busy, "" when unreachable.
-func (o *Ops) send(ctx context.Context, c *service.Client, e state.QueueEntry) (sendOutcome, string, string, protocol.Problem) {
+func (o *Ops) send(ctx context.Context, c *service.Client, e state.QueueEntry) (sendOutcome, string, protocol.CommitResponse, protocol.Problem) {
 	f, err := os.Open(o.archivePath(e.VersionID))
 	if err != nil {
-		return sendDropError, CauseArchiveMissing, "", protocol.Problem{}
+		return sendDropError, CauseArchiveMissing, protocol.CommitResponse{}, protocol.Problem{}
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return sendDropError, CauseArchiveMissing, "", protocol.Problem{}
+		return sendDropError, CauseArchiveMissing, protocol.CommitResponse{}, protocol.Problem{}
 	}
 	if _, err := c.PutBlob(ctx, e.VersionID, f, info.Size()); err != nil {
 		outcome, cause := classify(err)
-		return outcome, cause, "", protocol.Problem{}
+		return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
 	}
 	req := protocol.CommitRequest{Key: e.Key, VersionID: e.VersionID, BaseVersionID: e.BaseVersionID, SessionDurationMS: e.SessionDurationMS}
 	if e.ConflictID != "" {
@@ -1107,14 +1112,14 @@ func (o *Ops) send(ctx context.Context, c *service.Client, e state.QueueEntry) (
 	}
 	resp, err := c.Commit(ctx, req)
 	if err == nil {
-		return sentOK, "", resp.Head, protocol.Problem{}
+		return sentOK, "", resp, protocol.Problem{}
 	}
 	var pe *service.ProblemError
 	if errors.As(err, &pe) && pe.Status == 409 && pe.Problem.Code == protocol.CodeHeadChanged {
-		return sentConflict, "", "", pe.Problem
+		return sentConflict, "", protocol.CommitResponse{}, pe.Problem
 	}
 	outcome, cause := classify(err)
-	return outcome, cause, "", protocol.Problem{}
+	return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
 }
 
 // classify sorts a failed call: unreachable or busy (the queue waits), an
@@ -1149,10 +1154,15 @@ func failHolders(ws []*work, e state.QueueEntry, cause string) {
 	}
 }
 
-// accepted records a Version the Service made the Head (200).
-func (o *Ops) accepted(st *state.State, e state.QueueEntry, head string) {
+// accepted records a Version the Service made the Head (200), and the id
+// of its Save: a Save first committed by this device is then followed
+// through the cursor of the changes feed, without a full list at each run.
+func (o *Ops) accepted(st *state.State, e state.QueueEntry, resp protocol.CommitResponse) {
 	sv := st.SaveOf(e.Key)
-	sv.ServiceHead = copyID(&head)
+	sv.ServiceHead = copyID(&resp.Head)
+	if resp.SaveID != "" {
+		sv.SaveID = resp.SaveID
+	}
 	for i := range st.Bindings {
 		b := &st.Bindings[i]
 		if b.Adapter != e.Adapter || b.ProfileID != e.ProfileID || b.TitleID != e.TitleID {
@@ -1178,25 +1188,52 @@ func (o *Ops) accepted(st *state.State, e state.QueueEntry, head string) {
 // conflicted records a 409 head_changed: the Service kept the Version in
 // an open Conflict (INV-4). A Binding whose base had moved to that Version
 // gets back the base the Service knows.
+//
+// The Binding of the entry holds a side of the Conflict only when the
+// answer names its Version as one (conflict_versions): a commit attached to
+// a Conflict whose incoming side moved meanwhile keeps the Version in the
+// history without making it a side. The Binding then holds no side
+// (conflict, no Version to adopt as its base when the Conflict is closed
+// elsewhere), so that a Version never offered to the choice is never taken
+// for the outcome of the Conflict (INV-5); its folder is left as it is
+// (INV-3).
 func (o *Ops) conflicted(st *state.State, ws []*work, e state.QueueEntry, p protocol.Problem) {
 	sv := st.SaveOf(e.Key)
 	sv.ServiceConflictID = p.ConflictID
 	if p.Head != nil {
 		sv.ServiceHead = copyID(p.Head)
 	}
+	if p.SaveID != "" {
+		sv.SaveID = p.SaveID
+	}
+	side := slices.Contains(p.ConflictVersions, e.VersionID)
 	for i := range st.Bindings {
 		b := &st.Bindings[i]
 		if sameID(b.BaseVersionID, &e.VersionID) {
 			b.BaseVersionID, b.BaseSizeBytes = copyID(e.BaseVersionID), copyInt(e.BaseSizeBytes)
 		}
 		if b.Adapter == e.Adapter && b.ProfileID == e.ProfileID && b.TitleID == e.TitleID {
-			b.ConflictID, b.ConflictVersionID = p.ConflictID, copyID(&e.VersionID)
+			b.ConflictID, b.ConflictVersionID = p.ConflictID, nil
+			if side {
+				b.ConflictVersionID = copyID(&e.VersionID)
+			}
 		}
 	}
 	if p.Head != nil {
 		addConflictVersion(sv, *p.Head, holder(ws, e.Key, *p.Head))
 	}
-	addConflictVersion(sv, e.VersionID, e.Adapter)
+	if side {
+		addConflictVersion(sv, e.VersionID, e.Adapter)
+	} else if sv.LocalConflict != nil {
+		// A side recorded when the entry was queued, which the Service did
+		// not take: the local list shows the sides the Service names.
+		sv.LocalConflict.Versions = slices.DeleteFunc(sv.LocalConflict.Versions, func(v state.ConflictVersion) bool {
+			return v.VersionID == e.VersionID
+		})
+		for _, id := range p.ConflictVersions {
+			addConflictVersion(sv, id, holder(ws, e.Key, id))
+		}
+	}
 	delete(o.marks, e.VersionID)
 	// The items of the Save say what happened: the Binding of the entry is
 	// in the Conflict; a fetch decided before the 409 wrote nothing.

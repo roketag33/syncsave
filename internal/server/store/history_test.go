@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -912,5 +913,102 @@ func TestSweepBlobsWaitsOneDay(t *testing.T) {
 	clock.Add(365 * 24 * time.Hour)
 	if swept := sweep(); len(swept) != 0 {
 		t.Errorf("a year later: swept %+v; an unmarked archive is never swept", swept)
+	}
+}
+
+// AD-04, INV-8, follow-up review M-9: a Version restored (made the Head
+// again) keeps its reception time, so the history keeps its order, but
+// pruning keeps it for 30 days after it became the Head, even once passed
+// and older than the 10 latest; then it may go like any other.
+func TestPruneKeepsAVersionRecentlyMadeHead(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 9, 1, 8, 0, 0, 0, time.UTC)
+	clock := newTestClock(st, t0)
+	pc := enroll(t, st, "", "PC")
+	v := make([]string, 14)
+	var saveID string
+	var base *string
+	for i := 1; i <= 12; i++ {
+		if i > 1 {
+			clock.Add(24 * time.Hour)
+		}
+		v[i] = vid(fmt.Sprintf("restored day %d", i))
+		saveID = mustPush(t, st, pc, testKey, v[i], base).SaveID
+		base = ptr(v[i])
+	}
+
+	// 40 days after v1, v1 is restored, then passed by v13 an hour later.
+	restored := t0.Add(40 * 24 * time.Hour)
+	clock.Set(restored)
+	if res, err := st.Commit(ctx, store.CommitInput{PlayerID: pc.PlayerID, DeviceID: pc.ID, Key: testKey, VersionID: v[1], BaseVersionID: ptr(v[12])}); err != nil || res.Head != v[1] {
+		t.Fatalf("restore v1 = %+v, %v", res, err)
+	}
+	var lastHead *time.Time
+	if err := pool.QueryRow(ctx, `SELECT last_head_at FROM versions WHERE save_id = $1 AND version_id = $2`, saveID, v[1]).Scan(&lastHead); err != nil {
+		t.Fatal(err)
+	}
+	if lastHead == nil || !lastHead.Equal(restored) {
+		t.Fatalf("last_head_at of v1 = %v, want %v", lastHead, restored)
+	}
+	clock.Add(time.Hour)
+	v[13] = vid("restored day 41")
+	mustPush(t, st, pc, testKey, v[13], ptr(v[1]))
+
+	// The history keeps the order of reception: v1 stays the oldest.
+	h, err := st.History(ctx, pc.PlayerID, saveID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(h.Versions); n != 13 || h.Versions[n-1].VersionID != v[1] || h.Versions[0].VersionID != v[13] {
+		t.Fatalf("history order after the restore: %+v", h.Versions)
+	}
+
+	// v2 and v3 go (older than 30 days, beyond the 10 latest); v1, passed
+	// an hour ago but the Head 30 days ago at most, stays.
+	if stats, err := st.PruneHistory(ctx); err != nil || stats != (store.PruneStats{Saves: 1, Versions: 2}) {
+		t.Fatalf("prune an hour after v1 was passed = %+v, %v; want v2 and v3", stats, err)
+	}
+	for i, want := range map[int]int{1: 1, 2: 0, 3: 0} {
+		if n := count(t, pool, `SELECT count(*) FROM versions WHERE save_id = $1 AND version_id = $2`, saveID, v[i]); n != want {
+			t.Errorf("v%d: %d rows, want %d", i, n, want)
+		}
+	}
+
+	// Exactly 30 days after it became the Head: still kept; one second
+	// later it goes.
+	clock.Set(restored.Add(30 * 24 * time.Hour))
+	if stats, err := st.PruneHistory(ctx); err != nil || stats != (store.PruneStats{}) {
+		t.Fatalf("prune 30 days after the restore = %+v, %v; want nothing", stats, err)
+	}
+	clock.Add(time.Second)
+	if stats, err := st.PruneHistory(ctx); err != nil || stats != (store.PruneStats{Saves: 1, Versions: 1}) {
+		t.Fatalf("prune 30 days and a second after the restore = %+v, %v; want v1", stats, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM versions WHERE save_id = $1 AND version_id = $2`, saveID, v[1]); n != 0 {
+		t.Error("v1 kept more than 30 days after it was the Head")
+	}
+}
+
+// INV-18, follow-up review M-3: a 409 names the two sides of its Conflict;
+// a Version attached to a Conflict whose incoming side moved is kept
+// without becoming a side, and the answer shows it.
+func TestHeadChangedNamesTheSidesOfTheConflict(t *testing.T) {
+	st, _ := setup(t)
+	pc := enroll(t, st, "", "PC")
+	laptop := enroll(t, st, pc.PlayerID, "Laptop")
+	v1, v2, v3, v4 := vid("sides 1"), vid("sides 2"), vid("sides 3"), vid("sides 4")
+	mustPush(t, st, pc, testKey, v1, nil)
+	opened := pushStale(t, st, laptop, testKey, v2, nil, nil)
+	if !slices.Equal(opened.ConflictVersions, []string{v1, v2}) {
+		t.Errorf("new conflict: sides %v, want [v1 v2]", opened.ConflictVersions)
+	}
+	moved := pushStale(t, st, laptop, testKey, v3, ptr(v2), ptr(opened.ConflictID))
+	if moved.ConflictID != opened.ConflictID || !slices.Equal(moved.ConflictVersions, []string{v1, v3}) {
+		t.Errorf("attached: %+v, want sides [v1 v3]", moved)
+	}
+	late := pushStale(t, st, laptop, testKey, v4, ptr(v2), ptr(opened.ConflictID))
+	if late.ConflictID != opened.ConflictID || !slices.Equal(late.ConflictVersions, []string{v1, v3}) || slices.Contains(late.ConflictVersions, v4) {
+		t.Errorf("attached on a moved incoming side: %+v, want sides [v1 v3] without v4", late)
 	}
 }

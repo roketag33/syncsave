@@ -12,7 +12,7 @@ review: quick
 review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context:
   - _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md
   - _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md
@@ -25,6 +25,7 @@ deferred:
       Resolve can move the Head back to a side of the Conflict when another Version, in neither side, became the Head while the Conflict stayed open.
     evidence: |-
       Quick lens, 2026-12-08. Store.Commit advances the Head while a Conflict is open (an offline queue entry without conflict_id whose base is the Head); Store.Resolve only checks base == current Head, and the Daemon passes the Head it just re-read and retries once on head_changed, so the INV-3 guard never covers what the player saw. syncsave conflicts shows only the two sides: keeping one moves the Head back; the passed Version stays in the history and the vault (no loss). Fix needs a Service rule (a commit continuing one side moves that side, INV-18) or showing the current Head: decision for the founder.
+      Follow-up review, 2026-12-08: this is also a gap against INV-5. A Version X2 sent after the Conflict opened is passed without ever being offered to the choice of the player; it stays in the vault and the history.
     location: >-
       internal/server/store/history.go (Resolve), internal/server/store/sync.go (Commit), internal/client/daemon/conflicts.go (Resolve)
     severity: medium
@@ -169,6 +170,21 @@ Correctifs de la passe de revue (voir Review Triage Log) et hypothèses qu'ils a
 - [HYPOTHÈSE : les runs que la boucle lance d'elle-même (sondage, nouvel essai, écriture en attente après une fermeture) suivent cette règle ; une liste des processus illisible n'y bloque pas l'envoi, alors qu'elle bloque l'envoi d'un `prepare`.]
 - [HYPOTHÈSE : la réponse de `conflicts` porte un champ `known_here` (l'Appareil connaît le Conflit : son jeu est ici et une synchro l'a vu) ; la CLI ne propose `resolve --later <conflict_id>` que dans ce cas. Pour un Conflit pas encore envoyé, elle n'affiche aucun `--take`, une ligne disant qu'il partira à la prochaine synchronisation, et `syncsave resolve --later` sans argument.]
 
+Correctifs de la revue de suivi (voir Review Triage Log, 2026-12-08) et hypothèses qu'ils ajoutent :
+- [HYPOTHÈSE : un `prepare` sans argument n'ouvre aucune session OKR-3 : il ne dit pas quel jeu sera joué ; le `finish` qui suit compte comme un `finish` sans `prepare` (`fetch: none`).]
+- [HYPOTHÈSE : une session ouverte depuis plus de 6 h de temps monotone du processus, sans fermeture, est abandonnée sans être comptée et ne donne aucune `session_duration_ms` ; 6 h tout juste comptent encore. Une partie réelle de plus de 6 h après son `prepare` est donc comptée comme une partie sans `prepare`. C'est une mesure, pas une décision de synchronisation : l'horloge monotone du processus est permise (AD-16).]
+- [HYPOTHÈSE : au démarrage du Démon (`syncsave daemon`), les sessions ouvertes dont le début n'est pas en mémoire, venues du `prepare` d'un processus précédent, sont abandonnées sans être comptées ; les marques `closed_sessions` sont gardées, pour que le `finish` explicite d'une partie déjà comptée par la boucle ne la compte pas deux fois. Une commande lancée sans Démon (processus de la CLI) n'abandonne rien.]
+- [HYPOTHÈSE : un `finish` sans argument consomme toutes les marques `closed_sessions` restantes, sans rien enregistrer pour elles.]
+- [HYPOTHÈSE : la réponse 409 `head_changed` du Service porte une extension `conflict_versions` (côté Tête, puis côté entrant du Conflit nommé) ; une Liaison ne tient un côté que si cette liste nomme sa Version. Sinon elle reste `conflict` sans côté : elle n'envoie plus rien tant que ce Conflit reste ouvert, et n'adopte aucune base quand il est tranché ailleurs ; un Service qui ne porte pas l'extension laisse toujours la Liaison sans côté.]
+- [HYPOTHÈSE : après une résolution, l'état de la Sauvegarde (`service_conflict_id`, Conflit local, report) n'est effacé que s'il suivait le Conflit résolu ; un autre Conflit ouvert qu'il suivait reste jusqu'à la synchronisation qui suit.]
+- [HYPOTHÈSE : une erreur d'écriture locale d'une archive téléchargée (dossier `versions`, fichier temporaire, `Sync`, renommage) donne `behind`/`fetch_failed`, réessayée par la boucle, avec un journal qui dit que l'erreur est locale, sans le texte de l'erreur (il nomme un chemin).]
+- [HYPOTHÈSE : `conflicts` ne se replie sur la liste de cet appareil que si le Service est injoignable (transport) ; une réponse d'erreur du Service (5xx, 503 `sync_disabled` ou `too_many_uploads`, proxy en 502) rend `service_error`, comme `resolve` et `history`.]
+- [HYPOTHÈSE : hors ligne, `syncsave conflicts` n'affiche aucune commande `resolve --take` ; une ligne dit que garder une Version demande le Service, et `resolve --later` reste proposé.]
+- [HYPOTHÈSE : l'élagage garde une Version devenue Tête dans les 30 derniers jours, par la colonne `versions.last_head_at` ajoutée à la migration `0004` (jamais déployée), posée par `advanceHead` à l'heure du Service quand la Version devient Tête (validation, restauration, résolution) ; une Version n'est victime que si sa réception et sa dernière date de Tête ont toutes deux plus de 30 jours. Une Version validée comme Tête reçoit sa date de réception, rien ne change pour elle. Reste non couvert : une Version restée Tête longtemps, puis dépassée, n'est protégée que par sa date d'accession. L'historique reste trié par `received_at`.]
+- [HYPOTHÈSE : `SweepBlobs` supprime archive par archive (une instruction, une transaction courte) ; une violation de clé étrangère (23503) due à une validation concurrente garde cette archive, sans journal (le store n'a pas de journal), et la passe continue ; une autre erreur est rendue avec les archives déjà balayées, dont l'appelant supprime quand même les fichiers.]
+- [HYPOTHÈSE : un Conflit disparu entre la lecture sans verrou et le `FOR UPDATE` de `Resolve` (supprimé par l'élagage, qui ne supprime que des Conflits résolus) rend `conflict_closed`.]
+- Le `save_id` est déjà dans la réponse du commit accepté (`CommitResponse.save_id`) et dans le 409 (`Problem.save_id`) : `accepted()` et `conflicted()` l'enregistrent, rien n'est ajouté au protocole pour lui.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -186,6 +202,23 @@ Correctifs de la passe de revue (voir Review Triage Log) et hypothèses qu'ils a
 - `[low]` `[patch]` La CLI propose `resolve --take` pour un Conflit pas encore envoyé et `resolve --later <conflict_id>` pour un jeu absent de l'appareil, qui échouent — `cmd/syncsave/main.go`. Correctif : ne plus afficher ces commandes.
 - `[low]` `[patch]` Le cas « Version élaguée : `version_gone` » ne vient pas de l'élagage réel, qui retire la ligne avant l'archive (on obtient `unknown_version`) ; `version_gone` reste atteint par une archive perdue du volume — commentaire de `servicetest.DropBlob` corrigé, matrice inchangée.
 - `[low]` `[patch]` CM-1 : 8 tests `TestNoOverwrite` au lieu des 9 attendus — le nouveau `TestNoOverwriteResolveWithQueuedVersion` fait le neuvième.
+
+### 2026-12-08 — Revue de suivi (indépendante)
+
+- verdicts: 12 constats — bloquant 0, important 1, mineur 11, faux 0, peut-être faux 0
+- `[important]` `[patch]` I-1, OKR-3 : un `prepare` sans argument ouvre une session par adaptateur lié, que rien ne ferme ni ne périme ; une session jamais jouée est comptée trois jours plus tard avec un fetch périmé et environ 72 h de durée — `prepare.go` (`openSessions`, `closeSessions`), `sync.go` (`enqueue`). Correctif : un `prepare` sans argument n'ouvre aucune session ; une session de plus de 6 h monotones est abandonnée sans être comptée ni donner de `session_duration_ms` (`maxSessionAge`, `expireSessions` au début de chaque run) ; `Ops.AbandonOrphanSessions`, appelé par `syncsave daemon` au démarrage, abandonne les sessions sans début en mémoire. Tests `TestPrepareOfEveryEmulatorOpensNoSession`, `TestSessionOpenTooLongIsDropped`, `TestDaemonStartDropsOrphanSessions`.
+- `[mineur]` `[defer]` M-1 (reste du différé) : la Tête qui recule est aussi un écart à INV-5 : une Version X2 envoyée après l'ouverture du Conflit est dépassée sans avoir été proposée au choix ; elle reste dans le coffre et l'historique. Constat différé complété, pas de code.
+- `[mineur]` `[patch]` M-2 : après une résolution, `Resolve` nettoyait tous les Bindings de la Sauvegarde qui avaient un `ConflictVersionID` — `conflicts.go`. Correctif : seuls les Bindings du Conflit résolu (`ConflictID`) sont nettoyés, l'état de la Sauvegarde seulement s'il suivait ce Conflit ; test `TestResolveKeepsTheSideOfAnotherConflict`.
+- `[mineur]` `[patch]` M-3 : un rattachement refusé (`moved=false`, base différente de la Version entrante) posait sur `ConflictVersionID` une Version qui n'est pas un côté — `sync.go` `conflicted()`. Correctif : extension `conflict_versions` du 409 (store, API, faux Service, contrat OpenAPI) ; `conflicted()` ne pose le côté que si la réponse le nomme, sinon la Liaison reste `conflict` sans côté ; tests `TestNoOverwriteAttachToAMovedConflict` (Démon) et `TestHeadChangedNamesTheSidesOfTheConflict` (store).
+- `[mineur]` `[patch]` M-4 : une erreur d'écriture du fichier temporaire (disque plein) était classée `fetch_invalid` — `prepare.go`. Correctif : `writeRecorder` et `localWriteError` ; erreur locale = `fetch_failed`, journal « local error » sans chemin ; test `TestFetchWriteErrorIsLocal`.
+- `[mineur]` `[patch]` M-5 : `Conflicts` rabattait toute erreur du Service sur le mode hors ligne — `conflicts.go`. Correctif : repli seulement sur une erreur de transport, sinon `serviceError` (`service_error`) ; contrat local mis à jour ; test `TestConflictsServiceErrorIsNotOffline`.
+- `[mineur]` `[patch]` M-6 : hors ligne, `conflicts` affichait des `resolve --take` que `Resolve` refuse — `cmd/syncsave/main.go` `printConflicts`. Correctif : hors ligne, aucune indication `--take`, une ligne dit que le choix demande le Service, `--later` reste ; `TestConflictsKeepsTheOrderOfTheDaemon` mis à jour (hors ligne puis en ligne).
+- `[mineur]` `[patch]` M-7 : `closeSessions` ne parcourait que `OpenSessions`, une marque `closed_sessions` survivait à un `finish` sans argument et faisait ignorer la partie suivante — `prepare.go`. Correctif : un `finish` sans argument consomme aussi toutes les marques ; test `TestFinishOfEveryEmulatorConsumesLoopMarks`.
+- `[mineur]` `[patch]` M-8 : un Conflit supprimé par l'élagage entre la lecture sans verrou et le `FOR UPDATE` donnait une 500 — `store/history.go` `Resolve`. Correctif : `pgx.ErrNoRows` rend `conflict_closed` (pas de test : course entre deux transactions).
+- `[mineur]` `[patch]` M-9 : une Version restaurée garde sa date de réception et pouvait être élaguée dès la passe suivante une fois dépassée — `store/history.go` `pruneSave`. Correctif : colonne `versions.last_head_at` (migration `0004`), posée par `advanceHead`, victime seulement si réception et dernière date de Tête ont plus de 30 jours ; test `TestPruneKeepsAVersionRecentlyMadeHead`.
+- `[mineur]` `[patch]` M-10 : une violation de clé étrangère (23503) d'une validation concurrente annulait toute la passe de `SweepBlobs` — `store/history.go`. Correctif : suppression archive par archive, 23503 ignoré pour cette archive, la passe continue (pas de test : course entre deux transactions).
+- `[mineur]` `[patch]` M-11 : une SaveState sans `SaveID` forçait un flux complet à chaque run — `sync.go`. Correctif : `accepted()` (réponse du commit) et `conflicted()` (409) enregistrent le `save_id`, déjà présent dans le protocole ; test `TestCommitRecordsTheSaveID`.
+- `[hors verdict]` `[patch]` CI : l'étape CM-1 exigeait au moins 4 lignes `--- PASS: TestNoOverwrite` — `.github/workflows/ci.yml`. Correctif : seuil relevé à 9 dans les jobs `go` et `windows`, même forme de vérification ; `TestNoOverwriteAttachToAMovedConflict` fait un dixième test.
 
 ## Design Notes
 
@@ -234,7 +267,7 @@ Correctifs de la passe de revue (voir Review Triage Log) et hypothèses qu'ils a
 - `CGO_ENABLED=0 go build ./...`, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/syncsave-server`, `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/syncsave`, `CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/syncsave` -- expected: succès
 - `go mod tidy -diff`, `go mod verify` -- expected: aucun écart ; all modules verified
 - `docker compose --env-file deploy/roketlab/.env.example -f deploy/roketlab/compose.dev.yaml config -q` si Docker est présent -- expected: succès (pile inchangée)
-- CI GitHub après le push de l'utilisateur (`go test` interdit sur ce PC) : jobs `go`, `windows`, `docker` verts -- expected: tous les tests nommés dans Tasks verts, tests existants verts, pas CM-1 avec au moins 4 lignes `--- PASS: TestNoOverwrite` (9 attendues).
+- CI GitHub après le push de l'utilisateur (`go test` interdit sur ce PC) : jobs `go`, `windows`, `docker` verts -- expected: tous les tests nommés dans Tasks verts, tests existants verts, pas CM-1 avec au moins 9 lignes `--- PASS: TestNoOverwrite` (10 fonctions depuis la revue de suivi).
 
 **Manual checks (if no CLI):**
 - Verify manuel du fondateur (`hitl: true`), sur la VM Windows de roketlab comme second appareil (OQ-7), une fois la CI verte : enrôler la VM sur le même Joueur ; avec une sauvegarde Eden plus ancienne du même jeu, `syncsave scan` trouve Eden sans chemin saisi (INV-14) ; `syncsave prepare` ouvre un Conflit à deux Versions ; `syncsave conflicts` les montre sans en recommander une ; `syncsave resolve --take <Version du PC>` place la sauvegarde du PC sous le profil local de la VM ; `syncsave history eden <TitleID>` montre la vieille sauvegarde, que `syncsave restore` peut reprendre. Contrôle en plus : provoquer le Conflit avec Eden ouvert sur la VM et vérifier qu'aucun fichier n'est écrit avant sa fermeture.
@@ -248,7 +281,8 @@ Status: in-review
 - L'implémentation est au commit `6588e1f`.
 - La revue Quick (Opus, effort xhigh) a relevé 10 constats : 2 élevés, 4 moyens, 4 faibles.
 - 8 constats sont corrigés au commit `f168343` ; les deux autres sont reportés (frontmatter `deferred`, Review Triage Log).
-- Les correctifs de revue n'ont pas été relus par une seconde passe, d'où `followup_review_recommended: true`.
+- Les correctifs de revue n'ont pas été relus par une seconde passe, d'où `followup_review_recommended: true` à ce stade.
+- Une revue de suivi indépendante a relevé 12 constats (1 important, 11 mineurs) ; 11 sont corrigés par le commit qui suit `eb76ac5`, le reste différé (M-1) est complété ; `followup_review_recommended` passe à `false`.
 
 **Vérification locale.** Elle est faite sans `go test`, interdit sur ce poste par la règle Defender ASR. Ces commandes passent après les correctifs :
 - `gofmt -l .` ne liste rien ;

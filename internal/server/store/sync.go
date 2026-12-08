@@ -27,6 +27,9 @@ type HeadChangedError struct {
 	SaveID     string
 	Head       string
 	ConflictID string
+	// ConflictVersions are the two sides of the Conflict: its Head side,
+	// then its incoming side.
+	ConflictVersions []string
 }
 
 func (e *HeadChangedError) Error() string {
@@ -253,7 +256,7 @@ func (s *Store) Commit(ctx context.Context, in CommitInput) (CommitResult, error
 		}
 
 		if head != nil && *head != in.VersionID {
-			attached, moved, err := attachToConflict(ctx, tx, in, res.SaveID)
+			attached, moved, sides, err := attachToConflict(ctx, tx, in, res.SaveID)
 			if err != nil {
 				return err
 			}
@@ -263,7 +266,7 @@ func (s *Store) Commit(ctx context.Context, in CommitInput) (CommitResult, error
 						return err
 					}
 				}
-				conflict = &HeadChangedError{SaveID: res.SaveID, Head: *head, ConflictID: attached}
+				conflict = &HeadChangedError{SaveID: res.SaveID, Head: *head, ConflictID: attached, ConflictVersions: sides}
 				return nil
 			}
 		}
@@ -292,7 +295,7 @@ func (s *Store) Commit(ctx context.Context, in CommitInput) (CommitResult, error
 				return err
 			}
 		}
-		conflict = &HeadChangedError{SaveID: res.SaveID, Head: *head, ConflictID: conflictID}
+		conflict = &HeadChangedError{SaveID: res.SaveID, Head: *head, ConflictID: conflictID, ConflictVersions: []string{*head, in.VersionID}}
 		return nil
 	})
 	if err != nil {
@@ -316,6 +319,13 @@ func sameVersion(a, b *string) bool {
 // Commit and Resolve both go through it, under the row lock of the Save. A
 // Head that moved in between matches no row and fails the transaction: the
 // conditional update never replaces a Head it did not see (INV-3, INV-4).
+//
+// It also stamps versions.last_head_at of the new Head with the Service
+// time: pruning keeps a Version that became the Head in the last
+// KeepVersionsYoungerThan, so that a restored or chosen old Version is not
+// pruned as soon as it is passed (AD-04, INV-8). A Version committed as the
+// Head gets its reception time, which changes nothing for it. Service time
+// only (INV-6, INV-16).
 func advanceHead(ctx context.Context, tx pgx.Tx, playerID, saveID string, head *string, newHead string, now time.Time) error {
 	tag, err := tx.Exec(ctx, `
 		UPDATE saves SET head_version_id = $3, updated_at = $4
@@ -326,6 +336,12 @@ func advanceHead(ctx context.Context, tx pgx.Tx, playerID, saveID string, head *
 	}
 	if tag.RowsAffected() != 1 {
 		return errors.New("store: conditional head update matched no row")
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE versions SET last_head_at = $4
+		WHERE save_id = $1 AND player_id = $2 AND version_id = $3`,
+		saveID, playerID, newHead, now); err != nil {
+		return fmt.Errorf("stamp head time: %w", err)
 	}
 	return nil
 }
@@ -359,14 +375,15 @@ func bumpCursor(ctx context.Context, tx pgx.Tx, playerID, saveID string) error {
 // When the incoming Version of the Conflict is the base of the commit, the
 // Version becomes the incoming Version (moved is then true), unless that
 // pair is already open in another Conflict, which is then returned
-// unchanged.
-func attachToConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID string) (id string, moved bool, err error) {
+// unchanged. sides are the Head side and the incoming side of the returned
+// Conflict after the call: a Version not among them did not join it.
+func attachToConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID string) (id string, moved bool, sides []string, err error) {
 	if in.ConflictID == nil {
-		return "", false, nil
+		return "", false, nil, nil
 	}
 	parsed, err := uuid.Parse(*in.ConflictID)
 	if err != nil {
-		return "", false, nil
+		return "", false, nil, nil
 	}
 	id = parsed.String()
 	var head, incoming string
@@ -377,13 +394,13 @@ func attachToConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID str
 		id, in.PlayerID, saveID,
 	).Scan(&head, &incoming)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", false, nil
+		return "", false, nil, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("find conflict: %w", err)
+		return "", false, nil, fmt.Errorf("find conflict: %w", err)
 	}
 	if in.BaseVersionID == nil || *in.BaseVersionID != incoming || in.VersionID == incoming {
-		return id, false, nil
+		return id, false, []string{head, incoming}, nil
 	}
 	var other string
 	err = tx.QueryRow(ctx, `
@@ -392,19 +409,19 @@ func attachToConflict(ctx context.Context, tx pgx.Tx, in CommitInput, saveID str
 		in.PlayerID, saveID, head, in.VersionID,
 	).Scan(&other)
 	if err == nil {
-		return other, false, nil
+		return other, false, []string{head, in.VersionID}, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", false, fmt.Errorf("find open conflict: %w", err)
+		return "", false, nil, fmt.Errorf("find open conflict: %w", err)
 	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE conflicts SET incoming_version_id = $3
 		WHERE id = $1 AND player_id = $2 AND status = 'open'`,
 		id, in.PlayerID, in.VersionID,
 	); err != nil {
-		return "", false, fmt.Errorf("attach to conflict: %w", err)
+		return "", false, nil, fmt.Errorf("attach to conflict: %w", err)
 	}
-	return id, true, nil
+	return id, true, []string{head, in.VersionID}, nil
 }
 
 // openConflict opens the Conflict between head and the incoming Version, or

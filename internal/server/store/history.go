@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/roketag33/syncsave/internal/protocol"
 )
@@ -99,12 +100,18 @@ func (s *Store) Resolve(ctx context.Context, in ResolveInput) (ResolveResult, er
 			return fmt.Errorf("lock save: %w", err)
 		}
 		var status, conflictHead, incoming string
-		if err := tx.QueryRow(ctx, `
+		err = tx.QueryRow(ctx, `
 			SELECT status, head_version_id, incoming_version_id FROM conflicts
 			WHERE id = $1 AND player_id = $2 AND save_id = $3
 			FOR UPDATE`,
 			conflictID, in.PlayerID, saveID,
-		).Scan(&status, &conflictHead, &incoming); err != nil {
+		).Scan(&status, &conflictHead, &incoming)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Read without a lock above, then deleted by PruneHistory, which
+			// deletes resolved Conflicts only: it was closed meanwhile.
+			return ErrConflictClosed
+		}
+		if err != nil {
 			return fmt.Errorf("lock conflict: %w", err)
 		}
 		switch {
@@ -117,7 +124,7 @@ func (s *Store) Resolve(ctx context.Context, in ResolveInput) (ResolveResult, er
 			if head != nil {
 				current = *head
 			}
-			return &HeadChangedError{SaveID: saveID, Head: current, ConflictID: conflictID}
+			return &HeadChangedError{SaveID: saveID, Head: current, ConflictID: conflictID, ConflictVersions: []string{conflictHead, incoming}}
 		}
 		if head == nil || *head != in.VersionID {
 			if err := advanceHead(ctx, tx, in.PlayerID, saveID, head, in.VersionID, now); err != nil {
@@ -260,8 +267,10 @@ type PruneStats struct {
 // PruneHistory removes the Versions the Service no longer keeps (AD-04,
 // INV-8). It keeps, for each Save, the KeepLatestVersions latest Versions
 // (by reception, then version id), every Version received less than
-// KeepVersionsYoungerThan ago by the Service clock, the Head, and every
-// Version of an open Conflict of the Save; it removes the others.
+// KeepVersionsYoungerThan ago by the Service clock, every Version that
+// became the Head less than KeepVersionsYoungerThan ago (last_head_at: a
+// restored or chosen old Version), the Head, and every Version of an open
+// Conflict of the Save; it removes the others.
 //
 // Each Save with more than KeepLatestVersions Versions is pruned in its own
 // transaction, under pg_try_advisory_xact_lock(pruneLockKey) (a Save is
@@ -331,13 +340,14 @@ func (s *Store) pruneSave(ctx context.Context, saveID string) (int, error) {
 		}
 		rows, err := tx.Query(ctx, `
 			SELECT ranked.version_id FROM (
-			    SELECT v.version_id, v.received_at,
+			    SELECT v.version_id, v.received_at, v.last_head_at,
 			           row_number() OVER (ORDER BY v.received_at DESC, v.version_id DESC) AS recency
 			    FROM versions v
 			    WHERE v.save_id = $1 AND v.player_id = $2
 			) ranked
 			WHERE ranked.recency > $3
 			  AND ranked.received_at < $4
+			  AND (ranked.last_head_at IS NULL OR ranked.last_head_at < $4)
 			  AND ranked.version_id IS DISTINCT FROM $5
 			  AND NOT EXISTS (
 			      SELECT 1 FROM conflicts c
@@ -405,20 +415,27 @@ type SweptBlob struct {
 // file of an archive outlives the row of its last Version by at least the
 // grace period, so a database dump never names a missing archive). An
 // archive never committed, or named again by a Version row, is kept.
+//
+// Each archive is deleted by its own statement, a short transaction: a
+// commit that names an archive again while the pass runs makes only that
+// deletion fail on the foreign key of versions (23503); that archive stays
+// (the commit cleared its mark) and the pass goes on with the others. Other
+// failures are joined and returned with the archives already swept, whose
+// files the caller still deletes.
 func (s *Store) SweepBlobs(ctx context.Context, grace time.Duration) ([]SweptBlob, error) {
 	cutoff := s.now().UTC().Add(-grace)
 	rows, err := s.pool.Query(ctx, `
-		DELETE FROM blobs b
+		SELECT b.player_id::text, b.version_id FROM blobs b
 		WHERE b.unreferenced_since < $1
 		  AND NOT EXISTS (
 		      SELECT 1 FROM versions v
 		      WHERE v.player_id = b.player_id AND v.version_id = b.version_id
 		  )
-		RETURNING b.player_id::text, b.version_id`, cutoff)
+		ORDER BY b.player_id, b.version_id`, cutoff)
 	if err != nil {
 		return nil, fmt.Errorf("sweep blobs: %w", err)
 	}
-	swept, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (SweptBlob, error) {
+	candidates, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (SweptBlob, error) {
 		var b SweptBlob
 		err := r.Scan(&b.PlayerID, &b.VersionID)
 		return b, err
@@ -426,8 +443,32 @@ func (s *Store) SweepBlobs(ctx context.Context, grace time.Duration) ([]SweptBlo
 	if err != nil {
 		return nil, fmt.Errorf("sweep blobs: %w", err)
 	}
-	if swept == nil {
-		swept = []SweptBlob{}
+	swept := []SweptBlob{}
+	var errs []error
+	for _, c := range candidates {
+		if err := ctx.Err(); err != nil {
+			return swept, errors.Join(append(errs, err)...)
+		}
+		tag, err := s.pool.Exec(ctx, `
+			DELETE FROM blobs b
+			WHERE b.player_id = $1 AND b.version_id = $2 AND b.unreferenced_since < $3
+			  AND NOT EXISTS (
+			      SELECT 1 FROM versions v
+			      WHERE v.player_id = b.player_id AND v.version_id = b.version_id
+			  )`, c.PlayerID, c.VersionID, cutoff)
+		var pe *pgconn.PgError
+		switch {
+		case errors.As(err, &pe) && pe.Code == foreignKeyViolation:
+			// A concurrent commit names the archive again: it stays.
+			continue
+		case err != nil:
+			errs = append(errs, fmt.Errorf("sweep blob %s: %w", c.VersionID, err))
+		case tag.RowsAffected() == 1:
+			swept = append(swept, c)
+		}
 	}
-	return swept, nil
+	return swept, errors.Join(errs...)
 }
+
+// foreignKeyViolation is the SQLSTATE of a foreign key violation.
+const foreignKeyViolation = "23503"

@@ -1181,3 +1181,19 @@ func TestUnknownAdapterHasNoKey(t *testing.T) {
 		t.Errorf("%d saves without key, want 1", keyless)
 	}
 }
+
+// Follow-up review M-11: a Save first committed by this device takes the
+// id the Service answers, so that the next run follows it through the
+// cursor of the changes feed instead of asking every Save again.
+func TestCommitRecordsTheSaveID(t *testing.T) {
+	f, _ := synced(t)
+	st := f.state()
+	if len(st.Saves) == 0 {
+		t.Fatal("test setup: no Save")
+	}
+	for _, sv := range st.Saves {
+		if sv.SaveID == "" {
+			t.Errorf("Save %+v has no id after its first commit", sv.Key)
+		}
+	}
+}

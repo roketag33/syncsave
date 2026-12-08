@@ -240,6 +240,36 @@ func (s *Service) Conflicts(key protocol.SaveKey) []Conflict {
 	return out
 }
 
+// SetIncoming replaces the incoming Version of an open Conflict, as a
+// commit of another Binding attached to it would (INV-18); the Service
+// holds no row of id unless it was committed.
+func (s *Service) SetIncoming(conflictID, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sv := range s.saves {
+		for i := range sv.conflicts {
+			if sv.conflicts[i].id == conflictID {
+				sv.conflicts[i].incoming = id
+				s.bump(sv)
+			}
+		}
+	}
+}
+
+// AddConflict opens one more Conflict on a Save, between head and incoming,
+// as another Device would, and returns its id; the Service holds no row of
+// either Version unless it was committed.
+func (s *Service) AddConflict(key protocol.SaveKey, head, incoming string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sv := s.saveOf(key)
+	s.seq++
+	id := fmt.Sprintf("0190a1b2-c3d4-7e5f-8a9b-%012d", s.seq)
+	sv.conflicts = append(sv.conflicts, conflict{id: id, head: head, incoming: incoming, opened: s.now()})
+	s.bump(sv)
+	return id
+}
+
 // Resolved reports whether a Conflict was closed by a resolution.
 func (s *Service) Resolved(conflictID string) bool {
 	s.mu.Lock()
@@ -532,17 +562,24 @@ func (s *Service) addVersion(sv *save, req protocol.CommitRequest, d device, siz
 	})
 }
 
-// headChanged answers 409 head_changed with the Head and a Conflict.
+// headChanged answers 409 head_changed with the Head and a Conflict, and
+// the two sides of that Conflict.
 func headChanged(w http.ResponseWriter, sv *save, conflictID string) {
 	head := ""
 	if sv.head != nil {
 		head = *sv.head
 	}
+	var sides []string
+	for _, c := range sv.conflicts {
+		if c.id == conflictID {
+			sides = []string{c.head, c.incoming}
+		}
+	}
 	w.Header().Set("Content-Type", protocol.MediaTypeProblem)
 	w.WriteHeader(http.StatusConflict)
 	_ = json.NewEncoder(w).Encode(protocol.Problem{
 		Type: "about:blank", Title: http.StatusText(http.StatusConflict), Status: http.StatusConflict,
-		Code: protocol.CodeHeadChanged, Head: &head, SaveID: sv.id, ConflictID: conflictID,
+		Code: protocol.CodeHeadChanged, Head: &head, SaveID: sv.id, ConflictID: conflictID, ConflictVersions: sides,
 	})
 }
 

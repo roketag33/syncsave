@@ -27,5 +27,12 @@ ALTER TABLE conflicts
 -- dump has its archive in the same copy.
 ALTER TABLE blobs ADD COLUMN unreferenced_since timestamptz NULL;
 
+-- Pruning keeps a Version that became the Head in the last 30 days (AD-04,
+-- INV-8), such as a restored or chosen old Version: last_head_at is the
+-- Service time at which the Version last became the Head, set with the one
+-- statement that writes a Head. NULL for a Version that was never the Head.
+-- The history stays ordered by received_at.
+ALTER TABLE versions ADD COLUMN last_head_at timestamptz NULL;
+
 -- History of a Save, newest reception first.
 CREATE INDEX versions_save_received_idx ON versions (save_id, received_at DESC);
