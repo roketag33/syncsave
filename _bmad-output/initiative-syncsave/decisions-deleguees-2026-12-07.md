@@ -55,6 +55,18 @@ Certaines questions ne peuvent pas être tranchées à sa place, parce que ce so
 | Écarts entre documents | Le PRD l'emporte : 7 états de sauvegarde, que l'architecture reprend. INV-16 admet l'exception bornée de TLS et de la licence hors ligne. |
 | Outillage | BMad passe en 7.2.1. |
 
+## Le 2026-12-08 : la V1 sans l'utilisateur
+
+Le 2026-12-08, l'utilisateur a écrit : « je te laisse gérer, la V1 doit être prête sans moi ». Les décisions qui suivent sont marquées `[DÉCISION DÉLÉGUÉE]` avec cette date ; les hypothèses restent marquées `[HYPOTHÈSE : …]` dans leurs tickets, à relire par lui.
+
+| Question | Décision | Pourquoi |
+|---|---|---|
+| Porte des epics derrière E02 | E03 et E07 n'attendent plus la fin de E02 : leur `after` d'epic devient vide et les dépendances passent au niveau des stories (3.1 après 2.1, 7.1 après 2.3). | La seule story restante de E02, la 2.4, attend le domaine (OQ-4) ; E03 et E07 n'ont besoin que de ce que les stories 2.1 à 2.3 ont construit. |
+| E03 en six stories | L'ancienne 3.4 est découpée : RetroArch et l'empreinte des ROM (3.5), Dolphin, PCSX2 et PPSSPP (3.6) ; la 3.4 garde les trois portages et la recette sur appareil neuf de toute la liste, et se construit en dernier. | La 3.4 couvrait tous les émulateurs hors Switch ; les epics qui attendent « 3.4 » attendent ainsi toute la liste. |
+| Catalogue signé (3.1) | Construit et testé avec une paire de clés générée par les tests. Sans clé publique de production dans le dépôt, le Démon refuse tout catalogue distant et garde l'embarqué. | La clé privée réelle reste sur le poste du fondateur (AD-09) ; `catalog-tool keygen`, l'ajout de la clé publique et la première publication sont des gestes du fondateur, listés dans le Done when de E03. |
+| E07 en quatre stories | L'ancienne 7.2 est découpée. La 7.2 devient la licence seule (jeton signé vérifié hors ligne 30 jours, trois appareils, essai de 14 jours), sans compte marchand. Le paiement prend l'id neuf 7.4, derrière une interface de fournisseur (Paddle principal, Polar secours) testée avec un faux fournisseur. La 7.3 reçoit la conversion des précommandes. Ordre : 7.1, 7.2, 7.4, 7.3. | La licence se construit sans les comptes marchands ; sans fournisseur configuré, l'achat disparaît et le reste marche. La 9.2 attend toujours la 7.2 pour les droits de l'option. |
+| Paiement de E07 et story 1.2 | E07 n'attend plus E01 : l'interface de fournisseur naît avec la 7.4, et la 1.2 la réutilisera pour la précommande. | La 1.2 attend toujours la porte 1 ; le paiement de la licence peut être prêt avant. |
+
 ## Ce qui reste à l'utilisateur
 
 Ce sont des faits qu'il est seul à connaître ou des actes à son nom. Claude ne les invente pas.
@@ -63,7 +75,8 @@ Ce sont des faits qu'il est seul à connaître ou des actes à son nom. Claude n
 |---|---|---|
 | OQ-4 Domaine | Il faut un domaine qu'il possède. | Proposition : `syncsave.<le domaine déjà servi par Traefik sur roketlab>`. L'adresse publique passe par `SYNCSAVE_PUBLIC_URL`. La story 1.3 attend. |
 | Identité de l'éditeur | Les mentions légales doivent donner son nom ou sa raison sociale, et un contact (obligation en France). | Les mentions légales gardent un emplacement marqué ; pas d'ouverture publique sans lui. |
-| Comptes Paddle et Polar, recherche de marques | Des démarches à son nom. | La story 1.2 attend les accords. |
+| Comptes Paddle et Polar, recherche de marques | Des démarches à son nom. | La story 1.2 attend les accords. La 7.4 se construit avec un faux fournisseur ; brancher les clés du mode test reste à faire. |
 | OQ-5 et OQ-6 Copie hors machine | Il faut choisir une machine réelle, et la clé d'hôte SSH de « takehome » a changé : seul lui peut la vérifier. | Proposition : takehome, par Tailscale, une fois sa clé vérifiée. |
 | OQ-28 Nom d'hôte de GlitchTip | Il est seul à le connaître. | Le DSN est facultatif. |
+| Clé de signature du catalogue | La clé privée Ed25519 ne quitte pas son poste (AD-09). | La story 3.1 se construit avec des clés de test ; il lance `catalog-tool keygen`, ajoute sa clé publique au dépôt, puis signe et publie le premier catalogue. |
 | Connexion de gh, exception Defender sur ce PC | Ce sont ses comptes et la politique de son informatique. | La CI se lit dans Chrome ; les tests tournent dans la CI. |

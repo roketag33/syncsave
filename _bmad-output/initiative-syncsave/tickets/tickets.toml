@@ -34,7 +34,7 @@ title = "Comptes, appareils et licences"
 description = "Un acheteur paie, active sa licence sur trois appareils, puis retrouve son compte sur un appareil neuf, sans mot de passe."
 covers = ["E07", "CAP-8"]
 okrs = ["OKR-2", "OKR-5", "OKR-7"]
-after = [{ epic = 1, needs = "le fournisseur de paiement intégré et le Service" }, { epic = 2, needs = "le Démon et la reprise sur un second appareil (2.3)" }]
+after = [{ epic = 2, needs = "le Démon et la reprise sur un second appareil (2.3)" }]
 
 [[epic]]
 id = 4

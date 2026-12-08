@@ -115,12 +115,13 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 
 ## 6. Prochaines étapes, dans l'ordre
 
-Fait le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées et leur report dans tous les documents, stories 1.1, 2.1 (avec sa revue de suivi) et 1.4. Fait le 2026-12-08 : stories 2.2 et 2.3 (chacune avec sa revue de suivi). Il reste :
+Fait le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées et leur report dans tous les documents, stories 1.1, 2.1 (avec sa revue de suivi) et 1.4. Fait le 2026-12-08 : stories 2.2 et 2.3 (chacune avec sa revue de suivi) ; affinage de E03 (6 stories) et de E07 (4 stories) par Sofia. Le 2026-12-08, l'utilisateur a écrit « je te laisse gérer, la V1 doit être prête sans moi » : on enchaîne affinages et constructions sans l'attendre, en ne laissant de côté que ce qu'il est seul à pouvoir faire (registre des décisions, section du 2026-12-08). Il reste :
 
-1. **Aucune story n'est plus prête sans l'utilisateur** (section 4) :
-   - la 2.4 attend la 1.3, qui attend le domaine (OQ-4) ;
-   - la 1.2 attend les comptes Paddle et Polar ;
-   - les epics E03 à E10 attendent la fin d'E02, donc la 2.4.
+1. **Construire les stories prêtes, une par une, jusqu'à la CI verte** :
+   - E03 et E07 n'attendent plus la fin de E02 (porte levée, registre du 2026-12-08) ; prêtes : 3.1 (catalogue signé, clés de test) et 7.1 (compte et appairage par code) ;
+   - ordre ensuite : E03 = 3.2, 3.3, 3.5, 3.6, 3.4 ; E07 = 7.2 (licence seule), 7.4 (paiement, faux fournisseur), 7.3 ;
+   - puis affiner et construire E04, E05, E06, E08, E09 de la même façon, en levant leur porte derrière E02 au même motif ;
+   - restent bloquées par l'utilisateur : 1.3 et 2.4 (domaine OQ-4), 1.2 (comptes Paddle et Polar).
 2. **Les Verify manuels jamais lancés**, à faire sur une machine qui a Docker et peut exécuter les binaires :
    - la pile `deploy/roketlab/compose.dev.yaml` (page, migrations 0001 à 0004, volume des blobs en écriture pour l'utilisateur nonroot) ;
    - sur le PC du fondateur : `admin enroll`, `syncsave enroll`, `scan`, `push`, et un push à base périmée qui doit ouvrir un Conflit ;
@@ -130,7 +131,7 @@ Fait le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, décisions dél�
 3. **Les relectures recommandées** :
    - hypothèses de la story 2.2 (Implementation Notes de son plan : orphelins `.syncsave-orphan-` jamais supprimés, causes réessayées toutes les 30 s, journaux JSON de la CLI sur la sortie d'erreur…) ;
    - hypothèses de la story 2.3 (Implementation Notes de son plan : `prepare` n'écrit que dans un dossier de titre qui existe déjà, `prepare` sans argument n'ouvre pas de session, session abandonnée après 6 h, `conflicts` liste tous les Conflits du compte, élagage toutes les heures qui garde 30 jours une Version devenue Tête…) ; correctifs F1 et F2 de la story 1.4 ; traductions anglaise et espagnole de la page, à faire relire par un locuteur ; texte de confidentialité, à faire relire par un juriste avant l'ouverture publique.
-4. **Facultatif** : Winston fait un `arch-epic` pour E02 ; Sally fait le `website-design` de la page ; Sofia affine E03 et E07, les epics qui suivent dans l'ordre de construction.
+4. **Facultatif** : Winston fait un `arch-epic` pour E02, E03 (schéma du catalogue signé) et E07 (colonnes, routes, format du jeton de licence) ; Sally fait le `website-design` de la page et un `ux-epic` pour E07 (ECR-06, ECR-27).
 
 ## Annexe A — Prompt du sous-agent PRD (John)
 

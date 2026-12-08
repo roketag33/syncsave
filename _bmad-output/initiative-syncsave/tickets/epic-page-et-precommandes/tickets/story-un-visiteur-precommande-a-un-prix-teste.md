@@ -40,7 +40,7 @@ Sur le domaine réel mis en ligne par la story 3, un visiteur choisit « Précom
 
 - Binding invariants : `INV-13` (trois langues : choix de la formule, résumé de précommande, politique de remboursement, confirmation).
 - Must not change : l'inscription sur la liste d'attente reste acquise après un paiement refusé (PARC-01) ; les montants, les deux formules et le même prix pour tous posés par la story 4 (E01-REQ-37 à E01-REQ-43).
-- Hors de cette story : licence, clé de licence et conversion de la précommande (E07) ; le module `billing` isole le fournisseur (AD-15) pour que E07 l'étende.
+- Hors de cette story : licence, clé de licence et conversion de la précommande (E07) ; le module `billing` isole le fournisseur (AD-15). Mis à jour le 2026-12-08 [DÉCISION DÉLÉGUÉE] : l'interface de fournisseur naît avec la story 7.4 (paiement de la licence, faux fournisseur en CI) ; la 1.2 la réutilise pour la précommande au lieu que E07 étende la 1.2.
 
 ## Verification
 

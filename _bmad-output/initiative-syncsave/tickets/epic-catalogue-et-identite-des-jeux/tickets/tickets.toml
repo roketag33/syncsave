@@ -1,44 +1,87 @@
-# Entrées prévues de E03, à affiner (epic refined: false).
+# Stories de E03, dans l'ordre de construction (une seule voie de code : catalogue, Cœur, Démon).
+# L'id 4 se construit en dernier : il clôt la liste de départ, attendue par E04, E05, E06 et E10 (« 3.4 »).
+
 [[entry]]
 id = 1
 type = "story"
 title = "Le catalogue signé arrive sur un Démon installé sans nouvelle version"
-description = "Le fondateur signe et publie le catalogue hors de roketlab ; chaque Démon le vérifie et l'applique, avec un catalogue de base embarqué hors réseau."
-verify = "Un nouvel adaptateur publié est utilisé par un Démon déjà installé ; un catalogue à la signature fausse est refusé."
-covers = []
+description = "Le fondateur signe le catalogue sur son poste avec `catalog-tool` et le publie au Service ; chaque Démon le vérifie en Ed25519, l'applique sans redémarrer et le garde pour les démarrages hors réseau, avec le catalogue embarqué pour base."
+verify = "Dans l'intégration continue, avec une paire de clés générée par le test : un catalogue signé qui ajoute un Adaptateur, publié au Service, fait trouver un nouvel émulateur à un Démon déjà lancé ; un catalogue à la signature fausse est refusé par le Service et par le Démon."
+covers = ["E03-REQ-01", "E03-REQ-02", "E03-REQ-03", "E03-REQ-04", "E03-REQ-05", "E03-REQ-06", "E03-REQ-07", "E03-REQ-08", "E03-REQ-09", "E03-REQ-10", "E03-REQ-11", "E03-REQ-12", "E03-REQ-13", "E03-REQ-14", "E03-REQ-15", "E03-REQ-16", "E03-REQ-17", "E03-REQ-18"]
 okrs = ["OKR-6"]
-invariants = ["INV-14"]
+invariants = ["INV-2", "INV-14", "INV-16"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "contracts/catalog/adapter.schema.json", "contracts/openapi/syncsave-v1.yaml", "contracts/localapi/localapi-v1.yaml"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-09, AD-16, AD-23, AD-24 ; Monorepo ; Index des contrats)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#états-globaux", "contract — contracts/catalog/adapter.schema.json"]
 after = ["2.1"]
-hitl = true
+hitl = false
 risk = "high"
 refine = true
-notes = ["hitl : la clé privée Ed25519 du catalogue reste sur le poste du fondateur (AD-09)."]
+plan_checkpoint = true
+notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — `hitl` passe de true à false : la construction et les tests n'utilisent qu'une paire de clés de test générée par les tests ; la clé réelle du fondateur (AD-09) et la première publication sont des gestes d'exploitation, listés dans le Done when de l'epic."]
 
 [[entry]]
 id = 2
 type = "story"
 title = "Les sauvegardes des forks de Ryujinx suivent le joueur malgré l'index imkvdb"
-description = "Les adaptateurs des forks de Ryujinx et la seconde disposition d'Eden traduisent l'identifiant de sauvegarde propre à l'appareil, sans corrompre l'index imkvdb : au MVP, le Démon n'écrit que dans un SaveDataId déjà présent et ne crée jamais d'entrée imkvdb [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-18]."
-verify = "Une sauvegarde Eden reprend dans un fork de Ryujinx sur un autre appareil où le jeu a déjà une sauvegarde, l'index imkvdb restant lisible par l'émulateur ; sur un appareil sans sauvegarde du jeu, aucune entrée imkvdb n'est créée et le joueur est invité à lancer le jeu une fois."
-covers = []
+description = "Les adaptateurs des forks de Ryujinx et la seconde disposition d'Eden traduisent l'identifiant de sauvegarde propre à l'appareil en lisant l'index imkvdb, sans jamais l'écrire : le Démon n'écrit que dans un SaveDataId déjà présent [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-18]."
+verify = "Dans l'intégration continue, avec des fixtures d'index imkvdb : une sauvegarde Eden reprend dans un fork de Ryujinx d'un second Démon simulé où le jeu a déjà une sauvegarde, l'index restant identique octet pour octet ; sans entrée imkvdb, aucune écriture et le joueur est invité à lancer le jeu."
+covers = ["E03-REQ-19", "E03-REQ-20", "E03-REQ-21", "E03-REQ-22", "E03-REQ-23", "E03-REQ-24", "E03-REQ-25", "E03-REQ-26", "E03-REQ-27"]
 okrs = ["OKR-6"]
-invariants = ["INV-3", "INV-14"]
-after = [1]
+invariants = ["INV-3", "INV-9", "INV-14"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/contexte-infra-et-usage.md", "contracts/catalog/adapter.schema.json"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-07, AD-08, AD-10 ; Réponses aux questions techniques du PRD, OQ-18)", "contract — contracts/catalog/adapter.schema.json"]
+after = [1, "2.3"]
 hitl = false
 risk = "high"
 refine = true
+plan_checkpoint = true
 notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-18 : comment écrire l'index imkvdb sans le corrompre ? Spike de lecture du code de Lichii et d'Eden avant toute création. » résolue par la réponse de l'architecture : aucune nouvelle entrée imkvdb au MVP ; écriture seulement dans un SaveDataId déjà présent ; un jeu sans sauvegarde sur l'Appareil se lance une fois, puis la première liaison ouvre un Conflit (AD-07). Le spike de lecture du code de Lichii et d'Eden reste la première tâche de la story."]
 
 [[entry]]
 id = 3
 type = "story"
 title = "Chaque sauvegarde est reliée au bon jeu, ou présentée à confirmer"
-description = "L'identité à trois niveaux (identifiant interne, empreinte normalisée de la ROM, liaison confirmée) relie chaque sauvegarde au bon jeu et signale les jeux à confirmer. Le nom des jeux Switch vient d'un catalogue embarqué indexé par TitleID ; sinon, le TitleID est montré au joueur pour qu'il confirme [DÉCISION DÉLÉGUÉE 2026-12-07, UXQ-7]."
-verify = "Une sauvegarde RetroArch sans serial est reliée par l'empreinte de sa ROM ; une sauvegarde ambiguë apparaît « à confirmer » ; un TitleID Switch connu du catalogue embarqué montre le nom du jeu, un TitleID inconnu montre le TitleID à confirmer."
-covers = []
+description = "L'identité à trois niveaux (identifiant interne, empreinte normalisée de la ROM, liaison confirmée) relie chaque sauvegarde à son jeu ; le nom des jeux Switch vient du catalogue de noms par TitleID, sinon le TitleID est montré à confirmer [DÉCISION DÉLÉGUÉE 2026-12-07, UXQ-7], et une liaison confirmée est gardée par le Service pour tous les appareils du joueur."
+verify = "Dans l'intégration continue : un TitleID connu du catalogue de noms montre le nom du jeu ; un TitleID inconnu montre le TitleID « à confirmer » ; la confirmation faite sur un premier Démon simulé s'applique sur le second sans question."
+covers = ["E03-REQ-28", "E03-REQ-29", "E03-REQ-30", "E03-REQ-31", "E03-REQ-32", "E03-REQ-33", "E03-REQ-34", "E03-REQ-35", "E03-REQ-36"]
 okrs = ["OKR-6"]
-invariants = ["INV-1", "INV-2", "INV-6"]
-after = [1]
+invariants = ["INV-1", "INV-6"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "contracts/openapi/syncsave-v1.yaml", "contracts/localapi/localapi-v1.yaml"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-08, AD-09 ; Modèle de données du Service)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-11--émulateur-hors-emplacement-par-défaut-jeu-à-confirmer", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#bureau-e04"]
+after = [1, "2.3"]
+hitl = false
+risk = "medium"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Les sauvegardes RetroArch sont trouvées et reliées au bon jeu par leur ROM"
+description = "L'adaptateur RetroArch relie chaque sauvegarde à sa ROM par le nom puis par l'empreinte normalisée rcheevos, garde les `.srm` compressés tels quels, sépare les régions et suit les liens d'EmuDeck, sans jamais envoyer la ROM."
+verify = "Dans l'intégration continue, sur un appareil simulé sous Windows puis sous Linux avec EmuDeck : RetroArch est trouvé sans chemin saisi ; deux ROM de noms différents mais de même empreinte donnent la même Sauvegarde ; une ROM absente donne un jeu « à confirmer » ; aucune Version ne contient de ROM."
+covers = ["E03-REQ-37", "E03-REQ-38", "E03-REQ-39", "E03-REQ-40", "E03-REQ-41", "E03-REQ-42", "E03-REQ-43", "E03-REQ-44", "E03-REQ-45", "E03-REQ-46", "E03-REQ-47"]
+okrs = ["OKR-6"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-6", "INV-14"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md", "contracts/catalog/adapter.schema.json"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-07, AD-08, AD-10, AD-11)", "prd — _bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md, section Carte des epics, E03 (notes « Saved for this epic »)"]
+after = [3]
+hitl = false
+risk = "high"
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 6
+type = "story"
+title = "Les sauvegardes de Dolphin, PCSX2 et PPSSPP sont trouvées seules"
+description = "Les adaptateurs des émulateurs à disque identifient chaque jeu par l'identifiant lu dans le chemin, synchronisent une carte mémoire partagée comme une seule Sauvegarde, et excluent save states, BIOS et NAND système."
+verify = "Dans l'intégration continue, sur un appareil simulé sous Windows puis sous Linux : Dolphin, PCSX2 et PPSSPP sont trouvés sans chemin saisi ; chaque jeu porte son identifiant ; une carte mémoire partagée donne une Sauvegarde ; save states et BIOS placés à côté ne sont dans aucune Version."
+covers = ["E03-REQ-48", "E03-REQ-49", "E03-REQ-50", "E03-REQ-51", "E03-REQ-52"]
+okrs = ["OKR-6"]
+invariants = ["INV-1", "INV-2", "INV-14"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/contexte-infra-et-usage.md", "contracts/catalog/adapter.schema.json"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-08, AD-10, AD-11)", "context — _bmad-output/initiative-syncsave/contexte-infra-et-usage.md (disposition de Dolphin)"]
+after = [5]
 hitl = false
 risk = "medium"
 refine = true
@@ -46,14 +89,16 @@ refine = true
 [[entry]]
 id = 4
 type = "story"
-title = "Les émulateurs et portages de la liste de départ hors Switch sont trouvés seuls"
-description = "Adaptateurs RetroArch (srm deflate et Zstandard), Dolphin, PCSX2, PPSSPP et trois portages (Ship of Harkinian, 2 Ship 2 Harkinian, Zelda64Recomp), liens d'EmuDeck suivis, chaque région traitée comme un jeu distinct. Liste du PRD retenue [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-13]."
-verify = "Sur un appareil neuf, chaque émulateur de la liste installé à son emplacement par défaut est trouvé sans chemin saisi."
-covers = []
+title = "Les portages sont trouvés, et toute la liste de départ l'est sur un appareil neuf"
+description = "Les adaptateurs de Ship of Harkinian, 2 Ship 2 Harkinian et Zelda64Recomp relient leurs sauvegardes au jeu qu'ils représentent, sans les archives d'assets tirées de la ROM ; une recette sur appareil neuf simulé prouve toute la liste de départ [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-13]."
+verify = "Dans l'intégration continue, sur un appareil neuf simulé sous Windows puis sous Linux qui porte toute la liste de départ à ses emplacements par défaut : chaque émulateur est trouvé sans chemin saisi et chaque jeu est relié ; aucune archive d'assets de portage n'entre dans une Version."
+covers = ["E03-REQ-53", "E03-REQ-54", "E03-REQ-55", "E03-REQ-56", "E03-REQ-57"]
 okrs = ["OKR-5", "OKR-6"]
 invariants = ["INV-1", "INV-2", "INV-14"]
-after = [3]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md", "contracts/catalog/adapter.schema.json"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-09, AD-11)", "prd — _bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md, section Carte des epics, E03"]
+after = [6]
 hitl = false
 risk = "medium"
 refine = true
-notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-13 : quelle liste de départ hors Switch l'utilisateur retient-il ? » résolue : la liste du PRD, RetroArch, Dolphin, PCSX2, PPSSPP, Ship of Harkinian, 2 Ship 2 Harkinian et Zelda64Recomp."]
+notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-13 : quelle liste de départ hors Switch l'utilisateur retient-il ? » résolue : la liste du PRD, RetroArch, Dolphin, PCSX2, PPSSPP, Ship of Harkinian, 2 Ship 2 Harkinian et Zelda64Recomp.", "Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Redécoupage : RetroArch passe dans la 3.5, Dolphin, PCSX2 et PPSSPP dans la 3.6 ; la 3.4 garde les portages et la recette sur appareil neuf, et se construit en dernier pour que « 3.4 » signifie toujours « liste de départ complète » pour E04, E05, E06 et E10."]

@@ -1,13 +1,18 @@
-# Entrées prévues de E07, à affiner (epic refined: false).
+# Stories de E07, dans l'ordre de construction (une voie de code : Service, Démon, puis espace compte web).
+# Redécoupage du 2026-12-08 [DÉCISION DÉLÉGUÉE] : la licence (2) se construit sans compte marchand ; le paiement (4, id neuf)
+# passe par une interface de fournisseur testée avec un faux fournisseur ; la conversion des précommandes rejoint la 3.
+
 [[entry]]
 id = 1
 type = "story"
 title = "Le premier appareil crée le compte et les suivants le rejoignent par un code"
-description = "Le compte naît sans saisie sur le premier appareil ; chaque appareil suivant affiche un code d'appairage saisi sur un appareil relié ou dans l'espace compte web."
-verify = "Un second PC affiche un code ; saisi sur le premier PC, il relie le second PC au même compte sans mot de passe ni e-mail."
-covers = []
+description = "Le compte naît sans saisie sur le premier appareil ; chaque appareil suivant affiche un code d'appairage saisi sur un appareil relié, et le joueur liste, renomme et retire ses appareils sans perdre de sauvegarde."
+verify = "Dans l'intégration continue, deux Démons simulés : `syncsave account start` crée le compte sur le premier, `syncsave account join` affiche un code sur le second, `syncsave pair <code>` sur le premier le relie, puis une sauvegarde passe de l'un à l'autre."
+covers = ["E07-REQ-01", "E07-REQ-02", "E07-REQ-03", "E07-REQ-04", "E07-REQ-05", "E07-REQ-06", "E07-REQ-07", "E07-REQ-08", "E07-REQ-09", "E07-REQ-10", "E07-REQ-11", "E07-REQ-12", "E07-REQ-13", "E07-REQ-14", "E07-REQ-15", "E07-REQ-16", "E07-REQ-17", "E07-REQ-18", "E07-REQ-19", "E07-REQ-80"]
 okrs = ["OKR-5"]
-invariants = ["INV-13", "INV-20"]
+invariants = ["INV-16", "INV-20"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md", "contracts/openapi/syncsave-v1.yaml", "contracts/localapi/localapi-v1.yaml"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-14, AD-16, AD-23 ; Conventions de cohérence)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#modèles-de-composants", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-04--second-pc--rapprochement-et-reprise", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-05--appairer-une-console-et-reprendre-dans-le-train"]
 after = ["2.3"]
 hitl = false
 risk = "high"
@@ -17,28 +22,49 @@ notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « 
 [[entry]]
 id = 2
 type = "story"
-title = "Un acheteur paie sa licence ou convertit sa précommande, vérifiable hors ligne"
-description = "Achat sur le site, par Paddle (Polar en secours), de la licence à 12 € et de l'option hébergée à 12 € par an, au même prix pour tous ; conversion d'une précommande à 9 € par la clé du marchand ; essai de 14 jours ; jeton de licence signé vérifié hors ligne, valable 30 jours [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-1, OQ-3, OQ-30]."
-verify = "Un achat en mode test active la licence sur trois appareils ; un appareil hors ligne plus de 30 jours suspend l'envoi et garde la récupération, la restauration et l'export."
-covers = []
-okrs = ["OKR-2", "OKR-7"]
-invariants = ["INV-15", "INV-16"]
-after = [1, "1.2"]
-hitl = true
+title = "La licence se vérifie hors ligne et ne prend jamais les sauvegardes en otage"
+description = "Le Service tient l'essai de 14 jours et les états de licence, et remet à chaque appareil, trois au plus, un jeton signé valable 30 jours que le Démon vérifie hors ligne ; sans licence valable, seul l'envoi s'arrête, jamais la récupération, la restauration ni l'export. Aucun compte marchand n'est nécessaire : la commande d'administration fait avancer la licence."
+verify = "Dans l'intégration continue, horloge du Service simulée : un essai de plus de 14 jours, un jeton de plus de 30 jours hors ligne et une licence remboursée suspendent l'envoi, tandis que `syncsave prepare`, `syncsave restore` et `syncsave export` réussissent ; un quatrième appareil s'appaire sans droit d'envoi."
+covers = ["E07-REQ-20", "E07-REQ-21", "E07-REQ-22", "E07-REQ-23", "E07-REQ-24", "E07-REQ-25", "E07-REQ-26", "E07-REQ-27", "E07-REQ-28", "E07-REQ-29", "E07-REQ-30", "E07-REQ-31", "E07-REQ-32", "E07-REQ-33", "E07-REQ-34", "E07-REQ-35", "E07-REQ-36", "E07-REQ-37", "E07-REQ-38", "E07-REQ-39", "E07-REQ-40", "E07-REQ-41", "E07-REQ-42", "E07-REQ-43"]
+invariants = ["INV-3", "INV-15", "INV-16"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md", "contracts/openapi/syncsave-v1.yaml", "contracts/localapi/localapi-v1.yaml"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-15, AD-16, AD-23 ; Index des contrats, jeton de licence)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#états-de-licence", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-10--essai-terminé--récupérer-ses-sauvegardes", "prd — _bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md, section Noms partagés et coutures (états d'une licence)"]
+after = [1]
+hitl = false
 risk = "high"
 refine = true
-notes = ["hitl : clés du fournisseur de paiement en mode test et configuration des produits chez le marchand.", "Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-1, OQ-3, OQ-30 : prix et essai, canaux de vente, validité hors ligne de la licence. » résolue : licence 12 €, précommande 9 €, option hébergée 12 € par an, essai de 14 jours ; vente directe sur le site, pas de boutique d'applications ; 30 jours hors ligne. Les comptes Paddle et Polar restent à ouvrir par l'utilisateur (porte 1, via la story 1.2)."]
+notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-1, OQ-3, OQ-30 : prix et essai, canaux de vente, validité hors ligne de la licence. » résolue : licence 12 €, précommande 9 €, option hébergée 12 € par an, essai de 14 jours ; vente directe sur le site, pas de boutique d'applications ; 30 jours hors ligne.", "Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Redécoupée : la licence seule, sans compte marchand ; le paiement passe à la story 4 ; plus d'attente sur la story 1.2."]
+
+[[entry]]
+id = 4
+type = "story"
+title = "Un acheteur paie sa licence ou l'option à l'année chez le marchand"
+description = "Depuis un appareil relié ou le site, l'acheteur paie chez le marchand, au même prix pour tous, et les webhooks signés activent la licence, enregistrent une précommande ou une licence non rattachée avec sa clé, repoussent l'option à l'année ou appliquent un remboursement. Le module `billing` isole Paddle et Polar derrière une interface vérifiée avec un faux fournisseur ; brancher les clés du mode test reste un geste de l'utilisateur, après la porte 1."
+verify = "Dans l'intégration continue, faux fournisseur et webhooks signés par un secret de test : un achat lancé par `syncsave licence buy` rend la licence active, une signature fausse est rejetée, un webhook rejoué ne compte qu'une fois, un remboursement passe la licence à « remboursée » ; contrôle humain différé, après la porte 1 : l'utilisateur branche les clés du mode test de Paddle et refait l'achat en mode test."
+covers = ["E07-REQ-44", "E07-REQ-45", "E07-REQ-46", "E07-REQ-47", "E07-REQ-48", "E07-REQ-49", "E07-REQ-50", "E07-REQ-51", "E07-REQ-52", "E07-REQ-53", "E07-REQ-54", "E07-REQ-55", "E07-REQ-56", "E07-REQ-57", "E07-REQ-58", "E07-REQ-59", "E07-REQ-60"]
+okrs = ["OKR-7"]
+invariants = ["INV-13", "INV-16"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "_bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md", "contracts/openapi/syncsave-v1.yaml"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-15 module `billing`, AD-22, AD-23)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#web-e01-e07", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-10--essai-terminé--récupérer-ses-sauvegardes", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "notes — _bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md, section Produit et vente"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true
+notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Story neuve, née du redécoupage de l'ancienne 7.2 : le paiement se construit sans compte marchand, derrière l'interface de fournisseur ; la story 1.2 la réutilise pour la précommande."]
 
 [[entry]]
 id = 3
 type = "story"
 title = "Le joueur gère son compte sur le web et le retrouve sur un appareil neuf"
-description = "L'espace compte web montre licence, essai et appareils, accepte un code d'appairage et l'export ; la clé de licence retrouve le compte sur un appareil neuf."
-verify = "Sur un appareil neuf, la clé de licence retrouve le compte ; dans l'espace web, un appareil est renommé puis retiré sans perte de sauvegarde."
-covers = []
-okrs = ["OKR-7"]
+description = "L'espace compte web, ouvert par un lien à usage unique d'un appareil relié ou par la clé de licence, montre licence, essai et appareils, accepte un code d'appairage et une clé, et rend l'export ; sur un appareil neuf, la clé retrouve le compte ou convertit une précommande en licence active."
+verify = "Dans l'intégration continue, faux fournisseur : un Démon neuf saisit la clé d'une licence rattachée et rejoint le compte ; la clé d'une précommande crée un compte à licence active, sans essai ; dans l'espace compte ouvert par `syncsave account web`, un appareil est renommé puis retiré sans perte de sauvegarde, en anglais, français et espagnol."
+covers = ["E07-REQ-61", "E07-REQ-62", "E07-REQ-63", "E07-REQ-64", "E07-REQ-65", "E07-REQ-66", "E07-REQ-67", "E07-REQ-68", "E07-REQ-69", "E07-REQ-70", "E07-REQ-71", "E07-REQ-72", "E07-REQ-73", "E07-REQ-74", "E07-REQ-75", "E07-REQ-76", "E07-REQ-77", "E07-REQ-78", "E07-REQ-79"]
+okrs = ["OKR-2"]
 invariants = ["INV-13", "INV-15", "INV-20"]
-after = [2]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "_bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md", "contracts/openapi/syncsave-v1.yaml", "contracts/localapi/localapi-v1.yaml"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-14, AD-15, AD-22, AD-23)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#web-e01-e07", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#états-de-licence", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#modèles-de-composants", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-01--découvrir-sinscrire-précommander", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md"]
+after = [4]
 hitl = false
 risk = "medium"
 refine = true
+notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Reçoit la conversion des précommandes (saisie de la clé partagée avec la récupération) ; attend la story 4, qui enregistre les clés venues du fournisseur."]
