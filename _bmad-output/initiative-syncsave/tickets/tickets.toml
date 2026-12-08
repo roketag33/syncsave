@@ -52,7 +52,7 @@ title = "Steam Deck en mode Jeu"
 description = "Un jeu lancé depuis un raccourci non-Steam en mode Jeu démarre sur la dernière version, et sa sauvegarde part après la sortie ou au réveil."
 covers = ["E05", "CAP-6"]
 okrs = ["OKR-3", "OKR-4", "OKR-5"]
-after = [{ epic = 4, needs = "le cœur Linux et le Démon empaqueté" }, { epic = 3, needs = "les adaptateurs du Steam Deck" }]
+after = [{ epic = 4, needs = "le cœur Linux et le Démon empaqueté" }, { epic = 3, needs = "les adaptateurs du Steam Deck" }, { epic = 7, needs = "création du compte, appairage, cause de suspension de licence, lien d'achat et lien d'espace compte" }]
 
 [[epic]]
 id = 6
@@ -61,7 +61,7 @@ title = "Client des consoles portables Linux à firmware alternatif"
 description = "Une sauvegarde RetroArch faite sur la console reprend sur le PC, et l'inverse, sans chemin saisi."
 covers = ["E06", "CAP-7"]
 okrs = ["OKR-3", "OKR-4", "OKR-5"]
-after = [{ epic = 2, needs = "le Cœur et le Démon" }, { epic = 3, needs = "l'adaptateur RetroArch" }, { epic = 7, needs = "le code d'appairage" }, { epic = 4, needs = "le Démon Linux et la distribution signée (AD-24)" }]
+after = [{ epic = 2, needs = "le Cœur et le Démon (2.3)" }, { epic = 3, needs = "l'adaptateur RetroArch (3.5)" }, { epic = 7, needs = "l'appairage, la cause de suspension de licence et le lien d'espace compte (7.1, 7.2, 7.3)" }, { epic = 4, needs = "la distribution signée (AD-24, 4.1), pour la 6.4 seulement" }]
 
 [[epic]]
 id = 8
@@ -70,7 +70,7 @@ title = "Stockage du joueur"
 description = "Un joueur avec un seul compte Nextcloud synchronise son PC et son Steam Deck, sans que roketlab garde ses sauvegardes."
 covers = ["E08", "CAP-2", "CAP-9"]
 okrs = ["OKR-3", "OKR-5"]
-after = [{ epic = 2, needs = "l'interface de stockage et la validation conditionnelle" }, { epic = 7, needs = "le compte et l'espace compte web" }, { epic = 4, needs = "le Démon Linux empaqueté (Steam Deck)" }]
+after = [{ epic = 2, needs = "l'interface de stockage et la validation conditionnelle" }, { epic = 7, needs = "le compte, l'appairage, l'export et l'espace compte web (7.1, 7.2, 7.3)" }]
 
 [[epic]]
 id = 9

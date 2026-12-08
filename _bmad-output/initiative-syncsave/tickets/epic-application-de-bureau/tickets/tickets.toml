@@ -1,44 +1,103 @@
-# Entrées prévues de E04, à affiner (epic refined: false).
+# Stories de E04, dans l'ordre de construction (une voie de code : apps/desktop, packaging/, Démon).
+# Redécoupage du 2026-12-08 [DÉCISION DÉLÉGUÉE] : la coque (4, id neuf) pose l'outillage TypeScript sans attendre E03 ni E07 ;
+# 4.1 devient l'installation et la distribution signée, attendues par E05, E06 et E08 ; la mise en route prend l'id neuf 5,
+# les réglages et la licence l'id neuf 6.
+
+[[entry]]
+id = 4
+type = "story"
+title = "L'application de bureau montre l'état de chaque jeu en pilotant le Démon"
+description = "Une coque Tauri v2 en TypeScript et React, posée avec son outillage et son job de CI, lance ou retrouve le Démon et le pilote par l'API locale : menu de la zone de notification, fenêtre Jeux aux sept états, « Synchroniser maintenant » et Problèmes, en trois langues."
+verify = "Dans GitHub Actions, le job `desktop` passe ; un test de bout en bout lance un Démon réel face à un Service de test, sert l'interface dans un navigateur, et une Sauvegarde passe de « À envoyer » à « À jour » après « Synchroniser maintenant » ; un Service arrêté fait apparaître l'échec dans Problèmes. Contrôle manuel différé : icône et menu dans la zone de notification sur un Windows et un Linux réels."
+covers = ["E04-REQ-01", "E04-REQ-02", "E04-REQ-03", "E04-REQ-04", "E04-REQ-05", "E04-REQ-06", "E04-REQ-07", "E04-REQ-08", "E04-REQ-09", "E04-REQ-10", "E04-REQ-11", "E04-REQ-12", "E04-REQ-13", "E04-REQ-14", "E04-REQ-15", "E04-REQ-16", "E04-REQ-17", "E04-REQ-18", "E04-REQ-19", "E04-REQ-20", "E04-REQ-21", "E04-REQ-22"]
+okrs = ["OKR-3"]
+invariants = ["INV-9", "INV-13", "INV-16"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "contracts/localapi/localapi-v1.yaml", ".github/workflows/ci.yml", "i18n/i18n.go"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-03, AD-16, AD-22 ; Pile technique ; Monorepo ; États d'une Sauvegarde sur un Appareil)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#bureau-e04", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#vocabulaire-des-états", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#états-globaux", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#modèles-de-composants", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "contract — contracts/localapi/localapi-v1.yaml"]
+after = ["2.3"]
+hitl = false
+risk = "high"
+refine = true
+notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Story neuve, née du redécoupage : la coque et l'outillage TypeScript se construisent dès que l'API locale existe (2.3), sans attendre E03 ni E07."]
+
 [[entry]]
 id = 1
 type = "story"
-title = "Un joueur installe l'application et réussit sa première synchro en moins de 10 minutes"
-description = "Installateurs Windows et Linux, signés avant la bêta publique (non signés au prototype, OQ-24), mise en route par clé de licence et code d'appairage sans mot de passe ni e-mail (OQ-26), choix du stockage entre le Service et WebDAV/Nextcloud (OQ-9), rapports anonymes désactivés par défaut (OQ-11), détection, premier rapprochement et premier envoi, durée mesurée (OKR-5). [DÉCISION DÉLÉGUÉE 2026-12-07]"
-verify = "Cinq tests observés : installation sur un PC neuf jusqu'à « Vos sauvegardes sont à l'abri » en moins de 10 minutes, sans chemin saisi."
-covers = []
-okrs = ["OKR-5"]
-invariants = ["INV-13", "INV-14", "INV-17", "INV-19", "INV-20"]
-after = ["7.1", "3.4"]
-hitl = true
+title = "L'application et le Démon s'installent sur Windows et Linux et se mettent à jour par une distribution signée"
+description = "Un installateur Windows et un paquet Linux, sans droits d'administrateur, posent l'application et le Démon, qui démarrent avec la session ; le Démon Linux seul est livré pour les clients sans fenêtre. Le Service sert un manifeste signé en Ed25519, que le Démon vérifie avant toute mise à jour (AD-24) ; l'installateur Windows reste non signé tant que l'utilisateur n'a pas fourni de certificat (OQ-24)."
+verify = "Dans GitHub Actions, les jobs construisent l'installateur Windows et l'AppImage Linux ; avec une paire de test, un manifeste valide est accepté par le Démon, un manifeste falsifié, un binaire modifié et une version antérieure sont refusés, la version en place restant intacte. Contrôles manuels différés : installation, démarrage avec la session et désinstallation sur un Windows et un Linux réels ; signature de l'installateur Windows avant la bêta publique."
+covers = ["E04-REQ-23", "E04-REQ-24", "E04-REQ-25", "E04-REQ-26", "E04-REQ-27", "E04-REQ-28", "E04-REQ-29", "E04-REQ-30", "E04-REQ-31", "E04-REQ-32", "E04-REQ-33", "E04-REQ-34", "E04-REQ-35", "E04-REQ-36", "E04-REQ-37"]
+invariants = ["INV-3", "INV-9", "INV-16"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md", ".github/workflows/ci.yml", "deploy/roketlab/compose.dev.yaml", "contracts/openapi/syncsave-v1.yaml"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-02, AD-09, AD-16, AD-24 ; Monorepo ; Déploiement sur roketlab)", "notes — _bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md, sections Produit et vente (OQ-24) ; Le 2026-12-08 : la V1 sans l'utilisateur", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#surfaces-et-plateformes", "contract — contracts/openapi/syncsave-v1.yaml"]
+after = [4]
+hitl = false
 risk = "high"
 refine = true
-notes = ["hitl : cinq tests observés avec des joueurs avant le lancement (OKR-5).", "Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-24 et OQ-11 : signer l'installateur Windows ou non ; télémétrie anonyme retenue ou non. » résolue : pas de signature au prototype, signer avant la bêta publique avec le moyen le moins cher auquel l'utilisateur est éligible ; télémétrie anonyme désactivée par défaut, activée seulement par accord explicite."]
+notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-24 et OQ-11 : signer l'installateur Windows ou non ; télémétrie anonyme retenue ou non. » résolue : pas de signature au prototype, signer avant la bêta publique avec le moyen le moins cher auquel l'utilisateur est éligible ; télémétrie anonyme désactivée par défaut, activée seulement par accord explicite.", "Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Redécoupée : 4.1 garde son id et porte l'installation et la distribution signée, que E05, E06 et E08 attendent ; la mise en route et la première synchro passent à la story 5. Plus d'attente sur 7.1 ni 3.4."]
 
 [[entry]]
 id = 2
 type = "story"
-title = "Le joueur voit l'état de ses jeux, tranche ses conflits et restaure une version au bureau"
-description = "Fenêtre des jeux, menu de la zone de notification, sept états de sauvegarde, conflits sans présélection et tranchés un par un, sans action groupée (UXQ-9), historique de 10 versions plus celles de moins de 30 jours et restauration, problèmes visibles jusqu'à résolution."
-verify = "Un conflit provoqué se tranche au bureau ; « Plus tard » le garde ouvert ; un échec reste dans Problèmes jusqu'à sa résolution."
-covers = []
-okrs = ["OKR-3", "OKR-4"]
-invariants = ["INV-4", "INV-5", "INV-7", "INV-8", "INV-9", "INV-16", "INV-18"]
-after = [1]
+title = "Le joueur tranche ses conflits et restaure une version au bureau"
+description = "Le bandeau et la liste « À trancher » ouvrent chaque Conflit en deux cartes égales, sans présélection ni action groupée (UXQ-9) ; « Plus tard » le garde ouvert ; le détail d'un jeu montre l'historique dans l'ordre du Service, et une Version se restaure après confirmation."
+verify = "Dans GitHub Actions, deux Démons simulés face à un Service de test provoquent un Conflit ; dans l'interface servie au navigateur, aucune carte n'est présélectionnée, « Plus tard » laisse le Conflit ouvert, « Reprendre cette version » le ferme et l'autre Version apparaît « Non reprise » en tête de l'historique, puis une restauration confirmée remet une Version ancienne en Tête."
+covers = ["E04-REQ-38", "E04-REQ-39", "E04-REQ-40", "E04-REQ-41", "E04-REQ-42", "E04-REQ-43", "E04-REQ-44", "E04-REQ-45", "E04-REQ-46", "E04-REQ-47", "E04-REQ-48", "E04-REQ-49", "E04-REQ-50", "E04-REQ-51", "E04-REQ-52", "E04-REQ-53"]
+invariants = ["INV-4", "INV-5", "INV-7", "INV-8", "INV-16", "INV-18"]
+context = ["_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "contracts/localapi/localapi-v1.yaml"]
+references = ["design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#résolution-des-conflits", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#ce-que-la-carte-de-version-montre", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#bureau-e04", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-07--trancher-un-conflit", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-08--revenir-à-une-version-précédente", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-05, AD-06, AD-07, AD-16)", "contract — contracts/localapi/localapi-v1.yaml"]
+after = [4]
 hitl = false
 risk = "medium"
 refine = true
+notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Redécoupée : l'état des jeux et Problèmes passent à la story 4 ; 4.2 garde les conflits, l'historique et la restauration, et n'attend plus que la coque."]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Un joueur installe l'application et réussit sa première synchro en moins de 10 minutes"
+description = "La mise en route crée le compte sans saisie ou le rejoint par un code d'appairage, propose le stockage, détecte les émulateurs sans chemin saisi, relie un dossier par le sélecteur natif, présente les jeux à confirmer et le premier rapprochement, puis fait le premier envoi ; la durée est mesurée en horloge monotone (OKR-5), et l'onglet Appareils accepte un code."
+verify = "Dans GitHub Actions, un Démon neuf face à un Service de test et des dossiers d'émulateurs simulés : l'interface servie au navigateur va de l'accueil à `first_sync.done` sans aucun champ de chemin ni mot de passe, la durée monotone est enregistrée et aucun rapport ne part sans accord ; un second Démon rejoint le compte par un code saisi dans l'onglet Appareils. Contrôle manuel différé : cinq tests observés avec des joueurs sur des PC réels, médiane sous 10 minutes."
+covers = ["E04-REQ-54", "E04-REQ-55", "E04-REQ-56", "E04-REQ-57", "E04-REQ-58", "E04-REQ-59", "E04-REQ-60", "E04-REQ-61", "E04-REQ-62", "E04-REQ-63", "E04-REQ-64", "E04-REQ-65", "E04-REQ-66", "E04-REQ-67", "E04-REQ-68", "E04-REQ-69", "E04-REQ-70", "E04-REQ-71", "E04-REQ-72", "E04-REQ-73", "E04-REQ-74", "E04-REQ-75", "E04-REQ-76", "E04-REQ-77", "E04-REQ-78", "E04-REQ-79", "E04-REQ-80", "E04-REQ-81", "E04-REQ-82", "E04-REQ-83"]
+okrs = ["OKR-5"]
+invariants = ["INV-13", "INV-14", "INV-16", "INV-17", "INV-19", "INV-20"]
+context = ["_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md", "contracts/localapi/localapi-v1.yaml"]
+references = ["design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#bureau-e04", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-02--installer-et-réussir-la-première-synchro-sur-pc", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-04--second-pc--rapprochement-et-reprise", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-11--émulateur-hors-emplacement-par-défaut-jeu-à-confirmer", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#modèles-de-composants", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-13, AD-14, AD-16, AD-21)", "contract — contracts/localapi/localapi-v1.yaml"]
+after = [1, 2, "7.1", "3.4"]
+hitl = false
+risk = "high"
+refine = true
+notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Story neuve, née du redécoupage de l'ancienne 4.1 : elle garde son Outcome (OKR-5) et ses attentes sur 7.1 et 3.4, et reçoit l'onglet Appareils, venu de l'ancienne 4.3. Les cinq tests observés deviennent un contrôle manuel différé ; hitl passe à false."]
+
+[[entry]]
+id = 6
+type = "story"
+title = "Le joueur règle l'application, saisit sa clé et garde ses sauvegardes quand la licence s'arrête"
+description = "Les réglages (langue, démarrage, rapports anonymes, compte, licence, stockage), la saisie de la clé de licence à l'accueil et dans les réglages, l'écran ECR-27 quand le Démon suspend l'envoi pour la licence, avec récupération, restauration et export gardés (INV-15), l'achat ouvert sur le site, et des notifications système limitées."
+verify = "Dans GitHub Actions, horloge du Service simulée : un essai terminé fait afficher ECR-27, « Récupérer mes sauvegardes » écrit la dernière Version et la restauration reste possible ; une clé de précommande saisie à l'accueil crée un compte à licence active ; une clé fausse affiche `licence.key_invalid` ; la langue change sans redémarrage ; décocher les rapports arrête tout envoi."
+covers = ["E04-REQ-84", "E04-REQ-85", "E04-REQ-86", "E04-REQ-87", "E04-REQ-88", "E04-REQ-89", "E04-REQ-90", "E04-REQ-91", "E04-REQ-92", "E04-REQ-93", "E04-REQ-94", "E04-REQ-95"]
+invariants = ["INV-13", "INV-15", "INV-19", "INV-20"]
+context = ["_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "contracts/localapi/localapi-v1.yaml"]
+references = ["design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#bureau-e04", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#états-de-licence", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-10--essai-terminé--récupérer-ses-sauvegardes", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-15, AD-21, AD-22)", "contract — contracts/localapi/localapi-v1.yaml"]
+after = [5, "7.2", "7.3"]
+hitl = false
+risk = "medium"
+refine = true
+notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Story neuve : les écrans qui consomment la licence (7.2), la clé et l'espace compte (7.3) se construisent après eux, pour que 4.5 n'attende que 7.1."]
 
 [[entry]]
 id = 3
 type = "story"
 title = "La sauvegarde est récupérée avant le jeu et envoyée après, quel que soit le lanceur"
-description = "L'accroche au lancement appelle prepare et finish : surveillance des processus des émulateurs du catalogue, plus `syncsave run -- <commande>` pour une porte bloquante (penchant de l'architecture retenu, OQ-17 [DÉCISION DÉLÉGUÉE 2026-12-07]) ; le spike d'écriture pendant la liste de jeux d'Eden fixe le détail. L'ajout d'un appareil par code se fait depuis l'onglet Appareils."
-verify = "Un jeu lancé depuis le raccourci retenu démarre sur la dernière version ; la sauvegarde part dans le délai d'OKR-4."
-covers = []
+description = "Le Démon surveille les processus des émulateurs du catalogue et offre `syncsave run -- <commande>` comme porte bloquante de 10 s au plus, utilisable dans n'importe quel lanceur ; un Conflit ouvert s'affiche avant le jeu ; délai d'envoi (OKR-4) et sessions sans intervention (OKR-3) sont mesurés. Le spike d'écriture pendant la liste de jeux d'Eden fixe le détail (OQ-17)."
+verify = "Dans GitHub Actions, un émulateur simulé lancé par `syncsave run` démarre sur la dernière Version, son code de sortie est rendu et l'envoi part à la fermeture, avec la durée monotone enregistrée ; un Service muet fait démarrer la commande après 10 s en « Non vérifiée » ; un émulateur qui tourne n'est jamais écrit. Contrôle manuel différé : spike avec Eden réel sur le PC du fondateur, jeu lancé depuis un raccourci `syncsave run`."
+covers = ["E04-REQ-96", "E04-REQ-97", "E04-REQ-98", "E04-REQ-99", "E04-REQ-100", "E04-REQ-101", "E04-REQ-102", "E04-REQ-103", "E04-REQ-104", "E04-REQ-105", "E04-REQ-106", "E04-REQ-107"]
 okrs = ["OKR-3", "OKR-4"]
-invariants = ["INV-3", "INV-9"]
+invariants = ["INV-3", "INV-9", "INV-16", "INV-18"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "contracts/localapi/localapi-v1.yaml", "internal/client/procs/procs.go"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-03, AD-16, AD-17 ; Réponses aux questions techniques du PRD, OQ-17)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#choix-et-sécurité", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#cas-particuliers", "contract — contracts/localapi/localapi-v1.yaml"]
 after = [2]
 hitl = false
 risk = "high"
 refine = true
-notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-17 : quelle accroche au lancement sur le bureau (surveillance des processus, raccourci syncsave run, Steam, ES-DE) ? » résolue sur l'approche : surveillance des processus plus `syncsave run` ; le spike de la story fixe le détail (moment de la récupération pendant la liste de jeux d'Eden)."]
+notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-17 : quelle accroche au lancement sur le bureau (surveillance des processus, raccourci syncsave run, Steam, ES-DE) ? » résolue sur l'approche : surveillance des processus plus `syncsave run` ; le spike de la story fixe le détail (moment de la récupération pendant la liste de jeux d'Eden).", "Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — L'ajout d'un appareil par code passe à la story 5 ; le spike avec Eden réel devient un contrôle manuel différé."]

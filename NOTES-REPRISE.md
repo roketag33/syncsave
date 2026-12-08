@@ -99,7 +99,7 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 - **OQ-5 et OQ-6, la copie hors machine** : choisir la machine ; la clé d'hôte SSH de « takehome » a changé et seul lui peut la vérifier.
 - **Le nom d'hôte de GlitchTip** (reste d'OQ-28) : le DSN est facultatif, rien n'est envoyé sans lui.
 - **Ses comptes et son poste** : `gh auth login` s'il veut que les agents lisent la CI sans Chrome ; une exception Defender relève de son informatique, pas des agents.
-- **Le matériel de test plus tard** : un Steam Deck (E05) et une console muOS (E06).
+- **Le matériel de test plus tard** : un Steam Deck (E05), une console muOS (E06), un compte Nextcloud (E08), un Windows et un Linux réels (E04). Depuis le 2026-12-08, ils ne bloquent plus la construction : tout se teste avec des simulations en CI, et ces essais réels sont des contrôles manuels différés.
 - **Un constat reporté de la story 2.3** : quand un envoi hors ligne avance la Tête pendant qu'un Conflit reste ouvert, `resolve` peut la faire reculer. La Version dépassée n'a jamais été proposée au choix, ce qui est un écart à INV-5. Rien n'est perdu : elle reste dans l'historique et dans le coffre. Le corriger demande une règle du Service : un envoi qui continue un côté du Conflit fait avancer ce côté (INV-18). À décider : le corriger dans une prochaine story, ou l'accepter.
 - **Relire les décisions déléguées et les hypothèses** qu'il veut reprendre ; le bilan de la session du 2026-12-07 en liste les principales.
 
@@ -115,12 +115,13 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 
 ## 6. Prochaines étapes, dans l'ordre
 
-Fait le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées et leur report dans tous les documents, stories 1.1, 2.1 (avec sa revue de suivi) et 1.4. Fait le 2026-12-08 : stories 2.2 et 2.3 (chacune avec sa revue de suivi) ; affinage de E03 (6 stories) et de E07 (4 stories) par Sofia. Le 2026-12-08, l'utilisateur a écrit « je te laisse gérer, la V1 doit être prête sans moi » : on enchaîne affinages et constructions sans l'attendre, en ne laissant de côté que ce qu'il est seul à pouvoir faire (registre des décisions, section du 2026-12-08). Il reste :
+Fait le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées et leur report dans tous les documents, stories 1.1, 2.1 (avec sa revue de suivi) et 1.4. Fait le 2026-12-08 : stories 2.2 et 2.3 (chacune avec sa revue de suivi) ; affinage de E03 (6 stories), E07 (4), puis E04 (6), E05 (3), E06 (4) et E08 (4) par Sofia, toutes les portes d'epic derrière E02 levées. Le 2026-12-08, l'utilisateur a écrit « je te laisse gérer, la V1 doit être prête sans moi » : on enchaîne affinages et constructions sans l'attendre, en ne laissant de côté que ce qu'il est seul à pouvoir faire (registre des décisions, section du 2026-12-08). Il reste :
 
-1. **Construire les stories prêtes, une par une, jusqu'à la CI verte** :
-   - E03 et E07 n'attendent plus la fin de E02 (porte levée, registre du 2026-12-08) ; prêtes : 3.1 (catalogue signé, clés de test) et 7.1 (compte et appairage par code) ;
-   - ordre ensuite : E03 = 3.2, 3.3, 3.5, 3.6, 3.4 ; E07 = 7.2 (licence seule), 7.4 (paiement, faux fournisseur), 7.3 ;
-   - puis affiner et construire E04, E05, E06, E08, E09 de la même façon, en levant leur porte derrière E02 au même motif ;
+1. **Construire les stories prêtes jusqu'à la CI verte**, en parallèle quand elles ne se touchent pas (worktrees git ; `core.longpaths` est activé dans ce dépôt) :
+   - prêtes au 2026-12-08 : 3.1 (catalogue signé), 7.1 (compte et appairage), 4.4 (coque Tauri de l'application de bureau) ;
+   - ordres : E03 = 3.2, 3.3, 3.5, 3.6, 3.4 ; E07 = 7.2, 7.4, 7.3 ; E04 = 4.4, 4.1, 4.2, 4.5, 4.6, 4.3 ; E05 = 5.1, 5.2, 5.3 ; E06 = 6.1 à 6.4 ; E08 = 8.1, 8.3, 8.4 (8.2 en seconde vague, `refined: false`) ;
+   - `uv run _bmad/method/scripts/tickets.py next` donne ce qui est prêt ;
+   - E09 n'est pas affiné : il n'ouvre que si la page montre une demande (OQ-9) et sa copie hors site attend OQ-5 ;
    - restent bloquées par l'utilisateur : 1.3 et 2.4 (domaine OQ-4), 1.2 (comptes Paddle et Polar).
 2. **Les Verify manuels jamais lancés**, à faire sur une machine qui a Docker et peut exécuter les binaires :
    - la pile `deploy/roketlab/compose.dev.yaml` (page, migrations 0001 à 0004, volume des blobs en écriture pour l'utilisateur nonroot) ;

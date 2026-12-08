@@ -1,30 +1,70 @@
-# Entrées prévues de E06, à affiner (epic refined: false).
+# Stories de E06, dans l'ordre de construction (une voie de code : cmd/syncsave, internal/client, packaging/cfw/muos).
+# Affinage du 2026-12-08 [DÉCISION DÉLÉGUÉE] : construites et vérifiées sans console physique (arborescence muOS simulée,
+# compilation croisée linux/arm64 et linux/arm v7, tests Linux, binaire arm64 sous qemu-user) ; l'essai sur une vraie
+# console est un contrôle manuel différé du fondateur. Les ids 1 et 2 gardent leur sens ; 3 et 4 sont neufs.
+
 [[entry]]
 id = 1
 type = "story"
 title = "Le joueur appaire sa console et reprend la partie RetroArch du PC"
-description = "Binaire ARM statique empaqueté pour muOS, firmware de départ (KNULLI ensuite) [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-12], appairage par code affiché sur la console, porte de lancement RetroArch."
-verify = "Sur une console sous muOS, une sauvegarde RetroArch du PC est récupérée au lancement, sans chemin saisi."
-covers = []
+description = "Le joueur installe le paquet muOS d'un binaire ARM statique, appaire sa console par un code saisi sur un autre appareil, puis la porte de lancement récupère la sauvegarde RetroArch du PC, sans chemin saisi et même sans horloge temps réel."
+verify = "Dans l'intégration continue : compilation de `./cmd/syncsave` pour linux/arm64 et linux/arm v7 sans cgo ; un Démon sur une arborescence muOS simulée lance `syncsave account join`, un Démon PC simulé saisit le code avec `syncsave pair`, puis la porte (`syncsave prepare retroarch`) écrit sur la console la sauvegarde RetroArch du PC, heure système à 1970. Contrôle manuel différé, par le fondateur, sur une vraie console sous muOS."
+covers = ["E06-REQ-01", "E06-REQ-02", "E06-REQ-03", "E06-REQ-04", "E06-REQ-05", "E06-REQ-06", "E06-REQ-07", "E06-REQ-08", "E06-REQ-09", "E06-REQ-10", "E06-REQ-11", "E06-REQ-12", "E06-REQ-13", "E06-REQ-14", "E06-REQ-15", "E06-REQ-16", "E06-REQ-17", "E06-REQ-18", "E06-REQ-19", "E06-REQ-20", "E06-REQ-21", "E06-REQ-22", "E06-REQ-23", "E06-REQ-24", "E06-REQ-25", "E06-REQ-26", "E06-REQ-27", "E06-REQ-28", "E06-REQ-29", "E06-REQ-30", "E06-REQ-31"]
 okrs = ["OKR-5"]
-invariants = ["INV-14", "INV-16", "INV-20"]
-after = ["3.4", "7.1", "4.1"]
-hitl = true
+invariants = ["INV-13", "INV-14", "INV-16", "INV-20"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "_bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md", "contracts/catalog/adapter.schema.json", "contracts/localapi/localapi-v1.yaml", "cmd/syncsave/main.go", "internal/client/daemon/prepare.go", ".github/workflows/ci.yml"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-02, AD-03, AD-09, AD-11, AD-14, AD-16, AD-17 ; Conventions de cohérence ; Monorepo)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#console-à-firmware-alternatif-e06", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-05--appairer-une-console-et-reprendre-dans-le-train", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#modèles-de-composants", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md"]
+after = ["2.3", "3.5", "7.1"]
+hitl = false
 risk = "high"
 refine = true
-notes = ["hitl : console physique sous muOS, à fournir par l'utilisateur (OQ-7 n'a tranché que le second appareil de E02).", "Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-12 : quels firmwares de départ (muOS, KNULLI, ROCKNIX) ? » résolue : muOS d'abord, KNULLI ensuite."]
+notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-12 : quels firmwares de départ (muOS, KNULLI, ROCKNIX) ? » résolue : muOS d'abord, KNULLI ensuite.", "Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — `hitl` passe à false : la console physique n'est plus nécessaire à la construction ; son essai devient un contrôle manuel différé. `after` passe de [3.4, 7.1, 4.1] à [2.3, 3.5, 7.1] : seul RetroArch est consommé, et la distribution signée de E04 passe à la story 4."]
 
 [[entry]]
 id = 2
 type = "story"
 title = "La console joue hors réseau, envoie à l'extinction et rattrape au retour du Wi-Fi"
-description = "Envoi en attente à l'extinction, rattrapage au retour du Wi-Fi, conflits à la croix directionnelle, aide sur le save state automatique."
-verify = "Une session hors réseau sur la console reprend sur le PC après le retour du Wi-Fi ; un conflit se tranche par maintien de A."
-covers = []
+description = "Hors réseau, la console lance le jeu, garde l'envoi en attente, tente l'envoi à l'extinction et le rattrape au retour du Wi-Fi ; un conflit se tranche à la porte par maintien de A, ou se reporte par B sans rien perdre."
+verify = "Dans l'intégration continue, Service coupé puis rendu joignable : une sauvegarde faite sur l'arborescence muOS simulée reste « Envoi en attente », l'accroche d'extinction s'arrête à 20 s, puis le Démon l'envoie dans les 60 s après le retour du réseau et le Démon PC la récupère ; un conflit entre les deux se tranche par maintien de A 800 ms (événements de manette simulés), et B lance le jeu en laissant le Conflit ouvert. Contrôle manuel différé, par le fondateur, sur une vraie console sous muOS."
+covers = ["E06-REQ-32", "E06-REQ-33", "E06-REQ-34", "E06-REQ-35", "E06-REQ-36", "E06-REQ-37", "E06-REQ-38", "E06-REQ-39", "E06-REQ-40", "E06-REQ-41", "E06-REQ-42", "E06-REQ-43", "E06-REQ-44", "E06-REQ-45", "E06-REQ-46", "E06-REQ-47", "E06-REQ-48", "E06-REQ-49", "E06-REQ-50", "E06-REQ-51", "E06-REQ-52", "E06-REQ-53"]
 okrs = ["OKR-3", "OKR-4"]
-invariants = ["INV-3", "INV-5", "INV-7", "INV-9", "INV-18"]
+invariants = ["INV-3", "INV-5", "INV-7", "INV-9", "INV-16", "INV-18"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "_bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md", "contracts/localapi/localapi-v1.yaml", "internal/client/daemon/sync.go", "internal/client/daemon/conflicts.go"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-06, AD-07, AD-16, AD-17 ; États d'une Sauvegarde sur un Appareil)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#console-à-firmware-alternatif-e06", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#résolution-des-conflits", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-07--trancher-un-conflit", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md"]
 after = [1]
-hitl = true
+hitl = false
 risk = "high"
 refine = true
-notes = ["hitl : console physique."]
+notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — `hitl` passe à false (contrôle manuel différé) ; l'aide sur le save state automatique part à la story 3, avec les autres réglages d'ECR-46."]
+
+[[entry]]
+id = 3
+type = "story"
+title = "Le joueur restaure une version, règle sa console et garde ses sauvegardes sans licence"
+description = "Sur la console, le joueur parcourt l'historique d'un jeu et restaure une version, règle langue, boutons et appui simple, se désappaire, ouvre l'espace compte par QR code et lit l'aide sur le save state automatique ; si la licence suspend l'envoi, la porte, la restauration et la récupération restent ouvertes."
+verify = "Dans l'intégration continue, horloge du Service simulée et événements de manette simulés : une Version de l'historique est restaurée par maintien de A après archivage de la locale ; les écrans rendus en mémoire existent en anglais, français et espagnol ; un essai terminé affiche la variante console d'ECR-27 avec un QR code, tandis que `syncsave prepare` et la restauration réussissent ; le désappairage laisse les dossiers de sauvegardes intacts. Contrôle manuel différé, par le fondateur, sur une vraie console sous muOS."
+covers = ["E06-REQ-54", "E06-REQ-55", "E06-REQ-56", "E06-REQ-57", "E06-REQ-58", "E06-REQ-59", "E06-REQ-60", "E06-REQ-61", "E06-REQ-62", "E06-REQ-63", "E06-REQ-64", "E06-REQ-65", "E06-REQ-66"]
+invariants = ["INV-7", "INV-13", "INV-15", "INV-16"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "_bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md", "contracts/localapi/localapi-v1.yaml", "i18n/i18n.go"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-07, AD-14, AD-15, AD-16, AD-22)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#console-à-firmware-alternatif-e06", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#états-de-licence", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-08--revenir-à-une-version-précédente", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-10--essai-terminé--récupérer-ses-sauvegardes", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md"]
+after = [2, "7.2", "7.3"]
+hitl = false
+risk = "medium"
+refine = true
+notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Story neuve : l'historique, les réglages d'ECR-46 et la licence sur la console quittent l'ancienne story 2, parce qu'ils attendent le jeton de licence (7.2) et le lien d'accès à l'espace compte (7.3)."]
+
+[[entry]]
+id = 4
+type = "story"
+title = "La console se met à jour par la distribution signée et refuse un paquet modifié"
+description = "Le paquet muOS est publié dans le manifeste signé des clients ; le Démon de la console installe une version plus récente seulement si la signature et l'empreinte sont bonnes, jamais pendant un jeu, sans toucher à l'état local ni aux sauvegardes."
+verify = "Dans l'intégration continue, paire de clés de test : un manifeste signé annonce une version plus récente, le Démon arm64 sous qemu-user l'installe par renommage atomique et garde `state.json` et les sauvegardes ; un manifeste à signature fausse et un paquet à empreinte fausse sont refusés, la version installée reste, l'échec est visible. Contrôle manuel différé, par le fondateur, sur une vraie console sous muOS."
+covers = ["E06-REQ-67", "E06-REQ-68", "E06-REQ-69", "E06-REQ-70", "E06-REQ-71", "E06-REQ-72"]
+invariants = ["INV-9"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "internal/buildinfo/buildinfo.go", ".github/workflows/ci.yml"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-07, AD-09, AD-24)"]
+after = [1, "4.1"]
+hitl = false
+risk = "medium"
+refine = true
+notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Story neuve, seule de E06 à attendre E04 : le manifeste signé et sa clé (AD-24) viennent de l'application de bureau. Si E04 les place dans une autre story que la 4.1, repointer `after`."]

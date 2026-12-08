@@ -1,30 +1,69 @@
-# Entrées prévues de E08, à affiner (epic refined: false).
+# Stories de E08, dans l'ordre de construction (une voie de code : client WebDAV et Démon, Service, puis espace compte web).
+# Redécoupage du 2026-12-08 [DÉCISION DÉLÉGUÉE] : la 1 garde son id et n'attend plus que la 7.1 ; deux ids neufs,
+# 3 (élagage chez le joueur et export sans roketlab) et 4 (panneau Stockage de l'espace compte) ; la 2 reste en seconde vague.
+
 [[entry]]
 id = 1
 type = "story"
 title = "Un joueur synchronise son PC et son Steam Deck par son seul compte Nextcloud"
-description = "Le joueur connecte WebDAV ou Nextcloud une fois, seul stockage du joueur au MVP (OQ-9) ; le Démon écrit les blobs chez lui, le Service garde les métadonnées et élague au-delà des 10 dernières versions et des versions de moins de 30 jours (OQ-14). La synchro dépend de roketlab, l'export marche toujours (OQ-25). [DÉCISION DÉLÉGUÉE 2026-12-07]"
-verify = "Avec un seul compte Nextcloud, une sauvegarde passe du PC au Steam Deck ; le volume `syncsave-blobs` du Service ne contient aucun blob de ce joueur."
-covers = []
+description = "Le joueur connecte son Nextcloud ou son WebDAV une fois sur un appareil relié ; ses autres appareils appairés le reprennent sans saisie, écrivent les blobs chez lui de façon atomique, et le Service ne garde que les métadonnées et l'identifiant chiffré. Une panne du stockage laisse la version locale intacte et l'envoi repart seul."
+verify = "Dans l'intégration continue, deux Démons simulés face à un Service et à un serveur WebDAV de test : `syncsave storage connect` sur le premier, appairage du second, une sauvegarde passe de l'un à l'autre, deux envois concurrents ouvrent un Conflit, et le volume des blobs du Service ne contient aucun blob du Joueur ; contrôle humain différé : un compte Nextcloud réel et un Steam Deck."
+covers = ["E08-REQ-01", "E08-REQ-02", "E08-REQ-03", "E08-REQ-04", "E08-REQ-05", "E08-REQ-06", "E08-REQ-07", "E08-REQ-08", "E08-REQ-09", "E08-REQ-10", "E08-REQ-11", "E08-REQ-12", "E08-REQ-13", "E08-REQ-14", "E08-REQ-15", "E08-REQ-16", "E08-REQ-17", "E08-REQ-18", "E08-REQ-19", "E08-REQ-20", "E08-REQ-21", "E08-REQ-22", "E08-REQ-23", "E08-REQ-24", "E08-REQ-25", "E08-REQ-26"]
 okrs = ["OKR-3", "OKR-5"]
-invariants = ["INV-3", "INV-4", "INV-8", "INV-9", "INV-11"]
-after = ["7.3", "4.1"]
-hitl = true
+invariants = ["INV-3", "INV-4", "INV-9", "INV-11", "INV-20"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md", "contracts/openapi/syncsave-v1.yaml", "contracts/localapi/localapi-v1.yaml", "contracts/archive/version-format.md", "internal/server/blob/blob.go", "internal/server/blob/blobtest/blobtest.go", "internal/client/service/service.go", "internal/client/daemon/sync.go"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-04, AD-06, AD-12, AD-13, AD-14 ; Conventions de cohérence, Clé de blob ; Enveloppe d'exploitation, Secrets)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#bureau-e04", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#états-globaux", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-09--échec-visible-et-rattrapage", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#parc-04--second-pc--rapprochement-et-reprise"]
+after = ["2.3", "7.1"]
+hitl = false
 risk = "high"
 refine = true
-notes = ["hitl : un serveur Nextcloud de test et un Steam Deck, à fournir par l'utilisateur.", "Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-25 : l'utilisateur accepte-t-il la dépendance à roketlab en mode stockage du joueur ? » résolue : accepté, promesse « vos sauvegardes restent chez vous, et l'export marche toujours »."]
+notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-25 : l'utilisateur accepte-t-il la dépendance à roketlab en mode stockage du joueur ? » résolue : accepté, promesse « vos sauvegardes restent chez vous, et l'export marche toujours ».", "Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Garde son id et son titre ; n'attend plus « 7.3 » ni « 4.1 », seulement la 7.1 ; `hitl` passe à false : serveur WebDAV de test et conteneur Nextcloud dans l'intégration continue, essai réel en contrôle humain différé."]
+
+[[entry]]
+id = 3
+type = "story"
+title = "SyncSave élague l'historique chez le joueur et l'export marche même sans roketlab"
+description = "Le Service supprime du stockage du joueur les blobs des versions élaguées, sans jamais toucher aux 10 dernières ni à celles de moins de 30 jours, et retente quand le stockage ne répond pas ; l'export lit les têtes dans le stockage du joueur, même quand roketlab ne répond pas."
+verify = "Dans l'intégration continue, horloge du Service simulée et serveur WebDAV de test : après 15 versions d'une sauvegarde vieilles de 31 jours, l'élagage laisse les 10 dernières et la tête ; un stockage en panne retarde la suppression sans rien perdre ; Service arrêté, `syncsave export --out <dossier>` écrit la dernière tête connue de chaque sauvegarde."
+covers = ["E08-REQ-27", "E08-REQ-28", "E08-REQ-29", "E08-REQ-30", "E08-REQ-31", "E08-REQ-32", "E08-REQ-33", "E08-REQ-34", "E08-REQ-35"]
+invariants = ["INV-8", "INV-9", "INV-15", "INV-16"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md", "contracts/openapi/syncsave-v1.yaml", "contracts/localapi/localapi-v1.yaml", "internal/server/api/prune.go", "internal/server/store/history.go"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-04, AD-13, AD-16, AD-20)", "prd — _bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md, section Invariants (INV-8 précision v1.6, INV-15) ; Périmètre (Ce que promet le stockage du joueur)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#états-globaux"]
+after = [1, "7.2"]
+hitl = false
+risk = "high"
+refine = true
+notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Story neuve, née du redécoupage : la suppression chez le joueur est un domaine d'échec à part ; elle attend la 7.2, propriétaire de l'export par le Démon (E07-REQ-39)."]
+
+[[entry]]
+id = 4
+type = "story"
+title = "Le joueur connecte ou reconnecte son stockage depuis l'espace compte web"
+description = "Dans l'espace compte, le joueur voit l'état de son stockage, le connecte par Nextcloud ou WebDAV, ou le reconnecte après une erreur, sans PC et sans jamais revoir son mot de passe ; ses appareils reprennent l'envoi à leur synchro suivante."
+verify = "Dans l'intégration continue, espace compte ouvert par `syncsave account web` et serveur WebDAV de test : un mot de passe faux affiche la cause en anglais, français et espagnol sans rien enregistrer ; une connexion réussie est reprise par un Démon appairé ; une reconnexion vers une autre adresse exige une confirmation."
+covers = ["E08-REQ-36", "E08-REQ-37", "E08-REQ-38", "E08-REQ-39", "E08-REQ-40", "E08-REQ-41", "E08-REQ-42"]
+invariants = ["INV-9", "INV-13", "INV-20"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "contracts/openapi/syncsave-v1.yaml", "i18n/i18n.go"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-13, AD-14, AD-22, AD-23)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#web-e01-e07", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#états-globaux", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md"]
+after = [1, "7.3"]
+hitl = false
+risk = "medium"
+refine = true
+notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Story neuve, née du redécoupage : le panneau Stockage d'ECR-06 attend l'espace compte de la 7.3 ; il permet de connecter le stockage d'une console sans PC (PRD, Périmètre, Espace compte web)."]
 
 [[entry]]
 id = 2
 type = "story"
 title = "Un joueur synchronise par son Google Drive ou son Dropbox"
-description = "Seconde vague, hors MVP [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-9] : le Service, client OAuth, garde les jetons chiffrés et remet des jetons courts aux appareils, consoles comprises. Ne pas construire avant la fin du MVP."
-verify = "Une sauvegarde passe d'un PC à un autre par Google Drive, puis par Dropbox, sans navigateur sur le second appareil."
-covers = []
+description = "Seconde vague, hors MVP [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-9] : le Service, client OAuth, garde les jetons de rafraîchissement chiffrés et remet des jetons courts aux appareils, consoles comprises. Ne pas construire avant la fin du MVP ; la construction se fait contre de faux serveurs OAuth et de faux serveurs d'API, seuls les essais réels attendent les applications de l'éditeur."
+verify = "Dans l'intégration continue, faux serveurs OAuth et faux serveurs des API Google Drive et Dropbox : les deux clients passent la suite de conformité de `BlobStore` et une sauvegarde passe d'un Démon à l'autre sans navigateur sur le second ; contrôle humain : les mêmes essais avec les applications OAuth réelles de l'éditeur."
+covers = ["E08-REQ-43", "E08-REQ-44", "E08-REQ-45", "E08-REQ-46", "E08-REQ-47"]
 okrs = ["OKR-3", "OKR-5"]
 invariants = ["INV-8", "INV-9", "INV-11"]
-after = [1]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "internal/server/blob/blobtest/blobtest.go"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-13 ; Réponses aux questions techniques, OQ-16)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#bureau-e04"]
+after = [1, 3, 4]
 hitl = true
 risk = "medium"
 refine = true
-notes = ["hitl : création des applications OAuth et examens Google et Dropbox par le fondateur.", "Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-9 : Google Drive et Dropbox font-ils partie du MVP ou d'une seconde vague ? » résolue : seconde vague, hors MVP. L'entrée reste au plan pour garder la trace ; le spike de E08 garde les portées Google et Dropbox et la durée des jetons pour cette vague."]
+notes = ["hitl : création des applications OAuth Google et Dropbox au nom de l'éditeur, vérification Google et examen Dropbox, par l'utilisateur.", "Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-9 : Google Drive et Dropbox font-ils partie du MVP ou d'une seconde vague ? » résolue : seconde vague, hors MVP. L'entrée reste au plan pour garder la trace ; le spike de E08 garde les portées Google et Dropbox et la durée des jetons pour cette vague.", "Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Garde son id ; passe après 3 et 4 pour réutiliser l'élagage et le panneau Stockage ; reste `refined: false` pour qu'aucune construction sans surveillance ne la prenne avant la fin du MVP."]
