@@ -36,6 +36,8 @@ const (
 	// (E08-REQ-06, E08-REQ-07): standard base64 of 32 bytes, a Docker
 	// secret.
 	EnvStorageKeyFile = "SYNCSAVE_STORAGE_KEY_FILE"
+	// Signed client binaries (story 4.1, AD-24).
+	EnvReleasesDir = "SYNCSAVE_RELEASES_DIR"
 )
 
 // DefaultHTTPAddr is the listen address used when SYNCSAVE_HTTP_ADDR is unset.
@@ -90,6 +92,10 @@ type Config struct {
 	// storage of the Players (GET and PUT /v1/storage answer 503). Load
 	// does not read the file: an unreadable key must not stop the Service.
 	StorageKeyFile string
+	// ReleasesDir is the folder of the signed client binaries, written by
+	// release-tool sign and mounted read-only (story 4.1). Optional: empty
+	// publishes nothing (404 release_not_found on /v1/releases).
+	ReleasesDir string
 }
 
 // Load reads the configuration. getenv and readFile are usually os.Getenv and
@@ -164,6 +170,12 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 
 	cfg.LicenceKeyFile = strings.TrimSpace(getenv(EnvLicenceKeyFile))
 	cfg.StorageKeyFile = strings.TrimSpace(getenv(EnvStorageKeyFile))
+	if dir := strings.TrimSpace(getenv(EnvReleasesDir)); dir != "" {
+		if !filepath.IsAbs(dir) {
+			return Config{}, fmt.Errorf("%s must be an absolute path", EnvReleasesDir)
+		}
+		cfg.ReleasesDir = filepath.Clean(dir)
+	}
 
 	return cfg, nil
 }

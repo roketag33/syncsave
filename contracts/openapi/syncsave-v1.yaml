@@ -29,6 +29,15 @@ info:
     the Player. The account and pairing operations are limited per client
     address (429, with `Retry-After`).
 
+    **Client binaries (story 4.1, AD-24).** Two more public operations,
+    `GET /v1/releases/manifest` and `GET /v1/releases/files/{name}`, serve
+    the signed manifest of the client binaries and the binaries it names,
+    from a folder that the founder fills with `release-tool sign` and that
+    is mounted read-only on the Service (SYNCSAVE_RELEASES_DIR). The
+    Service checks nothing of what it serves there: the Daemon checks the
+    signature, then the size and the SHA-256 of a binary, before it
+    installs anything.
+
     **Order of checks.** On a known path the Service checks, in this order:
     the method (405 `method_not_allowed`, with an `Allow` header), then that
     synchronisation is configured (503 `sync_disabled`, answered before the
@@ -2019,6 +2028,205 @@ paths:
                         const: 503
                       code:
                         enum: [sync_disabled, storage_encryption_unavailable]
+  /v1/releases/manifest:
+    get:
+      operationId: getReleaseManifest
+      summary: Download the signed manifest of the client binaries
+      description: |
+        Public operation: no device token. Returns the signed manifest of
+        the client binaries (AD-24, story 4.1, E04-REQ-30) byte for byte as
+        the founder published it: `manifest.json` of the folder written by
+        `release-tool sign`, mounted read-only on the Service
+        (SYNCSAVE_RELEASES_DIR). The Service neither rewrites nor checks
+        it. The Daemon checks its Ed25519 signature with the distribution
+        keys embedded in its binary before it reads anything of the
+        manifest, then orders the versions by the version of the manifest
+        only, never by a date (INV-16). The distribution key is another key
+        than the one of the catalogue. The envelope and the manifest are
+        described in `contracts/distribution/manifest.md`.
+
+        The folder is read again at each request: a new publication is
+        served at once. Any other method on this path answers 405
+        `method_not_allowed` with `Allow: GET` (component response
+        `MethodNotAllowed`).
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      responses:
+        '200':
+          description: The signed manifest of the client binaries, as published.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Content-Length:
+              description: Size in bytes of the envelope, at most 1 MiB (1048576 bytes).
+              schema:
+                type: integer
+                minimum: 1
+                maximum: 1048576
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedReleaseManifest'
+        '404':
+          description: |
+            `release_not_found`: no release is published: the Service has no
+            releases folder, or the folder holds no `manifest.json`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        const: release_not_found
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/releases/files/{name}:
+    get:
+      operationId: getReleaseFile
+      summary: Download a client binary named by the signed manifest
+      description: |
+        Public operation: no device token. Returns the file `name` of the
+        published releases folder, as it is, when the published manifest
+        names it (`name` of one of its files; E04-REQ-30). The Service reads
+        the manifest only to know the names it may serve, without checking
+        its signature. The Daemon checks the size and the SHA-256 of the
+        file against the signed manifest before it installs anything, and
+        deletes a file that does not match. The file is opened inside the
+        folder only: no name nor symbolic link leads out of it.
+
+        The body is streamed; the Service gives a download 10 minutes to be
+        answered. A `Range` request gets the part it asks for (206), so that
+        an interrupted download can resume. No date is sent nor compared:
+        there is no `Last-Modified`, and `If-Modified-Since` is ignored
+        (INV-16). Any other method on this path answers 405
+        `method_not_allowed` with `Allow: GET` (component response
+        `MethodNotAllowed`).
+      security: []
+      parameters:
+        - name: name
+          in: path
+          required: true
+          description: |
+            Name of the file, as `name` of a file of the manifest: 1 to 128
+            letters, digits, `.`, `_` or `-`, starting with a letter or a
+            digit, never `manifest.json`. Any other value answers 404
+            `release_not_found`.
+          schema:
+            type: string
+            pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
+          example: 'syncsave-0.3.0-linux-amd64'
+        - $ref: '#/components/parameters/SyncSaveClient'
+        - name: Range
+          in: header
+          required: false
+          description: |
+            Byte ranges of the file (RFC 9110, section 14.2), for instance
+            `bytes=1048576-` to resume a download after its first MiB.
+          schema:
+            type: string
+          example: 'bytes=1048576-'
+      responses:
+        '200':
+          description: The whole file, byte for byte as published.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Content-Length:
+              description: Size in bytes of the file.
+              schema:
+                type: integer
+                format: int64
+                minimum: 1
+            Accept-Ranges:
+              description: Ranges are served, in bytes.
+              schema:
+                type: string
+                const: bytes
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: |
+            The part of the file that `Range` names. For one range,
+            `Content-Range` names it and the body holds its bytes; for
+            several, the body is `multipart/byteranges`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Content-Range:
+              description: |
+                The range sent and the size of the file,
+                `bytes <first>-<last>/<size>` (one range only).
+              schema:
+                type: string
+                pattern: '^bytes [0-9]+-[0-9]+/[0-9]+$'
+            Content-Length:
+              description: Size in bytes of the body.
+              schema:
+                type: integer
+                format: int64
+                minimum: 1
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+            multipart/byteranges:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: |
+            `release_not_found`: no release is published, `name` is not a
+            valid file name of a manifest, the published manifest names no
+            file `name`, or the file is missing from the folder, is not a
+            regular file, or is a symbolic link that leads out of it.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        const: release_not_found
+        '416':
+          description: |
+            `Range` names no byte of the file; `Content-Range` gives the size
+            of the file. Unlike the other errors, this answer comes from the
+            HTTP library: plain text, not a problem, and without
+            `Cache-Control`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Content-Range:
+              description: The size of the file, `bytes */<size>`.
+              schema:
+                type: string
+                pattern: '^bytes \*/[0-9]+$'
+          content:
+            text/plain:
+              schema:
+                type: string
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
 components:
   securitySchemes:
     deviceToken:
@@ -3231,3 +3439,92 @@ components:
             never null.
           items:
             $ref: '#/components/schemas/GameBindingRecord'
+    SignedReleaseManifest:
+      type: object
+      description: |
+        Signed envelope of the manifest of the client binaries
+        (`contracts/distribution/manifest.md`), as `release-tool sign` wrote
+        it. The signature covers the bytes `syncsave-signed-release-v1` + LF
+        + the decoded `manifest`, a prefix distinct from the one of the
+        catalogue; a client verifies it with a trusted distribution key
+        before it reads the manifest.
+      required: [format, key_id, manifest, signature]
+      additionalProperties: false
+      properties:
+        format:
+          type: string
+          const: syncsave-signed-release-v1
+        key_id:
+          type: string
+          pattern: '^[0-9a-f]{16}$'
+          description: First 16 lower-case hex digits of the SHA-256 of the raw Ed25519 public key that signed it.
+        manifest:
+          type: string
+          contentEncoding: base64
+          contentMediaType: application/json
+          contentSchema:
+            $ref: '#/components/schemas/ReleaseManifest'
+          description: The manifest, exact JSON bytes in standard base64 with padding.
+        signature:
+          type: string
+          contentEncoding: base64
+          description: Ed25519 signature (64 bytes) in standard base64 with padding.
+    ReleaseManifest:
+      type: object
+      description: |
+        Manifest of the binaries of one version, in compact JSON with its
+        fields in this order and its files sorted by `name`. It holds no
+        date: only `version` orders the releases (INV-16).
+      required: [format, version, files]
+      additionalProperties: false
+      properties:
+        format:
+          type: string
+          const: syncsave-release-manifest-v1
+        version:
+          type: string
+          pattern: '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          description: Version of the release, strict X.Y.Z without prefix nor leading zero.
+          examples:
+            - '0.3.0'
+        files:
+          type: array
+          minItems: 1
+          maxItems: 64
+          description: |
+            The binaries of the version: names unique, at most one file per
+            `kind` and `target`.
+          items:
+            $ref: '#/components/schemas/ReleaseFile'
+    ReleaseFile:
+      type: object
+      description: A binary named by a manifest, served by `GET /v1/releases/files/{name}`.
+      required: [kind, target, name, size, sha256]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [daemon, desktop]
+          description: |
+            `daemon`: the Daemon alone; `desktop`: the installer of the
+            application and of the Daemon (NSIS on `windows-amd64`, AppImage
+            on `linux-amd64`).
+        target:
+          type: string
+          enum: [windows-amd64, linux-amd64, linux-arm64, linux-armv7]
+        name:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
+          description: Name of the file in the releases folder; never `manifest.json`.
+          examples:
+            - 'syncsave-0.3.0-linux-amd64'
+        size:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 2147483648
+          description: Size of the file in bytes, at most 2 GiB.
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: SHA-256 of the bytes of the file, in lower-case hex.

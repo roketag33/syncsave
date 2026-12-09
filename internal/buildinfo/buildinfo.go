@@ -19,6 +19,13 @@ var BuildDate = ""
 // BuildDate is not set.
 var sourceDate = time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
 
+// Packaging tells how this Daemon was delivered (story 4.1): "desktop" when
+// it ships inside the installer of the desktop application (NSIS on
+// Windows, AppImage on Linux), "" for the Daemon alone. The CI sets it with
+// -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop";
+// the Daemon updates itself with the file of the same kind.
+var Packaging = ""
+
 // Client returns the value of the SyncSave-Client header:
 // "syncsave/<version> (<goos>/<goarch>)".
 func Client(goos, goarch string) string {
