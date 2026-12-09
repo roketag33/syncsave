@@ -6,10 +6,12 @@
 // The JSON format, version 0, is described by
 // contracts/catalog/adapter.schema.json. Parse also checks what a schema
 // cannot express: regular expressions compile, the layout holds {profile}
-// and {title_id} once each, and no root, layout or save pattern, nor a root
-// joined to the layout, reaches a folder or a file of the deny list of the
-// Core (keys, firmware, installed content, nand/system, ROMs: INV-2). A
-// received catalogue goes through the same Parse as the embedded one.
+// and {title_id} once each (none for retroarch_rom), and no root, layout or
+// save pattern, nor a root joined to the layout, reaches a folder or a file
+// of the deny list of the Core (keys, firmware, installed content,
+// nand/system, ROMs: INV-2); every ROM extension a retroarch_rom Adapter
+// declares is on that deny list. A received catalogue goes through the same
+// Parse as the embedded one.
 package adapters
 
 import (
@@ -22,8 +24,10 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/roketag33/syncsave/catalog"
+	"github.com/roketag33/syncsave/internal/core/romhash"
 	"github.com/roketag33/syncsave/internal/core/scope"
 )
 
@@ -40,11 +44,32 @@ const (
 const (
 	KeyFamilySwitchTitleID  = "switch-title-id"
 	StrategyEdenProfileUUID = "eden_profile_uuid"
+	// KeyFamilyROMHash names a Game by the rcheevos hash of its ROM (story
+	// 3.5, package romhash): 32 lower-case hex digits.
+	KeyFamilyROMHash = "rom-hash"
+	// StrategyRetroArchROM finds one save file per ROM in a shared folder,
+	// as RetroArch keeps its .srm files, and identifies it by the hash of its
+	// ROM (package detect).
+	StrategyRetroArchROM = "retroarch_rom"
 )
 
+// RetroArchProfile is the only profile of a retroarch_rom Adapter: RetroArch
+// has no profile folder, its profile_pattern must accept this name.
+const RetroArchProfile = "retroarch"
+
+// RetroArchTitlePattern is the title_pattern of a retroarch_rom Adapter: a
+// ROM hash, or the reference read from the name of a ROM-less save.
+const RetroArchTitlePattern = `^[0-9A-Za-z._-]{1,64}$`
+
+// RetroArchSavePattern is the only save pattern of a retroarch_rom Adapter:
+// one .srm file per ROM.
+const RetroArchSavePattern = "*.srm"
+
 var (
-	knownKeyFamilies = map[string]bool{KeyFamilySwitchTitleID: true}
-	knownStrategies  = map[string]bool{StrategyEdenProfileUUID: true}
+	knownKeyFamilies = map[string]bool{KeyFamilySwitchTitleID: true, KeyFamilyROMHash: true}
+	knownStrategies  = map[string]bool{StrategyEdenProfileUUID: true, StrategyRetroArchROM: true}
+
+	romExtensionPattern = regexp.MustCompile(`^\.[a-z0-9]{1,8}$`)
 
 	idPattern       = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 	systemPattern   = regexp.MustCompile(`^[a-z0-9]{1,32}$`)
@@ -88,6 +113,18 @@ type Adapter struct {
 	SavePatterns        []string            `json:"save_patterns"`
 	Processes           map[string][]string `json:"processes,omitempty"`
 	StabilitySeconds    int                 `json:"stability_seconds"`
+	// CoreNames, ROMExtensions and ROMHash are for retroarch_rom only.
+	// CoreNames are the names RetroArch gives the cores of this Adapter: the
+	// folder of its saves when they are sorted by core, and the core file of
+	// the core_path of a playlist entry (else its core_name), compared in the
+	// form of NormalizeCore. Empty: the generic Adapter of the cores no
+	// Adapter names, whose saves stay held (story 3.5).
+	CoreNames []string `json:"core_names,omitempty"`
+	// ROMExtensions are the extensions of the ROMs of these cores, searched
+	// in the content folder; each one is on the deny list of the Core.
+	ROMExtensions []string `json:"rom_extensions,omitempty"`
+	// ROMHash is the rule of package romhash for these ROMs.
+	ROMHash string `json:"rom_hash,omitempty"`
 
 	profileRE *regexp.Regexp
 	titleRE   *regexp.Regexp
@@ -167,7 +204,61 @@ func (c *Catalog) validate() error {
 		}
 		seen[a.ID] = true
 	}
+	return c.validateCores()
+}
+
+// validateCores checks that a save file of RetroArch belongs to one Adapter
+// at most: a core is named by one retroarch_rom Adapter, and one generic
+// Adapter at most takes the cores no Adapter names.
+func (c *Catalog) validateCores() error {
+	owner := map[string]string{}
+	generic := ""
+	for i := range c.Adapters {
+		a := &c.Adapters[i]
+		if a.TranslationStrategy != StrategyRetroArchROM {
+			continue
+		}
+		if len(a.CoreNames) == 0 {
+			if generic != "" {
+				return fmt.Errorf("adapters %q and %q both take the unknown cores of RetroArch", generic, a.ID)
+			}
+			generic = a.ID
+		}
+		for _, core := range a.CoreNames {
+			k := NormalizeCore(core)
+			if other, ok := owner[k]; ok {
+				return fmt.Errorf("core %q is named by adapters %q and %q", core, other, a.ID)
+			}
+			owner[k] = a.ID
+		}
+	}
 	return nil
+}
+
+// UnknownCores reports whether a is the generic Adapter of RetroArch, which
+// takes the saves of the cores no Adapter names (story 3.5).
+func (a *Adapter) UnknownCores() bool {
+	return a.TranslationStrategy == StrategyRetroArchROM && len(a.CoreNames) == 0
+}
+
+// HasCore reports whether a names the RetroArch core name, compared in
+// the form of NormalizeCore.
+func (a *Adapter) HasCore(name string) bool {
+	n := NormalizeCore(name)
+	return slices.ContainsFunc(a.CoreNames, func(c string) bool { return NormalizeCore(c) == n })
+}
+
+// NormalizeCore is the form in which core names are compared: lower case,
+// spaces and "-" turned into "_". The sort folder of RetroArch holds the
+// library name ("Genesis Plus GX") and a playlist the core file
+// ("genesis_plus_gx_libretro.so"): both give "genesis_plus_gx".
+func NormalizeCore(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r == ' ' || r == '-' {
+			return '_'
+		}
+		return r
+	}, strings.ToLower(name))
 }
 
 func (a *Adapter) validate() error {
@@ -192,7 +283,12 @@ func (a *Adapter) validate() error {
 	if err := validateRoots(a.Roots); err != nil {
 		return err
 	}
-	if err := validateLayout(a.SaveLayout); err != nil {
+	retro := a.TranslationStrategy == StrategyRetroArchROM
+	if retro {
+		if err := validateFolder(a.SaveLayout); err != nil {
+			return err
+		}
+	} else if err := validateLayout(a.SaveLayout); err != nil {
 		return err
 	}
 	var err error
@@ -200,6 +296,9 @@ func (a *Adapter) validate() error {
 		return err
 	}
 	if a.titleRE, err = compileAnchored("title_pattern", a.TitlePattern); err != nil {
+		return err
+	}
+	if err := a.validateROMFields(); err != nil {
 		return err
 	}
 	if err := a.validateReach(); err != nil {
@@ -323,6 +422,88 @@ func validateLayout(layout string) error {
 	return nil
 }
 
+// validateFolder checks the save layout of a retroarch_rom Adapter: the
+// relative '/' path of the folder that holds the save files, without a
+// placeholder, without a system or key folder and off the deny list.
+func validateFolder(layout string) error {
+	if layout == "" || strings.HasPrefix(layout, "/") || strings.Contains(layout, "\\") {
+		return fmt.Errorf("save_layout %q must be a relative '/' path", layout)
+	}
+	if strings.ContainsAny(layout, "{}") {
+		return fmt.Errorf("save_layout %q of %s takes no placeholder", layout, StrategyRetroArchROM)
+	}
+	for _, seg := range strings.Split(layout, "/") {
+		switch {
+		case seg == "" || seg == "." || seg == "..":
+			return fmt.Errorf("save_layout %q has an invalid segment %q", layout, seg)
+		case strings.EqualFold(seg, "keys"):
+			return fmt.Errorf("save_layout %q must not contain a keys folder", layout)
+		}
+	}
+	if scope.Denied(layout) {
+		return fmt.Errorf("save_layout %q reaches a folder of the deny list", layout)
+	}
+	return nil
+}
+
+// validateROMFields checks the fields of the retroarch_rom strategy: they
+// appear with it only; with it, the key family is rom-hash, the profile
+// pattern accepts RetroArchProfile, the title pattern and the save patterns
+// are those of the strategy, the hash rule is known, every core name is a
+// folder name and every ROM extension is on the deny list of the Core
+// (INV-2: a ROM never enters a Version).
+func (a *Adapter) validateROMFields() error {
+	if a.TranslationStrategy != StrategyRetroArchROM {
+		switch {
+		case a.KeyFamily == KeyFamilyROMHash:
+			return fmt.Errorf("key_family %q needs translation_strategy %q", KeyFamilyROMHash, StrategyRetroArchROM)
+		case len(a.CoreNames) > 0 || len(a.ROMExtensions) > 0 || a.ROMHash != "":
+			return fmt.Errorf("core_names, rom_extensions and rom_hash need translation_strategy %q", StrategyRetroArchROM)
+		}
+		return nil
+	}
+	switch {
+	case a.KeyFamily != KeyFamilyROMHash:
+		return fmt.Errorf("translation_strategy %q needs key_family %q", StrategyRetroArchROM, KeyFamilyROMHash)
+	case !romhash.Valid(a.ROMHash):
+		return fmt.Errorf("rom_hash %q is unknown to this Daemon", a.ROMHash)
+	case !a.MatchProfile(RetroArchProfile):
+		return fmt.Errorf("profile_pattern %q must accept %q", a.ProfilePattern, RetroArchProfile)
+	case a.TitlePattern != RetroArchTitlePattern:
+		return fmt.Errorf("title_pattern of %s must be %q", StrategyRetroArchROM, RetroArchTitlePattern)
+	case len(a.SavePatterns) != 1 || a.SavePatterns[0] != RetroArchSavePattern:
+		return fmt.Errorf("save_patterns of %s must be [%q]", StrategyRetroArchROM, RetroArchSavePattern)
+	}
+	cores := map[string]bool{}
+	for _, core := range a.CoreNames {
+		k := NormalizeCore(core)
+		switch {
+		case strings.TrimSpace(core) != core || core == "" || len(core) > 64:
+			return fmt.Errorf("core_names: %q must have 1 to 64 characters without a space at either end", core)
+		case core == "." || core == ".." || strings.ContainsAny(core, "/\\{}") || strings.ContainsFunc(core, unicode.IsControl):
+			return fmt.Errorf("core_names: %q is not a folder name", core)
+		case cores[k]:
+			return fmt.Errorf("core_names: %q is named twice", core)
+		}
+		cores[k] = true
+	}
+	exts := map[string]bool{}
+	for _, ext := range a.ROMExtensions {
+		switch {
+		case !romExtensionPattern.MatchString(ext):
+			return fmt.Errorf("rom_extensions: %q is not a lower-case extension", ext)
+		case exts[ext]:
+			return fmt.Errorf("rom_extensions: %q is named twice", ext)
+		case !scope.Denied("rom" + ext):
+			// INV-2: a ROM the Daemon reads for its hash must never be able to
+			// enter a Version.
+			return fmt.Errorf("rom_extensions: %q is not on the deny list of the Core", ext)
+		}
+		exts[ext] = true
+	}
+	return nil
+}
+
 // layoutProbe fills the placeholders of a layout with plain names, so that
 // the deny list judges the folders around them.
 var layoutProbe = strings.NewReplacer(ProfileSegment, "p", TitleSegment, "t")
@@ -355,6 +536,13 @@ func (a *Adapter) validateReach() error {
 	for _, g := range goos {
 		for _, tpl := range a.Roots[g] {
 			_, rest, _ := strings.Cut(tpl, "}/")
+			// The saves of RetroArch sorted by core sit in a folder per core.
+			for _, core := range a.CoreNames {
+				if scope.Denied(rest + "/" + a.SaveLayout + "/" + core) {
+					return fmt.Errorf("roots[%s] %q with save_layout %q reaches a folder of the deny list (core %q)",
+						g, tpl, a.SaveLayout, core)
+				}
+			}
 			for _, p := range profiles {
 				for _, t := range titles {
 					layout := strings.NewReplacer(ProfileSegment, p, TitleSegment, t).Replace(a.SaveLayout)
@@ -494,6 +682,17 @@ func (c *Catalog) KeepsKeysOf(prev *Catalog) error {
 			return fmt.Errorf("adapter %q changes its translation_strategy from %q to %q", p.ID, p.TranslationStrategy, a.TranslationStrategy)
 		case a.ProfilePattern != p.ProfilePattern:
 			return fmt.Errorf("adapter %q changes its profile_pattern from %q to %q", p.ID, p.ProfilePattern, a.ProfilePattern)
+		case a.ROMHash != p.ROMHash:
+			// The hash of a ROM is the game id in the key of its Save.
+			return fmt.Errorf("adapter %q changes its rom_hash from %q to %q", p.ID, p.ROMHash, a.ROMHash)
+		}
+		for _, core := range p.CoreNames {
+			// The saves of a core its Adapter drops would go to another
+			// format family or to the generic Adapter (AD-09); adding a
+			// core name stays allowed.
+			if !a.HasCore(core) {
+				return fmt.Errorf("adapter %q drops the core %q", p.ID, core)
+			}
 		}
 	}
 	for i := 0; i < last; i++ {
@@ -537,11 +736,14 @@ func (a *Adapter) MatchProfile(name string) bool { return a.profileRE.MatchStrin
 func (a *Adapter) MatchTitle(name string) bool { return a.titleRE.MatchString(name) }
 
 // CanonicalTitle returns the canonical game id of a folder name, as the
-// key family requires: TitleIDs in upper case.
+// key family requires: TitleIDs in upper case, ROM hashes (and the
+// references of ROM-less saves) in lower case.
 func (a *Adapter) CanonicalTitle(name string) string {
 	switch a.KeyFamily {
 	case KeyFamilySwitchTitleID:
 		return strings.ToUpper(name)
+	case KeyFamilyROMHash:
+		return strings.ToLower(name)
 	default:
 		return name
 	}

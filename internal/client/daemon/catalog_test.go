@@ -641,9 +641,11 @@ func TestCatalogChangingKeysIsRefused(t *testing.T) {
 			t.Errorf("%s: the Bindings changed:\n%+v\nwant\n%+v", name, after, before)
 		}
 	}
-	// A family added at the end of a group keeps the names of the Saves.
+	// A family added at the end of a group keeps the names of the Saves; the
+	// groups of the RetroArch cores (story 3.5) stay.
 	f.serve(2, catalogtest.AddSampleFork, func(m map[string]any) {
-		m["compatible_format_families"] = []any{[]any{"switch-save-fs", "switch-save-new"}}
+		groups, _ := m["compatible_format_families"].([]any)
+		m["compatible_format_families"] = append(groups, []any{"switch-save-fs", "switch-save-new"})
 	})
 	f.check()
 	f.wantCheck(state.CatalogAccepted, "", 2)

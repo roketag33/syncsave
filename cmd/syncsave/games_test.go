@@ -201,6 +201,29 @@ func TestGamesCommand(t *testing.T) {
 	}
 }
 
+// E03-REQ-45: a RetroArch Save of a core no Adapter names shows why it stays
+// held, named or not; confirming it never releases it, so no hint to
+// confirm.
+func TestGamesUnknownCore(t *testing.T) {
+	g := daemon.GameResult{System: "retroarch", Ref: "other", Level: "proposed", Status: daemon.GameToConfirm, Held: true,
+		Adapters: []string{"retroarch"},
+		Message:  &daemon.Message{Key: daemon.MessageUnknownCore, Args: map[string]string{"ref": "other"}}}
+	text := "The save other comes from a core that is not supported yet: it stays on this device. Sort your saves by core, or start the game from a playlist."
+	where := " - held: core unknown, not synchronised (retroarch other; RetroArch (unknown core))"
+	if got, want := describeGame(g), text+where; got != want {
+		t.Errorf("unknown core = %q, want %q", got, want)
+	}
+	g.Name, g.NameSource, g.Level = "Invented N64 game", "player", "confirmed"
+	if got, want := describeGame(g), `"Invented N64 game": `+text+where; got != want {
+		t.Errorf("unknown core, named = %q, want %q", got, want)
+	}
+	var out bytes.Buffer
+	printGames(&out, daemon.GamesResult{Games: []daemon.GameResult{g}})
+	if strings.Contains(out.String(), "To confirm") {
+		t.Errorf("hint to confirm a Save of an unknown core:\n%s", out.String())
+	}
+}
+
 // E03-REQ-30, E03-REQ-32: on a device, the Games the embedded catalogue
 // does not name are to confirm; a confirmation by the player (reference in
 // any case, name trimmed) names the Game at once, and waits to be sent

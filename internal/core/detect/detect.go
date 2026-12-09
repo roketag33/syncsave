@@ -25,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/romhash"
 	"github.com/roketag33/syncsave/internal/core/scope"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
@@ -52,6 +53,9 @@ type Env struct {
 	// Logger receives a warning, with the Adapter and never a path, when
 	// folders are skipped because they reach the deny list; nil discards it.
 	Logger *slog.Logger
+	// HashROM returns the hash of a ROM by a rule of package romhash (story
+	// 3.5); nil means romhash.File. The Daemon passes a cache.
+	HashROM func(rule, path string) (string, error)
 }
 
 // Result lists the emulators found, in catalogue order.
@@ -90,14 +94,24 @@ type Parent struct {
 	Dir string
 }
 
-// Save is a save folder found under a profile.
+// Save is a save folder found under a profile, or a save file of one file
+// (RetroArch, story 3.5).
 type Save struct {
 	ProfileID string
-	// TitleID is the canonical game id (upper case for Switch).
+	// TitleID is the canonical game id (upper case for Switch; for RetroArch
+	// the ROM hash, or the reference read from the name of the save when its
+	// ROM is not found).
 	TitleID string
-	// Dir is the save folder, with OS separators.
+	// Dir is the save folder, with OS separators; for a save of one file, the
+	// folder that holds it, as found (under a link).
 	Dir string
-	Key protocol.SaveKey
+	// File is the name of the save file in Dir for a save of one file; ""
+	// for a save folder (Switch).
+	File string
+	// ROMHash is the hash of the ROM of a save of one file (package romhash);
+	// "" when its ROM is not found or cannot be read.
+	ROMHash string
+	Key     protocol.SaveKey
 }
 
 // SavesOf returns the saves of one profile.
@@ -120,14 +134,25 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 	if env.Logger == nil {
 		env.Logger = slog.New(slog.DiscardHandler)
 	}
+	if env.HashROM == nil {
+		env.HashROM = romhash.File
+	}
 	var res Result
+	// The Adapters of RetroArch share their root: it is read once.
+	roots := map[string]*retroRoot{}
 	for i := range c.Adapters {
 		a := &c.Adapters[i]
 		root, rootEnd, method, ok := findRoot(a, env)
 		if !ok {
 			continue
 		}
-		emu, err := scanEmulator(a, root, rootEnd, method, env.Logger)
+		var emu Emulator
+		var err error
+		if a.TranslationStrategy == adapters.StrategyRetroArchROM {
+			emu, err = scanRetroArch(c, a, root, rootEnd, method, env, roots)
+		} else {
+			emu, err = scanEmulator(a, root, rootEnd, method, env.Logger)
+		}
 		if err != nil {
 			return Result{}, fmt.Errorf("detect %s: %w", a.ID, err)
 		}

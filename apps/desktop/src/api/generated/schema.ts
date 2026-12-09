@@ -609,6 +609,8 @@ export interface paths {
          *     interface to translate. A Switch Save to confirm is still
          *     synchronised; a held or ignored Save is neither sent nor written
          *     (INV-1). Works before enrolment and offline.
+         *     `catalog.unknown_core` (argument `ref`) marks a RetroArch Save whose
+         *     core no Adapter names; it stays held even after confirmation.
          */
         get: operations["games"];
         put?: never;
@@ -1247,6 +1249,8 @@ export interface components {
          * @description A text for the player as an i18n key and its arguments; the interface
          *     translates it. `catalog.unknown_title` (argument `titleid`) asks which
          *     Game an unknown id is.
+         *     `catalog.unknown_core` (argument `ref`) marks a RetroArch Save whose
+         *     core no Adapter names; it stays held even after confirmation.
          */
         Message: {
             /** @example catalog.unknown_title */

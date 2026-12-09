@@ -1,3 +1,4 @@
 {
-  "catalog.unknown_title": "Jeu non reconnu (identifiant {titleid}). De quel jeu s'agit-il ?"
+  "catalog.unknown_title": "Jeu non reconnu (identifiant {titleid}). De quel jeu s'agit-il ?",
+  "catalog.unknown_core": "La sauvegarde {ref} vient d'un cœur pas encore pris en charge : elle reste sur cet appareil. Rangez vos sauvegardes par cœur, ou lancez le jeu depuis une liste de lecture."
 }

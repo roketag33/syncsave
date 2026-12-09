@@ -107,22 +107,33 @@ type identified struct {
 	// ignored: the player ignored it on this device; collision: its Game is
 	// the one of another Save of the same emulator and profile.
 	ignored, collision bool
+	// coreUnknown: a RetroArch Save of a core no Adapter names (the generic
+	// Adapter). It stays held, even confirmed: its format family is unknown
+	// (AD-10, story 3.5).
+	coreUnknown bool
 }
 
-func (x identified) withheld() bool { return x.ignored || x.id.Held || x.collision }
+func (x identified) withheld() bool {
+	return x.ignored || x.id.Held || x.collision || x.coreUnknown
+}
 
 // evidence is what this device knows of the Game of a Save: for Switch,
-// its TitleID read from the path is the internal id; any other key family
-// only proposes its reference, until the content hash of story 3.5.
+// its TitleID read from the path is the internal id; for RetroArch, the
+// hash of its ROM (story 3.5), or only its reference, read from its name,
+// when its ROM is not found; any other key family only proposes its
+// reference.
 func (o *Ops) evidence(a *adapters.Adapter, s detect.Save) identity.Evidence {
 	ev := identity.Evidence{Ref: identity.Ref{System: a.System, Ref: s.TitleID}, KeyFamily: a.KeyFamily}
-	if a.KeyFamily == adapters.KeyFamilySwitchTitleID {
+	switch {
+	case a.KeyFamily == adapters.KeyFamilySwitchTitleID:
 		ev.InternalID = s.TitleID
-	} else {
+	case a.KeyFamily == adapters.KeyFamilyROMHash && s.ROMHash != "":
+		ev.ROMHash = s.ROMHash
+	default:
 		ev.Proposed = s.TitleID
 	}
 	if o.proposeOnly != nil && o.proposeOnly(a.ID, s.TitleID) {
-		ev.InternalID, ev.Proposed = "", s.TitleID
+		ev.InternalID, ev.ROMHash, ev.Proposed = "", "", s.TitleID
 	}
 	return ev
 }
@@ -148,6 +159,7 @@ func (o *Ops) identities(st *state.State, emu detect.Emulator) []identified {
 		ev := o.evidence(a, s)
 		x := identified{a: a, s: s, ev: ev, id: identity.Resolve(ev, o.cat, confirmedOf(st, ev.Ref))}
 		x.ignored = st.Ignored(a.System, s.TitleID)
+		x.coreUnknown = a.UnknownCores()
 		if x.id.GameID == s.TitleID && !x.withheld() {
 			taken[slot{s.ProfileID, s.TitleID}] = true
 		}
@@ -282,7 +294,9 @@ func (o *Ops) games(st *state.State, found detect.Result) []game {
 					if g.res.Status == GameIdentified {
 						g.res.Status = GameToConfirm
 					}
-					if g.res.Name == "" && g.res.Message == nil {
+					if x.coreUnknown {
+						g.res.Message = unknownCore(g.res.Ref)
+					} else if g.res.Name == "" && g.res.Message == nil {
 						title := g.res.GameID
 						if title == "" {
 							title = g.res.Ref
@@ -312,7 +326,7 @@ func (o *Ops) gameOf(st *state.State, x identified) game {
 	a, id := x.a, x.id
 	r := GameResult{
 		System: a.System, Ref: x.ev.Ref.Ref, GameID: id.GameID, Level: id.Level,
-		Name: id.Name, NameSource: id.NameSource, Held: id.Held || x.collision,
+		Name: id.Name, NameSource: id.NameSource, Held: id.Held || x.collision || x.coreUnknown,
 		Adapters: []string{a.ID},
 	}
 	if b := st.GameBindingOf(a.System, r.Ref); b != nil {
@@ -321,7 +335,7 @@ func (o *Ops) gameOf(st *state.State, x identified) game {
 	switch {
 	case x.ignored:
 		r.Status = GameIgnored
-	case id.ToConfirm || x.collision:
+	case id.ToConfirm || x.collision || x.coreUnknown:
 		r.Status = GameToConfirm
 	default:
 		r.Status = GameIdentified
@@ -329,7 +343,10 @@ func (o *Ops) gameOf(st *state.State, x identified) game {
 	if !r.Held && !x.ignored && id.GameID != "" {
 		r.Key = &protocol.SaveKey{System: a.System, TitleID: id.GameID, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
 	}
-	if r.Name == "" && r.Status == GameToConfirm {
+	switch {
+	case x.coreUnknown && r.Status == GameToConfirm:
+		r.Message = unknownCore(r.Ref)
+	case r.Name == "" && r.Status == GameToConfirm:
 		title := id.GameID
 		if title == "" {
 			title = r.Ref
@@ -457,7 +474,7 @@ func (o *Ops) ConfirmGame(ctx context.Context, req GameRequest) (GameResult, err
 		fixed = g.ev.ROMHash
 	}
 	if fixed != "" && gameID != fixed {
-		return GameResult{}, opErr(CodeGameIdentityFixed, "this save is the game %s, read from its folder; it cannot be bound to another game", fixed)
+		return GameResult{}, opErr(CodeGameIdentityFixed, "this save is the game %s, read from its folder or its ROM; it cannot be bound to another game", fixed)
 	}
 	if gameID == "" {
 		return GameResult{}, opErr(CodeInvalidRequest, "give the id of the game with --game-id")

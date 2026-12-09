@@ -1,3 +1,4 @@
 {
-  "catalog.unknown_title": "Juego no reconocido (identificador {titleid}). ¿Qué juego es?"
+  "catalog.unknown_title": "Juego no reconocido (identificador {titleid}). ¿Qué juego es?",
+  "catalog.unknown_core": "La partida guardada {ref} viene de un núcleo que aún no es compatible: se queda en este dispositivo. Ordena tus partidas por núcleo o inicia el juego desde una lista de reproducción."
 }

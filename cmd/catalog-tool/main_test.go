@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/roketag33/syncsave/internal/catalogtest"
+	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/catalogsign"
 )
 
@@ -340,7 +341,11 @@ func TestUsage(t *testing.T) {
 
 // The catalogue of the tests matches what verify prints.
 func TestCatalogueOfTheTestsIsValid(t *testing.T) {
-	if c, err := validateCatalog(catalogtest.Catalog(t, 2, catalogtest.AddSampleFork)); err != nil || len(c.Adapters) != 3 {
+	embedded, perr := adapters.Embedded()
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	if c, err := validateCatalog(catalogtest.Catalog(t, 2, catalogtest.AddSampleFork)); err != nil || len(c.Adapters) != len(embedded.Adapters)+1 {
 		t.Fatalf("validateCatalog: %v", err)
 	}
 	var m map[string]any

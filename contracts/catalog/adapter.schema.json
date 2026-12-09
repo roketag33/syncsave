@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://syncsave.invalid/contracts/catalog/adapter.schema.json",
   "title": "SyncSave catalogue of Adapters, format version 0",
-  "description": "Declarative description of emulators (AD-09). The Core also checks rules a schema cannot express: patterns compile, save_layout holds {profile} and {title_id} once each and no system or key folder.",
+  "description": "Declarative description of emulators (AD-09). The Core also checks rules a schema cannot express: patterns compile, save_layout holds {profile} and {title_id} once each (none for retroarch_rom) and no system or key folder, every rom_extension is on the deny list of the Core, a RetroArch core is named by one Adapter at most and one generic Adapter (no core_names) at most exists.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format_version", "catalog_version", "min_daemon_version", "adapters"],
@@ -37,6 +37,12 @@
           "type": "object",
           "propertyNames": { "pattern": "^[0-9A-F]{16}$" },
           "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 128 }
+        },
+        "rom-hash": {
+          "description": "Games of RetroArch by the rcheevos hash of their ROM (story 3.5).",
+          "type": "object",
+          "propertyNames": { "pattern": "^[0-9a-f]{32}$" },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 128 }
         }
       }
     }
@@ -55,8 +61,8 @@
         "display_name": { "type": "string", "minLength": 1, "maxLength": 64 },
         "system": { "type": "string", "pattern": "^[a-z0-9]{1,32}$" },
         "format_family": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)+$", "maxLength": 64 },
-        "key_family": { "enum": ["switch-title-id"] },
-        "translation_strategy": { "enum": ["eden_profile_uuid"] },
+        "key_family": { "enum": ["switch-title-id", "rom-hash"] },
+        "translation_strategy": { "enum": ["eden_profile_uuid", "retroarch_rom"] },
         "slot": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" },
         "roots": {
           "description": "Root templates by GOOS; {VAR} is an environment variable, '/' separates folders.",
@@ -70,9 +76,9 @@
           }
         },
         "save_layout": {
-          "description": "Path from the root to a save folder; {profile} and {title_id} are whole segments.",
+          "description": "Path from the root to the save folders. With eden_profile_uuid, {profile} and {title_id} are whole segments; with retroarch_rom, the folder of the save files, without a placeholder.",
           "type": "string",
-          "pattern": "^[^/].*\\{profile\\}.*\\{title_id\\}(.*[^/])?$"
+          "pattern": "^[^/](.*[^/])?$"
         },
         "profile_pattern": { "type": "string", "pattern": "^\\^.*\\$$" },
         "title_pattern": { "type": "string", "pattern": "^\\^.*\\$$" },
@@ -89,7 +95,45 @@
             "items": { "type": "string", "minLength": 1 }
           }
         },
-        "stability_seconds": { "type": "integer", "minimum": 0, "maximum": 3600 }
+        "stability_seconds": { "type": "integer", "minimum": 0, "maximum": 3600 },
+        "core_names": {
+          "description": "retroarch_rom only: the names RetroArch gives the cores of this Adapter (folder of the saves sorted by core; core file of the core_path of a playlist entry, snes9x for snes9x_libretro.so, else its core_name), compared in lower case with spaces and - read as _. Absent or empty: the generic Adapter of the cores no Adapter names, whose saves stay held.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[^/\\\\{}\\s]([^/\\\\{}]*[^/\\\\{}\\s])?$" }
+        },
+        "rom_extensions": {
+          "description": "retroarch_rom only: extensions of the ROMs of these cores, searched in the content folder. Each one must be on the deny list of the Core (INV-2).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^\\.[a-z0-9]{1,8}$" }
+        },
+        "rom_hash": {
+          "description": "retroarch_rom only: the hash rule of the ROMs (rcheevos rules): plain, nes (iNES and FDS header skipped) or snes (512-byte copier header skipped).",
+          "enum": ["plain", "nes", "snes"]
+        }
+      },
+      "if": {
+        "properties": { "translation_strategy": { "const": "retroarch_rom" } },
+        "required": ["translation_strategy"]
+      },
+      "then": {
+        "required": ["rom_hash"],
+        "properties": {
+          "key_family": { "const": "rom-hash" },
+          "save_layout": { "pattern": "^[^/{}]+(/[^/{}]+)*$" },
+          "title_pattern": { "const": "^[0-9A-Za-z._-]{1,64}$" },
+          "save_patterns": { "const": ["*.srm"] }
+        }
+      },
+      "else": {
+        "properties": {
+          "key_family": { "not": { "const": "rom-hash" } },
+          "save_layout": { "pattern": "^[^/].*\\{profile\\}.*\\{title_id\\}(.*[^/])?$" },
+          "core_names": false,
+          "rom_extensions": false,
+          "rom_hash": false
+        }
       }
     }
   }
