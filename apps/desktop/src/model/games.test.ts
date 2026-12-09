@@ -7,6 +7,7 @@ import { catalog, createTranslator } from '../i18n';
 import {
   allStates,
   binding,
+  game,
   keylessSave,
   profileB,
   save,
@@ -17,7 +18,19 @@ import {
   versionA,
   versionB,
 } from '../test/fixtures';
-import { buildRows, emptyActivity, formatActivity, pills, rowState, statePriority, unknownRowId, updateActivity } from './games';
+import {
+  buildRows,
+  emptyActivity,
+  formatActivity,
+  gameNames,
+  gameRowId,
+  gamesSignature,
+  pills,
+  rowState,
+  statePriority,
+  unknownRowId,
+  updateActivity,
+} from './games';
 
 const t = createTranslator('fr');
 const name = (titleId: string) => t('desktop.games.unnamed', { title_id: titleId });
@@ -130,6 +143,41 @@ describe('buildRows', () => {
 
   it('builds no row without a save', () => {
     expect(buildRows(statusOf([]), t, 'fr')).toEqual([]);
+  });
+});
+
+describe('names of the games (ECR-16)', () => {
+  it('shows the name the Daemon knows, else the generic label, and sorts by the name shown', () => {
+    const status = statusOf([save(titleA, [binding('eden', 'up_to_date')]), save(titleB, [binding('eden', 'up_to_date')]), save(titleC, [binding('eden', 'up_to_date')])]);
+    const names = gameNames([game(titleA, 'Zelda-like Quest'), game(titleB, 'Another Adventure'), game(titleC)]);
+    const rows = buildRows(status, t, 'fr', names);
+    expect(rows.map((r) => r.name)).toEqual(['Another Adventure', name(titleC), 'Zelda-like Quest'].sort((a, b) => new Intl.Collator('fr').compare(a, b)));
+    expect(rows.find((r) => r.titleId === titleA)?.name).toBe('Zelda-like Quest');
+    expect(rows.find((r) => r.titleId === titleC)?.name).toBe(name(titleC));
+    // Without names, the generic label as before.
+    expect(buildRows(status, t, 'fr').map((r) => r.name)).toEqual([titleA, titleB, titleC].map(name));
+  });
+
+  it('reads a name by the key of the save, or by system and ref, in any letter case, first name first', () => {
+    const lower = titleA.toLowerCase().replace('0100', '01ab');
+    const names = gameNames([
+      game(lower, 'By key'),
+      game(titleB, 'Player name', { key: undefined, ref: titleB, name_source: 'player' }),
+      game(titleB, 'Second name'),
+      game(titleC, '   '),
+    ]);
+    expect(names.get(gameRowId('switch', lower.toUpperCase()))).toBe('By key');
+    expect(names.get(gameRowId('switch', titleB))).toBe('Player name');
+    expect(names.has(gameRowId('switch', titleC))).toBe(false);
+  });
+
+  it('asks again only when the set of games changes', () => {
+    const one = statusOf([save(titleA, [binding('eden', 'up_to_date')])]);
+    const sameGames = statusOf([save(titleA, [binding('eden', 'local_changes'), binding('lichii', 'behind')])]);
+    const two = statusOf([save(titleA, [binding('eden', 'up_to_date')]), save(titleB, [binding('eden', 'up_to_date')])]);
+    expect(gamesSignature(one)).toBe(gamesSignature(sameGames));
+    expect(gamesSignature(two)).not.toBe(gamesSignature(one));
+    expect(gamesSignature(statusOf([keylessSave([binding('gone', 'failed')])]))).toBe('');
   });
 });
 

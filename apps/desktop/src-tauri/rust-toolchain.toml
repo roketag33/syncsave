@@ -1,2 +1,5 @@
 [toolchain]
 channel = "1.100.1"
+# Minimal profile: cargo fmt and clippy run in the desktop job of the CI.
+profile = "minimal"
+components = ["rustfmt", "clippy"]

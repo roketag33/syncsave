@@ -12,6 +12,9 @@ use crate::redact::log_line;
 /// The generated route list, in contract order.
 const ROUTES_JSON: &str = include_str!("../local-api-routes.json");
 
+/// What a relayed path may not hold: no other folder, scheme nor host.
+const FORBIDDEN_IN_PATH: [&str; 5] = ["..", "//", "\\", "://", "#"];
+
 /// One operation of the local API contract.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Route {
@@ -30,7 +33,10 @@ pub fn routes() -> &'static [Route] {
     static ROUTES: OnceLock<Vec<Route>> = OnceLock::new();
     ROUTES.get_or_init(|| {
         serde_json::from_str(ROUTES_JSON).unwrap_or_else(|_| {
-            log_line("the embedded route list is invalid: every request is refused", "");
+            log_line(
+                "the embedded route list is invalid: every request is refused",
+                "",
+            );
             Vec::new()
         })
     })
@@ -49,7 +55,7 @@ pub fn is_allowed(method: &str, path: &str) -> bool {
     if !path.starts_with("/v1/") {
         return false;
     }
-    if ["..", "//", "\\", "://", "#"].iter().any(|bad| path.contains(*bad)) {
+    if FORBIDDEN_IN_PATH.iter().any(|bad| path.contains(*bad)) {
         return false;
     }
     if path.chars().any(|c| c.is_whitespace() || c.is_control()) {
@@ -85,11 +91,15 @@ mod tests {
         let list = routes();
         assert!(!list.is_empty());
         let mut seen = std::collections::HashSet::new();
-        assert!(list.iter().all(|r| seen.insert(format!("{} {}", r.method, r.path))));
+        assert!(list
+            .iter()
+            .all(|r| seen.insert(format!("{} {}", r.method, r.path))));
         assert!(list
             .iter()
             .any(|r| r.method == "GET" && r.path == "/v1/status" && !r.operation_id.is_empty()));
-        assert!(list.iter().all(|r| r.method == r.method.to_ascii_uppercase()));
+        assert!(list
+            .iter()
+            .all(|r| r.method == r.method.to_ascii_uppercase()));
     }
 
     #[test]

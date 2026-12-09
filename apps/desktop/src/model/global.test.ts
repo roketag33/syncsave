@@ -99,7 +99,10 @@ describe('globalState', () => {
   it('is up to date, or empty without a save', () => {
     expect(globalState(input(upToDate))).toMatchObject({ icon: 'ok', textKey: 'desktop.status.ok', offline: false });
     expect(globalState(input(statusOf([])))).toMatchObject({ icon: 'ok', textKey: 'desktop.status.empty' });
-    expect(globalState(input(null))).toMatchObject({ icon: 'ok', textKey: 'desktop.status.empty' });
+    // Before the first status: loading, never "up to date".
+    expect(globalState(input(null))).toMatchObject({ icon: 'syncing', textKey: 'desktop.games.loading', loading: true, animated: false });
+    expect(globalState(input(null, { problems: 1 }))).toMatchObject({ icon: 'error', textKey: 'desktop.problems_count' });
+    expect(globalState(input(upToDate)).loading).toBeUndefined();
   });
 
   it('keeps the offline flag under a state of higher priority', () => {

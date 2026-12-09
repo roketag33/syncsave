@@ -9,7 +9,8 @@ import { App } from './App';
 import { LocalApiError } from './api/transport';
 import { createTranslator } from './i18n';
 import { pills } from './model/games';
-import { allStates, binding, deferred, FakeTransport, keylessSave, save, statusOf, titleA, titleB } from './test/fixtures';
+import { pollDelay, pollHiddenMs, pollMaxMs, pollVisibleMs } from './hooks/useDaemon';
+import { allStates, binding, deferred, FakeTransport, game, keylessSave, save, statusOf, titleA, titleB } from './test/fixtures';
 
 const t = createTranslator('fr');
 const slow = { timeout: 4_000 };
@@ -116,7 +117,9 @@ describe('Sync now', () => {
     await user.click(button);
     await waitFor(() => expect(screen.getByTestId('global-status')).toHaveTextContent(t('state.syncing')));
     expect(screen.getByTestId('global-status').querySelector('.glyph--spin')).not.toBeNull();
-    expect(button).toBeDisabled();
+    // Inoperative but still focusable (E04-REQ-20).
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).not.toBeDisabled();
     // A second request from the menu while the first runs is not sent.
     act(() => fake.emitTray('sync_now'));
     await user.click(button);
@@ -173,6 +176,80 @@ describe('Sync now', () => {
     fake.onSync = async () => ({ items: [] });
     await user.click(within(entries[0] as HTMLElement).getByRole('button', { name: t('desktop.action.retry') }));
     expect(await screen.findByTestId('problems-empty')).toHaveTextContent(t('desktop.problems.empty'));
+    expect(screen.queryByTestId('banner-problems')).toBeNull();
+  });
+
+  it('drops a failed request, and its toast, once a later status shows nothing failed nor waiting (E04-REQ-13)', async () => {
+    const user = userEvent.setup();
+    const fake = new FakeTransport();
+    fake.status = statusOf([save(titleA, [binding('eden', 'local_changes')])]);
+    fake.onSync = async () => {
+      throw new LocalApiError(500, 'internal_error');
+    };
+    start(fake);
+    await rows();
+    await user.click(screen.getByRole('button', { name: t('desktop.action.sync_now') }));
+    expect(await screen.findByTestId('toast')).toBeInTheDocument();
+    // Work still waits: the entry stays.
+    await repoll();
+    expect(screen.getByTestId('banner-problems')).toBeInTheDocument();
+    await waitFor(() => expect(fake.trays.at(-1)?.icon).toBe('error'));
+
+    // The Daemon synchronised on its own: the entry and its toast leave.
+    fake.status = statusOf([save(titleA, [binding('eden', 'up_to_date')])]);
+    await repoll();
+    await waitFor(() => expect(screen.queryByTestId('banner-problems')).toBeNull());
+    expect(screen.queryByTestId('toast')).toBeNull();
+    expect(screen.getByTestId('global-status')).toHaveTextContent(t('desktop.status.ok'));
+    await waitFor(() => expect(fake.trays.at(-1)?.icon).toBe('ok'));
+  });
+
+  it('says a request that outlasted its wait still runs, without a failure toast', async () => {
+    const user = userEvent.setup();
+    const fake = new FakeTransport();
+    fake.status = statusOf([save(titleA, [binding('eden', 'local_changes')])]);
+    fake.onSync = async () => {
+      throw new LocalApiError(504, 'daemon_timeout');
+    };
+    start(fake);
+    await rows();
+    await user.click(screen.getByRole('button', { name: t('desktop.action.sync_now') }));
+    const banner = await screen.findByTestId('banner-problems');
+    expect(screen.queryByTestId('daemon-stopped')).toBeNull();
+    expect(screen.queryByTestId('toast')).toBeNull();
+    await user.click(within(banner).getByRole('button', { name: t('desktop.action.view') }));
+    const [entry] = await screen.findAllByTestId('problem');
+    expect(entry).toHaveTextContent(t('desktop.cause.daemon_timeout'));
+  });
+});
+
+describe('names of the games', () => {
+  it('shows the name the Daemon knows, else Game {title_id} (ECR-16)', async () => {
+    const fake = new FakeTransport();
+    fake.status = statusOf([save(titleA, [binding('eden', 'up_to_date')]), save(titleB, [binding('eden', 'up_to_date')])]);
+    fake.games = [game(titleA, 'Synthetic Quest'), game(titleB)];
+    start(fake);
+    // Sorted by the name shown: "Jeu 0100…" before "Synthetic Quest".
+    await waitFor(() => expect(screen.getAllByTestId('game-row')[1]).toHaveTextContent('Synthetic Quest'));
+    const list = await rows();
+    expect(list[0]).toHaveTextContent(t('desktop.games.unnamed', { title_id: titleB }));
+    // Asked once for this set of games, not at every poll.
+    await repoll();
+    await repoll();
+    expect(fake.callsTo('GET', '/v1/games')).toHaveLength(1);
+  });
+
+  it('keeps the generic label when the names cannot be read', async () => {
+    const fake = new FakeTransport();
+    fake.status = statusOf([save(titleA, [binding('eden', 'up_to_date')])]);
+    const call = fake.call.bind(fake);
+    fake.call = async (method, path, options) => {
+      if (path === '/v1/games') throw new LocalApiError(404, 'not_found');
+      return call(method, path, options);
+    };
+    start(fake);
+    const [row] = await rows();
+    expect(row).toHaveTextContent(t('desktop.games.unnamed', { title_id: titleA }));
     expect(screen.queryByTestId('banner-problems')).toBeNull();
   });
 });
@@ -296,9 +373,74 @@ describe('keyboard', () => {
     await user.keyboard('{Enter}');
     expect(await screen.findByTestId('game-row')).toBeInTheDocument();
   });
+
+  it('moves the focus to the title of the view that opens, and keeps it on a busy button', async () => {
+    const user = userEvent.setup();
+    const fake = new FakeTransport();
+    fake.status = statusOf([save(titleA, [binding('eden', 'failed', { cause: 'storage_error' })])]);
+    const answer = deferred<unknown>();
+    fake.onSync = () => answer.promise;
+    start(fake);
+    await rows();
+
+    await user.click(within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view') }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: t('desktop.problems.title') })).toHaveFocus());
+
+    // Retry: the busy button keeps the focus and does nothing more.
+    const retry = screen.getByRole('button', { name: t('desktop.action.retry') });
+    await tabTo(user, retry);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(retry).toHaveAttribute('aria-disabled', 'true'));
+    expect(retry).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(fake.callsTo('POST', '/v1/sync')).toHaveLength(1);
+    await act(async () => answer.resolve({ items: [] }));
+
+    await user.click(screen.getByRole('button', { name: t('desktop.action.back') }));
+    await waitFor(() => expect(screen.getByRole('button', { name: t('desktop.tab.games') })).toHaveFocus());
+
+    fake.unreachable = true;
+    await repoll();
+    await screen.findByTestId('daemon-stopped');
+    await waitFor(() => expect(screen.getByRole('heading', { name: t('desktop.stopped.title') })).toHaveFocus());
+    fake.unreachable = false;
+    await user.click(screen.getByRole('button', { name: t('desktop.action.restart_daemon') }));
+    await waitFor(() => expect(screen.getByRole('button', { name: t('desktop.tab.games') })).toHaveFocus());
+  });
 });
 
 describe('Polling, status failures and Quit', () => {
+  it('waits 2 s visible, 30 s hidden, and ten times a slow answer, at most 60 s', () => {
+    expect(pollVisibleMs).toBe(2_000);
+    expect(pollHiddenMs).toBeGreaterThanOrEqual(30_000);
+    expect(pollDelay(false, 50)).toBe(pollVisibleMs);
+    expect(pollDelay(true, 50)).toBe(pollHiddenMs);
+    expect(pollDelay(false, 1_500)).toBe(15_000);
+    expect(pollDelay(true, 4_000)).toBe(40_000);
+    expect(pollDelay(false, 30_000)).toBe(pollMaxMs);
+    expect(pollDelay(true, -5)).toBe(pollHiddenMs);
+  });
+
+  it('says it is loading before the first status, never up to date', async () => {
+    const fake = new FakeTransport();
+    const first = deferred<unknown>();
+    const call = fake.call.bind(fake);
+    let held = true;
+    fake.call = async (method, path, options) => {
+      if (held && path === '/v1/status') {
+        await first.promise;
+        held = false;
+      }
+      return call(method, path, options);
+    };
+    start(fake);
+    await waitFor(() => expect(screen.getByTestId('global-status')).toHaveTextContent(t('desktop.games.loading')));
+    expect(screen.getByTestId('global-status')).not.toHaveTextContent(t('desktop.status.ok'));
+    expect(screen.getByTestId('global-status').querySelector('[data-icon="clock"]')).not.toBeNull();
+    await act(async () => first.resolve(undefined));
+    await waitFor(() => expect(screen.getByTestId('global-status')).toHaveTextContent(t('desktop.status.empty')));
+  });
+
   it('polls the status at its pace, not after every answer', async () => {
     const fake = new FakeTransport();
     fake.status = statusOf([save(titleA, [binding('eden', 'up_to_date')])]);

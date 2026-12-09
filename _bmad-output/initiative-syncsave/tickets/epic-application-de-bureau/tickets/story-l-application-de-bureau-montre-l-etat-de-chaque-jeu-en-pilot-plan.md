@@ -126,7 +126,7 @@ deferred:
 - [HYPOTHÈSE : la coque cherche le Démon par `SYNCSAVE_DAEMON_BIN`, sinon `syncsave`/`syncsave.exe` à côté de son exécutable, jusqu'au `externalBin` de la story 4.1]
 - [HYPOTHÈSE : sans zone de notification fiable (GNOME exact, échec de création de l'icône, `SYNCSAVE_NO_TRAY=1`), fermer réduit la fenêtre au lieu de la cacher ; l'erreur bénigne est une fenêtre réduite de trop]
 - [HYPOTHÈSE : sondage de `GET /v1/status` toutes les 2 s fenêtre visible, 10 s cachée, jamais deux requêtes en vol, 10 s de grâce au démarrage avant l'écran « arrêtée »]
-- [HYPOTHÈSE : un jeu s'affiche « Jeu {title_id} » tant que E03 ne fournit pas les noms]
+- [HYPOTHÈSE : un jeu s'affiche « Jeu {title_id} » quand `GET /v1/games` (story 3.3) ne donne pas son nom ; revue de suivi : le nom connu du Démon s'affiche]
 - [HYPOTHÈSE : « Dernière activité » = temps monotone depuis le dernier changement vu par cette fenêtre ; « Aucune depuis l'ouverture » avant, car `status` n'expose aucune heure du Service]
 - [HYPOTHÈSE : « Quitter » n'arrête le Démon que si l'application l'a lancé ; un Démon lancé à part continue]
 - [HYPOTHÈSE : la langue du système n'est enregistrée que si elle est prise en charge (es-ES → es enregistré ; ja-JP → en, non enregistré)]
@@ -164,6 +164,33 @@ deferred:
   - `[low]` `[patch]` le serveur Vite de l'e2e surveille et balaie `src-tauri/target` — `server.watch.ignored` sur `src-tauri` et `optimizeDeps.entries: ['index.html']`.
   - `[low]` `[patch]` démontage de l'e2e : `rmSync` peut échouer si le Démon écrit encore — `maxRetries: 10`, `retryDelay: 200`.
   - `[medium]` `[patch]` `Cargo.lock` publié seulement si `tauri build` réussit — envoi déplacé juste après `cargo test`, `if: !cancelled()`.
+
+### Revue de suivi indépendante (Opus, xhigh)
+- verdicts : 15 constats (3 medium, 12 low) et 3 constats plausibles ; tous traités, aucun rejeté. Rust et e2e relus, jamais compilés ici (Defender, pas de Rust) : la CI tranche.
+- constats :
+  - `[medium]` `[patch]` sondage de `GET /v1/status`, qui hache toutes les sauvegardes sous le verrou du Démon — fenêtre cachée 30 s (au lieu de 10 s), intervalle adaptatif `pollDelay` : au moins 10 fois la durée de la dernière réponse (horloge monotone), borné à 60 s ; test. Le statut bon marché côté Démon n'est pas fait (INV-6, INV-16) : `[HYPOTHÈSE]` ci-dessous.
+  - `[medium]` `[patch]` aucune garde d'instance unique — `tauri-plugin-single-instance` `=2.5.5` (exige `tauri ^2.12`, `rust_version` 1.90, vérifié sur crates.io), enregistré en premier ; une seconde instance montre et focalise la fenêtre (`show_main`), puis se termine. Crate Rust seule, aucune permission côté vue web. `Cargo.lock` toujours produit par la CI.
+  - `[medium]` `[patch]` proxy de développement sans contrôle de l'hôte (DNS rebinding) — `fromLoopbackHost` : 403 `forbidden_host` pour tout `Host` autre que `localhost`, `127.0.0.1` ou `[::1]` avec le port de la socket, avant le contrôle d'`Origin` ; test Vitest.
+  - `[low]` `[patch]` `requestError` affiché indéfiniment — effacé au premier statut demandé après l'échec qui ne montre ni Liaison `failed` ni travail en attente (`isSettled` : file vide, aucun `local_changes`, `behind`, `upload_pending`) ; tests (E04-REQ-13, ECR-24).
+  - `[low]` `[patch]` toast qui survit à son entrée — `withActiveProblem` ne garde que les toasts dont le `problemId` est actif ; tests (E04-REQ-14).
+  - `[low]` `[patch]` `offline` vrai sur un 503 `too_many_uploads` — `refresh` renvoie aussi `reached` ; `offline` ne vaut vrai que sur une erreur de transport ; test Go `TestStatusBusyServiceIsNotOffline` (503 occupé, 502 de passerelle, puis Service coupé).
+  - `[low]` `[patch]` état global « à jour » pendant le chargement — état `loading` (texte `desktop.games.loading`, pastille neutre horloge ; icône de notification « syncing » fixe, faute d'icône neutre parmi les cinq) ; tests.
+  - `[low]` `[patch]` langue choisie parmi toutes les entrées de `navigator.languages` — seule la première compte, sinon l'anglais (E04-REQ-19) ; test.
+  - `[low]` `[patch]` focus clavier perdu — `aria-disabled` à la place de `disabled` (action inopérante) sur « Synchroniser maintenant », « Réessayer », « Envoyer quand même », « Relancer la synchro » ; focus sur le titre de la vue Problèmes ou de l'écran « arrêtée », sur l'onglet Jeux au retour ; styles `[aria-disabled='true']` ; test (E04-REQ-20).
+  - `[low]` `[patch]` capacité trop large — `core:default` remplacé par `core:event:allow-listen`, `core:event:allow-unlisten`, `core:window:allow-set-title` (seuls appels de `src` : `listen`, `setTitle` ; les commandes de la coque n'exigent pas de permission) ; CSP complétée de `base-uri 'none'; form-action 'none'; object-src 'none'`.
+  - `[low]` `[patch]` Démon lancé par la coque mais figé jamais remplacé — `Supervisor::restart` (commande `restart_daemon`) : après l'échéance, l'enfant muet est tué et relancé une fois ; `ensure` au démarrage le laisse faire son scan ; test Unix avec un script muet.
+  - `[low]` `[patch]` synchro de plus de 10 min prise pour un Démon arrêté — `HttpError::Timeout` ; sur délai dépassé, la coque et le proxy sondent le Démon (`OPTIONS /v1/status`, sans verrou) : vivant → code distinct `daemon_timeout` (504 dans le proxy), entrée de Problèmes `desktop.cause.daemon_timeout` sans toast « échec » ; sinon `daemon_unreachable` ; tests Rust, proxy et composant.
+  - `[low]` `[patch]` proxy : un lancement raté bloquait les relances — `child.on('error')` remet `this.child` à `undefined` ; test.
+  - `[low]` `[patch]` job `desktop` — `cargo fmt --check` puis `cargo clippy --all-targets -- -D warnings` dans `src-tauri` ; `rust-toolchain.toml` : profil `minimal`, composants `rustfmt` et `clippy`, chaîne `1.100.1` inchangée ; cache `Swatinem/rust-cache@v2` (`workspaces: apps/desktop/src-tauri`, sauvegardé depuis `main` seulement, pour ne pas évincer les caches Go ; la chaîne elle-même n'est pas mise en cache, le profil minimal s'installe en quelques secondes) ; tout le Rust remis au style rustfmt et relu pour clippy, à la main.
+  - `[low]` `[patch]` noms des jeux — `GET /v1/games` lu après un statut quand l'ensemble des jeux change (et après une synchro), jamais en parallèle d'un autre appel ; nom du catalogue ou du joueur affiché, sinon « Jeu {title_id} » ; tri par le nom affiché ; tests (ECR-16). Le texte « à confirmer » de la 3.3 n'est pas affiché : une question sans écran pour y répondre égarerait le joueur ; à faire avec l'écran de confirmation.
+  - `[plausible]` `[patch]` `localapi.addr` écrit seulement après le scan de démarrage — le Démon sert l'API locale tout de suite ; le scan de démarrage passe dans le fil de la boucle, avant la synchro de rattrapage ; chaque opération prend `o.mu`, un appel pendant le scan l'attend.
+  - `[plausible]` `[patch]` CSP stricte en `tauri dev` — `app.security.devCsp` (présent dans le schéma de `@tauri-apps/cli` 2.13) : `'unsafe-inline'` pour les scripts et styles de Vite, `ws://localhost:5173` pour le rechargement à chaud.
+  - `[plausible]` `[defer]` double-clic sur l'icône sous Windows — laissé au contrôle manuel du fondateur.
+- `[HYPOTHÈSE : un statut bon marché côté Démon (empreintes en cache, indexées sur la taille et la date de modification des fichiers) allégerait le verrou, mais déciderait sur une date d'Appareil (INV-6, INV-16) : non fait. Question ouverte au fondateur : l'accepte-t-il comme simple indice de « rien n'a changé », l'empreinte restant seule juge de toute décision, ou préfère-t-il garder le hachage complet et le sondage adaptatif ?]`
+- `[HYPOTHÈSE : sondage 2 s fenêtre visible, 30 s cachée, au moins 10 fois la durée de la dernière réponse, borné à 60 s ; remplace l'hypothèse 2 s / 10 s ci-dessus]`
+- `[HYPOTHÈSE : pendant le chargement, l'icône de notification reste celle de « synchro » sans animation, faute d'une sixième icône neutre ; question au fondateur : faut-il dessiner une icône neutre (story 4.1 ou 4.6) ?]`
+- [HYPOTHÈSE : la `devCsp` n'a pas pu être essayée (pas de `tauri dev` ici) ; si Tauri ajoute un nonce aux directives, `'unsafe-inline'` y est ignoré par le navigateur : à vérifier par le fondateur au premier `tauri dev`]
+- Contrôle manuel différé (fondateur) : double-clic sur l'icône de notification sous Windows ; seconde instance qui ramène la fenêtre (Windows et Linux).
 
 ## Design Notes
 

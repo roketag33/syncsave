@@ -22,6 +22,8 @@ export interface GlobalState {
   /** Only "Syncing…" moves, and only while a synchronisation runs. */
   animated: boolean;
   offline: boolean;
+  /** No status yet: a neutral pill, never "up to date" before the Daemon said so. */
+  loading?: boolean;
 }
 
 export function isOffline(status: StatusResult | null): boolean {
@@ -50,6 +52,12 @@ export function globalState(input: GlobalInput): GlobalState {
   if (input.problems > 0) {
     return { icon: 'error', textKey: 'desktop.problems_count', textArgs: { n: input.problems }, animated: false, offline };
   }
+  // Before the first status, nothing is known: neither "up to date" nor a
+  // problem. The notification area has no neutral icon: it keeps the
+  // static "syncing" one, with the loading text.
+  if (!input.status) {
+    return { icon: 'syncing', textKey: 'desktop.games.loading', animated: false, offline, loading: true };
+  }
   const conflicts = conflictCount(input.rows);
   if (conflicts > 0) {
     return { icon: 'attention', textKey: 'desktop.conflicts', textArgs: { n: conflicts }, animated: false, offline };
@@ -61,6 +69,6 @@ export function globalState(input: GlobalInput): GlobalState {
   if (pending > 0) {
     return { icon: 'syncing', textKey: 'desktop.status.pending', textArgs: { n: pending }, animated: false, offline };
   }
-  const empty = !input.status || input.status.saves.length === 0;
+  const empty = input.status.saves.length === 0;
   return { icon: 'ok', textKey: empty ? 'desktop.status.empty' : 'desktop.status.ok', animated: false, offline };
 }

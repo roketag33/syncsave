@@ -62,6 +62,7 @@
   "desktop.cause.sync_disabled": "La sincronización está en pausa para tu cuenta por ahora.",
   "desktop.cause.not_enrolled": "Este dispositivo aún no está vinculado a una cuenta.",
   "desktop.cause.daemon_error": "No se pudo sincronizar.",
+  "desktop.cause.daemon_timeout": "La sincronización tarda más de lo habitual. Sigue en segundo plano.",
   "desktop.cause.generic": "Falló la sincronización de esta partida.",
   "desktop.toast.sync_failed": "Falló la sincronización. Consulta los detalles en Problemas.",
   "desktop.offline.hint": "Sin conexión: tus juegos siguen funcionando. Las partidas se subirán cuando vuelvas a tener conexión."

@@ -3,7 +3,7 @@ title: "Chaque sauvegarde est reliée au bon jeu, ou présentée à confirmer"
 type: feature
 ticket: '3'
 created: '2026-12-09'
-status: in-review
+status: built
 baseline_revision: '6502309695c286cac60c7b5910cbdf55e2ffaa05'
 route: full
 route_source: auto
@@ -252,7 +252,9 @@ deferred:
 
 ## Auto Run Result
 
-Status: in-review
+Status: built
+
+Passée à `built` le 2026-12-09, après sa revue de suivi et la CI verte sur `main` (70ba71d : jobs Go, Windows, Compose, Desktop et Nextcloud).
 
 **Ce qui est construit.** L'identité des Jeux à trois niveaux (AD-08) est en place.
 - Le Cœur `identity.Resolve` classe chaque Sauvegarde : identifiant interne (TitleID Switch), empreinte de ROM (prête pour la 3.5), liaison confirmée, ou identité seulement proposée, retenue jusqu'à confirmation.

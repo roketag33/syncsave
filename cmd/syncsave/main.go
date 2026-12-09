@@ -241,22 +241,25 @@ func runDaemon(args []string, d deps) int {
 		return 1
 	}
 	logger.Info("daemon started", "listen", ln.Addr().String(), "version", buildinfo.Version)
-	// E02-REQ-01, E02-REQ-22: detect the emulators when the Daemon starts,
-	// which also records how each one was found. A failure is logged without
-	// its error text, which may hold a personal path.
-	if res, err := ops.Scan(d.Context); err != nil {
-		logger.Warn("startup detection failed")
-	} else {
-		logger.Info("startup detection done", "emulators", len(res.Emulators), "saves", len(res.Saves),
-			"profile_choices", len(res.ProfileChoices))
-	}
-	// The local API listens already: the loop starts with a catch-up sync
-	// (E02-REQ-38), then ticks (E02-REQ-36).
+	// The local API serves at once, beside the startup detection: a long
+	// scan must not look like a stopped Daemon to the desktop application,
+	// which waits 10 s for localapi.addr. Every operation takes the lock of
+	// Ops, so a call during the scan waits for it.
 	loopCtx, stopLoop := context.WithCancel(d.Context)
 	var loop sync.WaitGroup
 	loop.Add(1)
 	go func() {
 		defer loop.Done()
+		// E02-REQ-01, E02-REQ-22: detect the emulators when the Daemon
+		// starts, which also records how each one was found. A failure is
+		// logged without its error text, which may hold a personal path.
+		if res, err := ops.Scan(loopCtx); err != nil {
+			logger.Warn("startup detection failed")
+		} else {
+			logger.Info("startup detection done", "emulators", len(res.Emulators), "saves", len(res.Saves),
+				"profile_choices", len(res.ProfileChoices))
+		}
+		// Then the loop: a catch-up sync (E02-REQ-38), then ticks (E02-REQ-36).
 		runLoop(loopCtx, ops, d.TickEvery, logger)
 	}()
 	err = localapi.Serve(d.Context, ln, ops, dir, logger)

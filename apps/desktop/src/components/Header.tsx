@@ -27,7 +27,11 @@ export function Header({
   /** Set when there may be no tray menu to quit from (E04-REQ-08). */
   onQuit?: () => void;
 }) {
-  const pill = global.animated ? { icon: 'spinner' as const, tone: 'sync' as const } : globalPill[global.icon];
+  const pill = global.animated
+    ? { icon: 'spinner' as const, tone: 'sync' as const }
+    : global.loading
+      ? { icon: 'clock' as const, tone: 'neutral' as const }
+      : globalPill[global.icon];
   return (
     <header className="header">
       <div className="header__status" role="status" aria-live="polite" data-testid="global-status">
@@ -36,7 +40,15 @@ export function Header({
           <StatusPill icon="cloud-off" tone="neutral" label={t('desktop.status.offline')} />
         ) : null}
       </div>
-      <button type="button" className="button button--primary" onClick={onSyncNow} disabled={syncDisabled}>
+      {/* aria-disabled, not disabled: the button keeps the keyboard focus while a sync runs (E04-REQ-20). */}
+      <button
+        type="button"
+        className="button button--primary"
+        onClick={() => {
+          if (!syncDisabled) onSyncNow();
+        }}
+        aria-disabled={syncDisabled || undefined}
+      >
         {t('desktop.action.sync_now')}
       </button>
       {onQuit ? (

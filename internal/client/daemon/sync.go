@@ -349,9 +349,11 @@ func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration)
 	// not listed to this device yet (followed during an offline run), asks
 	// for every Save: its Head may have moved before the cursor.
 	unlisted := slices.ContainsFunc(st.Saves, func(sv state.SaveState) bool { return sv.SaveID == "" })
-	online, serviceCause := o.refresh(sctx, c, st, ws, unlisted)
+	online, reached, serviceCause := o.refresh(sctx, c, st, ws, unlisted)
 	o.fresh = online && serviceCause == ""
-	o.offline = !online
+	// Offline is a Service out of reach only: one that answers, even busy
+	// (503 too_many_uploads), is online (E04-REQ-16).
+	o.offline = !reached
 	// 3, 4. One stability window for every candidate (none in a prepare).
 	if err := o.stabilize(ctx, st, ws, md); err != nil {
 		return SyncResult{}, err
@@ -489,9 +491,11 @@ func (o *Ops) measure(w *work) bool {
 // refresh reads what changed at the Service since the cursor of the
 // changes feed (AD-17, E02-REQ-55): the Heads and open Conflicts of the
 // Saves that changed, or of every Save when all is true or the Service
-// answers a full list. It reports whether the Service answered, and the
+// answers a full list. It reports whether the Service answered in a way
+// this run can go on with (online; a busy Service is not), whether it
+// answered at all (reached: false only on a transport error), and the
 // cause of its refusal when it answered with an error.
-func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, ws []*work, all bool) (bool, string) {
+func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, ws []*work, all bool) (online, reached bool, cause string) {
 	cursor := st.ChangesCursor
 	if all || !validCursor(cursor) {
 		cursor = ""
@@ -500,11 +504,11 @@ func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, w
 	var pe *service.ProblemError
 	switch {
 	case errors.As(err, &pe) && pe.Status == 503 && pe.Problem.Code == protocol.CodeTooManyUploads:
-		return false, "" // busy: as offline, the queue waits
+		return false, true, "" // busy: the queue waits, but the Service answered
 	case errors.As(err, &pe):
-		return true, causeOf(pe)
+		return true, true, causeOf(pe)
 	case err != nil:
-		return false, "" // unreachable: offline, the queue waits
+		return false, false, "" // unreachable: offline, the queue waits
 	}
 	infos := map[protocol.SaveKey]protocol.SaveInfo{}
 	for _, si := range out.Saves {
@@ -552,7 +556,7 @@ func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, w
 		}
 	}
 	st.ChangesCursor = out.Cursor
-	return true, ""
+	return true, true, ""
 }
 
 // validCursor reports whether a stored cursor of the changes feed can be

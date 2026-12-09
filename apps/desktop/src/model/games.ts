@@ -3,7 +3,44 @@
 // (E04-REQ-10), sorted by displayed name, never by a date (E04-REQ-17,
 // INV-16).
 import type { StateCode, StatusBinding, StatusResult } from '../api/client';
+import type { components } from '../api/generated/schema';
 import type { Translate } from '../i18n';
+
+/** A Game of GET /v1/games (story 3.3): its name, from the catalogue or the player. */
+export type GameInfo = components['schemas']['GameResult'];
+
+/** Names of the games the Daemon knows, by row id (system and title id). */
+export type GameNames = ReadonlyMap<string, string>;
+
+export const noNames: GameNames = new Map();
+
+/** The id of the row of a game: its system and its title id in upper case. */
+export function gameRowId(system: string, titleId: string): string {
+  return `${system}/${titleId.toUpperCase()}`;
+}
+
+/**
+ * The names GET /v1/games gives (ECR-16), by row id: the key of the Save
+ * when it has one, else its system and ref (for Switch, the TitleID). A
+ * game without a name keeps the generic label; the first name wins.
+ */
+export function gameNames(games: readonly GameInfo[]): GameNames {
+  const names = new Map<string, string>();
+  for (const g of games) {
+    const name = g.name?.trim() ?? '';
+    if (name === '') continue;
+    const id = g.key ? gameRowId(g.key.system, g.key.title_id) : gameRowId(g.system, g.ref);
+    if (!names.has(id)) names.set(id, name);
+  }
+  return names;
+}
+
+/** What asks for the names again: the set of games of the status. */
+export function gamesSignature(status: StatusResult): string {
+  const ids = new Set<string>();
+  for (const s of status.saves) if (s.key) ids.add(gameRowId(s.key.system, s.key.title_id));
+  return [...ids].sort().join('\n');
+}
 
 /** Row states by priority: the first one held by a Binding of the game wins. */
 export const statePriority: readonly StateCode[] = [
@@ -50,8 +87,11 @@ export function rowState(bindings: readonly StatusBinding[], conflict: boolean):
   return state;
 }
 
-/** Builds the rows of the Games window from GET /v1/status. */
-export function buildRows(status: StatusResult, t: Translate, lang: string): GameRow[] {
+/**
+ * Builds the rows of the Games window from GET /v1/status, named from
+ * GET /v1/games when the Daemon knows the name, else "Game {title_id}".
+ */
+export function buildRows(status: StatusResult, t: Translate, lang: string, names: GameNames = noNames): GameRow[] {
   const groups = new Map<string, { system: string; titleId: string; bindings: StatusBinding[]; conflict: boolean }>();
   const keyless: StatusBinding[] = [];
   for (const save of status.saves) {
@@ -61,7 +101,7 @@ export function buildRows(status: StatusResult, t: Translate, lang: string): Gam
     }
     // A game is (system, title id): two format families or slots of one
     // game stay on one row.
-    const id = `${save.key.system}/${save.key.title_id.toUpperCase()}`;
+    const id = gameRowId(save.key.system, save.key.title_id);
     let g = groups.get(id);
     if (!g) {
       g = { system: save.key.system, titleId: save.key.title_id, bindings: [], conflict: false };
@@ -82,7 +122,7 @@ export function buildRows(status: StatusResult, t: Translate, lang: string): Gam
       id,
       system: g.system,
       titleId: g.titleId,
-      name: t('desktop.games.unnamed', { title_id: g.titleId }),
+      name: names.get(id) ?? t('desktop.games.unnamed', { title_id: g.titleId }),
       emulators,
       state: rowState(g.bindings, g.conflict),
       emulatorRunning: running ? emulatorName(running) : undefined,

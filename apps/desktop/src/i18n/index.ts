@@ -56,16 +56,15 @@ export function createTranslator(lang: Lang, messages: Readonly<Record<Lang, Mes
 }
 
 /**
- * Picks the language (E04-REQ-19): the stored choice; else the first system
- * language whose base language is supported, which is then stored; else
- * English.
+ * Picks the language (E04-REQ-19): the stored choice; else the first
+ * language of the system when its base language is supported, which is then
+ * stored; else English. Only the first system language counts: a Japanese
+ * system that also lists French gets English.
  */
 export function chooseLanguage(stored: string | null, systemLanguages: readonly string[]): { lang: Lang; store: boolean } {
   if (isLang(stored)) return { lang: stored, store: false };
-  for (const tag of systemLanguages) {
-    const base = tag.split('-')[0]?.toLowerCase();
-    if (isLang(base)) return { lang: base, store: true };
-  }
+  const base = systemLanguages[0]?.split('-')[0]?.toLowerCase();
+  if (isLang(base)) return { lang: base, store: true };
   return { lang: defaultLanguage, store: false };
 }
 

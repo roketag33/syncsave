@@ -1,6 +1,7 @@
 // Problems (ECR-24, INV-9): each active failure with its cause in plain
 // words, its consequence and its action; an entry leaves when the Daemon no
 // longer reports it (E04-REQ-12, E04-REQ-13).
+import { useEffect, useRef } from 'react';
 import type { Translate } from '../i18n';
 import type { Problem } from '../model/problems';
 
@@ -19,13 +20,22 @@ export function ProblemsView({
   onSendAnyway: (targets: { adapter: string; title_id: string }[]) => void;
   busy: boolean;
 }) {
+  // The keyboard focus follows the view that opens (E04-REQ-20).
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus(), []);
+  // aria-disabled, not disabled: a busy button keeps the focus.
+  const unlessBusy = (action: () => void) => () => {
+    if (!busy) action();
+  };
   return (
     <section className="problems" aria-labelledby="problems-title">
       <div className="problems__head">
         <button type="button" className="button button--secondary" onClick={onBack}>
           {t('desktop.action.back')}
         </button>
-        <h2 id="problems-title">{t('desktop.problems.title')}</h2>
+        <h2 id="problems-title" tabIndex={-1} ref={title}>
+          {t('desktop.problems.title')}
+        </h2>
       </div>
       {problems.length === 0 ? (
         <p className="problems__empty" data-testid="problems-empty">
@@ -39,15 +49,22 @@ export function ProblemsView({
               <p className="problem__cause">{t(p.causeKey)}</p>
               <p className="problem__consequence">{t(p.consequenceKey)}</p>
               {p.action.kind === 'retry' ? (
-                <button type="button" className="button button--secondary" onClick={onRetry} disabled={busy}>
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={unlessBusy(onRetry)}
+                  aria-disabled={busy || undefined}
+                >
                   {t('desktop.action.retry')}
                 </button>
               ) : (
                 <button
                   type="button"
                   className="button button--secondary"
-                  onClick={() => p.action.kind === 'send_anyway' && onSendAnyway(p.action.targets)}
-                  disabled={busy}
+                  onClick={unlessBusy(() => {
+                    if (p.action.kind === 'send_anyway') onSendAnyway(p.action.targets);
+                  })}
+                  aria-disabled={busy || undefined}
                 >
                   {t('desktop.action.send_anyway')}
                 </button>

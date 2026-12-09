@@ -40,6 +40,8 @@ export interface ProxyOptions {
   routes?: readonly Route[];
   /** How long a start waits for the Daemon to answer (milliseconds). */
   startTimeoutMs?: number;
+  /** How long a relayed call may wait for its answer (milliseconds); default 10 min. */
+  callTimeoutMs?: number;
   /** Starts a process (tests replace it). */
   spawn?: SpawnFn;
   /** Environment read for the defaults. */
@@ -53,7 +55,9 @@ const tokenPattern = /^[0-9a-f]{64}$/;
 const queryPattern = /^[A-Za-z0-9._~%&=-]*$/;
 const maxBodyBytes = 1 << 20;
 const probeTimeoutMs = 2_000;
-const callTimeoutMs = 10 * 60_000;
+const defaultCallTimeoutMs = 10 * 60_000;
+/** Host names the dev server answers its own page by (DNS rebinding guard). */
+const loopbackHosts: readonly string[] = ['localhost', '127.0.0.1', '[::1]'];
 
 /**
  * The state folder of the Daemon, by the rule of internal/client/state:
@@ -120,11 +124,30 @@ export function fromOwnPage(req: IncomingMessage): boolean {
   const origin = req.headers.origin;
   if (origin === undefined) return true;
   try {
-    return new URL(origin).host === req.headers.host;
+    return new URL(origin).host === req.headers.host?.toLowerCase();
   } catch {
     return false;
   }
 }
+
+/**
+ * Whether the Host header names this dev server by a loopback name and the
+ * port the request came in on. A page of another site that rebinds its own
+ * name to 127.0.0.1 sends that name as Host, and its Origin matches that
+ * Host: only the Host itself tells it apart. The port is read from the
+ * socket, which the page cannot choose.
+ */
+export function fromLoopbackHost(req: IncomingMessage): boolean {
+  const host = req.headers.host;
+  if (host === undefined) return false;
+  const m = /^(\[[^\]]*\]|[^:]*)(?::([0-9]{1,5}))?$/.exec(host.toLowerCase());
+  if (!m || !loopbackHosts.includes(m[1] ?? '')) return false;
+  const port = m[2] === undefined ? 80 : Number(m[2]);
+  return port === req.socket.localPort;
+}
+
+/** A call that got no answer within its wait; the Daemon may still run. */
+class CallTimeout extends Error {}
 
 interface Connection {
   host: string;
@@ -182,6 +205,7 @@ export class LocalApiProxy {
   private readonly daemonBin: string;
   private readonly routes: readonly Route[];
   private readonly startTimeoutMs: number;
+  private readonly callTimeoutMs: number;
   private readonly spawn: SpawnFn;
   private readonly env: NodeJS.ProcessEnv;
   private child: ChildProcess | undefined;
@@ -193,6 +217,7 @@ export class LocalApiProxy {
     this.daemonBin = options.daemonBin ?? this.env.SYNCSAVE_DAEMON_BIN ?? '';
     this.routes = options.routes ?? (contractRoutes as Route[]);
     this.startTimeoutMs = options.startTimeoutMs ?? 10_000;
+    this.callTimeoutMs = options.callTimeoutMs ?? defaultCallTimeoutMs;
     this.spawn = options.spawn ?? nodeSpawn;
   }
 
@@ -200,6 +225,13 @@ export class LocalApiProxy {
   handle = (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
     const url = req.url ?? '';
     const ours = url.startsWith('/localapi/') || url === '/native/daemon' || url === '/native/daemon/restart';
+    // This middleware runs before Vite's own server.allowedHosts: the Host
+    // first, then the Origin (the token is added to whatever passes).
+    if (ours && !fromLoopbackHost(req)) {
+      req.resume();
+      problem(res, 403, 'forbidden_host');
+      return;
+    }
     if (ours && !fromOwnPage(req)) {
       req.resume();
       problem(res, 403, 'forbidden_origin');
@@ -266,8 +298,15 @@ export class LocalApiProxy {
         res.on('error', () => reject(new Error('local API answer interrupted')));
       });
       // Errors never carry the request headers, hence never the token.
-      req.on('timeout', () => req.destroy(new Error('local API timeout')));
-      req.on('error', () => reject(new Error('local API unreachable')));
+      let timedOut = false;
+      req.on('timeout', () => {
+        timedOut = true;
+        req.destroy();
+      });
+      req.on('error', () => reject(timedOut ? new CallTimeout('local API timeout') : new Error('local API unreachable')));
+      req.on('close', () => {
+        if (timedOut) reject(new CallTimeout('local API timeout'));
+      });
       req.end(body ?? undefined);
     });
   }
@@ -305,8 +344,14 @@ export class LocalApiProxy {
     }
     let answer: Answer;
     try {
-      answer = await this.send(conn, method, target, body, callTimeoutMs);
-    } catch {
+      answer = await this.send(conn, method, target, body, this.callTimeoutMs);
+    } catch (err) {
+      // A call that outlasts its wait (a sync of over 10 min) is not a
+      // stopped Daemon when the Daemon still answers the probe.
+      if (err instanceof CallTimeout && (await this.probe())) {
+        problem(res, 504, 'daemon_timeout');
+        return;
+      }
       problem(res, 503, 'daemon_unreachable');
       return;
     }
@@ -352,7 +397,11 @@ export class LocalApiProxy {
           stdio: ['ignore', log, log],
           windowsHide: true,
         });
-        child.on('error', () => undefined);
+        // A failed launch (a missing executable) leaves no child behind, so
+        // that the next restart launches again.
+        child.on('error', () => {
+          if (this.child === child) this.child = undefined;
+        });
         this.child = child;
       } catch {
         return { state: 'unreachable', launched_by_app: false };

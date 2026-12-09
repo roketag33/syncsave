@@ -1,7 +1,7 @@
 // The window of the desktop application (ECR-16, ECR-24, ECR-22): global
 // status, Sync now, banners, the Games tab and Problems; the stopped screen
 // when the local API does not answer.
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from './api/client';
 import type { Transport } from './api/transport';
 import { Banners } from './components/Banners';
@@ -14,7 +14,7 @@ import { useDaemon } from './hooks/useDaemon';
 import { createTranslator, type Lang } from './i18n';
 import { buildRows } from './model/games';
 import { conflictCount, globalState } from './model/global';
-import { allProblems } from './model/problems';
+import { allProblems, withActiveProblem } from './model/problems';
 import { trayModel } from './model/tray';
 
 type Screen = 'games' | 'problems';
@@ -40,9 +40,24 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
   }, [transport]);
   const onQuit = canQuit ? () => void transport.quit().catch(() => undefined) : undefined;
 
-  const rows = useMemo(() => (view.status ? buildRows(view.status, t, lang) : []), [view.status, t, lang]);
+  const rows = useMemo(
+    () => (view.status ? buildRows(view.status, t, lang, view.names) : []),
+    [view.status, t, lang, view.names],
+  );
   const requestError = view.requestError ?? view.statusError;
   const problems = useMemo(() => allProblems(rows, requestError), [rows, requestError]);
+  // A toast leaves with its entry in Problems (E04-REQ-14).
+  const toasts = withActiveProblem(view.toasts, problems);
+
+  // Back on the games (from Problems or the stopped screen), the keyboard
+  // focus goes to the Games tab, the title of that view (E04-REQ-20).
+  const gamesTab = useRef<HTMLButtonElement>(null);
+  const shown = view.unreachable ? 'stopped' : screen;
+  const previous = useRef(shown);
+  useEffect(() => {
+    if (previous.current !== shown && shown === 'games') gamesTab.current?.focus();
+    previous.current = shown;
+  }, [shown]);
   const global = globalState({
     unreachable: view.unreachable,
     status: view.status,
@@ -89,6 +104,7 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
             <button
               type="button"
               className="tab"
+              ref={gamesTab}
               aria-current={screen === 'games' ? 'page' : undefined}
               onClick={() => setScreen('games')}
             >
@@ -117,7 +133,7 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
           </main>
         </>
       )}
-      <Toasts toasts={view.toasts} t={t} onDismiss={actions.dismissToast} />
+      <Toasts toasts={toasts} t={t} onDismiss={actions.dismissToast} />
     </div>
   );
 }

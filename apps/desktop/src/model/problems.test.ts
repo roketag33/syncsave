@@ -5,7 +5,16 @@ import { describe, expect, it } from 'vitest';
 import { catalog, createTranslator } from '../i18n';
 import { binding, keylessSave, save, statusOf, titleA, titleB } from '../test/fixtures';
 import { buildRows } from './games';
-import { allProblems, bindingProblems, causeKey, knownCauses, requestProblem, requestProblemId } from './problems';
+import {
+  allProblems,
+  bindingProblems,
+  causeKey,
+  isSettled,
+  knownCauses,
+  requestProblem,
+  requestProblemId,
+  withActiveProblem,
+} from './problems';
 
 const t = createTranslator('fr');
 
@@ -108,6 +117,29 @@ describe('request problems', () => {
     const rows = buildRows(statusOf([save(titleA, [binding('eden', 'failed', { cause: 'read_error' })])]), t, 'fr');
     expect(allProblems(rows, 'daemon_error').map((p) => p.id)).toEqual([requestProblemId, `switch/${titleA}:read_error`]);
     expect(allProblems(rows, null).map((p) => p.id)).toEqual([`switch/${titleA}:read_error`]);
+  });
+});
+
+describe('isSettled', () => {
+  it('holds only without a failed Binding nor waiting work', () => {
+    expect(isSettled(statusOf([]))).toBe(true);
+    expect(isSettled(statusOf([save(titleA, [binding('eden', 'up_to_date'), binding('lichii', 'conflict')])]))).toBe(true);
+    expect(isSettled(statusOf([save(titleA, [binding('eden', 'unverified')])]))).toBe(true);
+    for (const state of ['failed', 'local_changes', 'behind', 'upload_pending'] as const) {
+      expect(isSettled(statusOf([save(titleA, [binding('eden', 'up_to_date'), binding('lichii', state)])])), state).toBe(false);
+    }
+    expect(isSettled(statusOf([save(titleA, [binding('eden', 'up_to_date')])], { queue_length: 1 }))).toBe(false);
+  });
+});
+
+describe('withActiveProblem', () => {
+  it('keeps only the toasts whose entry is still in Problems (E04-REQ-14)', () => {
+    const toasts = [
+      { id: 1, problemId: requestProblemId },
+      { id: 2, problemId: `switch/${titleA}:read_error` },
+    ];
+    expect(withActiveProblem(toasts, [requestProblem('daemon_error')]).map((x) => x.id)).toEqual([1]);
+    expect(withActiveProblem(toasts, [])).toEqual([]);
   });
 });
 

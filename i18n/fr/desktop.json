@@ -62,6 +62,7 @@
   "desktop.cause.sync_disabled": "La synchro est suspendue pour votre compte pour le moment.",
   "desktop.cause.not_enrolled": "Cet appareil n'est pas encore relié à un compte.",
   "desktop.cause.daemon_error": "La synchro n'a pas pu se faire.",
+  "desktop.cause.daemon_timeout": "La synchro prend plus de temps que d'habitude. Elle continue en arrière-plan.",
   "desktop.cause.generic": "La synchro de cette sauvegarde a échoué.",
   "desktop.toast.sync_failed": "La synchro a échoué. Le détail est dans Problèmes.",
   "desktop.offline.hint": "Hors ligne : vos jeux restent jouables. Les sauvegardes partiront au retour du réseau."
