@@ -1,0 +1,304 @@
+package store_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/roketag33/syncsave/internal/protocol"
+	"github.com/roketag33/syncsave/internal/server/store"
+)
+
+// E08-REQ-06, E08-REQ-08: one storage per Player; an update replaces the
+// credential, keeps connected_at and refreshes updated_at, both by the
+// Service clock (INV-16). Another Player sees none of it (AD-14).
+func TestStorageConnectionUpsertKeepsConnectedAt(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	clock := newTestClock(st, t0)
+	pc := enroll(t, st, "", "PC")
+	other := enroll(t, st, "", "Other")
+
+	if _, err := st.StorageConnection(ctx, pc.PlayerID); !errors.Is(err, store.ErrStorageNotConnected) {
+		t.Fatalf("before any connection: err = %v, want ErrStorageNotConnected", err)
+	}
+
+	first, err := st.PutStorageConnection(ctx, store.StorageConnection{
+		PlayerID: pc.PlayerID, Kind: protocol.StorageKindWebDAV,
+		URL: "https://cloud.example/remote.php/dav/files/alice/", Username: "alice",
+		PasswordSealed: []byte{1, 2, 3},
+	})
+	if err != nil {
+		t.Fatalf("first PutStorageConnection: %v", err)
+	}
+	if first.PlayerID != pc.PlayerID || first.Kind != protocol.StorageKindWebDAV || first.URL != "https://cloud.example/remote.php/dav/files/alice/" ||
+		first.Username != "alice" || !bytes.Equal(first.PasswordSealed, []byte{1, 2, 3}) {
+		t.Errorf("first connection = %+v", first)
+	}
+	if !first.ConnectedAt.Equal(t0) || !first.UpdatedAt.Equal(t0) || first.ConnectedAt.Location() != time.UTC {
+		t.Errorf("first dates = %v, %v; want %v in UTC", first.ConnectedAt, first.UpdatedAt, t0)
+	}
+
+	t1 := clock.Add(time.Hour)
+	second, err := st.PutStorageConnection(ctx, store.StorageConnection{
+		PlayerID: pc.PlayerID, Kind: protocol.StorageKindWebDAV,
+		URL: "https://other.example/dav/", Username: "bob",
+		PasswordSealed: []byte{4, 5, 6, 7},
+	})
+	if err != nil {
+		t.Fatalf("second PutStorageConnection: %v", err)
+	}
+	if second.URL != "https://other.example/dav/" || second.Username != "bob" || !bytes.Equal(second.PasswordSealed, []byte{4, 5, 6, 7}) {
+		t.Errorf("second connection = %+v", second)
+	}
+	if !second.ConnectedAt.Equal(t0) {
+		t.Errorf("connected_at = %v after an update, want the first connection %v", second.ConnectedAt, t0)
+	}
+	if !second.UpdatedAt.Equal(t1) {
+		t.Errorf("updated_at = %v, want %v", second.UpdatedAt, t1)
+	}
+
+	got, err := st.StorageConnection(ctx, pc.PlayerID)
+	if err != nil {
+		t.Fatalf("StorageConnection: %v", err)
+	}
+	if got.PlayerID != second.PlayerID || got.Kind != second.Kind || got.URL != second.URL || got.Username != second.Username ||
+		!bytes.Equal(got.PasswordSealed, second.PasswordSealed) || !got.ConnectedAt.Equal(t0) || !got.UpdatedAt.Equal(t1) {
+		t.Errorf("read back = %+v, want %+v", got, second)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM storage_connections`); n != 1 {
+		t.Errorf("%d storage rows, want 1", n)
+	}
+
+	if _, err := st.StorageConnection(ctx, other.PlayerID); !errors.Is(err, store.ErrStorageNotConnected) {
+		t.Errorf("another Player: err = %v, want ErrStorageNotConnected", err)
+	}
+	if _, err := st.PutStorageConnection(ctx, store.StorageConnection{
+		PlayerID: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", Kind: protocol.StorageKindWebDAV,
+		URL: "https://cloud.example/", Username: "x", PasswordSealed: []byte{1},
+	}); !errors.Is(err, store.ErrPlayerNotFound) {
+		t.Errorf("unknown Player: err = %v, want ErrPlayerNotFound", err)
+	}
+}
+
+// The database refuses a kind other than webdav and empty values.
+func TestStorageConnectionChecks(t *testing.T) {
+	st, _ := setup(t)
+	ctx := context.Background()
+	pc := enroll(t, st, "", "PC")
+	valid := store.StorageConnection{
+		PlayerID: pc.PlayerID, Kind: protocol.StorageKindWebDAV,
+		URL: "https://cloud.example/", Username: "alice", PasswordSealed: []byte{1},
+	}
+	for name, change := range map[string]func(*store.StorageConnection){
+		"kind":     func(c *store.StorageConnection) { c.Kind = "gdrive" },
+		"url":      func(c *store.StorageConnection) { c.URL = "" },
+		"username": func(c *store.StorageConnection) { c.Username = "" },
+		"password": func(c *store.StorageConnection) { c.PasswordSealed = nil },
+	} {
+		c := valid
+		change(&c)
+		if _, err := st.PutStorageConnection(ctx, c); err == nil {
+			t.Errorf("%s: expected a refusal", name)
+		}
+	}
+	if _, err := st.StorageConnection(ctx, pc.PlayerID); !errors.Is(err, store.ErrStorageNotConnected) {
+		t.Errorf("after refusals: err = %v, want ErrStorageNotConnected", err)
+	}
+}
+
+// E08-REQ-18: RecordBlob writes the location of an archive ("" means the
+// Service) and Blob reads it back; the first record keeps its location.
+func TestRecordBlobLocation(t *testing.T) {
+	st, _ := setup(t)
+	ctx := context.Background()
+	pc := enroll(t, st, "", "PC")
+	hosted, mine := vid("hosted"), vid("mine")
+
+	if _, err := st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{VersionID: hosted, CompressedBytes: 5, SizeBytes: 9, FileCount: 1}); err != nil {
+		t.Fatal(err)
+	}
+	created, err := st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{
+		VersionID: mine, CompressedBytes: 7, SizeBytes: 11, FileCount: 2, Location: protocol.BlobLocationPlayer,
+	})
+	if err != nil || !created {
+		t.Fatalf("record in the storage of the Player: %v, %v", created, err)
+	}
+	for id, want := range map[string]string{hosted: protocol.BlobLocationService, mine: protocol.BlobLocationPlayer} {
+		b, err := st.Blob(ctx, pc.PlayerID, id)
+		if err != nil {
+			t.Fatalf("Blob %s: %v", id, err)
+		}
+		if b.Location != want {
+			t.Errorf("location of %s = %q, want %q", id, b.Location, want)
+		}
+	}
+	b, err := st.Blob(ctx, pc.PlayerID, mine)
+	if err != nil || b.CompressedBytes != 7 || b.SizeBytes != 11 || b.FileCount != 2 {
+		t.Errorf("blob in the storage of the Player = %+v, %v", b, err)
+	}
+
+	created, err = st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{
+		VersionID: hosted, CompressedBytes: 5, SizeBytes: 9, FileCount: 1, Location: protocol.BlobLocationPlayer,
+	})
+	if err != nil || created {
+		t.Fatalf("second record: %v, %v", created, err)
+	}
+	if b, err := st.Blob(ctx, pc.PlayerID, hosted); err != nil || b.Location != protocol.BlobLocationService {
+		t.Errorf("the first record lost its location: %+v, %v", b, err)
+	}
+
+	if _, err := st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{VersionID: vid("elsewhere"), CompressedBytes: 1, FileCount: 1, Location: "elsewhere"}); err == nil {
+		t.Error("an unknown location must be refused")
+	}
+}
+
+// E08-REQ-18, E08-REQ-25: the history and the Versions of a Conflict tell
+// where each archive is kept; a hosted Version stays "service" once the
+// next ones go to the storage of the Player. Commit is unchanged: two
+// commits on the same base open a Conflict (INV-4).
+func TestVersionsReportBlobLocation(t *testing.T) {
+	st, _ := setup(t)
+	ctx := context.Background()
+	pc := enroll(t, st, "", "PC")
+	deck := enroll(t, st, pc.PlayerID, "Deck")
+	hosted, fromPC, fromDeck := vid("hosted"), vid("from pc"), vid("from deck")
+
+	base := mustPush(t, st, pc, testKey, hosted, nil)
+	for _, id := range []string{fromPC, fromDeck} {
+		if _, err := st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{
+			VersionID: id, CompressedBytes: 10, SizeBytes: 100, FileCount: 1, Location: protocol.BlobLocationPlayer,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.Commit(ctx, store.CommitInput{PlayerID: pc.PlayerID, DeviceID: pc.ID, Key: testKey, VersionID: fromPC, BaseVersionID: &hosted}); err != nil {
+		t.Fatalf("commit from the PC: %v", err)
+	}
+	_, err := st.Commit(ctx, store.CommitInput{PlayerID: deck.PlayerID, DeviceID: deck.ID, Key: testKey, VersionID: fromDeck, BaseVersionID: &hosted})
+	var hc *store.HeadChangedError
+	if !errors.As(err, &hc) {
+		t.Fatalf("commit from the Deck on the same base: err = %v, want *HeadChangedError", err)
+	}
+
+	history, err := st.History(ctx, pc.PlayerID, base.SaveID)
+	if err != nil {
+		t.Fatalf("History: %v", err)
+	}
+	want := map[string]string{hosted: protocol.BlobLocationService, fromPC: protocol.BlobLocationPlayer, fromDeck: protocol.BlobLocationPlayer}
+	if len(history.Versions) != len(want) {
+		t.Fatalf("history = %+v, want %d Versions", history.Versions, len(want))
+	}
+	for _, v := range history.Versions {
+		if v.BlobLocation != want[v.VersionID] {
+			t.Errorf("history: location of %s = %q, want %q", v.VersionID, v.BlobLocation, want[v.VersionID])
+		}
+	}
+
+	saves, err := st.Saves(ctx, pc.PlayerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saves) != 1 || len(saves[0].OpenConflicts) != 1 || len(saves[0].OpenConflicts[0].Versions) != 2 {
+		t.Fatalf("saves = %+v, want one open Conflict of two Versions", saves)
+	}
+	for _, v := range saves[0].OpenConflicts[0].Versions {
+		if v.BlobLocation != protocol.BlobLocationPlayer {
+			t.Errorf("conflict: location of %s = %q, want player", v.VersionID, v.BlobLocation)
+		}
+	}
+	changes, err := st.Changes(ctx, pc.PlayerID, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes.Saves) != 1 || len(changes.Saves[0].OpenConflicts) != 1 {
+		t.Fatalf("changes = %+v", changes)
+	}
+	for _, v := range changes.Saves[0].OpenConflicts[0].Versions {
+		if v.BlobLocation != protocol.BlobLocationPlayer {
+			t.Errorf("changes: location of %s = %q, want player", v.VersionID, v.BlobLocation)
+		}
+	}
+
+	// A Conflict between a hosted Version and one in the storage of the
+	// Player reports each side's own location.
+	other := protocol.SaveKey{System: testKey.System, TitleID: testKey.TitleID, FormatFamily: testKey.FormatFamily, Slot: "other"}
+	h1, h2, p1 := vid("other hosted 1"), vid("other hosted 2"), vid("other player")
+	mustPush(t, st, pc, other, h1, nil)
+	mustPush(t, st, pc, other, h2, &h1)
+	if _, err := st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{
+		VersionID: p1, CompressedBytes: 10, SizeBytes: 100, FileCount: 1, Location: protocol.BlobLocationPlayer,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Commit(ctx, store.CommitInput{PlayerID: pc.PlayerID, DeviceID: deck.ID, Key: other, VersionID: p1, BaseVersionID: &h1}); !errors.As(err, &hc) {
+		t.Fatalf("stale commit: err = %v, want *HeadChangedError", err)
+	}
+	saves, err = st.Saves(ctx, pc.PlayerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixed := map[string]string{h2: protocol.BlobLocationService, p1: protocol.BlobLocationPlayer}
+	found := 0
+	for _, s := range saves {
+		if s.Key != other {
+			continue
+		}
+		for _, c := range s.OpenConflicts {
+			for _, v := range c.Versions {
+				found++
+				if v.BlobLocation != mixed[v.VersionID] {
+					t.Errorf("mixed conflict: location of %s = %q, want %q", v.VersionID, v.BlobLocation, mixed[v.VersionID])
+				}
+			}
+		}
+	}
+	if found != 2 {
+		t.Errorf("mixed conflict: %d Versions, want 2", found)
+	}
+}
+
+// E08-REQ-18, story 8.3 boundary: the sweep never selects an archive kept
+// in the storage of the Player, however long it has been unreferenced; it
+// still sweeps the hosted ones.
+func TestSweepBlobsSkipsPlayerStorage(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)
+	clock := newTestClock(st, t0)
+	pc := enroll(t, st, "", "PC")
+	hosted, mine := vid("hosted marked"), vid("player marked")
+	recordBlob(t, st, pc.PlayerID, hosted)
+	if _, err := st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{
+		VersionID: mine, CompressedBytes: 10, SizeBytes: 100, FileCount: 1, Location: protocol.BlobLocationPlayer,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE blobs SET unreferenced_since = $1 WHERE player_id = $2`, t0, pc.PlayerID); err != nil {
+		t.Fatal(err)
+	}
+
+	clock.Add(25 * time.Hour)
+	swept, err := st.SweepBlobs(ctx, 24*time.Hour)
+	if err != nil {
+		t.Fatalf("SweepBlobs: %v", err)
+	}
+	if len(swept) != 1 || swept[0] != (store.SweptBlob{PlayerID: pc.PlayerID, VersionID: hosted}) {
+		t.Fatalf("swept %+v, want only the hosted archive %s", swept, hosted)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM blobs WHERE version_id = $1`, mine); n != 1 {
+		t.Error("the record of an archive in the storage of the Player was deleted")
+	}
+
+	clock.Add(365 * 24 * time.Hour)
+	swept, err = st.SweepBlobs(ctx, 24*time.Hour)
+	if err != nil {
+		t.Fatalf("SweepBlobs: %v", err)
+	}
+	if len(swept) != 0 {
+		t.Errorf("a year later: swept %+v; an archive of the Player is never swept", swept)
+	}
+}

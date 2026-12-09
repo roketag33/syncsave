@@ -91,6 +91,9 @@ var routes = []Route{
 	{http.MethodPost, "/v1/games/ignore"},
 	{http.MethodPost, "/v1/games/unignore"},
 	{http.MethodPost, "/v1/exports"},
+	{http.MethodPost, "/v1/storage/connect"},
+	{http.MethodGet, "/v1/storage"},
+	{http.MethodPost, "/v1/storage/reconnect"},
 }
 
 // Routes returns the routes of the local API.
@@ -250,6 +253,9 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/games/ignore", s.method(http.MethodPost, s.ignoreGame))
 	mux.HandleFunc("/v1/games/unignore", s.method(http.MethodPost, s.unignoreGame))
 	mux.HandleFunc("/v1/exports", s.method(http.MethodPost, s.export))
+	mux.HandleFunc("/v1/storage/connect", s.method(http.MethodPost, s.connectStorage))
+	mux.HandleFunc("/v1/storage", s.method(http.MethodGet, s.storageStatus))
+	mux.HandleFunc("/v1/storage/reconnect", s.method(http.MethodPost, s.reconnectStorage))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, CodeNotFound, "")
 	})
@@ -613,6 +619,14 @@ func statusOf(code string) int {
 	// Code of story 7.2.
 	case daemon.CodeExportTargetNotEmpty:
 		return http.StatusConflict
+	case daemon.CodeStorageNotConnected:
+		return http.StatusNotFound
+	case daemon.CodeStorageAuthFailed, daemon.CodeStorageTestFailed:
+		return http.StatusUnprocessableEntity
+	case daemon.CodeStorageUnavailable, daemon.CodeStorageEncryptionUnavailable:
+		return http.StatusServiceUnavailable
+	case daemon.CodeStorageLoginExpired:
+		return http.StatusGone
 	default:
 		return http.StatusBadRequest
 	}

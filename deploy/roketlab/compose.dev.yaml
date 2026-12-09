@@ -66,8 +66,12 @@ services:
       # Licence signing key (AD-15), a Docker secret: serve refuses to start
       # without it. Never in the image, in Git nor in a variable.
       SYNCSAVE_LICENCE_KEY_FILE: /run/secrets/licence_signing_key
+      # Key that seals the storage credentials of the players (story 8.1),
+      # read from a Docker secret, never from the image nor the environment.
+      SYNCSAVE_STORAGE_KEY_FILE: /run/secrets/syncsave_storage_key
     secrets:
       - licence_signing_key
+      - syncsave_storage_key
     depends_on:
       postgres:
         condition: service_healthy
@@ -95,8 +99,13 @@ volumes:
   pgdata:
   blobs:
 
-# Made once by: syncsave-server admin licence keygen --out deploy/roketlab/secrets/licence-signing-key
-# (deploy/roketlab/secrets/ is ignored by git and kept out of the image).
 secrets:
+  # Standard base64 of 32 random bytes (AES-256-GCM). The default file is a
+  # development key only, published in the repository: never use it
+  # elsewhere; point SYNCSAVE_STORAGE_KEY_SOURCE at your own file.
+  syncsave_storage_key:
+    file: ${SYNCSAVE_STORAGE_KEY_SOURCE:-./storage-key.dev.txt}
+  # Made once by: syncsave-server admin licence keygen --out deploy/roketlab/secrets/licence-signing-key
+  # (deploy/roketlab/secrets/ is ignored by git and kept out of the image).
   licence_signing_key:
     file: ${SYNCSAVE_LICENCE_KEY_PATH:-./secrets/licence-signing-key}

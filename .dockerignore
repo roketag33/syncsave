@@ -16,3 +16,4 @@ dist
 **/*_test.go
 deploy/**/compose*.yaml
 deploy/roketlab/secrets
+deploy/**/storage-key*

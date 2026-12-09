@@ -12,6 +12,8 @@ import (
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/version"
+	"github.com/roketag33/syncsave/internal/protocol"
+	"github.com/roketag33/syncsave/internal/server/blob"
 )
 
 // maxArchiveBytes bounds a downloaded archive: a Version of maxVersionBytes
@@ -46,7 +48,7 @@ func (o *Ops) Prepare(ctx context.Context, adapter string) (SyncResult, error) {
 // such archive), fetch_invalid (the archive received does not match its
 // id: nothing is kept) or fetch_failed (unreachable or a 5xx: tried again).
 // Nothing is downloaded when the Service did not answer in this run.
-func (o *Ops) fetch(ctx context.Context, c *service.Client, id string, md mode) string {
+func (o *Ops) fetch(ctx context.Context, c *service.Client, st *state.State, id string, md mode) string {
 	if !o.fresh {
 		return CauseFetchFailed
 	}
@@ -56,7 +58,7 @@ func (o *Ops) fetch(ctx context.Context, c *service.Client, id string, md mode) 
 		ctx, cancel = context.WithTimeout(ctx, o.cfg.FetchTimeout)
 		defer cancel()
 	}
-	err := o.download(ctx, c, id)
+	err := o.download(ctx, c, st, id)
 	var pe *service.ProblemError
 	var bad *invalidArchive
 	var local *localWriteError
@@ -71,6 +73,9 @@ func (o *Ops) fetch(ctx context.Context, c *service.Client, id string, md mode) 
 		o.cfg.Logger.Warn("an archive received from the Service does not match its version id; nothing was written", "version_id", id)
 		return CauseFetchInvalid
 	case errors.As(err, &pe) && pe.Status == 404:
+		return CauseFetchUnavailable
+	case errors.Is(err, blob.ErrNotFound):
+		// No such archive in the storage of the Player.
 		return CauseFetchUnavailable
 	default:
 		return CauseFetchFailed
@@ -134,12 +139,17 @@ var createTemp = os.CreateTemp
 // on the side of the writes is a *localWriteError, one of the stream is
 // returned as it is (tried again), an archive that does not match its id
 // is an *invalidArchive.
-func (o *Ops) download(ctx context.Context, c *service.Client, id string) error {
+func (o *Ops) download(ctx context.Context, c *service.Client, st *state.State, id string) error {
 	path := o.archivePath(id)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return &localWriteError{err: err}
 	}
 	body, err := c.GetBlob(ctx, id, maxArchiveBytes)
+	if service.IsCode(err, protocol.CodeBlobInPlayerStorage) {
+		// The archive is in the storage of the Player (E08-REQ-20): it is
+		// read there and checked the same way.
+		body, err = o.playerBlob(ctx, c, st, id)
+	}
 	if err != nil {
 		return err
 	}

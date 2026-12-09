@@ -719,6 +719,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/storage/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect the storage of the Player
+         * @description With `url`, `username` and `password`: checks the address (https, or
+         *     http towards a loopback address), creates `syncsave/<player>/` in
+         *     the storage, writes, reads back and removes a test file
+         *     (E08-REQ-02), hands the credential to the Service (`PUT
+         *     /v1/storage`, which seals it for the other Devices of the Player),
+         *     then keeps it in `state.json` and answers `connected`. Any failure
+         *     keeps nothing, neither at the Service nor in `state.json`
+         *     (E08-REQ-03). With `nextcloud`: starts a Nextcloud Login Flow v2 and
+         *     answers `waiting_login` with the `login_url` to open; the wait stays
+         *     in the memory of the Daemon, and `GET /v1/storage` asks Nextcloud
+         *     whether it was approved (E08-REQ-04). A Device not linked to an
+         *     account answers `not_enrolled`.
+         */
+        post: operations["connectStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * State of the storage of the Player
+         * @description The storage kept in `state.json`: `connected`, or `error` with the
+         *     `code` that stops its use (`storage_auth_failed` until a
+         *     reconnection, `storage_unavailable` until a write succeeds). A
+         *     Device without it asks the Service (`GET /v1/storage`) and keeps
+         *     the credential of its Player: a Device paired by code is
+         *     `connected` without any input (E08-REQ-09, OKR-5). No storage at the
+         *     Service: `not_connected`; the Service out of reach: `not_connected`
+         *     with the code `service_unreachable`. While a Nextcloud login waits,
+         *     it asks Nextcloud once: still `waiting_login` (with the code
+         *     `storage_unavailable` when Nextcloud did not answer), or the
+         *     credential is tested and connected as by `POST
+         *     /v1/storage/connect`. A login not approved within 20 minutes on the
+         *     monotonic clock answers 410 `storage_login_expired`. The answer
+         *     never holds the password.
+         */
+        get: operations["storageStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/storage/reconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test the storage again and clear its error
+         * @description Without a password (empty body allowed): reads the credential the
+         *     Service keeps, tests it as `POST /v1/storage/connect` does, keeps it
+         *     and clears the error of the storage (E08-REQ-23). With a password: a
+         *     new credential, connected as by `POST /v1/storage/connect`; a
+         *     missing `url` or `username` is the one already known. With
+         *     `nextcloud`: a new Nextcloud Login Flow. The queue leaves at the
+         *     next synchronisation.
+         */
+        post: operations["reconnectStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -856,6 +946,10 @@ export interface components {
          *     cause (`licence_trial_ended`, `licence_refunded`,
          *     `licence_device_limit`, `licence_no_upload`, `licence_expired`,
          *     `licence_invalid`), never a state of its own.
+         *     Since story 8.1, with `failed`: `storage_unavailable` (the storage of
+         *     the Player did not answer; the Version stays queued and leaves at a
+         *     next tick) and `storage_auth_failed` (the storage refused its
+         *     credential; it is not contacted again until a reconnection).
          */
         Cause: string;
         SyncResult: {
@@ -1239,6 +1333,46 @@ export interface components {
             catalog_version?: number;
         };
         /**
+         * @description Either `url`, `username` and `password` (an app password of the
+         *     storage), or `nextcloud` alone. The password is never written to a
+         *     log nor echoed in an answer.
+         */
+        StorageRequest: {
+            /**
+             * @description WebDAV address of the folder that holds `syncsave/`, https (or http towards a loopback address), without credentials, query or fragment.
+             * @example https://cloud.example.org/remote.php/dav/files/alice/
+             */
+            url?: string;
+            username?: string;
+            /** @description App password of the storage; it serves the storage only (INV-20). */
+            password?: string;
+            /**
+             * @description Address of a Nextcloud server, to connect through its Login Flow v2.
+             * @example https://cloud.example.org
+             */
+            nextcloud?: string;
+        };
+        /** @description State of the storage of the Player on this Device; never its password. */
+        StorageStatus: {
+            /** @enum {string} */
+            state: "not_connected" | "waiting_login" | "connected" | "error";
+            /**
+             * @description With `error`: `storage_auth_failed` or `storage_unavailable`.
+             *     With `not_connected`: `service_unreachable` or
+             *     `storage_encryption_unavailable` when the Service could not tell.
+             *     With `waiting_login`: `storage_unavailable` when Nextcloud did
+             *     not answer the last poll.
+             */
+            code?: string;
+            /** @enum {string} */
+            kind?: "webdav";
+            /** @description Normalized WebDAV address, with a final slash. */
+            url?: string;
+            username?: string;
+            /** @description Address to open in a browser to approve SyncSave; only while `waiting_login`. */
+            login_url?: string;
+        };
+        /**
          * @description What the Daemon knows of the licence (story 7.2). The Daemon keeps
          *     the last licence token the Service signed for this Device (renewed
          *     at each synchronisation that reaches the Service) and checks it
@@ -1437,7 +1571,9 @@ export interface components {
              *     too_many_pairings, device_not_found, current_device,
              *     catalog_not_found, too_many_game_bindings,
              *     licence_trial_ended, licence_refunded, licence_device_limit,
-             *     licence_unavailable.
+             *     licence_unavailable, storage_not_connected, storage_url_insecure,
+             *     storage_url_invalid, storage_encryption_unavailable,
+             *     player_storage_connected, blob_in_player_storage.
              *     `syncsave-server admin publish-catalog` writes the same problem on
              *     its standard error when it refuses an envelope: invalid_envelope
              *     (400); no_trusted_key, untrusted_key, invalid_signature,
@@ -1510,6 +1646,14 @@ export interface components {
              * @description Sum of the sizes in bytes of the files of the Version.
              */
             size_bytes: number;
+            /**
+             * @description Where the archive of the Version is kept (E08-REQ-18): `service`,
+             *     served by `GET /v1/blobs/{version_id}`, or `player`, in the
+             *     storage of the Player under the same key. The Service always
+             *     sends it; a client treats an absent value as `service`.
+             * @enum {string}
+             */
+            blob_location?: "service" | "player";
         };
         /** @description An open Conflict of a Save and the Versions it opposes. */
         ConflictInfo: {
@@ -2882,6 +3026,208 @@ export interface operations {
             500: components["responses"]["InternalError"];
             502: components["responses"]["ServiceError"];
             503: components["responses"]["ServiceUnreachable"];
+        };
+    };
+    connectStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StorageRequest"];
+            };
+        };
+        responses: {
+            /** @description The storage, `connected` or `waiting_login`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageStatus"];
+                };
+            };
+            /** @description `invalid_request` (missing field, both ways given), `storage_url_insecure` (plain http towards another host) or `storage_url_invalid`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this executor does not manage a storage of the player. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["NotEnrolled"];
+            413: components["responses"]["RequestTooLarge"];
+            /** @description `storage_auth_failed` (the storage refused the user name or the app password) or `storage_test_failed` (the test file did not come back as written). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            /** @description `storage_unavailable` (the storage did not answer), `storage_encryption_unavailable` (the Service has no key to seal the credential) or `service_unreachable`. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    storageStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state of the storage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageStatus"];
+                };
+            };
+            /** @description `storage_url_insecure` or `storage_url_invalid`: the address given by the Login Flow was refused. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this executor does not manage a storage of the player. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["NotEnrolled"];
+            /** @description `storage_login_expired`: the Nextcloud login was not approved within 20 minutes; start it again. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `storage_auth_failed` or `storage_test_failed`: the credential given by the Login Flow did not pass the test. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            /** @description `storage_unavailable`, `storage_encryption_unavailable` or `service_unreachable`, after an approved login. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reconnectStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StorageRequest"];
+            };
+        };
+        responses: {
+            /** @description The storage, `connected` or `waiting_login`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StorageStatus"];
+                };
+            };
+            /** @description `invalid_request`, `storage_url_insecure` or `storage_url_invalid`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `storage_not_connected` (the account has no storage) or `not_found` (this executor does not manage a storage of the player). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["NotEnrolled"];
+            413: components["responses"]["RequestTooLarge"];
+            /** @description `storage_auth_failed` or `storage_test_failed`. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            /** @description `storage_unavailable`, `storage_encryption_unavailable` or `service_unreachable`. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
 }

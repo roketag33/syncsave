@@ -148,5 +148,20 @@
     "method": "POST",
     "path": "/v1/exports",
     "operationId": "export"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/storage/connect",
+    "operationId": "connectStorage"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/storage",
+    "operationId": "storageStatus"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/storage/reconnect",
+    "operationId": "reconnectStorage"
   }
 ]

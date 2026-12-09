@@ -42,6 +42,7 @@ import (
 	"github.com/roketag33/syncsave/internal/server/blob/fsblob"
 	servercatalog "github.com/roketag33/syncsave/internal/server/catalog"
 	"github.com/roketag33/syncsave/internal/server/config"
+	"github.com/roketag33/syncsave/internal/server/credentials"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
 )
@@ -72,6 +73,9 @@ Configuration (environment):
   SYNCSAVE_BLOB_DIR      folder of the Version archives; empty disables /v1 (optional)
   SYNCSAVE_MAX_VERSION_BYTES  cap of a Version in bytes (default 536870912)
   SYNCSAVE_LICENCE_KEY_FILE  path of the licence signing key, a Docker secret (required by serve)
+  SYNCSAVE_STORAGE_KEY_FILE  file holding the key that seals the storage credentials of
+                          the Players (standard base64 of 32 bytes); empty or invalid
+                          disables the storage of the Players (optional)
 `
 
 const adminUsage = `Usage:
@@ -199,6 +203,7 @@ func serve(logOut io.Writer) int {
 	} else {
 		log.Warn("synchronisation disabled: " + config.EnvBlobDir + " is not set")
 	}
+	sealer := storageSealer(cfg.StorageKeyFile, log)
 	sync, err := api.New(api.Options{
 		Store:           st,
 		Blobs:           blobs,
@@ -208,6 +213,8 @@ func serve(logOut io.Writer) int {
 		Catalogs:        st,
 		GameBindings:    st,
 		LicenceKey:      licenceKey,
+		Storage:         st,
+		Sealer:          sealer,
 	})
 	// The API keeps its own copy of the key.
 	clear(licenceKey)
@@ -265,6 +272,30 @@ func serve(logOut io.Writer) int {
 		}
 	}
 	return 0
+}
+
+// storageSealer returns the sealer of the storage credentials of the
+// Players, or nil (E08-REQ-07). Without a key file, or with one that cannot
+// be read or does not hold a valid key, the Service still runs: GET and PUT
+// /v1/storage answer 503 storage_encryption_unavailable and the rest of /v1
+// works. The log names the cause, never the content of the file.
+func storageSealer(path string, log *slog.Logger) *credentials.Sealer {
+	if path == "" {
+		log.Warn("player storage disabled: " + config.EnvStorageKeyFile + " is not set")
+		return nil
+	}
+	key, err := credentials.LoadKeyFile(path)
+	if err != nil {
+		log.Error("player storage disabled: invalid storage key", "error", err.Error())
+		return nil
+	}
+	sealer, err := credentials.NewSealer(key)
+	clear(key) // the sealer keeps no reference to it
+	if err != nil {
+		log.Error("player storage disabled: invalid storage key", "error", err.Error())
+		return nil
+	}
+	return sealer
 }
 
 // rootHandler routes /v1/ to the API and the rest to the page. The body

@@ -31,6 +31,11 @@ const (
 	// Licence signing key (AD-15): the path of a Docker secret, never the
 	// key itself.
 	EnvLicenceKeyFile = "SYNCSAVE_LICENCE_KEY_FILE"
+
+	// File of the key that seals the storage credentials of the Players
+	// (E08-REQ-06, E08-REQ-07): standard base64 of 32 bytes, a Docker
+	// secret.
+	EnvStorageKeyFile = "SYNCSAVE_STORAGE_KEY_FILE"
 )
 
 // DefaultHTTPAddr is the listen address used when SYNCSAVE_HTTP_ADDR is unset.
@@ -79,6 +84,12 @@ type Config struct {
 	// Ed25519 key mounted as a Docker secret. Optional here: "serve"
 	// requires it, the admin commands do not.
 	LicenceKeyFile string
+
+	// StorageKeyFile is the path of the key file that seals the storage
+	// credentials of the Players, trimmed. Optional: empty disables the
+	// storage of the Players (GET and PUT /v1/storage answer 503). Load
+	// does not read the file: an unreadable key must not stop the Service.
+	StorageKeyFile string
 }
 
 // Load reads the configuration. getenv and readFile are usually os.Getenv and
@@ -152,6 +163,7 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	}
 
 	cfg.LicenceKeyFile = strings.TrimSpace(getenv(EnvLicenceKeyFile))
+	cfg.StorageKeyFile = strings.TrimSpace(getenv(EnvStorageKeyFile))
 
 	return cfg, nil
 }

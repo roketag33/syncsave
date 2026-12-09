@@ -62,6 +62,11 @@ func (s *server) handleCommit(w http.ResponseWriter, r *http.Request, dev store.
 			return
 		}
 	}
+	// An archive written to the storage of the Player is recorded here;
+	// Store.Commit stays the only way to write a Head (AD-06).
+	if req.Blob != nil && !s.recordPlayerBlob(w, r, dev, req.VersionID, req.Blob) {
+		return
+	}
 
 	// INV-15: without the right to upload, only a Version the Save already
 	// keeps may become the Head again (a restoration).
@@ -157,6 +162,10 @@ func (s *server) handleGetBlob(w http.ResponseWriter, r *http.Request, dev store
 	}
 	if err != nil {
 		s.internalError(w, r, err)
+		return
+	}
+	if rec.Location == protocol.BlobLocationPlayer {
+		s.problem(w, r, http.StatusConflict, protocol.CodeBlobInPlayerStorage, "the archive of this version is in the storage of the player")
 		return
 	}
 	key, err := version.BlobKey(dev.PlayerID, id)
@@ -346,6 +355,16 @@ func (s *server) handlePutBlob(w http.ResponseWriter, r *http.Request, dev store
 	}
 	if denied != "" {
 		s.licenceRefusal(w, r, denied)
+		return
+	}
+	// A Player with a storage of their own keeps every new archive there
+	// (E08-REQ-17): refused before the body is read.
+	switch connected, err := s.playerStorage(r.Context(), dev.PlayerID); {
+	case err != nil:
+		s.internalError(w, r, err)
+		return
+	case connected:
+		s.problem(w, r, http.StatusConflict, protocol.CodePlayerStorageConnected, "this player keeps their archives in their own storage")
 		return
 	}
 	if r.ContentLength > s.max {

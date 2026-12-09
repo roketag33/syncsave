@@ -48,6 +48,9 @@ export const routes = [
   { operationId: 'ignoreGame', method: 'POST', path: '/v1/games/ignore' },
   { operationId: 'unignoreGame', method: 'POST', path: '/v1/games/unignore' },
   { operationId: 'export', method: 'POST', path: '/v1/exports' },
+  { operationId: 'connectStorage', method: 'POST', path: '/v1/storage/connect' },
+  { operationId: 'storageStatus', method: 'GET', path: '/v1/storage' },
+  { operationId: 'reconnectStorage', method: 'POST', path: '/v1/storage/reconnect' },
 ] as const;
 
 export type OperationId = (typeof routes)[number]['operationId'];
@@ -157,6 +160,15 @@ export function createLocalApi(t: CallTransport) {
     /** Write the Head of every Save of the account into a folder */
     export: (body: JsonBody<'export'>) =>
       t.call<Json200<'export'>>('POST', '/v1/exports', { body }),
+    /** Connect the storage of the Player */
+    connectStorage: (body: JsonBody<'connectStorage'>) =>
+      t.call<Json200<'connectStorage'>>('POST', '/v1/storage/connect', { body }),
+    /** State of the storage of the Player */
+    storageStatus: () =>
+      t.call<Json200<'storageStatus'>>('GET', '/v1/storage', {}),
+    /** Test the storage again and clear its error */
+    reconnectStorage: (body?: JsonBody<'reconnectStorage'>) =>
+      t.call<Json200<'reconnectStorage'>>('POST', '/v1/storage/reconnect', { body }),
   };
 }
 

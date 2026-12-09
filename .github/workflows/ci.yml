@@ -254,3 +254,49 @@ jobs:
             apps/desktop/playwright-report
             apps/desktop/test-results
           if-no-files-found: ignore
+
+  # E08-REQ-24: the WebDAV client of the storage of the player passes the
+  # conformance suite of blob.Store against a real Nextcloud (SQLite),
+  # pinned by digest. The administrator password is drawn in the job and
+  # masked in the logs; it reaches the container through the environment.
+  nextcloud:
+    name: WebDAV conformance against Nextcloud
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Start Nextcloud
+        run: |
+          NEXTCLOUD_ADMIN_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$NEXTCLOUD_ADMIN_PASSWORD"
+          echo "SYNCSAVE_NEXTCLOUD_PASSWORD=$NEXTCLOUD_ADMIN_PASSWORD" >> "$GITHUB_ENV"
+          export NEXTCLOUD_ADMIN_PASSWORD
+          docker run -d --name nextcloud -p 127.0.0.1:8081:80 \
+            -e SQLITE_DATABASE=nextcloud \
+            -e NEXTCLOUD_ADMIN_USER=syncsave-ci \
+            -e NEXTCLOUD_ADMIN_PASSWORD \
+            -e NEXTCLOUD_TRUSTED_DOMAINS=localhost \
+            nextcloud:34-apache@sha256:143c5910670b7364debbbbe99a82924d96dfe0a5fcc00c2c8639b366ffc4916c
+
+      - name: Wait for the installation (5 minutes at most)
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8081/status.php 2>/dev/null | grep -q '"installed":true'; then
+              echo "Nextcloud installed"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Nextcloud did not finish its installation in 5 minutes"
+          docker logs --tail 50 nextcloud
+          exit 1
+
+      - name: go test (Nextcloud)
+        env:
+          SYNCSAVE_NEXTCLOUD_URL: http://localhost:8081
+          SYNCSAVE_NEXTCLOUD_USER: syncsave-ci
+        run: go test -count=1 -tags nextcloud -run Nextcloud ./internal/client/blobtargets/webdav/

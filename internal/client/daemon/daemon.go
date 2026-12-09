@@ -273,6 +273,11 @@ type Config struct {
 	// BuildTime is the date of the build, a floor of the bounded time of
 	// the licence; zero means buildinfo.BuildTime().
 	BuildTime time.Time
+
+	// StorageHTTPClient reaches the storage of the Player and the Nextcloud
+	// Login Flow (story 8.1); nil means the default client of the WebDAV
+	// package. Tests give the client of their test server.
+	StorageHTTPClient *http.Client
 }
 
 // Defaults of Config.
@@ -334,6 +339,10 @@ type Ops struct {
 	// leave: a Save held, ignored or bound to another Game since, as the
 	// last detection found them (identify, games.go).
 	held map[bindingKey]bool
+
+	// storageLogin is the Nextcloud login in progress (story 8.1), in
+	// memory only, as join.
+	storageLogin *storageLogin
 }
 
 var _ Executor = (*Ops)(nil)
@@ -812,6 +821,8 @@ func adopt(st *state.State, base, token, deviceID, playerID string) {
 		// The Games confirmed for the former Player are not sent to the
 		// new one; its own come with the next GamesTick (story 3.3).
 		st.GameBindings = nil
+		// The storage credential belongs to the former Player.
+		st.Storage = nil
 	}
 	// A licence token names one Device of one Player (story 7.2): another
 	// Device or Player asks for its own. The last time of the Service seen

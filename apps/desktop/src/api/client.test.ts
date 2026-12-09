@@ -208,6 +208,25 @@ describe('typed client', () => {
       run: (a) => a.export({ out: '/tmp/synthetic-export' }),
       want: { method: 'POST', path: '/v1/exports', options: { body: { out: '/tmp/synthetic-export' } } },
     },
+    {
+      name: 'connectStorage',
+      run: (a) => a.connectStorage({ nextcloud: 'https://cloud.example.test' }),
+      want: {
+        method: 'POST',
+        path: '/v1/storage/connect',
+        options: { body: { nextcloud: 'https://cloud.example.test' } },
+      },
+    },
+    { name: 'storageStatus', run: (a) => a.storageStatus(), want: { method: 'GET', path: '/v1/storage', options: {} } },
+    {
+      name: 'reconnectStorage',
+      run: (a) => a.reconnectStorage({ nextcloud: 'https://cloud.example.test' }),
+      want: {
+        method: 'POST',
+        path: '/v1/storage/reconnect',
+        options: { body: { nextcloud: 'https://cloud.example.test' } },
+      },
+    },
   ];
 
   it('has one function per operation of the contract', () => {

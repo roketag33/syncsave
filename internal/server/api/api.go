@@ -12,6 +12,12 @@
 // routes list, rename and remove the Devices of the Player. Their limits
 // per client address live in memory only.
 //
+// The storage routes (E08) keep the storage a Player connected for all their
+// Devices: its application password is kept only sealed (Options.Sealer)
+// and given back only to the Devices of that Player (INV-20). A Player with
+// a storage of their own uploads no archive to the Service: a commit then
+// declares the archive written to that storage.
+//
 // The routes are described by contracts/openapi/syncsave-v1.yaml.
 package api
 
@@ -32,6 +38,7 @@ import (
 
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/blob"
+	"github.com/roketag33/syncsave/internal/server/credentials"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
 )
@@ -103,6 +110,16 @@ type Options struct {
 	// read from a Docker secret. Nil: GET /v1/licence answers 503
 	// licence_unavailable, and the refusals of new Versions still apply.
 	LicenceKey ed25519.PrivateKey
+
+	// Storage keeps the storage of the Players (E08). Nil: no Player has a
+	// storage of their own, and GET and PUT /v1/storage answer 503
+	// storage_encryption_unavailable.
+	Storage StorageStore
+	// Sealer seals the application passwords of the storages of the
+	// Players (E08-REQ-06). Nil (no key configured): GET and PUT
+	// /v1/storage answer 503 storage_encryption_unavailable; the rest of
+	// /v1 is unaffected.
+	Sealer *credentials.Sealer
 }
 
 // CatalogStore is the part of the database that serves the signed
@@ -138,6 +155,8 @@ var routes = []Route{
 	{http.MethodGet, "/v1/game-bindings"},
 	{http.MethodPut, "/v1/game-bindings"},
 	{http.MethodGet, "/v1/licence"},
+	{http.MethodGet, "/v1/storage"},
+	{http.MethodPut, "/v1/storage"},
 }
 
 // publicRoutes need no device token: a Device without an account creates
@@ -175,6 +194,10 @@ type server struct {
 	games GameBindingStore
 	// licenceKey signs GET /v1/licence; nil when none is configured.
 	licenceKey ed25519.PrivateKey
+	// storage keeps the storages of the Players and sealer seals their
+	// passwords; either nil disables GET and PUT /v1/storage.
+	storage StorageStore
+	sealer  *credentials.Sealer
 }
 
 type deviceHandler func(w http.ResponseWriter, r *http.Request, dev store.Device)
@@ -206,6 +229,8 @@ func New(opts Options) (http.Handler, error) {
 		games:    opts.GameBindings,
 		// The key is copied: the caller may wipe its own slice.
 		licenceKey: slices.Clone(opts.LicenceKey),
+		storage:    opts.Storage,
+		sealer:     opts.Sealer,
 	}
 	if s.max == 0 {
 		s.max = DefaultMaxVersionBytes
@@ -238,6 +263,8 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodGet, "/v1/game-bindings"}:                       s.handleGetGameBindings,
 		{http.MethodPut, "/v1/game-bindings"}:                       s.handlePutGameBinding,
 		{http.MethodGet, "/v1/licence"}:                             s.handleLicence,
+		{http.MethodGet, "/v1/storage"}:                             s.handleGetStorage,
+		{http.MethodPut, "/v1/storage"}:                             s.handlePutStorage,
 	}
 	if len(handlers) != len(routes) {
 		return nil, errors.New("api: the handlers do not match the routes")

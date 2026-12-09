@@ -996,7 +996,7 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 		if _, err := os.Stat(archive); err != nil {
 			cause, tried := fetched[*head]
 			if !tried {
-				cause = o.fetch(ctx, c, *head, md)
+				cause = o.fetch(ctx, c, st, *head, md)
 				fetched[*head] = cause
 			}
 			if cause != "" {
@@ -1084,7 +1084,7 @@ func (o *Ops) flush(ctx context.Context, c *service.Client, st *state.State, ws 
 			i++
 			continue
 		}
-		outcome, cause, resp, problem := o.send(ctx, c, e)
+		outcome, cause, resp, problem := o.send(ctx, c, st, e)
 		switch outcome {
 		case sendOffline:
 			return nil
@@ -1110,6 +1110,15 @@ func (o *Ops) flush(ctx context.Context, c *service.Client, st *state.State, ws 
 		case sendKeepError:
 			failHolders(ws, e, cause)
 			i++
+			if cause == CauseStorageUnavailable {
+				// The storage of the player does not answer: the next entries
+				// would each wait for it as well. They stay queued, failed
+				// with the same cause, for the next tick.
+				for _, rest := range st.Queue[i:] {
+					failHolders(ws, rest, cause)
+				}
+				i = len(st.Queue)
+			}
 		case sendDropError:
 			st.Queue = slices.Delete(st.Queue, i, i+1)
 			failHolders(ws, e, cause)
@@ -1130,8 +1139,10 @@ func (o *Ops) flush(ctx context.Context, c *service.Client, st *state.State, ws 
 }
 
 // send uploads and commits one entry. For sendOffline, cause is
-// too_many_uploads when the Service is busy, "" when unreachable.
-func (o *Ops) send(ctx context.Context, c *service.Client, e state.QueueEntry) (sendOutcome, string, protocol.CommitResponse, protocol.Problem) {
+// too_many_uploads when the Service is busy, "" when unreachable. A Player
+// with a storage of their own gets the archive there, and the commit
+// declares it (story 8.1); st.Storage may change (the caller saves st).
+func (o *Ops) send(ctx context.Context, c *service.Client, st *state.State, e state.QueueEntry) (sendOutcome, string, protocol.CommitResponse, protocol.Problem) {
 	f, err := os.Open(o.archivePath(e.VersionID))
 	if err != nil {
 		return sendDropError, CauseArchiveMissing, protocol.CommitResponse{}, protocol.Problem{}
@@ -1141,17 +1152,37 @@ func (o *Ops) send(ctx context.Context, c *service.Client, e state.QueueEntry) (
 	if err != nil {
 		return sendDropError, CauseArchiveMissing, protocol.CommitResponse{}, protocol.Problem{}
 	}
-	if _, err := c.PutBlob(ctx, e.VersionID, f, info.Size()); err != nil {
-		if code := licenceRefusal(err); code != "" {
-			return sendLicenceRefused, code, protocol.CommitResponse{}, protocol.Problem{}
+	if st.Storage == nil {
+		if _, err := c.PutBlob(ctx, e.VersionID, f, info.Size()); err != nil {
+			if code := licenceRefusal(err); code != "" {
+				return sendLicenceRefused, code, protocol.CommitResponse{}, protocol.Problem{}
+			}
+			if !service.IsCode(err, protocol.CodePlayerStorageConnected) {
+				outcome, cause := classify(err)
+				return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
+			}
+			// Another Device connected the storage of the Player.
+			if ok, outcome, cause := o.sendAdopted(ctx, c, st, f); !ok {
+				return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
+			}
 		}
-		outcome, cause := classify(err)
-		return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
+	}
+	var blob *protocol.CommitBlob
+	if st.Storage != nil && st.Storage.Error == CauseStorageAuthFailed {
+		o.refreshRefusedStorage(ctx, c, st)
+	}
+	if st.Storage != nil {
+		var outcome sendOutcome
+		var cause string
+		if blob, outcome, cause = o.putPlayerBlob(ctx, st, e, f, info.Size()); blob == nil {
+			return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
+		}
 	}
 	req := protocol.CommitRequest{Key: e.Key, VersionID: e.VersionID, BaseVersionID: e.BaseVersionID, SessionDurationMS: e.SessionDurationMS}
 	if e.ConflictID != "" {
 		req.ConflictID = &e.ConflictID
 	}
+	req.Blob = blob
 	resp, err := c.Commit(ctx, req)
 	if err == nil {
 		return sentOK, "", resp, protocol.Problem{}
@@ -1194,6 +1225,10 @@ func failHolders(ws []*work, e state.QueueEntry, cause string) {
 			continue
 		}
 		if (w.b.Adapter == e.Adapter && w.b.ProfileID == e.ProfileID && w.b.TitleID == e.TitleID) || sameID(w.local, &e.VersionID) {
+			if storageCauses[cause] {
+				w.fail(cause, "the storage of the player did not take this save ("+cause+"); it stays queued on this device")
+				continue
+			}
 			w.fail(cause, "the Service did not accept this save ("+cause+")")
 		}
 	}
@@ -1678,6 +1713,10 @@ var transientCauses = map[string]bool{
 	CauseWriteError:           true,
 	CauseStorageError:         true,
 	protocol.CodeSyncDisabled: true,
+	// The storage of the Player (story 8.1): out of reach, or refusing the
+	// credential until a reconnection (the run then leaves it alone).
+	CauseStorageUnavailable: true,
+	CauseStorageAuthFailed:  true,
 }
 
 // retryable reports whether a Binding waits for a synchronisation that may

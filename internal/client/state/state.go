@@ -228,6 +228,22 @@ type State struct {
 	LicenceToken    string `json:"licence_token,omitempty"`
 	LastServiceTime string `json:"last_service_time,omitempty"`
 	LicenceRefusal  string `json:"licence_refusal,omitempty"`
+
+	// Storage is the storage of the Player (story 8.1), nil while the
+	// archives go to the Service. Its credential is kept here, next to the
+	// device token, in the protected state folder (E08-REQ-11).
+	Storage *StorageState `json:"storage,omitempty"`
+}
+
+// StorageState is the credential of the storage of the Player and the
+// error that stops its use ("" when it is usable): storage_auth_failed
+// until a reconnection, storage_unavailable until a write succeeds.
+type StorageState struct {
+	Kind     string `json:"kind"`
+	URL      string `json:"url"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Error    string `json:"error,omitempty"`
 }
 
 // Outcomes of a check of the signed catalogue (CatalogCheck.Outcome).
