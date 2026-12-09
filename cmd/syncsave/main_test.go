@@ -267,7 +267,7 @@ func TestEnrollPushSaves(t *testing.T) {
 	}
 
 	for _, cmd := range []string{"push", "sync", "finish"} {
-		if r := dv.run("", cmd); r.code != 1 || !strings.Contains(r.stderr, "not enrolled") {
+		if r := dv.run("", cmd); r.code != 1 || !strings.Contains(r.stderr, "not linked to an account") {
 			t.Errorf("%s before enrolment (code %d): %s", cmd, r.code, r.stderr)
 		}
 	}
