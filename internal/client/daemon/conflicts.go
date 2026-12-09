@@ -322,6 +322,15 @@ func (o *Ops) Resolve(ctx context.Context, ref string) (ResolveResult, error) {
 	}
 	id, err := matchVersion(prefix, ids, "the open conflicts")
 	if err != nil {
+		// A Conflict found on this device is not known to the Service while
+		// the licence suspends the upload of its Version (follow-up review
+		// of story 7.2): the message names the cause and the export.
+		var oe *OpError
+		if errors.As(err, &oe) && oe.Code == CodeUnknownVersion && localVersion(st, prefix) {
+			if cause := o.uploadCause(st); cause != "" {
+				return ResolveResult{}, unsentLicence(cause)
+			}
+		}
 		return ResolveResult{}, err
 	}
 	si, cf := findConflict(out, func(cf protocol.ConflictInfo) bool {
@@ -612,6 +621,12 @@ func (o *Ops) Restore(ctx context.Context, adapter, titleID, ref string) (Restor
 		return RestoreResult{}, err
 	}
 	conflictOpen := opErr(CodeConflictOpen, "this save has an open conflict: decide it first (syncsave conflicts)")
+	if cause := o.uploadCause(st); cause != "" && waitsUnsent(st, key) {
+		// The Version of this device in the Conflict cannot be sent while
+		// the licence suspends the upload, so the Conflict cannot be
+		// decided (follow-up review of story 7.2).
+		conflictOpen = opErr(CodeConflictOpen, "this save has a conflict with a version of this device that waits in the queue, and the licence suspends the upload (%s): the conflict cannot be decided until the licence allows the upload again; %s", cause, suspendedExport)
+	}
 	if inConflict(saveState(st, key)) {
 		return RestoreResult{}, conflictOpen
 	}

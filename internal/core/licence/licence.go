@@ -240,8 +240,8 @@ func checkClaims(c protocol.LicenceClaims) error {
 
 // BoundedNow returns the bounded wall clock of AD-16: the latest of the
 // system time, the build time of the binary and the last Service time seen.
-// It serves the end of validity of a token and the end of its right to
-// upload only (INV-16).
+// It serves the end of validity of a token only (INV-16); the end of the
+// right to upload is judged by the Service.
 func BoundedNow(system, build, lastService time.Time) time.Time {
 	now := system
 	for _, t := range []time.Time{build, lastService} {
@@ -258,8 +258,9 @@ func BoundedNow(system, build, lastService time.Time) time.Time {
 // licence_invalid (another Device or Player, unreadable times),
 // licence_expired (now at or after expires_at), licence_trial_ended or
 // licence_refunded for a licence in that state, licence_device_limit (no
-// seat), then, when upload_until is null or past, licence_trial_ended for a
-// trial and licence_no_upload otherwise.
+// seat), then, when upload_until is null, licence_trial_ended for a trial
+// and licence_no_upload otherwise. now judges expires_at only: a past
+// upload_until is left to the Service.
 func Decide(c protocol.LicenceClaims, deviceID, playerID string, now time.Time) string {
 	if c.DeviceID != deviceID || c.PlayerID != playerID {
 		return protocol.CodeLicenceInvalid
@@ -282,15 +283,17 @@ func Decide(c protocol.LicenceClaims, deviceID, playerID string, now time.Time) 
 	if !c.Rights.DeviceSeat {
 		return protocol.CodeLicenceDeviceLimit
 	}
-	open := false
+	// The end of the right to upload is left to the Service (follow-up
+	// review of story 7.2): the only exception to INV-16 the ticket names is
+	// the end of validity of the token, judged above. A token that grants a
+	// right to upload (upload_until set) lets the upload go until expires_at;
+	// past upload_until, the Service refuses it (403) and its refusal
+	// suspends the upload the same way. A null upload_until is a statement
+	// of the token, not a clock reading: no right to upload.
 	if c.Rights.UploadUntil != nil {
-		until, err := ParseTime(*c.Rights.UploadUntil)
-		if err != nil {
+		if _, err := ParseTime(*c.Rights.UploadUntil); err != nil {
 			return protocol.CodeLicenceInvalid
 		}
-		open = now.Before(until)
-	}
-	if open {
 		return ""
 	}
 	switch c.LicenceState {

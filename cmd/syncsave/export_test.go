@@ -125,7 +125,8 @@ func TestExportWritesTheSaves(t *testing.T) {
 func TestStatusShowsTheLicence(t *testing.T) {
 	var out bytes.Buffer
 	printStatus(&out, daemon.StatusResult{Licence: daemon.LicenceStatus{UploadSuspended: true, Cause: protocol.CodeLicenceExpired}})
-	if s := out.String(); !strings.HasSuffix(s, "Upload suspended by the licence (licence_expired): your saves stay on this device and in the queue; fetching, prepare, restore, conflicts and export still work.\n") {
+	if s := out.String(); !strings.HasSuffix(s, "Upload suspended by the licence (licence_expired): your saves stay on this device and in the queue. Fetching, prepare, restore and export still work; a conflict with a version that waits on this device cannot be decided until the upload is allowed again: run syncsave export --out DIR to get the saves of the account.\n") ||
+		strings.Contains(s, "conflicts and export still work") {
 		t.Errorf("status with a suspended upload:\n%s", s)
 	}
 	out.Reset()

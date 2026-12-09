@@ -165,6 +165,37 @@ func TestAdminLicenceSet(t *testing.T) {
 		t.Errorf("--state refunded --hosting-days 0 printed:\n%s", out)
 	}
 
+	// Follow-up review of 7.2 (assumption): --state trial keeps the start of
+	// a trial that ended; --restart-trial starts it again at the Service
+	// time.
+	if _, err := pool.Exec(ctx, `UPDATE players SET trial_started_at = now() - interval '20 days' WHERE id = $1`, player); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut = set("--state", "trial")
+	if code != 0 {
+		t.Fatalf("--state trial: exit code %d; stderr %s", code, errOut)
+	}
+	kept, err := time.Parse(time.RFC3339, field(t, out, "trial_started_at"))
+	if err != nil || field(t, out, "licence_state") != "trial" || kept.After(time.Now().Add(-19*24*time.Hour)) {
+		t.Errorf("--state trial moved the start of the trial (%v):\n%s", err, out)
+	}
+	restartFrom := time.Now().Add(-time.Second)
+	code, out, errOut = set("--state", "trial", "--restart-trial")
+	if code != 0 {
+		t.Fatalf("--state trial --restart-trial: exit code %d; stderr %s", code, errOut)
+	}
+	restarted, err := time.Parse(time.RFC3339, field(t, out, "trial_started_at"))
+	if err != nil || field(t, out, "licence_state") != "trial" || restarted.Before(restartFrom.Truncate(time.Second)) || restarted.After(time.Now().Add(time.Second)) {
+		t.Errorf("--restart-trial: trial_started_at %v (%v), want the Service time of the change:\n%s", restarted, err, out)
+	}
+	var recorded *time.Time
+	if err := pool.QueryRow(ctx, `SELECT trial_started_at FROM players WHERE id = $1`, player).Scan(&recorded); err != nil {
+		t.Fatal(err)
+	}
+	if recorded == nil || recorded.Before(restartFrom) {
+		t.Errorf("recorded trial start %v, want the restart", recorded)
+	}
+
 	stdout.Reset()
 	stderr.Reset()
 	if code := run([]string{"admin", "licence", "set", "--player", "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b", "--state", "active"}, &stdout, &stderr); code != 1 {
@@ -193,6 +224,9 @@ func TestAdminLicenceSetRefusals(t *testing.T) {
 		{"set", "--player", player, "--hosting-days", "-1"},
 		{"set", "--player", player, "--hosting-days", "many"},
 		{"set", "--player", player, "--state", "active", "extra"},
+		{"set", "--player", player, "--restart-trial"},
+		{"set", "--player", player, "--state", "active", "--restart-trial"},
+		{"set", "--player", player, "--hosting-days", "3", "--restart-trial"},
 		{"set", "--nope"},
 		{"keygen"},
 		{"drop"},

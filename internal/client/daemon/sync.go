@@ -1100,7 +1100,10 @@ func (o *Ops) flush(ctx context.Context, c *service.Client, st *state.State, ws 
 			return o.save(st)
 		case sentOK:
 			st.Queue = slices.Delete(st.Queue, i, i+1)
-			st.LicenceRefusal = ""
+			// cause is the licence refusal of the archive when the Service
+			// validated a Version it already kept (commitRefusedBlob): the
+			// refusal still holds for the next entries.
+			st.LicenceRefusal = cause
 			o.accepted(st, e, resp)
 			// The Version of this Binding went to the Service in this run, even
 			// when it was queued by an earlier one.
@@ -1163,7 +1166,9 @@ func (o *Ops) send(ctx context.Context, c *service.Client, st *state.State, e st
 		// answers player_storage_connected (sendAdopted, putPlayerBlob).
 		if _, err := c.PutBlob(ctx, e.VersionID, io.NopCloser(f), info.Size()); err != nil {
 			if code := licenceRefusal(err); code != "" {
-				return sendLicenceRefused, code, protocol.CommitResponse{}, protocol.Problem{}
+				// The commit is still tried: the Service validates a Version
+				// its Save already keeps (follow-up review of story 7.2).
+				return commitRefusedBlob(ctx, c, e, code)
 			}
 			if !service.IsCode(err, protocol.CodePlayerStorageConnected) {
 				outcome, cause := classify(err)
@@ -1186,10 +1191,7 @@ func (o *Ops) send(ctx context.Context, c *service.Client, st *state.State, e st
 			return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
 		}
 	}
-	req := protocol.CommitRequest{Key: e.Key, VersionID: e.VersionID, BaseVersionID: e.BaseVersionID, SessionDurationMS: e.SessionDurationMS}
-	if e.ConflictID != "" {
-		req.ConflictID = &e.ConflictID
-	}
+	req := commitRequest(e)
 	req.Blob = blob
 	resp, err := c.Commit(ctx, req)
 	if err == nil {
@@ -1204,6 +1206,47 @@ func (o *Ops) send(ctx context.Context, c *service.Client, st *state.State, e st
 	}
 	outcome, cause := classify(err)
 	return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
+}
+
+// commitRequest is the commit of a queue entry, without an archive of the
+// storage of the Player.
+func commitRequest(e state.QueueEntry) protocol.CommitRequest {
+	req := protocol.CommitRequest{Key: e.Key, VersionID: e.VersionID, BaseVersionID: e.BaseVersionID, SessionDurationMS: e.SessionDurationMS}
+	if e.ConflictID != "" {
+		req.ConflictID = &e.ConflictID
+	}
+	return req
+}
+
+// commitRefusedBlob tries the commit of an entry whose archive the Service
+// refused for the licence (refused, the code of that refusal): the Service
+// still validates a Version its Save already keeps (INV-15: a Version an
+// earlier upload or another Device left in the Backup), so the entry
+// leaves the queue instead of waiting for nothing (follow-up review of
+// story 7.2). A Version it does not keep is refused (403 with a licence
+// code, or blob_missing when its archive never reached the Service): the
+// entry and the rest of the queue wait, nothing fails and nothing is
+// dropped (INV-3). A 409 is the Conflict of a kept Version, as for any
+// commit; unreachable or busy, the queue waits as usual.
+func commitRefusedBlob(ctx context.Context, c *service.Client, e state.QueueEntry, refused string) (sendOutcome, string, protocol.CommitResponse, protocol.Problem) {
+	resp, err := c.Commit(ctx, commitRequest(e))
+	if err == nil {
+		return sentOK, refused, resp, protocol.Problem{}
+	}
+	var pe *service.ProblemError
+	if !errors.As(err, &pe) {
+		return sendOffline, "", protocol.CommitResponse{}, protocol.Problem{}
+	}
+	if pe.Status == 409 && pe.Problem.Code == protocol.CodeHeadChanged {
+		return sentConflict, "", protocol.CommitResponse{}, pe.Problem
+	}
+	if pe.Status == 503 && pe.Problem.Code == protocol.CodeTooManyUploads {
+		return sendOffline, protocol.CodeTooManyUploads, protocol.CommitResponse{}, protocol.Problem{}
+	}
+	if code := licenceRefusal(err); code != "" {
+		refused = code
+	}
+	return sendLicenceRefused, refused, protocol.CommitResponse{}, protocol.Problem{}
 }
 
 // classify sorts a failed call: unreachable or busy (the queue waits), an

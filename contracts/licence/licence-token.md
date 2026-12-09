@@ -83,7 +83,7 @@ Dans cet ordre, sans aucun appel réseau :
 
 Tout refus donne `licence_invalid`.
 
-**Heure bornée (AD-16).** Le Démon juge la fin de validité et la fin du droit d'envoi à la plus grande de trois heures : l'heure système, la date de construction du binaire, la dernière heure du Service vue (l'`issued_at` du dernier jeton vérifié, qui ne recule jamais). Cette heure ne sert qu'à la licence : aucune décision, aucun tri, aucune mesure d'une Sauvegarde ou d'une Version ne la lit (INV-16, E07-REQ-28).
+**Heure bornée (AD-16).** Le Démon juge la seule fin de validité du jeton (`expires_at`) à la plus grande de trois heures : l'heure système, la date de construction du binaire, la dernière heure du Service vue (l'`issued_at` du dernier jeton vérifié, qui ne recule jamais). Cette heure ne sert qu'à la licence : aucune décision, aucun tri, aucune mesure d'une Sauvegarde ou d'une Version ne la lit (INV-16, E07-REQ-28). Hors ligne, le Démon ne compare aucune heure à `upload_until` : seule exception à INV-16 que nomme le ticket, la fin de validité suffit, et un jeton qui porte un `upload_until` laisse partir l'envoi jusqu'à `expires_at` ; une fois `upload_until` passé, c'est le Service qui refuse (`403`), et son refus suspend l'envoi de la même façon (revue de suivi de la story 7.2).
 
 **Cause de suspension**, dans cet ordre :
 
@@ -94,7 +94,7 @@ Tout refus donne `licence_invalid`.
 | état `trial_ended` | `licence_trial_ended` |
 | état `refunded` | `licence_refunded` |
 | `device_seat` faux | `licence_device_limit` |
-| `upload_until` nul ou atteint, état `trial` | `licence_trial_ended` |
+| `upload_until` nul, état `trial` | `licence_trial_ended` |
 | idem, autre état | `licence_no_upload` |
 
 L'état prime sur le siège, comme dans le refus du Service : une même situation donne la même cause des deux côtés.
@@ -178,7 +178,7 @@ Altérations : `payload` change un octet de la charge décodée après signature
   ],
   "decisions": [
     {"token": "trial", "device_id": "0193a5b0-0000-7000-8000-000000000002", "player_id": "0193a5b0-0000-7000-8000-000000000001", "now": "2026-12-10T00:00:00Z", "cause": ""},
-    {"token": "trial", "device_id": "0193a5b0-0000-7000-8000-000000000002", "player_id": "0193a5b0-0000-7000-8000-000000000001", "now": "2026-12-15T10:00:00Z", "cause": "licence_trial_ended"},
+    {"token": "trial", "device_id": "0193a5b0-0000-7000-8000-000000000002", "player_id": "0193a5b0-0000-7000-8000-000000000001", "now": "2026-12-15T10:00:00Z", "cause": ""},
     {"token": "trial", "device_id": "0193a5b0-0000-7000-8000-000000000002", "player_id": "0193a5b0-0000-7000-8000-000000000001", "now": "2026-12-31T10:00:00Z", "cause": "licence_expired"},
     {"token": "active", "device_id": "0193a5b0-0000-7000-8000-000000000002", "player_id": "0193a5b0-0000-7000-8000-000000000001", "now": "2027-01-01T00:00:00Z", "cause": ""},
     {"token": "active", "device_id": "0193a5b0-0000-7000-8000-000000000009", "player_id": "0193a5b0-0000-7000-8000-000000000001", "now": "2027-01-01T00:00:00Z", "cause": "licence_invalid"},

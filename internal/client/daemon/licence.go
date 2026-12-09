@@ -3,7 +3,9 @@ package daemon
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
@@ -121,6 +123,43 @@ func (o *Ops) uploadCause(st *state.State) string {
 		return cause
 	}
 	return st.LicenceRefusal
+}
+
+// suspendedExport is the end of the messages that refuse a choice while the
+// licence suspends the upload: what the player keeps, and how to get the
+// saves of the account meanwhile (follow-up review of story 7.2, PARC-10).
+const suspendedExport = "your version stays on this device and in the queue; to get the saves of the account meanwhile, run syncsave export --out DIR"
+
+// unsentLicence refuses a choice of the player while a Version of this
+// device for the Save waits in the queue and the licence suspends the
+// upload (cause): syncsave sync cannot send it, so the message names the
+// cause and the export instead.
+func unsentLicence(cause string) *OpError {
+	return opErr(CodeUnsentVersion, "a version of this device for this save waits in the queue and the licence suspends the upload (%s): it cannot be sent, nor the conflict decided, until the licence allows the upload again; %s", cause, suspendedExport)
+}
+
+// waitsUnsent reports whether a Version of this device for the Save of key
+// waits in the queue.
+func waitsUnsent(st *state.State, key protocol.SaveKey) bool {
+	return slices.ContainsFunc(st.Queue, func(q state.QueueEntry) bool { return q.Key == key })
+}
+
+// localVersion reports whether prefix names a Version this device holds in
+// a Conflict found here, or one that waits in its queue: the Service does
+// not know it yet.
+func localVersion(st *state.State, prefix string) bool {
+	match := func(id string) bool { return strings.HasPrefix(strings.TrimPrefix(id, "sha256:"), prefix) }
+	for _, sv := range st.Saves {
+		if sv.LocalConflict == nil {
+			continue
+		}
+		for _, v := range sv.LocalConflict.Versions {
+			if match(v.VersionID) {
+				return true
+			}
+		}
+	}
+	return slices.ContainsFunc(st.Queue, func(q state.QueueEntry) bool { return match(q.VersionID) })
 }
 
 // licenceStatus describes the licence for the status.

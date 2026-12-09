@@ -29,10 +29,12 @@ import (
 const licenceKeyRequired = config.EnvLicenceKeyFile + " is required: the path of the licence signing key (Docker secret)"
 
 const licenceUsage = `Usage:
-  syncsave-server admin licence set --player UUID [--state STATE] [--hosting-days N]
+  syncsave-server admin licence set --player UUID [--state STATE] [--restart-trial] [--hosting-days N]
       set the licence of a Player: STATE is one of trial, trial_ended,
-      preordered, active, refunded; N days of hosted option from now, 0
-      removes it; at least one of --state and --hosting-days
+      preordered, active, refunded; --state trial keeps the start of the
+      trial, --restart-trial (with --state trial) starts it again now for
+      14 days; N days of hosted option from now, 0 removes it; at least one
+      of --state and --hosting-days
   syncsave-server admin licence keygen --out FILE
       create a licence signing key in FILE (PKCS#8 PEM, mode 0600, never
       overwritten) and print its key id and public key; no database
@@ -89,6 +91,7 @@ func adminLicenceSet(args []string, stdout, stderr io.Writer) int {
 	player := flags.String("player", "", "UUID of the Player (required)")
 	state := flags.String("state", "", "licence state: trial, trial_ended, preordered, active or refunded")
 	hostingDays := flags.Int("hosting-days", 0, "days of hosted option from now; 0 removes it")
+	restartTrial := flags.Bool("restart-trial", false, "with --state trial: start the trial again now, by the Service clock")
 	if err := flags.Parse(args); err != nil {
 		return 2
 	}
@@ -113,6 +116,16 @@ func adminLicenceSet(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		change.State = &s
+	}
+	// Assumption, to be confirmed by the user: restarting a trial is an
+	// explicit option; --state trial alone keeps its start (follow-up review
+	// of story 7.2).
+	if *restartTrial {
+		if change.State == nil || *change.State != protocol.LicenceTrial {
+			fmt.Fprintf(stderr, "--restart-trial needs --state trial\n\n%s", licenceUsage)
+			return 2
+		}
+		change.RestartTrial = true
 	}
 	if set["hosting-days"] {
 		if *hostingDays < 0 {

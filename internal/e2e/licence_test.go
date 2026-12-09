@@ -5,10 +5,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -378,5 +380,117 @@ func TestE2EFourthDeviceWithoutSeat(t *testing.T) {
 	}
 	if !svc.blobExists(t, player, eden.VersionID) {
 		t.Error("the queue was not sent once the Device held a seat")
+	}
+}
+
+// Follow-up review of 7.2 (PARC-10, INV-3, INV-15): a fourth Device without
+// a seat that has a save of its own, different from the Head of the
+// account, meets a Conflict found on this device that it cannot send. Its
+// version stays in its folder and in the queue; restore and resolve name
+// the licence cause and send the player to syncsave export, which writes
+// the Heads of the account outside the emulator folders.
+func TestE2EFourthDeviceWithOwnSaveGetsTheHeadsByExport(t *testing.T) {
+	svc := startService(t)
+	ctx := context.Background()
+	pcToken, player := svc.enroll(t, "", "PC")
+	tokens := map[string]string{"PC": pcToken}
+	names := []string{"PC", "Deck", "Handheld", "Laptop"}
+	for _, name := range names[1:] {
+		tokens[name], _ = svc.enroll(t, player, name)
+	}
+	base := time.Now().Add(-time.Hour)
+	for i, name := range names {
+		if _, err := svc.pool.Exec(ctx, `UPDATE devices SET created_at = $2 WHERE player_id = $1 AND name = $3`,
+			player, base.Add(time.Duration(i)*time.Minute), name); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The PC holds a seat and sends its saves: the Heads of the account.
+	appPC := t.TempDir()
+	synthtest.EdenAndLichii(t, appPC)
+	pc, _ := newDaemon(t, appPC)
+	if _, err := pc.Enroll(ctx, svc.url, tokens["PC"]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pc.Scan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	resPC, err := pc.Sync(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headA := itemA(t, resPC, "eden").VersionID
+	if !svc.blobExists(t, player, headA) {
+		t.Fatalf("test setup: the PC did not send %s", headA)
+	}
+
+	// The fourth Device played game A on its own.
+	app := t.TempDir()
+	synthtest.EdenAndLichii(t, app)
+	synthtest.SwitchSave(t, app, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "progress of the fourth Device"})
+	folder := saveFolder(app, "eden", synthtest.ProfileA, synthtest.TitleA)
+	before := tree(t, folder)
+	dev, dir := licensedDaemon(t, svc, app, tokens["Laptop"], &wall{})
+	res, err := dev.Sync(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eden := itemA(t, res, "eden")
+	if eden.State != daemon.StateConflict || eden.VersionID == headA || !protocol.ValidVersionID(eden.VersionID) {
+		t.Fatalf("fourth Device with its own save: %+v", eden)
+	}
+	local := eden.VersionID
+	if after := tree(t, folder); !maps.Equal(before, after) {
+		t.Errorf("the save folder changed: %v, want %v", after, before)
+	}
+	if got := queued(t, dir); !slices.Contains(got, local) {
+		t.Errorf("queue %v lost %s", got, local)
+	}
+	if svc.blobExists(t, player, local) {
+		t.Error("the archive of the fourth Device reached the Service")
+	}
+	status, err := dev.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ls := status.Licence; !ls.UploadSuspended || ls.Cause != protocol.CodeLicenceDeviceLimit {
+		t.Errorf("licence status: %+v", ls)
+	}
+
+	// Restore and resolve cannot write the Head over the version that
+	// waits: they say why and point to the export.
+	var oe *daemon.OpError
+	if _, err := dev.Restore(ctx, "eden", synthtest.TitleA, headA); !errors.As(err, &oe) || oe.Code != daemon.CodeConflictOpen ||
+		!strings.Contains(oe.Message, protocol.CodeLicenceDeviceLimit) || !strings.Contains(oe.Message, "syncsave export") {
+		t.Errorf("restore of the Head: %v", err)
+	}
+	oe = nil
+	if _, err := dev.Resolve(ctx, local); !errors.As(err, &oe) || oe.Code != daemon.CodeUnsentVersion ||
+		!strings.Contains(oe.Message, protocol.CodeLicenceDeviceLimit) || !strings.Contains(oe.Message, "syncsave export") ||
+		strings.Contains(oe.Message, "run syncsave sync") {
+		t.Errorf("resolve with the version of this device: %v", err)
+	}
+	if after := tree(t, folder); !maps.Equal(before, after) {
+		t.Errorf("the save folder changed after restore and resolve: %v, want %v", after, before)
+	}
+
+	// The export writes the Heads of the account; the version of the fourth
+	// Device stays in its folder and in the queue.
+	out := filepath.Join(t.TempDir(), "export")
+	exp, err := dev.Export(ctx, out)
+	if err != nil || len(exp.Saves) != 2 {
+		t.Fatalf("export of the fourth Device: %+v, %v", exp, err)
+	}
+	for _, s := range exp.Saves {
+		if s.Key.TitleID == synthtest.TitleA && s.VersionID != headA {
+			t.Errorf("exported %s for game A, want the Head %s", s.VersionID, headA)
+		}
+	}
+	if after := tree(t, folder); !maps.Equal(before, after) {
+		t.Errorf("the save folder changed after the export: %v, want %v", after, before)
+	}
+	if got := queued(t, dir); !slices.Contains(got, local) {
+		t.Errorf("queue %v lost %s after the export", got, local)
 	}
 }
