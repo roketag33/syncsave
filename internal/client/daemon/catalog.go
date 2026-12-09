@@ -144,58 +144,108 @@ func (o *Ops) catalogResult(st *state.State) CatalogResult {
 }
 
 // CatalogTick checks the signed catalogue when it is due: at the first call
-// of the process, then every CatalogEvery on the monotonic clock, or 1 h
+// of the process, then every CatalogEvery on Config.CatalogClock, or 1 h
 // after a failed check (E03-REQ-07, INV-16). It asks nothing before the
 // Device is enrolled. A Service that does not answer is an outcome kept in
 // state.json, not an error; errors are local failures.
 func (o *Ops) CatalogTick(ctx context.Context) error {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if o.catChecked {
-		every := o.cfg.CatalogEvery
-		if o.catFailed && every > catalogRetry {
-			every = catalogRetry
-		}
-		if o.cfg.Clock.Now()-o.catLast < every {
-			return nil
-		}
-	}
-	st, err := state.Load(o.cfg.StateDir)
-	if err != nil {
+	req, _, err := o.beginCatalogCheck(false)
+	if err != nil || req == nil {
 		return err
 	}
-	if !st.Enrolled() {
-		return nil
-	}
-	return o.checkCatalog(ctx, st)
+	_, err = o.endCatalogCheck(req.fetch(ctx))
+	return err
 }
 
 // CheckCatalog asks the Service for a newer signed catalogue now and applies
 // it when it is valid (E03-REQ-08 to E03-REQ-13). Before enrolment it asks
 // nothing.
 func (o *Ops) CheckCatalog(ctx context.Context) (CatalogResult, error) {
+	req, res, err := o.beginCatalogCheck(true)
+	if err != nil || req == nil {
+		return res, err
+	}
+	return o.endCatalogCheck(req.fetch(ctx))
+}
+
+// catalogRequest is a check of the catalogue begun under o.mu: the client
+// of the Service and the version in use when it began. The request itself
+// runs without o.mu, so that a slow Service (up to the call timeout) never
+// delays a prepare of the launcher nor any other operation.
+type catalogRequest struct {
+	client  *service.Client
+	version int
+}
+
+// catalogAnswer is what the Service answered.
+type catalogAnswer struct {
+	raw         []byte
+	notModified bool
+	err         error
+}
+
+func (r *catalogRequest) fetch(ctx context.Context) catalogAnswer {
+	raw, notModified, err := r.client.Catalog(ctx, `"`+strconv.Itoa(r.version)+`"`)
+	return catalogAnswer{raw: raw, notModified: notModified, err: err}
+}
+
+// beginCatalogCheck, under o.mu, decides whether to ask the Service: when
+// the check is due (or force) and the Device is enrolled. It then records
+// the moment of the request and returns it; otherwise req is nil and res
+// describes the catalogue in use.
+func (o *Ops) beginCatalogCheck(force bool) (req *catalogRequest, res CatalogResult, err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !force && o.catChecked {
+		every := o.cfg.CatalogEvery
+		if o.catFailed && every > catalogRetry {
+			every = catalogRetry
+		}
+		if o.cfg.CatalogClock.Now()-o.catLast < every {
+			return nil, CatalogResult{}, nil
+		}
+	}
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return nil, CatalogResult{}, err
+	}
+	if !st.Enrolled() {
+		return nil, o.catalogResult(st), nil
+	}
+	o.catChecked, o.catLast, o.catFailed = true, o.cfg.CatalogClock.Now(), false
+	c, err := o.client(st)
+	if err != nil {
+		o.catFailed = true
+		return nil, o.catalogResult(st), err
+	}
+	return &catalogRequest{client: c, version: o.cat.CatalogVersion}, CatalogResult{}, nil
+}
+
+// endCatalogCheck, under o.mu again, reads the state anew (another
+// operation may have saved it during the request), judges the answer
+// against the catalogue in use now, which a concurrent check may have
+// raised, applies it, records the outcome and saves the state.
+func (o *Ops) endCatalogCheck(ans catalogAnswer) (CatalogResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	st, err := state.Load(o.cfg.StateDir)
 	if err != nil {
+		o.catFailed = true
 		return CatalogResult{}, err
 	}
 	if !st.Enrolled() {
+		// The Device left its account during the request: nothing is kept.
 		return o.catalogResult(st), nil
 	}
-	err = o.checkCatalog(ctx, st)
+	err = o.checkCatalog(st, ans)
 	return o.catalogResult(st), err
 }
 
-// checkCatalog asks the Service, records the outcome in st and saves it.
-func (o *Ops) checkCatalog(ctx context.Context, st *state.State) error {
-	o.catChecked, o.catLast, o.catFailed = true, o.cfg.Clock.Now(), false
-	c, err := o.client(st)
-	if err != nil {
-		o.catFailed = true
-		return err
-	}
-	raw, notModified, err := c.Catalog(ctx, `"`+strconv.Itoa(o.cat.CatalogVersion)+`"`)
+// checkCatalog judges an answer of the Service, records the outcome in st
+// and saves it. A 304 names the version in use when the request began: the
+// catalogue in use now is that one or a newer one.
+func (o *Ops) checkCatalog(st *state.State, ans catalogAnswer) error {
+	raw, notModified, err := ans.raw, ans.notModified, ans.err
 	var (
 		check    state.CatalogCheck
 		accepted []state.NewEmulator

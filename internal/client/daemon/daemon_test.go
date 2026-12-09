@@ -43,6 +43,9 @@ type fixture struct {
 	// embedded keys and buildinfo.Version).
 	trustedKeys   *catalogsign.KeySet
 	daemonVersion string
+	// catalogClock is the clock of the catalogue rhythm at the next reopen;
+	// nil means the clock of the fixture, made anew at each reopen.
+	catalogClock *fakeClock
 	// profile is the profile of the save folders of dir and play;
 	// "" means synthtest.ProfileA.
 	profile string
@@ -139,9 +142,13 @@ func newFixtureWith(t *testing.T, cat *adapters.Catalog) *fixture {
 func (f *fixture) reopen() {
 	f.t.Helper()
 	f.clock = &fakeClock{}
+	catalogClock := f.clock
+	if f.catalogClock != nil {
+		catalogClock = f.catalogClock
+	}
 	ops, err := daemon.New(daemon.Config{
 		StateDir: f.stateDir, GOOS: "windows", Getenv: synthtest.Env(f.appdata),
-		Catalog: f.cat, Clock: f.clock, Processes: f.procs.list,
+		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,

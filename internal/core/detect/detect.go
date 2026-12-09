@@ -4,18 +4,28 @@
 // Detection only reads: it calls os.Stat and os.ReadDir, never creates a
 // folder (AD-08: the Daemon enumerates profile folders, it never builds
 // them).
+//
+// It never lists a folder that reaches the deny list of the Core (INV-2):
+// the end of the root that the catalogue names, joined to the real path of
+// a folder under it, profile and game ids included, must not be refused by
+// scope.Denied. adapters.Parse already refuses a catalogue whose templates
+// reach it; this second net judges the real names that the patterns
+// accepted, and the roots linked by hand.
 package detect
 
 import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/scope"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
@@ -39,6 +49,9 @@ type Env struct {
 	// ManualRoots maps an adapter id to a root folder linked by hand. A
 	// manual root takes precedence over the default locations.
 	ManualRoots map[string]string
+	// Logger receives a warning, with the Adapter and never a path, when
+	// folders are skipped because they reach the deny list; nil discards it.
+	Logger *slog.Logger
 }
 
 // Result lists the emulators found, in catalogue order.
@@ -104,14 +117,17 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 	if env.Getenv == nil {
 		env.Getenv = func(string) string { return "" }
 	}
+	if env.Logger == nil {
+		env.Logger = slog.New(slog.DiscardHandler)
+	}
 	var res Result
 	for i := range c.Adapters {
 		a := &c.Adapters[i]
-		root, method, ok := findRoot(a, env)
+		root, rootEnd, method, ok := findRoot(a, env)
 		if !ok {
 			continue
 		}
-		emu, err := scanEmulator(a, root, method)
+		emu, err := scanEmulator(a, root, rootEnd, method, env.Logger)
 		if err != nil {
 			return Result{}, fmt.Errorf("detect %s: %w", a.ID, err)
 		}
@@ -120,10 +136,14 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 	return res, nil
 }
 
-func findRoot(a *adapters.Adapter, env Env) (string, Method, bool) {
+// findRoot returns the root of an Adapter and its end, '/'-separated: the
+// folders of the template after {VAR}, or the name of a root linked by
+// hand. The folders above it are the player's, outside the catalogue.
+func findRoot(a *adapters.Adapter, env Env) (string, string, Method, bool) {
 	if manual := env.ManualRoots[a.ID]; manual != "" {
 		if isDir(manual) {
-			return filepath.Clean(manual), MethodManual, true
+			root := filepath.Clean(manual)
+			return root, filepath.ToSlash(filepath.Base(root)), MethodManual, true
 		}
 		// A manual root that no longer exists never hides the default
 		// locations (INV-14).
@@ -135,10 +155,11 @@ func findRoot(a *adapters.Adapter, env Env) (string, Method, bool) {
 		}
 		root := filepath.Clean(filepath.FromSlash(expanded))
 		if isDir(root) {
-			return root, MethodAuto, true
+			_, end, _ := strings.Cut(tpl, "}/")
+			return root, end, MethodAuto, true
 		}
 	}
-	return "", "", false
+	return "", "", "", false
 }
 
 func isDir(p string) bool {
@@ -146,13 +167,35 @@ func isDir(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// scanEmulator walks the save layout of an Adapter under root.
-func scanEmulator(a *adapters.Adapter, root string, method Method) (Emulator, error) {
+// scanEmulator walks the save layout of an Adapter under root. A folder
+// whose path, rootEnd joined to its real path under root, is on the deny
+// list is skipped with everything under it: it is neither a profile, nor a
+// save folder, nor a folder that holds save folders (INV-2). The skips are
+// logged once, with the Adapter and their number, never a path.
+func scanEmulator(a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
 	emu := Emulator{Adapter: a, Root: root, Method: method}
 	segments := strings.Split(a.SaveLayout, "/")
 	profiles := map[string]bool{}
-	var walk func(dir string, segs []string, profile, title string) error
-	walk = func(dir string, segs []string, profile, title string) error {
+	denied := 0
+	refused := func(rel string) bool { return scope.Denied(path.Join(rootEnd, rel)) }
+	reachable := func(rel string) bool {
+		if refused(rel) {
+			denied++
+			return false
+		}
+		return true
+	}
+	defer func() {
+		if denied > 0 {
+			log.Warn("folders skipped: they reach the deny list of the Core", "adapter", a.ID, "folders", denied)
+		}
+	}()
+	if !reachable("") {
+		return emu, nil
+	}
+	// rel is the path of dir under root, '/'-separated.
+	var walk func(dir, rel string, segs []string, profile, title string) error
+	walk = func(dir, rel string, segs []string, profile, title string) error {
 		if len(segs) == 0 {
 			emu.Saves = append(emu.Saves, Save{
 				ProfileID: profile,
@@ -168,12 +211,18 @@ func scanEmulator(a *adapters.Adapter, root string, method Method) (Emulator, er
 			return nil
 		}
 		seg, rest := segs[0], segs[1:]
+		// Each folder reached was judged before the walk entered it.
 		if len(rest) == 0 {
 			p := Parent{ProfileID: profile, Dir: dir}
+			keep := true
 			if seg != adapters.TitleSegment {
 				p.TitleID, p.Name = title, seg
+				// Its only save folder is judged (and counted) below.
+				keep = !refused(path.Join(rel, seg))
 			}
-			emu.Parents = append(emu.Parents, p)
+			if keep {
+				emu.Parents = append(emu.Parents, p)
+			}
 		}
 		switch seg {
 		case adapters.ProfileSegment, adapters.TitleSegment:
@@ -182,20 +231,21 @@ func scanEmulator(a *adapters.Adapter, root string, method Method) (Emulator, er
 				return err
 			}
 			for _, name := range names {
+				sub := path.Join(rel, name)
 				if seg == adapters.ProfileSegment {
-					if !a.MatchProfile(name) || isZeroProfile(name) {
+					if !a.MatchProfile(name) || isZeroProfile(name) || !reachable(sub) {
 						continue
 					}
 					profiles[name] = true
-					if err := walk(filepath.Join(dir, name), rest, name, title); err != nil {
+					if err := walk(filepath.Join(dir, name), sub, rest, name, title); err != nil {
 						return err
 					}
 					continue
 				}
-				if !a.MatchTitle(name) {
+				if !a.MatchTitle(name) || !reachable(sub) {
 					continue
 				}
-				if err := walk(filepath.Join(dir, name), rest, profile, a.CanonicalTitle(name)); err != nil {
+				if err := walk(filepath.Join(dir, name), sub, rest, profile, a.CanonicalTitle(name)); err != nil {
 					return err
 				}
 			}
@@ -205,10 +255,14 @@ func scanEmulator(a *adapters.Adapter, root string, method Method) (Emulator, er
 			if !isDir(next) {
 				return nil
 			}
-			return walk(next, rest, profile, title)
+			sub := path.Join(rel, seg)
+			if !reachable(sub) {
+				return nil
+			}
+			return walk(next, sub, rest, profile, title)
 		}
 	}
-	if err := walk(root, segments, "", ""); err != nil {
+	if err := walk(root, "", segments, "", ""); err != nil {
 		return Emulator{}, err
 	}
 	for p := range profiles {

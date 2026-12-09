@@ -6,10 +6,10 @@
 // The JSON format, version 0, is described by
 // contracts/catalog/adapter.schema.json. Parse also checks what a schema
 // cannot express: regular expressions compile, the layout holds {profile}
-// and {title_id} once each, and no root, layout or save pattern reaches a
-// folder or a file of the deny list of the Core (keys, firmware, installed
-// content, nand/system, ROMs: INV-2). A received catalogue goes through the
-// same Parse as the embedded one.
+// and {title_id} once each, and no root, layout or save pattern, nor a root
+// joined to the layout, reaches a folder or a file of the deny list of the
+// Core (keys, firmware, installed content, nand/system, ROMs: INV-2). A
+// received catalogue goes through the same Parse as the embedded one.
 package adapters
 
 import (
@@ -195,6 +195,9 @@ func (a *Adapter) validate() error {
 	if a.titleRE, err = compileAnchored("title_pattern", a.TitlePattern); err != nil {
 		return err
 	}
+	if err := a.validateReach(); err != nil {
+		return err
+	}
 	if len(a.SavePatterns) == 0 {
 		return errors.New("save_patterns must not be empty")
 	}
@@ -317,6 +320,64 @@ func validateLayout(layout string) error {
 // the deny list judges the folders around them.
 var layoutProbe = strings.NewReplacer(ProfileSegment, "p", TitleSegment, "t")
 
+// denyProbes are the folder names that put a path on the deny list
+// (scope.Denied): a profile or game id that takes one of them reaches
+// protected content, as "nand" then "system" do together.
+var denyProbes = []string{"keys", "firmware", "registered", "nand", "system"}
+
+// validateReach judges the whole path of the save folders, root and layout
+// joined, since they reach the deny list together: a root that ends in
+// "nand" and a layout that starts with "system" reach nand/system (INV-2).
+// The placeholders take the plain names of layoutProbe, then every name of
+// denyProbes that their pattern accepts in some letter case. The Daemon
+// judges again the real names it finds (package detect).
+func (a *Adapter) validateReach() error {
+	profiles, err := reachProbes("profile_pattern", a.ProfilePattern, "p")
+	if err != nil {
+		return err
+	}
+	titles, err := reachProbes("title_pattern", a.TitlePattern, "t")
+	if err != nil {
+		return err
+	}
+	goos := make([]string, 0, len(a.Roots))
+	for g := range a.Roots {
+		goos = append(goos, g)
+	}
+	slices.Sort(goos)
+	for _, g := range goos {
+		for _, tpl := range a.Roots[g] {
+			_, rest, _ := strings.Cut(tpl, "}/")
+			for _, p := range profiles {
+				for _, t := range titles {
+					layout := strings.NewReplacer(ProfileSegment, p, TitleSegment, t).Replace(a.SaveLayout)
+					if scope.Denied(rest + "/" + layout) {
+						return fmt.Errorf("roots[%s] %q with save_layout %q reaches a folder of the deny list (%s %q, %s %q)",
+							g, tpl, a.SaveLayout, ProfileSegment, p, TitleSegment, t)
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// reachProbes returns plain, then the names of denyProbes that pattern
+// accepts when letter case is ignored: the deny list ignores it too.
+func reachProbes(field, pattern, plain string) ([]string, error) {
+	folded, err := regexp.Compile("(?i)" + pattern)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", field, err)
+	}
+	out := []string{plain}
+	for _, name := range denyProbes {
+		if folded.MatchString(name) {
+			out = append(out, name)
+		}
+	}
+	return out, nil
+}
+
 // Header is the part of a catalogue read before it is parsed: a Daemon
 // refuses a format it does not know, or a catalogue that needs a newer
 // Daemon, before it judges the rest (E03-REQ-10, E03-REQ-11).
@@ -387,11 +448,21 @@ func parseVersion(v string) ([3]int, bool) {
 // Adapter of prev still in c keeps its system, format family, key family,
 // slot and translation strategy, and every format family of prev keeps the
 // family that names its Save (SaveFamily). Otherwise a received catalogue
-// would move the Bindings to other Saves. An Adapter that c no longer holds
-// is allowed: its Bindings stay, reported with an unknown Adapter.
+// would move the Bindings to other Saves. It also keeps what chooses the
+// Bindings that synchronise: the Adapters of prev keep their relative
+// order and the new ones come after them, since the first Binding of a game
+// in catalogue order gives its reference family (E02-REQ-32); and every
+// Adapter of prev keeps its profile_pattern, which chooses the profile. An
+// Adapter that c no longer holds is allowed: its Bindings stay, reported
+// with an unknown Adapter.
 // Assumption, to be confirmed by the user: removing an Adapter is allowed.
 func (c *Catalog) KeepsKeysOf(prev *Catalog) error {
+	index := map[string]int{}
+	for i := range c.Adapters {
+		index[c.Adapters[i].ID] = i
+	}
 	families := map[string]bool{}
+	last, lastID := -1, ""
 	for i := range prev.Adapters {
 		p := &prev.Adapters[i]
 		families[p.FormatFamily] = true
@@ -399,6 +470,10 @@ func (c *Catalog) KeepsKeysOf(prev *Catalog) error {
 		if !ok {
 			continue
 		}
+		if index[p.ID] < last {
+			return fmt.Errorf("adapter %q moves before adapter %q", p.ID, lastID)
+		}
+		last, lastID = index[p.ID], p.ID
 		switch {
 		case a.System != p.System:
 			return fmt.Errorf("adapter %q changes its system from %q to %q", p.ID, p.System, a.System)
@@ -410,6 +485,13 @@ func (c *Catalog) KeepsKeysOf(prev *Catalog) error {
 			return fmt.Errorf("adapter %q changes its slot from %q to %q", p.ID, p.Slot, a.Slot)
 		case a.TranslationStrategy != p.TranslationStrategy:
 			return fmt.Errorf("adapter %q changes its translation_strategy from %q to %q", p.ID, p.TranslationStrategy, a.TranslationStrategy)
+		case a.ProfilePattern != p.ProfilePattern:
+			return fmt.Errorf("adapter %q changes its profile_pattern from %q to %q", p.ID, p.ProfilePattern, a.ProfilePattern)
+		}
+	}
+	for i := 0; i < last; i++ {
+		if id := c.Adapters[i].ID; !slices.ContainsFunc(prev.Adapters, func(p Adapter) bool { return p.ID == id }) {
+			return fmt.Errorf("new adapter %q comes before adapter %q of the catalogue in use", id, lastID)
 		}
 	}
 	for _, group := range prev.CompatibleFormatFamilies {

@@ -1,7 +1,10 @@
 package detect
 
 import (
+	"bytes"
+	"encoding/json"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -182,6 +185,103 @@ func TestDetectManualRoot(t *testing.T) {
 	}
 	if methods["eden"] != MethodAuto || methods["lichii"] != MethodManual {
 		t.Errorf("methods = %v, want eden auto and lichii manual", methods)
+	}
+}
+
+// deniedCatalog has two Adapters that Parse accepts but that reach the deny
+// list on a device: jx, whose layout starts with "system", linked by hand
+// to a folder named "nand"; jy, whose game ids may start with "scph".
+const deniedCatalog = `{
+  "format_version": 0, "catalog_version": 1, "min_daemon_version": "0.1.0",
+  "adapters": [
+    {
+      "id": "jx", "display_name": "JX", "system": "switch", "format_family": "switch-save-fs",
+      "key_family": "switch-title-id", "translation_strategy": "eden_profile_uuid", "slot": "account",
+      "roots": {"windows": ["{APPDATA}/jx"]},
+      "save_layout": "system/save/{profile}/{title_id}",
+      "profile_pattern": "^[0-9A-Fa-f]{32}$", "title_pattern": "^[0-9A-Fa-f]{16}$",
+      "save_patterns": ["**"], "stability_seconds": 0
+    },
+    {
+      "id": "jy", "display_name": "JY", "system": "switch", "format_family": "switch-save-fs",
+      "key_family": "switch-title-id", "translation_strategy": "eden_profile_uuid", "slot": "account",
+      "roots": {"windows": ["{APPDATA}/jy"]},
+      "save_layout": "{profile}/{title_id}",
+      "profile_pattern": "^[0-9A-Fa-f]{32}$", "title_pattern": "^[0-9A-Za-z]{16}$",
+      "save_patterns": ["**"], "stability_seconds": 0
+    }
+  ]
+}`
+
+// INV-2: detection skips every folder whose path, the end of the root
+// joined to its real path, reaches the deny list, real profile and game ids
+// included, and logs it with the Adapter only, never a path. What the deny
+// list does not name is still found.
+func TestDetectSkipsFoldersOfTheDenyList(t *testing.T) {
+	c, err := adapters.Parse([]byte(deniedCatalog))
+	if err != nil {
+		t.Fatalf("the catalogue of the test must parse: %v", err)
+	}
+	appdata, elsewhere := t.TempDir(), t.TempDir()
+	write := func(parts ...string) {
+		t.Helper()
+		dir := filepath.Join(parts...)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "save.bin"), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// jx linked by hand to a folder named nand: nand/system/save/...
+	write(elsewhere, "nand", "system", "save", synthtest.ProfileA, synthtest.TitleA)
+	// jy: a game id that starts with scph, next to a plain one.
+	write(appdata, "jy", synthtest.ProfileA, "SCPH000000000001")
+	write(appdata, "jy", synthtest.ProfileA, synthtest.TitleA)
+
+	logs := &bytes.Buffer{}
+	env := windowsEnv(appdata)
+	env.ManualRoots = map[string]string{"jx": filepath.Join(elsewhere, "nand")}
+	env.Logger = slog.New(slog.NewJSONHandler(logs, nil))
+	res, err := Detect(c, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Emulators) != 2 {
+		t.Fatalf("found %d emulators, want 2", len(res.Emulators))
+	}
+	jx, jy := res.Emulators[0], res.Emulators[1]
+	if jx.Adapter.ID != "jx" || jx.Method != MethodManual {
+		t.Fatalf("first emulator %s (%s), want jx (manual)", jx.Adapter.ID, jx.Method)
+	}
+	if len(jx.Saves) != 0 || len(jx.Profiles) != 0 || len(jx.Parents) != 0 {
+		t.Errorf("jx under nand/system: saves %+v, profiles %v, parents %+v; want none", jx.Saves, jx.Profiles, jx.Parents)
+	}
+	if len(jy.Saves) != 1 || jy.Saves[0].TitleID != synthtest.TitleA {
+		t.Errorf("jy saves %+v, want only %s", jy.Saves, synthtest.TitleA)
+	}
+	out := logs.String()
+	for _, want := range []string{"folders skipped", `"adapter":"jx"`, `"adapter":"jy"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the logs lack %s:\n%s", want, out)
+		}
+	}
+	for _, p := range []string{appdata, elsewhere} {
+		escaped, _ := json.Marshal(p)
+		if strings.Contains(out, p) || strings.Contains(out, strings.Trim(string(escaped), `"`)) {
+			t.Errorf("the logs name a path:\n%s", out)
+		}
+	}
+
+	// The same layout under a folder that is not named nand is found.
+	write(elsewhere, "portable", "system", "save", synthtest.ProfileA, synthtest.TitleA)
+	env.ManualRoots = map[string]string{"jx": filepath.Join(elsewhere, "portable")}
+	res, err = Detect(c, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saves := res.Emulators[0].Saves; len(saves) != 1 || saves[0].TitleID != synthtest.TitleA {
+		t.Errorf("jx under portable/system: saves %+v, want %s", saves, synthtest.TitleA)
 	}
 }
 

@@ -4,9 +4,11 @@
 // publish-catalog` (AD-19: administration by the command line only).
 //
 //	catalog-tool keygen --out FILE
-//	    make an Ed25519 key pair; write the private key (PKCS#8 PEM, mode
-//	    0600) to FILE, which must not exist and must be outside every Git
-//	    repository; print the public key and the entry for catalog/keys.json
+//	    make an Ed25519 key pair; write the private key (PKCS#8 PEM, for its
+//	    owner only: mode 0600, or on Windows a protected access list for the
+//	    current user alone) to FILE, which must not exist and must be outside
+//	    every Git repository; print the public key and the entry for
+//	    catalog/keys.json
 //	catalog-tool sign --key FILE --in CATALOG --out OUT|-
 //	    validate CATALOG (schema, then the rules of the Core), then write its
 //	    signed envelope to OUT (or standard output)
@@ -44,9 +46,11 @@ import (
 
 const usage = `Usage:
   catalog-tool keygen --out FILE
-      make an Ed25519 key pair; write the private key (PKCS#8 PEM, mode 0600)
-      to FILE, which must not exist and must be outside every Git repository;
-      print the public key and the entry to add to catalog/keys.json
+      make an Ed25519 key pair; write the private key (PKCS#8 PEM) to FILE,
+      readable by its owner only: mode 0600, or on Windows a protected access
+      list for the current user alone; FILE must not exist and must be
+      outside every Git repository; print the public key and the entry to
+      add to catalog/keys.json
   catalog-tool sign --key FILE --in CATALOG --out OUT|-
       validate CATALOG against the schema and the rules of the Core, then
       write its signed envelope to OUT (- for standard output)
@@ -162,7 +166,7 @@ func keygen(args []string, stdout, stderr io.Writer) int {
 	}
 	block := pem.EncodeToMemory(&pem.Block{Type: pemType, Bytes: der})
 	if err := writeNew(path, block); err != nil {
-		return fail("cannot write %s: %v", *out, cause(err))
+		return fail("cannot write %s: %v; nothing was written", *out, cause(err))
 	}
 	entry, err := json.Marshal(keyEntry{
 		KeyID:     catalogsign.KeyID(pub),
@@ -194,9 +198,12 @@ func insideGitRepository(dir string) bool {
 	}
 }
 
-// writeNew creates path, which must not exist, readable by its owner only.
+// writeNew creates path, which must not exist, readable by its owner only
+// (createPrivate: mode 0600, or a DACL for the current user alone on
+// Windows). When anything fails, the file is removed: the key is never left
+// half written nor readable by other accounts.
 func writeNew(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := createPrivate(path)
 	if err != nil {
 		return err
 	}

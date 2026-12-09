@@ -12,7 +12,21 @@ import (
 
 // ErrCatalogNotNewer: a different catalogue with this version, or a higher
 // one, is already published (E03-REQ-12: catalogues only move forward).
+// PublishCatalog returns it as a *CatalogNotNewerError.
 var ErrCatalogNotNewer = errors.New("store: catalogue not newer than the published one")
+
+// CatalogNotNewerError is ErrCatalogNotNewer with the highest version
+// published.
+type CatalogNotNewerError struct {
+	Highest int
+}
+
+func (e *CatalogNotNewerError) Error() string {
+	return fmt.Sprintf("%v (highest published: %d)", ErrCatalogNotNewer, e.Highest)
+}
+
+// Is makes errors.Is(err, ErrCatalogNotNewer) true.
+func (e *CatalogNotNewerError) Is(target error) bool { return target == ErrCatalogNotNewer }
 
 // ErrNoCatalog: no catalogue was published yet.
 var ErrNoCatalog = errors.New("store: no catalogue published")
@@ -35,9 +49,13 @@ type CatalogRecord struct {
 }
 
 // PublishCatalog keeps a checked catalogue (E03-REQ-05). It returns false,
-// nil when the same envelope is already published under this version, and
-// ErrCatalogNotNewer when another catalogue holds this version or a higher
-// one. Publications are serialised by an advisory lock.
+// nil when the same envelope is already published under this version and
+// is the highest published one, so that a replay changes nothing. It
+// returns a *CatalogNotNewerError (ErrCatalogNotNewer) when another
+// catalogue holds this version, or when a higher version is published,
+// even for an envelope published before: Daemons are served the highest
+// one only, so its content must be signed again under a higher version.
+// Publications are serialised by an advisory lock.
 func (s *Store) PublishCatalog(ctx context.Context, rec CatalogRecord) (bool, error) {
 	if rec.Version < 1 {
 		return false, fmt.Errorf("store: catalog_version %d is below 1", rec.Version)
@@ -47,6 +65,13 @@ func (s *Store) PublishCatalog(ctx context.Context, rec CatalogRecord) (bool, er
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, catalogLockKey); err != nil {
 			return fmt.Errorf("lock catalogues: %w", err)
 		}
+		var highest *int32
+		if err := tx.QueryRow(ctx, `SELECT max(catalog_version) FROM catalogs`).Scan(&highest); err != nil {
+			return fmt.Errorf("read catalogues: %w", err)
+		}
+		if highest != nil && int(*highest) > rec.Version {
+			return &CatalogNotNewerError{Highest: int(*highest)}
+		}
 		var same []byte
 		err := tx.QueryRow(ctx, `SELECT envelope FROM catalogs WHERE catalog_version = $1`, rec.Version).Scan(&same)
 		switch {
@@ -54,17 +79,11 @@ func (s *Store) PublishCatalog(ctx context.Context, rec CatalogRecord) (bool, er
 			if bytes.Equal(same, rec.Envelope) {
 				return nil
 			}
-			return ErrCatalogNotNewer
+			return &CatalogNotNewerError{Highest: rec.Version}
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("read catalogue: %w", err)
 		}
-		var highest *int32
-		if err := tx.QueryRow(ctx, `SELECT max(catalog_version) FROM catalogs`).Scan(&highest); err != nil {
-			return fmt.Errorf("read catalogues: %w", err)
-		}
-		if highest != nil && int(*highest) >= rec.Version {
-			return ErrCatalogNotNewer
-		}
+		// No row holds this version and none is higher: it is new.
 		if _, err := tx.Exec(ctx,
 			`INSERT INTO catalogs (catalog_version, key_id, envelope, published_at) VALUES ($1, $2, $3, $4)`,
 			rec.Version, rec.KeyID, rec.Envelope, s.now().UTC(),
@@ -78,6 +97,19 @@ func (s *Store) PublishCatalog(ctx context.Context, rec CatalogRecord) (bool, er
 		return false, err
 	}
 	return stored, nil
+}
+
+// LatestCatalogVersion returns the highest published catalog_version, or
+// ErrNoCatalog, without reading an envelope: enough to answer 304.
+func (s *Store) LatestCatalogVersion(ctx context.Context) (int, error) {
+	var highest *int32
+	if err := s.pool.QueryRow(ctx, `SELECT max(catalog_version) FROM catalogs`).Scan(&highest); err != nil {
+		return 0, fmt.Errorf("read latest catalogue version: %w", err)
+	}
+	if highest == nil {
+		return 0, ErrNoCatalog
+	}
+	return int(*highest), nil
 }
 
 // LatestCatalog returns the published catalogue of the highest version, or

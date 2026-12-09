@@ -199,10 +199,16 @@ type Config struct {
 	// DaemonVersion is compared with the min_daemon_version of a received
 	// catalogue; empty means buildinfo.Version.
 	DaemonVersion string
-	// CatalogEvery is the period of the catalogue check on the monotonic
-	// Clock (E03-REQ-07); 0 means 24 h. After a failure the check runs again
+	// CatalogEvery is the period of the catalogue check on CatalogClock
+	// (E03-REQ-07); 0 means 24 h. After a failure the check runs again
 	// after min(1 h, CatalogEvery).
 	CatalogEvery time.Duration
+	// CatalogClock measures the rhythm of the catalogue check, and nothing
+	// else. It defaults to a monotonic clock that keeps counting while the
+	// device sleeps: CLOCK_BOOTTIME on Linux, falling back to the clock of
+	// the process when the kernel does not give it; the clock of the
+	// process elsewhere (INV-16). Tests pass their simulated clock.
+	CatalogClock Clock
 	// HTTPClient defaults to service.NewHTTPClient(), which bounds the
 	// connection, the TLS handshake and the wait for an answer.
 	HTTPClient *http.Client
@@ -272,8 +278,8 @@ type Ops struct {
 	// cat is the catalogue in use, read and replaced under mu: embedded, the
 	// catalogue of the binary (or of Config), or the signed one received from
 	// the Service (origin). catChecked is true once a check asked the Service
-	// in this process, catLast is the monotonic time of that request and
-	// catFailed tells whether it failed (catalog.go).
+	// in this process, catLast is the time of that request on CatalogClock
+	// and catFailed tells whether it failed (catalog.go).
 	cat        *adapters.Catalog
 	embedded   *adapters.Catalog
 	origin     string
@@ -333,13 +339,16 @@ func New(cfg Config) (*Ops, error) {
 	if cfg.CatalogEvery <= 0 {
 		cfg.CatalogEvery = DefaultCatalogEvery
 	}
+	if cfg.CatalogClock == nil {
+		cfg.CatalogClock = newCatalogClock()
+	}
 	o := &Ops{cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{}}
 	o.loadCatalog()
 	return o, nil
 }
 
 func (o *Ops) detect(st *state.State) (detect.Result, error) {
-	return detect.Detect(o.cat, detect.Env{OS: o.cfg.GOOS, Getenv: o.cfg.Getenv, ManualRoots: st.ManualRoots})
+	return detect.Detect(o.cat, detect.Env{OS: o.cfg.GOOS, Getenv: o.cfg.Getenv, ManualRoots: st.ManualRoots, Logger: o.cfg.Logger})
 }
 
 // detectRecovered detects the emulators after putting back the save folders

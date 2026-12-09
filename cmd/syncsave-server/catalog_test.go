@@ -156,6 +156,17 @@ func TestAdminPublishCatalog(t *testing.T) {
 		t.Errorf("after the refusals: %d; the published catalogue changed", status)
 	}
 
+	// E03-REQ-12: once version 3 is published, the envelope of version 2
+	// published before is refused, not "already published" with code 0.
+	if code, _, errOut := publish(t, "--file", write("v3-first.json", catalogtest.Sign(t, catalogtest.Catalog(t, 3), priv))); code != 0 {
+		t.Fatalf("publish v3: exit code %d; stderr %s", code, errOut)
+	}
+	code, out, errOut = publish(t, "--file", file)
+	refusedWith(t, "older envelope published again", code, errOut, 409, protocol.CodeCatalogNotNewer)
+	if out != "" {
+		t.Errorf("older envelope published again: stdout %q", out)
+	}
+
 	// AD-09: with the keys embedded in the binary (none today), a catalogue
 	// signed by a test key is refused.
 	catalogKeys = catalogsign.EmbeddedKeys
