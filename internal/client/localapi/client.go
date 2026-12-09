@@ -241,3 +241,16 @@ func (c *Client) Export(ctx context.Context, out string) (daemon.ExportResult, e
 	var res daemon.ExportResult
 	return res, c.call(ctx, http.MethodPost, "/v1/exports", ExportRequest{Out: out}, &res)
 }
+
+// UpdateCheck runs Ops.UpdateCheck in the Daemon.
+func (c *Client) UpdateCheck(ctx context.Context) (daemon.UpdateResult, error) {
+	var out daemon.UpdateResult
+	return out, c.call(ctx, http.MethodPost, "/v1/update/check", nil, &out)
+}
+
+// UpdateApply runs Ops.UpdateApply in the Daemon. Once a version is
+// installed, the Daemon stops after this answer and starts again.
+func (c *Client) UpdateApply(ctx context.Context) (daemon.UpdateResult, error) {
+	var out daemon.UpdateResult
+	return out, c.call(ctx, http.MethodPost, "/v1/update/apply", nil, &out)
+}

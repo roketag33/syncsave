@@ -184,6 +184,9 @@ type StatusResult struct {
 	// Licence says whether the licence suspends the upload, and why
 	// (story 7.2, E07-REQ-34).
 	Licence LicenceStatus `json:"licence"`
+	// UpdateFailure is the last refused update check or apply of this
+	// process, until one succeeds (story 4.1, INV-9); absent otherwise.
+	UpdateFailure *UpdateFailure `json:"update_failure,omitempty"`
 }
 
 // StatusSave is a Save, its Bindings and its open Conflict. Key is the zero
@@ -1592,6 +1595,7 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 	}
 	res.Catalog = o.catalogResult(st)
 	res.Licence = o.licenceStatus(st)
+	res.UpdateFailure = o.updateFailureCopy()
 	index := map[protocol.SaveKey]int{}
 	for _, b := range st.Bindings {
 		sb := StatusBinding{Adapter: b.Adapter, ProfileID: b.ProfileID, State: b.State, Cause: b.Cause,

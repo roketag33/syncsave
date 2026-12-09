@@ -51,6 +51,8 @@ export const routes = [
   { operationId: 'connectStorage', method: 'POST', path: '/v1/storage/connect' },
   { operationId: 'storageStatus', method: 'GET', path: '/v1/storage' },
   { operationId: 'reconnectStorage', method: 'POST', path: '/v1/storage/reconnect' },
+  { operationId: 'updateCheck', method: 'POST', path: '/v1/update/check' },
+  { operationId: 'updateApply', method: 'POST', path: '/v1/update/apply' },
 ] as const;
 
 export type OperationId = (typeof routes)[number]['operationId'];
@@ -169,6 +171,12 @@ export function createLocalApi(t: CallTransport) {
     /** Test the storage again and clear its error */
     reconnectStorage: (body?: JsonBody<'reconnectStorage'>) =>
       t.call<Json200<'reconnectStorage'>>('POST', '/v1/storage/reconnect', { body }),
+    /** Check the Service for a newer signed version of the client */
+    updateCheck: (body?: JsonBody<'updateCheck'>) =>
+      t.call<Json200<'updateCheck'>>('POST', '/v1/update/check', { body }),
+    /** Download, verify and install a newer signed version */
+    updateApply: (body?: JsonBody<'updateApply'>) =>
+      t.call<Json200<'updateApply'>>('POST', '/v1/update/apply', { body }),
   };
 }
 

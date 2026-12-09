@@ -130,5 +130,14 @@
   "desktop.action.view_problems": "Voir les problèmes",
   "desktop.conflict.unsent_first": "Ce conflit a été trouvé sur cet appareil et n'est pas encore envoyé. Synchronisez d'abord, puis choisissez. Les deux versions restent à l'abri.",
   "desktop.conflict.changed": "Une autre version a rejoint ce conflit. Regardez à nouveau les versions, puis choisissez.",
-  "desktop.restore.waiting_upload": "Une version de cet appareil n'est pas encore envoyée. Si elle diffère, les deux seront gardées et vous choisirez dans « À trancher »."
+  "desktop.restore.waiting_upload": "Une version de cet appareil n'est pas encore envoyée. Si elle diffère, les deux seront gardées et vous choisirez dans « À trancher ».",
+  "desktop.action.check_update": "Vérifier de nouveau",
+  "desktop.problems.consequence_update_kept": "La version installée reste en place. Vos sauvegardes n'ont pas été modifiées.",
+  "desktop.cause.update_not_authentic": "La mise à jour proposée n'est pas signée par {product} : elle a été refusée.",
+  "desktop.cause.update_corrupted": "Le fichier de mise à jour reçu ne correspond pas à la version signée : il a été supprimé.",
+  "desktop.cause.update_downgrade": "Le service de synchro propose une version plus ancienne que celle installée : elle a été refusée.",
+  "desktop.cause.update_no_file": "La nouvelle version n'est pas disponible pour cet appareil.",
+  "desktop.cause.update_unreachable": "La mise à jour n'a pas pu être téléchargée.",
+  "desktop.cause.update_install_failed": "La nouvelle version n'a pas pu être installée.",
+  "desktop.cause.update_refused": "La mise à jour a été refusée."
 }

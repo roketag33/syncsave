@@ -308,3 +308,424 @@ jobs:
           SYNCSAVE_NEXTCLOUD_URL: http://localhost:8081
           SYNCSAVE_NEXTCLOUD_USER: syncsave-ci
         run: go test -count=1 -tags nextcloud -run Nextcloud ./internal/client/blobtargets/webdav/
+
+  # Story 4.1, Linux packages: the AppImage of the application and its Daemon
+  # (E04-REQ-24), the Daemon alone with its systemd user unit and its install
+  # then uninstall test (E04-REQ-25, E04-REQ-27), and the keys the Daemon
+  # embeds from the repository (E04-REQ-35). The distribution key is a test
+  # pair made for this run: its private half is deleted at once.
+  package-linux:
+    name: Linux packages (AppImage, Daemon alone)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: apps/desktop/.node-version
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: npm version
+        run: npm install -g npm@11.21.3
+
+      # The packages of the desktop job, plus patchelf and libfuse2 for the
+      # AppImage tools that Tauri downloads.
+      - name: Tauri system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential patchelf libfuse2t64
+
+      # A key prefix of its own: this release cache and the debug cache of
+      # the desktop job never restore each other.
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/desktop/src-tauri/target
+          key: cargo-release-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock', 'apps/desktop/src-tauri/rust-toolchain.toml') }}
+          restore-keys: cargo-release-${{ runner.os }}-
+
+      # The application and its Daemon carry the version of tauri.conf.json.
+      - name: package version
+        run: |
+          version="$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")"
+          if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$version"; then
+            echo "tauri.conf.json: version $version is not X.Y.Z"
+            exit 1
+          fi
+          echo "PKG_VERSION=$version" >> "$GITHUB_ENV"
+
+      # E04-REQ-35: a distribution key made for this run, outside the
+      # repository (release-tool refuses any path inside one). Its public
+      # entry replaces the empty list of packaging/keys/distribution.json in
+      # this checkout only, before anything is built.
+      - name: test distribution key
+        run: |
+          out="$(go run ./cmd/release-tool keygen --out "$RUNNER_TEMP/dist-test.pem")"
+          rm -f "$RUNNER_TEMP/dist-test.pem"
+          key_id="$(sed -n 's/^key_id: \([0-9a-f]\{16\}\)$/\1/p' <<<"$out")"
+          entry="$(grep -m 1 '^{' <<<"$out" || true)"
+          if [ -z "$key_id" ] || [ -z "$entry" ]; then
+            echo "release-tool keygen printed no key_id or no key entry"
+            exit 1
+          fi
+          printf '{\n  "format": "syncsave-release-keys-v1",\n  "keys": [\n    %s\n  ]\n}\n' "$entry" > packaging/keys/distribution.json
+          cat packaging/keys/distribution.json
+          echo "DIST_KEY_ID=$key_id" >> "$GITHUB_ENV"
+
+      # E04-REQ-24: the Daemon shipped inside the AppImage, where Tauri's
+      # externalBin expects it (binaries/syncsave-<Rust target triple>).
+      - name: build the desktop Daemon
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          mkdir -p apps/desktop/src-tauri/binaries
+          go build -trimpath \
+            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop -X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION" \
+            -o apps/desktop/src-tauri/binaries/syncsave-x86_64-unknown-linux-gnu ./cmd/syncsave
+
+      # E04-REQ-35: the built Daemon prints the test distribution key, the
+      # catalogue keys of catalog/keys.json, and the licence keys of
+      # internal/core/licence/keys.json (story 7.2).
+      - name: embedded keys
+        run: |
+          out="$(apps/desktop/src-tauri/binaries/syncsave-x86_64-unknown-linux-gnu update keys | tr -d '\r')"
+          printf '%s\n' "$out"
+          distribution="$(sed -n 's/^distribution: //p' <<<"$out")"
+          catalogue="$(sed -n 's/^catalogue: //p' <<<"$out")"
+          catalogue="$(node -p "process.argv[1].split(' ').sort().join(' ')" "$catalogue")"
+          want_catalogue="$(node -p "require('./catalog/keys.json').keys.map((k) => k.key_id).sort().join(' ') || 'none'")"
+          if [ "$distribution" != "$DIST_KEY_ID" ]; then
+            echo "E04-REQ-35: distribution is '$distribution', expected the test key $DIST_KEY_ID"
+            exit 1
+          fi
+          if [ "$catalogue" != "$want_catalogue" ]; then
+            echo "E04-REQ-35: catalogue is '$catalogue', expected '$want_catalogue' from catalog/keys.json"
+            exit 1
+          fi
+          licence="$(sed -n 's/^licence: //p' <<<"$out")"
+          licence="$(node -p "process.argv[1].split(' ').sort().join(' ')" "$licence")"
+          want_licence="$(node -p "require('./internal/core/licence/keys.json').keys.map((k) => k.key_id).sort().join(' ') || 'none'")"
+          if [ "$licence" != "$want_licence" ]; then
+            echo "E04-REQ-35: licence is '$licence', expected '$want_licence' from internal/core/licence/keys.json"
+            exit 1
+          fi
+
+      - name: npm ci
+        working-directory: apps/desktop
+        run: npm ci
+
+      # E04-REQ-24: the release AppImage, with the packaging configuration
+      # merged over tauri.conf.json (whose bundle stays inactive for the
+      # desktop job). NO_STRIP: the strip bundled with linuxdeploy does not
+      # know every section of the libraries of Ubuntu 24.04.
+      - name: build the AppImage
+        working-directory: apps/desktop
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          NO_STRIP: "true"
+        run: npx tauri build --config "$GITHUB_WORKSPACE/packaging/linux/tauri.linux.json" --bundles appimage
+
+      # E04-REQ-24: the AppImage holds the Daemon next to the application,
+      # where the shell looks for it. Extracted without FUSE.
+      - name: the AppImage holds the Daemon
+        run: |
+          shopt -s nullglob
+          images=(apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage)
+          if [ "${#images[@]}" -ne 1 ]; then
+            echo "expected one AppImage, found ${#images[@]}"
+            exit 1
+          fi
+          image="$(realpath "${images[0]}")"
+          echo "AppImage: $image"
+          chmod +x "$image"
+          work="$RUNNER_TEMP/appimage"
+          rm -rf "$work"
+          mkdir -p "$work"
+          (cd "$work" && "$image" --appimage-extract > /dev/null)
+          daemon="$work/squashfs-root/usr/bin/syncsave"
+          if [ ! -x "$daemon" ]; then
+            echo "the AppImage has no executable usr/bin/syncsave; its files:"
+            find "$work/squashfs-root" -maxdepth 3 | head -n 60
+            exit 1
+          fi
+          version="$("$daemon" version)"
+          if [ "$version" != "syncsave/$PKG_VERSION (linux/amd64)" ]; then
+            echo "the Daemon of the AppImage says '$version'"
+            exit 1
+          fi
+          distribution="$("$daemon" update keys | sed -n 's/^distribution: //p')"
+          if [ "$distribution" != "$DIST_KEY_ID" ]; then
+            echo "the Daemon of the AppImage embeds '$distribution', expected $DIST_KEY_ID"
+            exit 1
+          fi
+
+      # E04-REQ-25: the Daemon alone (no Packaging), with its systemd user
+      # unit and its install and uninstall scripts.
+      - name: Daemon-only archive
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: |
+          name="syncsave-$PKG_VERSION-linux-amd64"
+          stage="$RUNNER_TEMP/stage"
+          rm -rf "$stage"
+          mkdir -p "$stage/$name" dist
+          go build -trimpath \
+            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION" \
+            -o "$stage/$name/syncsave" ./cmd/syncsave
+          install -m 0644 packaging/linux/syncsave.service "$stage/$name/syncsave.service"
+          install -m 0755 packaging/linux/install-daemon.sh "$stage/$name/install-daemon.sh"
+          install -m 0755 packaging/linux/uninstall-daemon.sh "$stage/$name/uninstall-daemon.sh"
+          tar -C "$stage" --owner=0 --group=0 --numeric-owner -czf "dist/$name.tar.gz" "$name"
+          tar -tvzf "dist/$name.tar.gz"
+
+      # E04-REQ-25, E04-REQ-27: install then uninstall with a temporary HOME;
+      # the unit passes systemd-analyze verify, and the state folder and a
+      # save folder survive the uninstall.
+      - name: install test of the Daemon alone
+        run: sh packaging/linux/test-install.sh "dist/syncsave-$PKG_VERSION-linux-amd64.tar.gz"
+
+      - name: upload the Linux packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-packages
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            dist/syncsave-*-linux-amd64.tar.gz
+          if-no-files-found: error
+
+  # Story 4.1, Windows installer: the per-user NSIS installer of the
+  # application and its Daemon (E04-REQ-23), its Run entry (E04-REQ-26), its
+  # uninstall without loss (E04-REQ-27), its optional Authenticode signature
+  # (E04-REQ-37), and the keys the Daemon embeds (E04-REQ-35). The tests of
+  # the release tool and of the distribution keys run here on Windows (DACL
+  # of the private key file): the windows job does not list them.
+  package-windows:
+    name: Windows installer (NSIS)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: apps/desktop/.node-version
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: npm version
+        run: npm install -g npm@11.21.3
+
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            apps/desktop/src-tauri/target
+          key: cargo-release-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock', 'apps/desktop/src-tauri/rust-toolchain.toml') }}
+          restore-keys: cargo-release-${{ runner.os }}-
+
+      # E04-REQ-28, E04-REQ-29, E04-REQ-35 on Windows.
+      - name: go test (release tool, distribution keys)
+        run: go test -count=1 ./cmd/release-tool/... ./packaging/...
+
+      - name: package version
+        run: |
+          version="$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")"
+          if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$version"; then
+            echo "tauri.conf.json: version $version is not X.Y.Z"
+            exit 1
+          fi
+          echo "PKG_VERSION=$version" >> "$GITHUB_ENV"
+
+      # E04-REQ-35: as in package-linux, a key made for this run, its
+      # private half deleted at once.
+      - name: test distribution key
+        run: |
+          out="$(go run ./cmd/release-tool keygen --out "$RUNNER_TEMP/dist-test.pem" | tr -d '\r')"
+          rm -f "$RUNNER_TEMP/dist-test.pem"
+          key_id="$(sed -n 's/^key_id: \([0-9a-f]\{16\}\)$/\1/p' <<<"$out")"
+          entry="$(grep -m 1 '^{' <<<"$out" || true)"
+          if [ -z "$key_id" ] || [ -z "$entry" ]; then
+            echo "release-tool keygen printed no key_id or no key entry"
+            exit 1
+          fi
+          printf '{\n  "format": "syncsave-release-keys-v1",\n  "keys": [\n    %s\n  ]\n}\n' "$entry" > packaging/keys/distribution.json
+          cat packaging/keys/distribution.json
+          echo "DIST_KEY_ID=$key_id" >> "$GITHUB_ENV"
+
+      # E04-REQ-23: the Daemon shipped in the installer, where Tauri's
+      # externalBin expects it; installed as syncsave.exe next to the app.
+      - name: build the desktop Daemon
+        env:
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          mkdir -p apps/desktop/src-tauri/binaries
+          go build -trimpath \
+            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop -X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION" \
+            -o apps/desktop/src-tauri/binaries/syncsave-x86_64-pc-windows-msvc.exe ./cmd/syncsave
+
+      # E04-REQ-35: as in package-linux.
+      - name: embedded keys
+        run: |
+          out="$(apps/desktop/src-tauri/binaries/syncsave-x86_64-pc-windows-msvc.exe update keys | tr -d '\r')"
+          printf '%s\n' "$out"
+          distribution="$(sed -n 's/^distribution: //p' <<<"$out")"
+          catalogue="$(sed -n 's/^catalogue: //p' <<<"$out")"
+          catalogue="$(node -p "process.argv[1].split(' ').sort().join(' ')" "$catalogue")"
+          want_catalogue="$(node -p "require('./catalog/keys.json').keys.map((k) => k.key_id).sort().join(' ') || 'none'")"
+          if [ "$distribution" != "$DIST_KEY_ID" ]; then
+            echo "E04-REQ-35: distribution is '$distribution', expected the test key $DIST_KEY_ID"
+            exit 1
+          fi
+          if [ "$catalogue" != "$want_catalogue" ]; then
+            echo "E04-REQ-35: catalogue is '$catalogue', expected '$want_catalogue' from catalog/keys.json"
+            exit 1
+          fi
+          licence="$(sed -n 's/^licence: //p' <<<"$out")"
+          licence="$(node -p "process.argv[1].split(' ').sort().join(' ')" "$licence")"
+          want_licence="$(node -p "require('./internal/core/licence/keys.json').keys.map((k) => k.key_id).sort().join(' ') || 'none'")"
+          if [ "$licence" != "$want_licence" ]; then
+            echo "E04-REQ-35: licence is '$licence', expected '$want_licence' from internal/core/licence/keys.json"
+            exit 1
+          fi
+
+      - name: npm ci
+        working-directory: apps/desktop
+        run: npm ci
+
+      # E04-REQ-23: the release NSIS installer, per user, with the packaging
+      # configuration merged over tauri.conf.json.
+      - name: build the installer
+        working-directory: apps/desktop
+        run: npx tauri build --config "$GITHUB_WORKSPACE/packaging/windows/tauri.windows.json" --bundles nsis
+
+      - name: find the installer
+        shell: pwsh
+        run: |
+          $dir = 'apps/desktop/src-tauri/target/release/bundle/nsis'
+          $found = @(Get-ChildItem -LiteralPath $dir -Filter '*-setup.exe' -File)
+          if ($found.Count -ne 1) {
+            throw "expected one NSIS installer in $dir, found $($found.Count)"
+          }
+          Write-Host "installer: $($found[0].FullName)"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "SYNCSAVE_INSTALLER=$($found[0].FullName)"
+
+      # E04-REQ-37: without a certificate, nothing is signed nor written, and
+      # the job goes on with the unsigned installer.
+      - name: sign without a certificate
+        shell: pwsh
+        env:
+          SYNCSAVE_SIGN_PFX_BASE64: ""
+          SYNCSAVE_SIGN_PFX_PASSWORD: ""
+        run: |
+          $copy = Join-Path $env:RUNNER_TEMP 'unsigned-attempt-setup.exe'
+          pwsh -NoProfile -File packaging/windows/sign-installer.ps1 -Installer $env:SYNCSAVE_INSTALLER -Output $copy
+          if ($LASTEXITCODE -ne 0) {
+            throw "sign-installer.ps1 failed without a certificate (exit $LASTEXITCODE)"
+          }
+          if (Test-Path -LiteralPath $copy) {
+            throw 'sign-installer.ps1 wrote a copy without a certificate'
+          }
+          $status = (Get-AuthenticodeSignature -LiteralPath $env:SYNCSAVE_INSTALLER).Status
+          if ($status -ne 'NotSigned') {
+            throw "the installer should be unsigned; its signature status is $status"
+          }
+          Write-Host 'without a certificate the installer stays unsigned'
+
+      # E04-REQ-37: with a self-signed code-signing certificate made for this
+      # step only, the signed copy carries an Authenticode signature.
+      - name: sign with a test certificate
+        shell: pwsh
+        run: |
+          $password = [Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(24))
+          Write-Host "::add-mask::$password"
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=SyncSave CI test signing' -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy Exportable -NotAfter (Get-Date).AddDays(1)
+          $thumbprint = $cert.Thumbprint
+          $pfx = Join-Path $env:RUNNER_TEMP 'ci-test-signing.pfx'
+          try {
+            $secure = ConvertTo-SecureString -String $password -AsPlainText -Force
+            Export-PfxCertificate -Cert "Cert:\CurrentUser\My\$thumbprint" -FilePath $pfx -Password $secure | Out-Null
+            $env:SYNCSAVE_SIGN_PFX_BASE64 = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($pfx))
+            $env:SYNCSAVE_SIGN_PFX_PASSWORD = $password
+            $signed = Join-Path $env:RUNNER_TEMP 'test-signed-setup.exe'
+            pwsh -NoProfile -File packaging/windows/sign-installer.ps1 -Installer $env:SYNCSAVE_INSTALLER -Output $signed
+            if ($LASTEXITCODE -ne 0) {
+              throw "sign-installer.ps1 failed with the test certificate (exit $LASTEXITCODE)"
+            }
+            $signature = Get-AuthenticodeSignature -LiteralPath $signed
+            if ($null -eq $signature.SignerCertificate) {
+              throw "the signed copy carries no Authenticode signature (status $($signature.Status))"
+            }
+            if ($signature.SignerCertificate.Thumbprint -ne $thumbprint) {
+              throw 'the signed copy is signed by another certificate'
+            }
+            Write-Host "signed copy: signer $($signature.SignerCertificate.Subject), status $($signature.Status) (a self-signed certificate is not trusted)"
+            $original = (Get-AuthenticodeSignature -LiteralPath $env:SYNCSAVE_INSTALLER).Status
+            if ($original -ne 'NotSigned') {
+              throw "the installer itself changed: its signature status is $original"
+            }
+          }
+          finally {
+            Remove-Item Env:SYNCSAVE_SIGN_PFX_BASE64, Env:SYNCSAVE_SIGN_PFX_PASSWORD -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $pfx -Force -ErrorAction SilentlyContinue
+            try { Remove-Item -LiteralPath "Cert:\CurrentUser\My\$thumbprint" -ErrorAction Stop } catch { }
+          }
+
+      # E04-REQ-37: when the repository gives a code-signing certificate
+      # (secrets SYNCSAVE_SIGN_PFX_BASE64 and SYNCSAVE_SIGN_PFX_PASSWORD), a
+      # signed copy is uploaded too; without them, nothing happens.
+      - name: sign with the repository certificate, if any
+        shell: pwsh
+        env:
+          SYNCSAVE_SIGN_PFX_BASE64: ${{ secrets.SYNCSAVE_SIGN_PFX_BASE64 }}
+          SYNCSAVE_SIGN_PFX_PASSWORD: ${{ secrets.SYNCSAVE_SIGN_PFX_PASSWORD }}
+        run: |
+          $signed = Join-Path 'dist/windows-signed' (Split-Path -Leaf $env:SYNCSAVE_INSTALLER)
+          pwsh -NoProfile -File packaging/windows/sign-installer.ps1 -Installer $env:SYNCSAVE_INSTALLER -Output $signed
+          if ($LASTEXITCODE -ne 0) {
+            throw "sign-installer.ps1 failed (exit $LASTEXITCODE)"
+          }
+
+      # E04-REQ-23, E04-REQ-26, E04-REQ-27: silent install for the user, Run
+      # entry, then silent uninstall that stops the Daemon and keeps its
+      # state folder and a save folder.
+      - name: install and uninstall test
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File packaging/windows/test-install.ps1 -Installer $env:SYNCSAVE_INSTALLER
+          if ($LASTEXITCODE -ne 0) {
+            throw "test-install.ps1 failed (exit $LASTEXITCODE)"
+          }
+
+      - name: upload the Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+            dist/windows-signed/*-setup.exe
+          if-no-files-found: error

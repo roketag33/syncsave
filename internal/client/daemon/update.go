@@ -1,0 +1,412 @@
+package daemon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"github.com/roketag33/syncsave/internal/client/service"
+	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/core/releasesign"
+	"github.com/roketag33/syncsave/internal/protocol"
+)
+
+// States of an update check or apply (UpdateResult.State), story 4.1.
+const (
+	// UpdateUpToDate: the Service publishes this version, or nothing.
+	UpdateUpToDate = "up_to_date"
+	// UpdateAvailable: a newer version, whose manifest is verified, has a
+	// file for this kind and target.
+	UpdateAvailable = "available"
+	// UpdateInstalled: the newer version is verified and installed; it runs
+	// once the Daemon (or the application) restarts.
+	UpdateInstalled = "installed"
+	// UpdateRefused: the update is refused, Code says why; the version in
+	// place is kept.
+	UpdateRefused = "refused"
+	// UpdateDisabled: no request is made: no distribution key is embedded,
+	// or the Device is not enrolled.
+	UpdateDisabled = "disabled"
+)
+
+// Codes of the update operations, besides those of package releasesign
+// (update_invalid_manifest, update_no_trusted_key, update_untrusted_key,
+// update_invalid_signature, update_size_mismatch, update_digest_mismatch).
+// Each is exposed as it is and never holds a path nor a key (INV-9).
+const (
+	// CodeUpdateDowngrade: the signed manifest names an older version than
+	// the one installed (E04-REQ-33), or the version of this Daemon cannot
+	// be read, so that no order can be proven.
+	CodeUpdateDowngrade = "update_downgrade"
+	// CodeUpdateNoFile: the manifest names no file for the kind and the
+	// target of this Daemon, or the Service does not serve it.
+	CodeUpdateNoFile = "update_no_file"
+	// CodeUpdateUnreachable: the Service could not be reached, answered an
+	// error or cut the download.
+	CodeUpdateUnreachable = "update_unreachable"
+	// CodeUpdateInstallFailed: the verified file could not be kept or
+	// installed; the version in place is kept.
+	CodeUpdateInstallFailed = "update_install_failed"
+)
+
+// UpdatesDir is the folder of the state folder where a verified binary is
+// downloaded before it is installed: <name>.part while it is downloaded,
+// <name> once its size and SHA-256 match the manifest.
+const UpdatesDir = "updates"
+
+// PackagingDesktop is the value of buildinfo.Packaging for the Daemon
+// shipped inside the installer of the desktop application.
+const PackagingDesktop = "desktop"
+
+// updateDownloadTimeout bounds the download of one binary.
+const updateDownloadTimeout = 30 * time.Minute
+
+// UpdateResult is the outcome of an update check or apply.
+type UpdateResult struct {
+	// State is up_to_date, available, installed, refused or disabled.
+	State string `json:"state"`
+	// CurrentVersion is the version of this Daemon.
+	CurrentVersion string `json:"current_version"`
+	// AvailableVersion is the version of the manifest, once its signature
+	// is verified.
+	AvailableVersion string `json:"available_version,omitempty"`
+	// Kind is the kind of file this Daemon installs: daemon or desktop.
+	Kind string `json:"kind"`
+	// Target is the target of this Daemon, such as linux-amd64.
+	Target string `json:"target"`
+	// Code says why the update is refused or disabled.
+	Code string `json:"code,omitempty"`
+	// RestartRequired is true once a version is installed: a Daemon file
+	// runs once the Daemon restarts, which it does by itself; a desktop file
+	// runs once the application restarts.
+	RestartRequired bool `json:"restart_required"`
+}
+
+// UpdateFailure is the last refused update check or apply of this process
+// (INV-9), reported by Status until a check or an apply succeeds.
+type UpdateFailure struct {
+	Code string `json:"code"`
+	// Version is the version of the refused manifest, when its signature
+	// was verified.
+	Version string `json:"version,omitempty"`
+}
+
+// InstallRequest is a verified file to install.
+type InstallRequest struct {
+	Kind    string
+	Target  string
+	Version string
+	Name    string
+	// Path is the verified file, in the updates folder of the state folder.
+	Path string
+}
+
+// Installer installs a verified file. Ops calls it under its lock, so
+// never during an upload nor a write of a Save (E04-REQ-36, INV-3); it
+// touches neither the state folder nor any save folder.
+type Installer interface {
+	Install(ctx context.Context, req InstallRequest) error
+}
+
+// targetOf returns the target of a GOOS and a GOARCH, "" when the
+// distribution has none.
+func targetOf(goos, goarch string) string {
+	switch goos + "/" + goarch {
+	case "windows/amd64":
+		return releasesign.TargetWindowsAMD64
+	case "linux/amd64":
+		return releasesign.TargetLinuxAMD64
+	case "linux/arm64":
+		return releasesign.TargetLinuxARM64
+	case "linux/arm":
+		return releasesign.TargetLinuxARMv7
+	}
+	return ""
+}
+
+// defaultTarget is the target of this binary.
+func defaultTarget() string { return targetOf(runtime.GOOS, runtime.GOARCH) }
+
+// updateKind is the kind of file this Daemon installs.
+func (o *Ops) updateKind() string {
+	if o.cfg.Packaging == PackagingDesktop {
+		return releasesign.KindDesktop
+	}
+	return releasesign.KindDaemon
+}
+
+// updatePlan is a newer verified version to download.
+type updatePlan struct {
+	client *service.Client
+	file   releasesign.File
+}
+
+// UpdateCheck asks the Service for the signed manifest of the client
+// binaries and tells whether a newer version is available for this Daemon
+// (E04-REQ-31 to E04-REQ-34). Without an embedded distribution key, or
+// before enrolment, it asks nothing. The request runs outside the lock of
+// the operations. A refusal is a result, kept for Status, not an error.
+func (o *Ops) UpdateCheck(ctx context.Context) (UpdateResult, error) {
+	o.updateMu.Lock()
+	defer o.updateMu.Unlock()
+	res, _, err := o.checkUpdate(ctx)
+	if err != nil {
+		return res, err
+	}
+	o.recordUpdate(res)
+	return res, nil
+}
+
+// UpdateApply checks again, then downloads the binary of a newer version
+// into the updates folder, verifies its size and its SHA-256, and installs
+// it under the lock of the operations: it waits for the end of any upload
+// or write of a Save (E04-REQ-36, INV-3). A refused binary is removed and
+// never installed; the version in place stays as it was. Once installed,
+// Config.Restart is called.
+func (o *Ops) UpdateApply(ctx context.Context) (UpdateResult, error) {
+	o.updateMu.Lock()
+	defer o.updateMu.Unlock()
+	res, plan, err := o.checkUpdate(ctx)
+	if err != nil {
+		return res, err
+	}
+	if plan == nil {
+		o.recordUpdate(res)
+		return res, nil
+	}
+	path, code := o.downloadUpdate(ctx, plan)
+	if code != "" {
+		res.State, res.Code = UpdateRefused, code
+		o.recordUpdate(res)
+		return res, nil
+	}
+
+	o.mu.Lock()
+	err = o.cfg.Installer.Install(ctx, InstallRequest{
+		Kind: res.Kind, Target: res.Target, Version: res.AvailableVersion, Name: plan.file.Name, Path: path,
+	})
+	if err != nil {
+		res.State, res.Code = UpdateRefused, CodeUpdateInstallFailed
+		o.updateFailure = &UpdateFailure{Code: res.Code, Version: res.AvailableVersion}
+		o.mu.Unlock()
+		_ = os.Remove(path)
+		o.cfg.Logger.Warn("update not installed", "code", res.Code, "version", res.AvailableVersion, "kind", res.Kind)
+		return res, nil
+	}
+	res.State, res.RestartRequired = UpdateInstalled, true
+	o.updateFailure = nil
+	o.mu.Unlock()
+	o.cfg.Logger.Info("update installed", "version", res.AvailableVersion, "kind", res.Kind, "target", res.Target)
+	// Only a Daemon that replaced its own executable restarts: systemd
+	// (Restart=always) or its supervisor runs the new binary. A desktop
+	// update changes the application around it: the NSIS installer stops
+	// this Daemon itself and relaunches the application (/R), and a replaced
+	// AppImage runs at the next launch of the application; restarting now
+	// would only relaunch the old Daemon of the AppImage still mounted.
+	if res.Kind == releasesign.KindDaemon {
+		o.cfg.Restart()
+	}
+	return res, nil
+}
+
+// checkUpdate asks the Service for the manifest and judges it. plan is set
+// when a newer version has a file for this Daemon; err is a local failure.
+func (o *Ops) checkUpdate(ctx context.Context) (UpdateResult, *updatePlan, error) {
+	res := UpdateResult{CurrentVersion: o.cfg.DaemonVersion, Kind: o.updateKind(), Target: o.cfg.Target}
+	if o.cfg.ReleaseKeys.Len() == 0 {
+		// E04-REQ-34: no key, no request.
+		res.State, res.Code = UpdateDisabled, releasesign.CodeNoTrustedKey
+		return res, nil, nil
+	}
+	client, err := o.releaseClient()
+	if err != nil {
+		return res, nil, err
+	}
+	if client == nil {
+		res.State, res.Code = UpdateDisabled, CodeNotEnrolled
+		return res, nil, nil
+	}
+	env, err := client.ReleaseManifest(ctx)
+	var pe *service.ProblemError
+	switch {
+	case errors.As(err, &pe) && pe.Status == http.StatusNotFound && pe.Problem.Code == protocol.CodeReleaseNotFound:
+		// Nothing is published. Any other 404 (a proxy, a wrong address, a
+		// Service older than the distribution) is a failure the player sees
+		// (INV-9), not an absence of update.
+		res.State = UpdateUpToDate
+		return res, nil, nil
+	case err != nil:
+		res.State, res.Code = UpdateRefused, CodeUpdateUnreachable
+		return res, nil, nil
+	}
+	// The signature is verified before anything of the manifest is read.
+	checked, err := releasesign.Check(env, o.cfg.ReleaseKeys)
+	if err != nil {
+		code := releasesign.CodeOf(err)
+		if code == "" {
+			code = releasesign.CodeInvalidManifest
+		}
+		res.State, res.Code = UpdateRefused, code
+		o.cfg.Logger.Warn("update manifest refused", "code", code)
+		return res, nil, nil
+	}
+	m := checked.Manifest
+	res.AvailableVersion = m.Version
+	// INV-16: the version of the manifest alone orders the releases.
+	current, err := releasesign.ParseVersion(o.cfg.DaemonVersion)
+	if err != nil {
+		res.State, res.Code = UpdateRefused, CodeUpdateDowngrade
+		return res, nil, nil
+	}
+	next, err := releasesign.ParseVersion(m.Version)
+	if err != nil {
+		res.State, res.Code = UpdateRefused, releasesign.CodeInvalidManifest
+		return res, nil, nil
+	}
+	switch c := releasesign.Compare(next, current); {
+	case c < 0:
+		res.State, res.Code = UpdateRefused, CodeUpdateDowngrade
+		o.cfg.Logger.Warn("update manifest refused", "code", CodeUpdateDowngrade, "version", m.Version)
+		return res, nil, nil
+	case c == 0:
+		// A manifest of the installed version, replayed or not: nothing to
+		// install.
+		res.State = UpdateUpToDate
+		return res, nil, nil
+	}
+	f, ok := m.Lookup(res.Kind, res.Target)
+	if !ok || res.Target == "" {
+		res.State, res.Code = UpdateRefused, CodeUpdateNoFile
+		return res, nil, nil
+	}
+	res.State = UpdateAvailable
+	return res, &updatePlan{client: client, file: f}, nil
+}
+
+// releaseClient returns, under the lock, an anonymous client of the Service
+// the Device is enrolled with: the release routes take no token. It is nil
+// before enrolment.
+func (o *Ops) releaseClient() (*service.Client, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Enrolled() {
+		return nil, nil
+	}
+	c, err := service.NewAnonymous(st.ServerURL, o.cfg.HTTPClient)
+	if err != nil {
+		return nil, err
+	}
+	c.CallTimeout = o.cfg.ServiceTimeout
+	return c, nil
+}
+
+// downloadUpdate downloads the file of plan into the updates folder,
+// reading its size plus one byte at most, and keeps it under its name only
+// when its size and its SHA-256 match the manifest. It returns the path of
+// the verified file, or the code of the refusal; a partial or refused file
+// is removed.
+func (o *Ops) downloadUpdate(ctx context.Context, plan *updatePlan) (string, string) {
+	dir := filepath.Join(o.cfg.StateDir, UpdatesDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		o.cfg.Logger.Warn("the updates folder cannot be created", "code", CodeUpdateInstallFailed)
+		return "", CodeUpdateInstallFailed
+	}
+	clearUpdates(dir)
+	final := filepath.Join(dir, plan.file.Name)
+	part := final + ".part"
+
+	ctx, cancel := context.WithTimeout(ctx, updateDownloadTimeout)
+	defer cancel()
+	body, err := plan.client.ReleaseFile(ctx, plan.file.Name, plan.file.Size+1)
+	var pe *service.ProblemError
+	switch {
+	case errors.Is(err, service.ErrBlobTooLarge):
+		return "", releasesign.CodeSizeMismatch
+	case errors.As(err, &pe) && pe.Status == 404:
+		return "", CodeUpdateNoFile
+	case err != nil:
+		return "", CodeUpdateUnreachable
+	}
+	defer body.Close()
+	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		o.cfg.Logger.Warn("the downloaded update cannot be written", "code", CodeUpdateInstallFailed)
+		return "", CodeUpdateInstallFailed
+	}
+	verr := releasesign.Verify(body, plan.file, f)
+	serr := f.Sync()
+	cerr := f.Close()
+	if verr != nil {
+		_ = os.Remove(part)
+		code := releasesign.CodeOf(verr)
+		switch {
+		case code != "":
+		case errors.Is(verr, service.ErrBlobTooLarge):
+			code = releasesign.CodeSizeMismatch
+		default:
+			code = CodeUpdateUnreachable
+		}
+		o.cfg.Logger.Warn("downloaded update refused", "code", code, "file", plan.file.Name)
+		return "", code
+	}
+	if serr != nil || cerr != nil {
+		_ = os.Remove(part)
+		return "", CodeUpdateInstallFailed
+	}
+	if err := os.Rename(part, final); err != nil {
+		_ = os.Remove(part)
+		return "", CodeUpdateInstallFailed
+	}
+	return final, ""
+}
+
+// clearUpdates removes what an earlier update left in the updates folder:
+// partial downloads, a refused file, an installer already run. A file still
+// in use (an installer still running on Windows) stays until the next time.
+func clearUpdates(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+	}
+}
+
+// recordUpdate keeps, under the lock, the last refusal for Status (INV-9):
+// a refusal replaces it, a success clears it, a disabled check leaves it.
+func (o *Ops) recordUpdate(res UpdateResult) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	switch res.State {
+	case UpdateRefused:
+		o.updateFailure = &UpdateFailure{Code: res.Code, Version: res.AvailableVersion}
+	case UpdateUpToDate, UpdateAvailable, UpdateInstalled:
+		o.updateFailure = nil
+	}
+}
+
+// updateFailureCopy returns a copy of the last refusal; call it under the
+// lock.
+func (o *Ops) updateFailureCopy() *UpdateFailure {
+	if o.updateFailure == nil {
+		return nil
+	}
+	f := *o.updateFailure
+	return &f
+}
+
+// errUnsupportedInstall is returned for a kind or a system the installer
+// of the system does not handle.
+func errUnsupportedInstall(kind, goos string) error {
+	return fmt.Errorf("no installer for a %s file on %s", kind, goos)
+}

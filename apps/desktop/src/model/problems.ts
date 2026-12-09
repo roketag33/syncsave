@@ -7,7 +7,8 @@ import type { GameRow } from './games';
 
 export type ProblemAction =
   | { kind: 'retry' }
-  | { kind: 'send_anyway'; targets: { adapter: string; title_id: string }[] };
+  | { kind: 'send_anyway'; targets: { adapter: string; title_id: string }[] }
+  | { kind: 'check_update' };
 
 export interface Problem {
   id: string;
@@ -81,9 +82,63 @@ export function requestProblem(code: string): Problem {
   };
 }
 
-/** Every active problem: the failed request first, then the Bindings. */
-export function allProblems(rows: readonly GameRow[], requestError: string | null): Problem[] {
-  return [...(requestError ? [requestProblem(requestError)] : []), ...bindingProblems(rows)];
+/**
+ * Every active problem: the failed request first, then the refused update,
+ * then the Bindings.
+ */
+export function allProblems(
+  rows: readonly GameRow[],
+  requestError: string | null,
+  updateFailure?: UpdateFailure | null,
+): Problem[] {
+  return [
+    ...(requestError ? [requestProblem(requestError)] : []),
+    ...(updateFailure ? [updateProblem(updateFailure)] : []),
+    ...bindingProblems(rows),
+  ];
+}
+
+// Story 4.1, INV-9: the last refused update of the client, kept while
+// GET /v1/status reports it in update_failure (until a check or an apply
+// succeeds). The version in place is kept: the action checks again.
+
+/** update_failure of GET /v1/status. */
+export interface UpdateFailure {
+  code: string;
+  version?: string;
+}
+
+export const updateProblemId = 'update';
+
+/** The message of each code of a refused update, by kind of refusal. */
+const updateCauses = new Map<string, string>([
+  ['update_invalid_manifest', 'update_not_authentic'],
+  ['update_untrusted_key', 'update_not_authentic'],
+  ['update_invalid_signature', 'update_not_authentic'],
+  ['update_size_mismatch', 'update_corrupted'],
+  ['update_digest_mismatch', 'update_corrupted'],
+  ['update_downgrade', 'update_downgrade'],
+  ['update_no_file', 'update_no_file'],
+  ['update_unreachable', 'update_unreachable'],
+  ['update_install_failed', 'update_install_failed'],
+]);
+
+/** The codes of a refused update with a message of their own. */
+export const knownUpdateCodes: readonly string[] = [...updateCauses.keys()];
+
+export function updateCauseKey(code: string): string {
+  return `desktop.cause.${updateCauses.get(code) ?? 'update_refused'}`;
+}
+
+/** The entry of a refused update. */
+export function updateProblem(failure: UpdateFailure): Problem {
+  return {
+    id: updateProblemId,
+    cause: failure.code,
+    causeKey: updateCauseKey(failure.code),
+    consequenceKey: 'desktop.problems.consequence_update_kept',
+    action: { kind: 'check_update' },
+  };
 }
 
 /**

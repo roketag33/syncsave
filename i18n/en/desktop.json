@@ -130,5 +130,14 @@
   "desktop.action.view_problems": "View the problems",
   "desktop.conflict.unsent_first": "This conflict was found on this device and hasn't been uploaded yet. Sync first, then choose. Both versions stay safe.",
   "desktop.conflict.changed": "Another version joined this conflict. Look at the versions again, then choose.",
-  "desktop.restore.waiting_upload": "A version of this device hasn't been uploaded yet. If it differs, both will be kept and you'll choose in “Needs your choice”."
+  "desktop.restore.waiting_upload": "A version of this device hasn't been uploaded yet. If it differs, both will be kept and you'll choose in “Needs your choice”.",
+  "desktop.action.check_update": "Check again",
+  "desktop.problems.consequence_update_kept": "The installed version stays in place. Your saves weren't changed.",
+  "desktop.cause.update_not_authentic": "The offered update isn't signed by {product}, so it was refused.",
+  "desktop.cause.update_corrupted": "The downloaded update doesn't match the signed version, so it was deleted.",
+  "desktop.cause.update_downgrade": "The sync service offers an older version than the one installed, so it was refused.",
+  "desktop.cause.update_no_file": "The new version isn't available for this device.",
+  "desktop.cause.update_unreachable": "The update couldn't be downloaded.",
+  "desktop.cause.update_install_failed": "The new version couldn't be installed.",
+  "desktop.cause.update_refused": "The update was refused."
 }

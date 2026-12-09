@@ -48,6 +48,9 @@ const (
 	// CodeCatalogNotNewer: the catalogue is not newer than the one already
 	// published, or in use on the Daemon (E03-REQ-12).
 	CodeCatalogNotNewer = "catalog_not_newer"
+	// CodeReleaseNotFound: no manifest of the client binaries is published,
+	// or the manifest names no file of that name (story 4.1).
+	CodeReleaseNotFound = "release_not_found"
 )
 
 // Problem is an RFC 9457 problem detail. Code is stable and never

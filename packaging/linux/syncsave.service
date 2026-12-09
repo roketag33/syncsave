@@ -1,0 +1,20 @@
+# systemd user unit of the SyncSave Daemon alone (story 4.1, E04-REQ-25),
+# for devices without a window. install-daemon.sh puts it in
+# ${XDG_CONFIG_HOME:-~/.config}/systemd/user and the binary in
+# ~/.local/bin/syncsave; nothing here needs root.
+#
+# The Daemon keeps its state in $XDG_STATE_HOME/syncsave (by default
+# ~/.local/state/syncsave). It may stop itself after installing an update:
+# Restart=always starts the new binary.
+
+[Unit]
+Description=SyncSave Daemon (game save synchronisation)
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/syncsave daemon
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

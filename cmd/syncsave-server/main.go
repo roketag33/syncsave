@@ -43,6 +43,7 @@ import (
 	servercatalog "github.com/roketag33/syncsave/internal/server/catalog"
 	"github.com/roketag33/syncsave/internal/server/config"
 	"github.com/roketag33/syncsave/internal/server/credentials"
+	"github.com/roketag33/syncsave/internal/server/releases"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
 )
@@ -76,6 +77,8 @@ Configuration (environment):
   SYNCSAVE_STORAGE_KEY_FILE  file holding the key that seals the storage credentials of
                           the Players (standard base64 of 32 bytes); empty or invalid
                           disables the storage of the Players (optional)
+  SYNCSAVE_RELEASES_DIR  folder of the signed client binaries (release-tool sign), served
+                          on /v1/releases; empty publishes nothing (optional)
 `
 
 const adminUsage = `Usage:
@@ -204,6 +207,13 @@ func serve(logOut io.Writer) int {
 		log.Warn("synchronisation disabled: " + config.EnvBlobDir + " is not set")
 	}
 	sealer := storageSealer(cfg.StorageKeyFile, log)
+	// The signed client binaries are optional too (story 4.1): without a
+	// folder, /v1/releases answers 404. A nil *releases.Dir never goes into
+	// the interface.
+	var releaseStore api.ReleaseStore
+	if cfg.ReleasesDir != "" {
+		releaseStore = releases.New(cfg.ReleasesDir)
+	}
 	sync, err := api.New(api.Options{
 		Store:           st,
 		Blobs:           blobs,
@@ -215,6 +225,7 @@ func serve(logOut io.Writer) int {
 		LicenceKey:      licenceKey,
 		Storage:         st,
 		Sealer:          sealer,
+		Releases:        releaseStore,
 	})
 	// The API keeps its own copy of the key.
 	clear(licenceKey)
