@@ -207,8 +207,13 @@ func TestCheckReportsOtherProblems(t *testing.T) {
 	}
 
 	missingLang := copyCatalog(t)
-	delete(missingLang, "es/common.json")
-	delete(missingLang, "es/landing.json")
+	// Every message file of the language goes, whatever the stories added
+	// (landing, desktop, ...).
+	for name := range missingLang {
+		if strings.HasPrefix(name, "es/") {
+			delete(missingLang, name)
+		}
+	}
 	if err := Check(missingLang); err == nil || !strings.Contains(err.Error(), "es: no message file") {
 		t.Errorf("missing language: got %v", err)
 	}

@@ -1153,7 +1153,16 @@ export interface components {
              *     version_too_large,
              *     request_too_large, blob_missing, head_changed, sync_disabled,
              *     too_many_uploads, internal_error, conflict_not_found,
-             *     conflict_closed, invalid_choice.
+             *     conflict_closed, invalid_choice,
+             *     pairing_code_invalid, pairing_code_expired, pairing_code_used,
+             *     pairing_not_found, too_many_code_attempts, too_many_accounts,
+             *     too_many_pairings, device_not_found, current_device,
+             *     catalog_not_found.
+             *     `syncsave-server admin publish-catalog` writes the same problem on
+             *     its standard error when it refuses an envelope: invalid_envelope
+             *     (400); no_trusted_key, untrusted_key, invalid_signature,
+             *     unsupported_catalog_format, invalid_catalog (422);
+             *     catalog_not_newer (409).
              */
             code: string;
             /**
@@ -1202,7 +1211,8 @@ export interface components {
             /**
              * @description Name given at enrolment to that Device, for the player to
              *     recognise where the Version comes from. Never a recommendation:
-             *     no Version of a Conflict is marked as preferred (INV-5).
+             *     no Version of a Conflict is marked as preferred (INV-5). A
+             *     renamed Device shows its current name, removed or not.
              */
             device_name: string;
             /**
