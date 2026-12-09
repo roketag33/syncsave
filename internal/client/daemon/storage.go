@@ -12,6 +12,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
+	"github.com/roketag33/syncsave/internal/server/blob"
 )
 
 // Codes of the storage of the Player (story 8.1). The codes of the Service
@@ -24,6 +25,8 @@ const (
 	CodeStorageAuthFailed            = webdav.CodeAuthFailed
 	CodeStorageUnavailable           = webdav.CodeUnavailable
 	CodeStorageTestFailed            = webdav.CodeTestFailed
+	CodeStorageRefused               = webdav.CodeRefused
+	CodeStorageChangeUnsupported     = protocol.CodeStorageChangeUnsupported
 	// CodeStorageLoginExpired: the Nextcloud login was not approved in
 	// time (storageLoginTimeout).
 	CodeStorageLoginExpired = "storage_login_expired"
@@ -38,7 +41,20 @@ const (
 	// CauseStorageAuthFailed: the storage refused the credential; it is not
 	// contacted again until a reconnection (E08-REQ-23).
 	CauseStorageAuthFailed = webdav.CodeAuthFailed
+	// CauseStorageRefused: the storage refused the write by itself (507
+	// quota full, 403 read-only folder…); the archives are not sent again
+	// before storageRefusedRetry, or a reconnection (follow-up review of
+	// story 8.1).
+	CauseStorageRefused = webdav.CodeRefused
+	// CauseStorageBlobInvalid: the storage already holds a file under the
+	// key of the Version, which is not its archive; the Version is not
+	// committed and stays queued (follow-up review of story 8.1).
+	CauseStorageBlobInvalid = "storage_blob_invalid"
 )
+
+// storageRefusedRetry is the delay before archives are sent again to a
+// storage that refused a write by itself.
+const storageRefusedRetry = 15 * time.Minute
 
 // States of the storage of the Player (StorageStatus.State).
 const (
@@ -75,8 +91,9 @@ func (r StorageRequest) GoString() string { return r.String() }
 type StorageStatus struct {
 	// State is not_connected, waiting_login, connected or error.
 	State string `json:"state"`
-	// Code explains error (storage_auth_failed, storage_unavailable), or a
-	// not_connected that could not ask the Service (service_unreachable).
+	// Code explains error (storage_auth_failed, storage_unavailable,
+	// storage_refused), or a not_connected that could not ask the Service
+	// (service_unreachable).
 	Code     string `json:"code,omitempty"`
 	Kind     string `json:"kind,omitempty"`
 	URL      string `json:"url,omitempty"`
@@ -111,6 +128,18 @@ type storageLogin struct {
 	// cred is the credential Nextcloud delivered, kept while its connection
 	// fails for a passing reason; never written to disk.
 	cred *webdav.Credentials
+	// replaces is true for a login started while a storage was connected
+	// on this Device (a reconnection): a storage kept meanwhile does not end
+	// it.
+	replaces bool
+}
+
+// forgetStorageLogin drops a Nextcloud login in progress: this Device was
+// enrolled again, perhaps for another Player (follow-up review of story
+// 8.1).
+func (o *Ops) forgetStorageLogin() {
+	o.storageLogin = nil
+	o.storageRefusedAt = nil
 }
 
 // ConnectStorage connects the storage of the Player. Any failure keeps
@@ -130,7 +159,7 @@ func (o *Ops) ConnectStorage(ctx context.Context, req StorageRequest) (StorageSt
 		if req.URL != "" || req.Username != "" || req.Password != "" {
 			return StorageStatus{}, opErr(CodeInvalidRequest, "give either the address of a Nextcloud server or an address, a user name and an app password")
 		}
-		return o.startStorageLogin(ctx, req.Nextcloud)
+		return o.startStorageLogin(ctx, req.Nextcloud, st.Storage != nil)
 	}
 	o.storageLogin = nil
 	if req.URL == "" || req.Username == "" || req.Password == "" {
@@ -139,14 +168,15 @@ func (o *Ops) ConnectStorage(ctx context.Context, req StorageRequest) (StorageSt
 	return o.connectStorage(ctx, c, st, req.URL, req.Username, req.Password)
 }
 
-// startStorageLogin starts a Nextcloud Login Flow and keeps it in memory.
-func (o *Ops) startStorageLogin(ctx context.Context, server string) (StorageStatus, error) {
+// startStorageLogin starts a Nextcloud Login Flow and keeps it in memory;
+// replaces tells a storage is connected on this Device already.
+func (o *Ops) startStorageLogin(ctx context.Context, server string, replaces bool) (StorageStatus, error) {
 	o.storageLogin = nil
 	l, err := webdav.StartLogin(ctx, o.cfg.StorageHTTPClient, server)
 	if err != nil {
 		return StorageStatus{}, storageError(err)
 	}
-	o.storageLogin = &storageLogin{login: l, started: o.cfg.Clock.Now()}
+	o.storageLogin = &storageLogin{login: l, started: o.cfg.Clock.Now(), replaces: replaces}
 	o.cfg.Logger.Info("nextcloud login started")
 	return StorageStatus{State: StorageWaitingLogin, Kind: protocol.StorageKindWebDAV, LoginURL: l.URL}, nil
 }
@@ -194,12 +224,18 @@ func (o *Ops) testStorage(ctx context.Context, st *state.State, base, username, 
 func (o *Ops) StorageStatus(ctx context.Context) (StorageStatus, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.storageLogin != nil {
-		return o.pollStorageLogin(ctx)
-	}
 	st, err := state.Load(o.cfg.StateDir)
 	if err != nil {
 		return StorageStatus{}, err
+	}
+	if o.storageLogin != nil {
+		if st.Storage == nil || o.storageLogin.replaces {
+			return o.pollStorageLogin(ctx)
+		}
+		// A storage was connected meanwhile (taken from the Service when
+		// another Device connected it): the login started without one no
+		// longer waits (follow-up review of story 8.1).
+		o.storageLogin = nil
 	}
 	if st.Storage != nil {
 		return storageStatusOf(st.Storage), nil
@@ -293,7 +329,7 @@ func (o *Ops) ReconnectStorage(ctx context.Context, req StorageRequest) (Storage
 		if req.URL != "" || req.Username != "" || req.Password != "" {
 			return StorageStatus{}, opErr(CodeInvalidRequest, "give either the address of a Nextcloud server or an address, a user name and an app password")
 		}
-		return o.startStorageLogin(ctx, req.Nextcloud)
+		return o.startStorageLogin(ctx, req.Nextcloud, st.Storage != nil)
 	}
 	o.storageLogin = nil
 	if req.Password != "" {
@@ -373,13 +409,14 @@ func (o *Ops) adoptStorage(ctx context.Context, c *service.Client, st *state.Sta
 	return nil
 }
 
-// refreshRefusedStorage asks the Service again for the credential of a
-// storage that refused the one this Device keeps: a reconnection on another
-// Device may have replaced it there (E08-REQ-09, E08-REQ-23). A different
-// credential replaces the refused one and is tried; the same one, or no
-// answer, keeps the refusal, and the storage is not contacted. The caller
-// saves st.
-func (o *Ops) refreshRefusedStorage(ctx context.Context, c *service.Client, st *state.State) {
+// refreshStorage asks the Service again for the credential of a storage
+// that refused the one this Device keeps, or lacks an archive the Service
+// says it holds: a reconnection on another Device may have replaced it
+// there (E08-REQ-09, E08-REQ-23). A different credential replaces st.Storage
+// (a new pointer, without error) and is tried; the same one, or no answer,
+// leaves st.Storage as it is, and the storage is not contacted again. The
+// caller saves st.
+func (o *Ops) refreshStorage(ctx context.Context, c *service.Client, st *state.State) {
 	cred, err := c.GetStorage(ctx)
 	if err != nil {
 		return
@@ -413,6 +450,8 @@ func storageError(err error) error {
 		return opErr(code, "the storage refused the user name or the app password")
 	case CodeStorageUnavailable:
 		return opErr(code, "the storage cannot be reached now; try again when it is reachable")
+	case CodeStorageRefused:
+		return opErr(code, "the storage refused to write (a full quota or a folder without the right to write, for instance): free space or fix its rights, then try again")
 	case CodeStorageURLInsecure:
 		return opErr(code, "plain http is accepted only towards this computer: use the https address of the storage")
 	case CodeStorageURLInvalid:
@@ -439,6 +478,8 @@ func storageServiceError(err error, what string) error {
 			return opErr(code, "the Service refused plain http: use the https address of the storage")
 		case CodeStorageURLInvalid:
 			return opErr(code, "the Service refused the address of the storage")
+		case CodeStorageChangeUnsupported:
+			return opErr(code, "your saves are kept in the storage already connected: only its app password can change (give the same address and user name); moving them to another storage is not possible yet")
 		case CodeInvalidRequest:
 			return opErr(code, "the Service refused to %s: invalid request", what)
 		}
@@ -456,6 +497,8 @@ func storageServiceError(err error, what string) error {
 var storageCauses = map[string]bool{
 	CauseStorageUnavailable:          true,
 	CauseStorageAuthFailed:           true,
+	CauseStorageRefused:              true,
+	CauseStorageBlobInvalid:          true,
 	CodeStorageURLInvalid:            true,
 	CodeStorageEncryptionUnavailable: true,
 }
@@ -463,8 +506,9 @@ var storageCauses = map[string]bool{
 // sendAdopted handles a PutBlob refused because the Player keeps the
 // archives in their own storage (409 player_storage_connected): it asks
 // the Service for the credential and keeps it in st. ok is false when the
-// entry must wait.
-func (o *Ops) sendAdopted(ctx context.Context, c *service.Client, st *state.State, f *os.File) (ok bool, outcome sendOutcome, cause string) {
+// entry must wait. The caller opens the archive again: the transport of the
+// refused PutBlob may still read the file it was given.
+func (o *Ops) sendAdopted(ctx context.Context, c *service.Client, st *state.State) (ok bool, outcome sendOutcome, cause string) {
 	err := o.adoptStorage(ctx, c, st)
 	var pe *service.ProblemError
 	switch {
@@ -479,10 +523,15 @@ func (o *Ops) sendAdopted(ctx context.Context, c *service.Client, st *state.Stat
 		return false, sendOffline, ""
 	}
 	o.cfg.Logger.Info("storage of the player received from the Service", "kind", st.Storage.Kind)
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return false, sendDropError, CauseArchiveMissing
-	}
 	return true, sentOK, ""
+}
+
+// storageRefusedHold reports whether the storage refused a write by itself
+// less than storageRefusedRetry ago: the archives wait without contacting
+// it.
+func (o *Ops) storageRefusedHold(sto *state.StorageState) bool {
+	return sto.Error == CauseStorageRefused && o.storageRefusedAt != nil &&
+		o.cfg.Clock.Now()-*o.storageRefusedAt < storageRefusedRetry
 }
 
 // putPlayerBlob writes the archive f of entry e to the storage of the
@@ -496,6 +545,12 @@ func (o *Ops) putPlayerBlob(ctx context.Context, st *state.State, e state.QueueE
 		// The credential was refused: the storage is not contacted again
 		// until a reconnection (anti brute force of Nextcloud).
 		return nil, sendKeepError, CauseStorageAuthFailed
+	}
+	if o.storageRefusedHold(sto) {
+		// A full quota or a read-only folder does not pass by itself: the
+		// archive is not sent again at every retry (follow-up review of
+		// story 8.1).
+		return nil, sendKeepError, CauseStorageRefused
 	}
 	info, err := version.VerifyArchive(f, e.VersionID, maxVersionBytes)
 	if err != nil {
@@ -515,14 +570,22 @@ func (o *Ops) putPlayerBlob(ctx context.Context, st *state.State, e state.QueueE
 	if err != nil {
 		return nil, sendKeepError, CodeStorageURLInvalid
 	}
-	// put is the size Put reports for the blob under key: the size sent,
+	// put is the size Upload reports for the blob under key: the size sent,
 	// or the size of a blob of this Version already there, which stays in
 	// place (E08-REQ-15; another device may have compressed the same
 	// Version into other bytes).
-	put, err := s.Put(ctx, key, f)
+	put, existed, err := s.Upload(ctx, key, f)
 	if err != nil {
 		outcome, cause := o.storageFailed(sto, err)
 		return nil, outcome, cause
+	}
+	if existed {
+		// A file already under the key: anyone with access to the storage
+		// may have written it, so its content is checked against the id
+		// before the commit declares it (follow-up review of story 8.1).
+		if outcome, cause := o.verifyStoredBlob(ctx, s, sto, key, e.VersionID); cause != "" {
+			return nil, outcome, cause
+		}
 	}
 	stored, err := s.Stat(ctx, key)
 	if err != nil {
@@ -533,22 +596,56 @@ func (o *Ops) putPlayerBlob(ctx context.Context, st *state.State, e state.QueueE
 		o.cfg.Logger.Warn("the archive kept in the storage of the player does not have the size just written; it is not committed", "version_id", e.VersionID)
 		return nil, sendKeepError, CauseStorageUnavailable
 	}
-	if sto.Error == CauseStorageUnavailable {
+	if sto.Error == CauseStorageUnavailable || sto.Error == CauseStorageRefused {
 		sto.Error = ""
+		o.storageRefusedAt = nil
 	}
 	return &protocol.CommitBlob{CompressedBytes: stored, SizeBytes: info.SizeBytes, FileCount: info.FileCount}, sentOK, ""
 }
 
+// verifyStoredBlob reads the blob already under key, bounded to
+// maxArchiveBytes, and checks it is the archive of Version id. A blob that
+// is not answers CauseStorageBlobInvalid: the entry stays queued and
+// nothing is committed (INV-3). A failure to read it is a failure of the
+// storage.
+func (o *Ops) verifyStoredBlob(ctx context.Context, s *webdav.Store, sto *state.StorageState, key, id string) (sendOutcome, string) {
+	rc, err := s.Get(ctx, key)
+	if err != nil {
+		return o.storageFailed(sto, err)
+	}
+	defer rc.Close()
+	rec := &readRecorder{r: &cappedBody{rc: rc, left: maxArchiveBytes}}
+	if _, err := version.VerifyArchive(rec, id, maxVersionBytes); err != nil {
+		if rec.err != nil && !errors.Is(rec.err, service.ErrBlobTooLarge) {
+			// The connection broke: tried again at the next tick.
+			return o.storageFailed(sto, webdav.ErrUnavailable)
+		}
+		o.cfg.Logger.Warn("the storage of the player holds a file under the key of this version that is not its archive; the version is not committed and stays queued", "version_id", id)
+		return sendKeepError, CauseStorageBlobInvalid
+	}
+	return sentOK, ""
+}
+
 // storageFailed records a failure of the storage: a refused credential
-// stops every use of the storage until a reconnection, anything else is
-// tried again at the next tick.
+// stops every use of the storage until a reconnection, a write the storage
+// refused by itself (a full quota) waits storageRefusedRetry, anything else
+// is tried again at the next tick.
 func (o *Ops) storageFailed(sto *state.StorageState, err error) (sendOutcome, string) {
-	if errors.Is(err, webdav.ErrUnauthorized) {
+	switch {
+	case errors.Is(err, webdav.ErrUnauthorized):
 		if sto.Error != CauseStorageAuthFailed {
 			o.cfg.Logger.Warn("the storage of the player refused its credential; it is not contacted again until syncsave storage reconnect")
 		}
 		sto.Error = CauseStorageAuthFailed
 		return sendKeepError, CauseStorageAuthFailed
+	case errors.Is(err, webdav.ErrRefused):
+		if sto.Error != CauseStorageRefused {
+			o.cfg.Logger.Warn("the storage of the player refused to write (a full quota or a read-only folder); the archives wait 15 minutes, or syncsave storage reconnect")
+		}
+		sto.Error = CauseStorageRefused
+		now := o.cfg.Clock.Now()
+		o.storageRefusedAt = &now
+		return sendKeepError, CauseStorageRefused
 	}
 	sto.Error = CauseStorageUnavailable
 	return sendKeepError, CauseStorageUnavailable
@@ -563,33 +660,53 @@ var errStorageCredential = errors.New("the credential of the storage could not b
 
 // playerBlob opens the archive of Version id in the storage of the Player,
 // bounded to maxArchiveBytes (E08-REQ-20). A refused credential is kept in
-// st.Storage.Error (the caller saves st).
+// st.Storage.Error (the caller saves st). When the storage refuses the
+// credential, or has no such archive, the credential is asked again from
+// the Service: another Device may have reconnected the storage with a new
+// app password, or this Device may keep a credential the Service replaced;
+// a different one is tried once (follow-up review of story 8.1).
 func (o *Ops) playerBlob(ctx context.Context, c *service.Client, st *state.State, id string) (io.ReadCloser, error) {
 	if st.Storage == nil {
 		if err := o.adoptStorage(ctx, c, st); err != nil {
 			return nil, errStorageCredential
 		}
 	}
-	sto := st.Storage
-	if sto.Error == CauseStorageAuthFailed {
-		return nil, errStorageBlocked
-	}
 	key, err := version.BlobKey(st.PlayerID, id)
 	if err != nil {
 		return nil, err
 	}
+	if st.Storage.Error == CauseStorageAuthFailed {
+		o.refreshStorage(ctx, c, st)
+		if st.Storage.Error == CauseStorageAuthFailed {
+			return nil, errStorageBlocked
+		}
+	}
+	rc, err := o.readPlayerBlob(ctx, st.Storage, key)
+	if errors.Is(err, webdav.ErrUnauthorized) || errors.Is(err, blob.ErrNotFound) {
+		old := st.Storage
+		o.refreshStorage(ctx, c, st)
+		if st.Storage != old {
+			rc, err = o.readPlayerBlob(ctx, st.Storage, key)
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &cappedBody{rc: rc, left: maxArchiveBytes}, nil
+}
+
+// readPlayerBlob opens key in the storage sto; a refused credential is kept
+// in sto.Error.
+func (o *Ops) readPlayerBlob(ctx context.Context, sto *state.StorageState, key string) (io.ReadCloser, error) {
 	s, err := o.storageStore(sto)
 	if err != nil {
 		return nil, err
 	}
 	rc, err := s.Get(ctx, key)
-	if err != nil {
-		if errors.Is(err, webdav.ErrUnauthorized) {
-			o.storageFailed(sto, err)
-		}
-		return nil, err
+	if errors.Is(err, webdav.ErrUnauthorized) {
+		o.storageFailed(sto, err)
 	}
-	return &cappedBody{rc: rc, left: maxArchiveBytes}, nil
+	return rc, err
 }
 
 // cappedBody reads at most left bytes, then fails with

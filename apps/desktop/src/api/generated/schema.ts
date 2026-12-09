@@ -952,8 +952,13 @@ export interface components {
          *     `licence_invalid`), never a state of its own.
          *     Since story 8.1, with `failed`: `storage_unavailable` (the storage of
          *     the Player did not answer; the Version stays queued and leaves at a
-         *     next tick) and `storage_auth_failed` (the storage refused its
-         *     credential; it is not contacted again until a reconnection).
+         *     next tick), `storage_auth_failed` (the storage refused its
+         *     credential; it is not contacted again until a reconnection),
+         *     `storage_refused` (the storage refused the write by itself, a full
+         *     quota or a read-only folder; the archives wait 15 minutes, or a
+         *     reconnection) and `storage_blob_invalid` (the storage holds, under
+         *     the key of the Version, a file that is not its archive; nothing is
+         *     committed and the Version stays queued).
          */
         Cause: string;
         SyncResult: {
@@ -1306,6 +1311,14 @@ export interface components {
         };
         DeviceResult: {
             device: components["schemas"]["DeviceItem"];
+            /**
+             * @description After a removal, when the Player has a storage of their own: the
+             *     removed Device still holds its app password, which SyncSave does
+             *     not revoke by itself; the text tells to revoke it in Nextcloud,
+             *     then to reconnect the storage (`POST /v1/storage/reconnect`).
+             *     Absent otherwise.
+             */
+            storage_notice?: string;
         };
         /** @description A Device id, or its first 8 characters or more, letter case ignored, as `syncsave devices` prints it. */
         DeviceRef: string;
@@ -1390,7 +1403,10 @@ export interface components {
             /** @enum {string} */
             state: "not_connected" | "waiting_login" | "connected" | "error";
             /**
-             * @description With `error`: `storage_auth_failed` or `storage_unavailable`.
+             * @description With `error`: `storage_auth_failed`, `storage_unavailable` or
+             *     `storage_refused` (the storage refused a write by itself, a full
+             *     quota or a read-only folder: the archives wait 15 minutes, or a
+             *     reconnection).
              *     With `not_connected`: `service_unreachable` or
              *     `storage_encryption_unavailable` when the Service could not tell.
              *     With `waiting_login`: `storage_unavailable` when Nextcloud did
@@ -1624,7 +1640,8 @@ export interface components {
              *     licence_trial_ended, licence_refunded, licence_device_limit,
              *     licence_unavailable, storage_not_connected, storage_url_insecure,
              *     storage_url_invalid, storage_encryption_unavailable,
-             *     player_storage_connected, blob_in_player_storage.
+             *     player_storage_connected, blob_in_player_storage,
+             *     storage_change_unsupported.
              *     `syncsave-server admin publish-catalog` writes the same problem on
              *     its standard error when it refuses an envelope: invalid_envelope
              *     (400); no_trusted_key, untrusted_key, invalid_signature,
@@ -3122,9 +3139,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            409: components["responses"]["NotEnrolled"];
+            /** @description `not_enrolled` (run `syncsave enroll` first) or `storage_change_unsupported` (archives of the Player are kept in the storage already connected: only its app password may change). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             413: components["responses"]["RequestTooLarge"];
-            /** @description `storage_auth_failed` (the storage refused the user name or the app password) or `storage_test_failed` (the test file did not come back as written). */
+            /** @description `storage_auth_failed` (the storage refused the user name or the app password), `storage_test_failed` (the test file did not come back as written) or `storage_refused` (the storage refused to write the test file: a full quota or a read-only folder). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3194,7 +3219,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `storage_auth_failed` or `storage_test_failed`: the credential given by the Login Flow did not pass the test. */
+            /** @description `storage_auth_failed`, `storage_test_failed` or `storage_refused`: the credential given by the Login Flow did not pass the test. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3258,9 +3283,17 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            409: components["responses"]["NotEnrolled"];
+            /** @description `not_enrolled` (run `syncsave enroll` first) or `storage_change_unsupported` (a new address or user name while archives of the Player are kept in the storage already connected). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             413: components["responses"]["RequestTooLarge"];
-            /** @description `storage_auth_failed` or `storage_test_failed`. */
+            /** @description `storage_auth_failed`, `storage_test_failed` or `storage_refused`. */
             422: {
                 headers: {
                     [name: string]: unknown;

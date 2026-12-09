@@ -62,16 +62,17 @@ func (s *server) handleCommit(w http.ResponseWriter, r *http.Request, dev store.
 			return
 		}
 	}
-	// An archive written to the storage of the Player is recorded here;
-	// Store.Commit stays the only way to write a Head (AD-06).
-	if req.Blob != nil && !s.recordPlayerBlob(w, r, dev, req.VersionID, req.Blob) {
-		return
-	}
-
 	// INV-15: without the right to upload, only a Version the Save already
 	// keeps may become the Head again (a restoration).
 	denyNew, ok := s.uploadDenial(w, r, dev)
 	if !ok {
+		return
+	}
+	// An archive written to the storage of the Player is recorded here,
+	// unless the licence refuses new Versions: a refused commit records
+	// nothing (follow-up review of story 8.1). Store.Commit stays the only
+	// way to write a Head (AD-06).
+	if req.Blob != nil && denyNew == "" && !s.recordPlayerBlob(w, r, dev, req.VersionID, req.Blob) {
 		return
 	}
 	res, err := s.store.Commit(r.Context(), store.CommitInput{
@@ -101,6 +102,13 @@ func (s *server) handleCommit(w http.ResponseWriter, r *http.Request, dev store.
 			ConflictID:       changed.ConflictID,
 			ConflictVersions: changed.ConflictVersions,
 		})
+		return
+	case errors.Is(err, store.ErrBlobMissing) && denyNew != "":
+		// A Version the Service has no archive of is new: the licence
+		// refuses it, whether its archive was not uploaded or, declared in
+		// the storage of the Player, not recorded (follow-up review of
+		// story 8.1). The Daemon tells this refusal from a missing archive.
+		s.licenceRefusal(w, r, denyNew)
 		return
 	case errors.Is(err, store.ErrBlobMissing):
 		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeBlobMissing, "upload the archive of this version first")

@@ -330,14 +330,20 @@ func TestConnectionTest(t *testing.T) {
 		if n := s.Requests("MKCOL"); n != 3 {
 			t.Errorf("%d MKCOL, want 3 (syncsave/, the Player, tmp/)", n)
 		}
+		// Follow-up review of story 8.1 (L1): the test file takes the path
+		// of an archive, a PUT in tmp/ then a MOVE under its key.
 		if n := s.Requests(http.MethodPut); n != 1 {
 			t.Errorf("%d PUT, want 1", n)
+		}
+		if n := s.Requests("MOVE"); n != 1 {
+			t.Errorf("%d MOVE, want 1 (the test file moved under its key)", n)
 		}
 		if n := s.Requests(http.MethodGet); n < 1 {
 			t.Errorf("%d GET, want the written file read back", n)
 		}
-		if n := s.Requests(http.MethodDelete); n != 1 {
-			t.Errorf("%d DELETE, want 1", n)
+		// The clean-up of the temporary file, then the test file.
+		if n := s.Requests(http.MethodDelete); n != 2 {
+			t.Errorf("%d DELETE, want 2", n)
 		}
 		// The folders are there: a Put needs no new folder of the Player.
 		if _, err := st.Put(ctx, key, strings.NewReader("x")); err != nil {
@@ -395,7 +401,7 @@ func TestConnectionTest(t *testing.T) {
 		fake := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.Copy(io.Discard, r.Body)
 			switch r.Method {
-			case "MKCOL", http.MethodPut:
+			case "MKCOL", http.MethodPut, "MOVE":
 				w.WriteHeader(http.StatusCreated)
 			case http.MethodGet:
 				_, _ = io.WriteString(w, "not what was written")
@@ -552,6 +558,7 @@ func TestCode(t *testing.T) {
 		{fmt.Errorf("op: %w", webdav.ErrUnauthorized), webdav.CodeAuthFailed},
 		{fmt.Errorf("op: %w: %w", webdav.ErrUnavailable, context.Canceled), webdav.CodeUnavailable},
 		{fmt.Errorf("op: %w", webdav.ErrTestFailed), webdav.CodeTestFailed},
+		{fmt.Errorf("op: %w", webdav.ErrRefused), webdav.CodeRefused},
 		{fmt.Errorf("op: %w", protocol.ErrStorageURLInsecure), protocol.CodeStorageURLInsecure},
 		{fmt.Errorf("op: %w", protocol.ErrStorageURLInvalid), protocol.CodeStorageURLInvalid},
 		{fmt.Errorf("op: %w", blob.ErrInvalidKey), webdav.CodeTestFailed},
@@ -560,6 +567,70 @@ func TestCode(t *testing.T) {
 		if got := webdav.Code(tc.err); got != tc.want {
 			t.Errorf("Code(%v) = %q, want %q", tc.err, got, tc.want)
 		}
+	}
+}
+
+// Follow-up review of story 8.1 (M5): Upload tells a key that already held
+// a blob, kept in place, from a blob it has just written.
+func TestUploadReportsExistingKey(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := webdavtest.New(t)
+	st := newStore(t, s)
+	n, existed, err := st.Upload(ctx, key, strings.NewReader("first"))
+	if err != nil || existed || n != int64(len("first")) {
+		t.Fatalf("first Upload = %d, existed %v, %v; want %d, false", n, existed, err, len("first"))
+	}
+	n, existed, err = st.Upload(ctx, key, strings.NewReader("second, longer"))
+	if err != nil || !existed || n != int64(len("first")) {
+		t.Fatalf("second Upload = %d, existed %v, %v; want the size of the kept blob, true", n, existed, err)
+	}
+	if got := s.Files()[key]; string(got) != "first" {
+		t.Errorf("stored content = %q, want the first blob kept", got)
+	}
+	if left := tmpFiles(s.Files()); len(left) != 0 {
+		t.Errorf("files left in the temporary folder: %v", left)
+	}
+}
+
+// Follow-up review of story 8.1 (L2): a write the storage refuses by
+// itself (507 quota full, 403 read-only folder, 413) gives
+// storage_refused; a status that passes (429, 503) stays
+// storage_unavailable. Nothing is left under the key.
+func TestRefusedWrites(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, tc := range []struct {
+		status int
+		want   error
+		code   string
+	}{
+		{http.StatusInsufficientStorage, webdav.ErrRefused, webdav.CodeRefused},
+		{http.StatusForbidden, webdav.ErrRefused, webdav.CodeRefused},
+		{http.StatusRequestEntityTooLarge, webdav.ErrRefused, webdav.CodeRefused},
+		{http.StatusTooManyRequests, webdav.ErrUnavailable, webdav.CodeUnavailable},
+		{http.StatusServiceUnavailable, webdav.ErrUnavailable, webdav.CodeUnavailable},
+	} {
+		t.Run(strconv.Itoa(tc.status), func(t *testing.T) {
+			s := webdavtest.New(t)
+			st := newStore(t, s)
+			s.RefuseWrites(tc.status)
+			_, err := st.Put(ctx, key, strings.NewReader("content"))
+			if !errors.Is(err, tc.want) || webdav.Code(err) != tc.code {
+				t.Fatalf("Put with %d = %v (code %q), want %q", tc.status, err, webdav.Code(err), tc.code)
+			}
+			assertClean(t, err, secretsOf(s, s.Password))
+			if err := st.Test(ctx, player); webdav.Code(err) != tc.code {
+				t.Errorf("Test with %d = %v, want %q", tc.status, err, tc.code)
+			}
+			s.RefuseWrites(0)
+			if _, ok := s.Files()[key]; ok {
+				t.Error("a refused write left a file under the key")
+			}
+			if _, err := st.Put(ctx, key, strings.NewReader("content")); err != nil {
+				t.Errorf("Put once the storage takes writes again = %v", err)
+			}
+		})
 	}
 }
 

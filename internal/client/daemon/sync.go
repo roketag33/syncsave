@@ -1144,10 +1144,11 @@ func (o *Ops) flush(ctx context.Context, c *service.Client, st *state.State, ws 
 		case sendKeepError:
 			failHolders(ws, e, cause)
 			i++
-			if cause == CauseStorageUnavailable {
-				// The storage of the player does not answer: the next entries
-				// would each wait for it as well. They stay queued, failed
-				// with the same cause, for the next tick.
+			if cause == CauseStorageUnavailable || cause == CauseStorageRefused {
+				// The storage of the player does not answer, or refuses to
+				// write: the next entries would each wait for it as well.
+				// They stay queued, failed with the same cause, for the next
+				// tick.
 				for _, rest := range st.Queue[i:] {
 					failHolders(ws, rest, cause)
 				}
@@ -1181,15 +1182,15 @@ func (o *Ops) send(ctx context.Context, c *service.Client, st *state.State, e st
 	if err != nil {
 		return sendDropError, CauseArchiveMissing, protocol.CommitResponse{}, protocol.Problem{}
 	}
-	defer f.Close()
+	// A closure: f is opened again below.
+	defer func() { f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
 		return sendDropError, CauseArchiveMissing, protocol.CommitResponse{}, protocol.Problem{}
 	}
 	if st.Storage == nil {
-		// NopCloser: net/http closes a request body that is an io.Closer,
-		// and f is read again for the storage of the Player when the Service
-		// answers player_storage_connected (sendAdopted, putPlayerBlob).
+		// NopCloser: net/http closes a request body that is an io.Closer;
+		// f is closed here.
 		if _, err := c.PutBlob(ctx, e.VersionID, io.NopCloser(f), info.Size()); err != nil {
 			if code := licenceRefusal(err); code != "" {
 				// The commit is still tried: the Service validates a Version
@@ -1201,14 +1202,33 @@ func (o *Ops) send(ctx context.Context, c *service.Client, st *state.State, e st
 				return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
 			}
 			// Another Device connected the storage of the Player.
-			if ok, outcome, cause := o.sendAdopted(ctx, c, st, f); !ok {
+			if ok, outcome, cause := o.sendAdopted(ctx, c, st); !ok {
 				return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
 			}
+			// The transport of the refused PUT may still read f after
+			// PutBlob returned: the archive is read again from a new file
+			// (follow-up review of story 8.1).
+			f.Close()
+			if f, err = os.Open(o.archivePath(e.VersionID)); err != nil {
+				return sendDropError, CauseArchiveMissing, protocol.CommitResponse{}, protocol.Problem{}
+			}
+		}
+	}
+	if st.Storage != nil && st.LicenceRefusal != "" {
+		// The licence refused new Versions at the last try (story 7.2): the
+		// commit is tried first, so that a refused Version is not written
+		// again to the storage of the Player at every try; a Version the
+		// Save keeps is still validated (follow-up review of story 8.1).
+		// blob_missing means the licence no longer refuses this Version
+		// (it would answer 403): its archive is sent as usual.
+		resp, err := c.Commit(ctx, commitRequest(e))
+		if !service.IsCode(err, protocol.CodeBlobMissing) {
+			return refusedCommit(resp, err, st.LicenceRefusal)
 		}
 	}
 	var blob *protocol.CommitBlob
 	if st.Storage != nil && st.Storage.Error == CauseStorageAuthFailed {
-		o.refreshRefusedStorage(ctx, c, st)
+		o.refreshStorage(ctx, c, st)
 	}
 	if st.Storage != nil {
 		var outcome sendOutcome
@@ -1256,6 +1276,12 @@ func commitRequest(e state.QueueEntry) protocol.CommitRequest {
 // commit; unreachable or busy, the queue waits as usual.
 func commitRefusedBlob(ctx context.Context, c *service.Client, e state.QueueEntry, refused string) (sendOutcome, string, protocol.CommitResponse, protocol.Problem) {
 	resp, err := c.Commit(ctx, commitRequest(e))
+	return refusedCommit(resp, err, refused)
+}
+
+// refusedCommit sorts the answer of a commit tried under a licence refusal,
+// as commitRefusedBlob tells.
+func refusedCommit(resp protocol.CommitResponse, err error, refused string) (sendOutcome, string, protocol.CommitResponse, protocol.Problem) {
 	if err == nil {
 		return sentOK, refused, resp, protocol.Problem{}
 	}
@@ -1790,10 +1816,14 @@ var transientCauses = map[string]bool{
 	CauseWriteError:           true,
 	CauseStorageError:         true,
 	protocol.CodeSyncDisabled: true,
-	// The storage of the Player (story 8.1): out of reach, or refusing the
-	// credential until a reconnection (the run then leaves it alone).
+	// The storage of the Player (story 8.1): out of reach, refusing the
+	// credential until a reconnection, or refusing to write for a while
+	// (the run then leaves it alone), or holding a file that is not the
+	// archive under the key of a Version.
 	CauseStorageUnavailable: true,
 	CauseStorageAuthFailed:  true,
+	CauseStorageRefused:     true,
+	CauseStorageBlobInvalid: true,
 }
 
 // retryable reports whether a Binding waits for a synchronisation that may

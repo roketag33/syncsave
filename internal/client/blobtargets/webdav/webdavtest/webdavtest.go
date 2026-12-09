@@ -1,7 +1,8 @@
 // Package webdavtest is a WebDAV server for tests: golang.org/x/net/webdav
 // on an in-memory file system, behind TLS and HTTP Basic authentication,
 // laid out like Nextcloud (<origin>/remote.php/dav/files/<user>/). It also
-// fakes the Nextcloud Login Flow v2. The tests of package webdav, of the
+// fakes the Nextcloud Login Flow v2 and the OCS endpoint that gives the id
+// of the account (/ocs/v2.php/cloud/user). The tests of package webdav, of the
 // Daemon and the end-to-end tests run against it.
 //
 // It departs from x/net/webdav where Nextcloud behaves otherwise, so that
@@ -80,6 +81,10 @@ type Server struct {
 	total    int
 	requests map[string]int
 	login    *loginFlow
+	// aliases are the other login names of User (AddLoginName).
+	aliases map[string]bool
+	// refuseWrites is the status of every write while not 0 (RefuseWrites).
+	refuseWrites int
 }
 
 // loginFlow is the state of the fake Login Flow v2.
@@ -104,6 +109,7 @@ func New(t testing.TB) *Server {
 		fs:       fs,
 		prefix:   "/remote.php/dav/files/" + user,
 		requests: make(map[string]int),
+		aliases:  make(map[string]bool),
 	}
 	s.dav = &webdav.Handler{Prefix: s.prefix, FileSystem: fs, LockSystem: webdav.NewMemLS()}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(s.serveHTTP))
@@ -142,6 +148,24 @@ func (s *Server) SetPassword(p string) {
 	s.mu.Lock()
 	s.password = p
 	s.Password = p
+	s.mu.Unlock()
+}
+
+// AddLoginName lets name log in as User, as Nextcloud does for a login by
+// e-mail, LDAP or SSO: HTTP Basic accepts it with the password, while the
+// WebDAV folder and the id the OCS API answers stay those of User.
+func (s *Server) AddLoginName(name string) {
+	s.mu.Lock()
+	s.aliases[name] = true
+	s.mu.Unlock()
+}
+
+// RefuseWrites makes every authorized PUT, MKCOL and MOVE answer status,
+// such as 507 for a full quota or 403 for a read-only folder, without
+// changing anything; 0 undoes it.
+func (s *Server) RefuseWrites(status int) {
+	s.mu.Lock()
+	s.refuseWrites = status
 	s.mu.Unlock()
 }
 
@@ -269,6 +293,8 @@ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		s.pollLogin(w, r)
 	case strings.HasPrefix(p, "/login/v2/flow/"):
 		s.loginPage(w, r)
+	case p == "/ocs/v2.php/cloud/user":
+		s.ocsUser(w, r)
 	case p == s.prefix || strings.HasPrefix(p, s.prefix+"/"):
 		s.serveDAV(w, r)
 	default:
@@ -290,10 +316,49 @@ func (s *Server) authorized(r *http.Request) bool {
 	user, pass, ok := r.BasicAuth()
 	s.mu.Lock()
 	want := s.password
+	alias := s.aliases[user]
 	s.mu.Unlock()
 	u := subtle.ConstantTimeCompare([]byte(user), []byte(s.User))
+	if alias {
+		u = 1
+	}
 	p := subtle.ConstantTimeCompare([]byte(pass), []byte(want))
 	return ok && u&p == 1
+}
+
+// ocsUser fakes GET /ocs/v2.php/cloud/user of Nextcloud: with the header
+// OCS-APIRequest: true and a credential the WebDAV accepts (a login name
+// of AddLoginName included) or the one the Login Flow gives, the id of the
+// account is User.
+func (s *Server) ocsUser(w http.ResponseWriter, r *http.Request) {
+	_, _ = io.Copy(io.Discard, r.Body)
+	switch {
+	case r.Method != http.MethodGet:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	case r.Header.Get("OCS-APIRequest") != "true":
+		http.Error(w, "CSRF check failed", http.StatusBadRequest)
+	case !s.authorized(r) && !s.loginCredential(r):
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	default:
+		writeJSON(w, map[string]any{"ocs": map[string]any{
+			"meta": map[string]any{"status": "ok", "statuscode": 200, "message": "OK"},
+			"data": map[string]any{"id": s.User, "enabled": true},
+		}})
+	}
+}
+
+// loginCredential reports whether r carries the login name and the app
+// password of the Login Flow.
+func (s *Server) loginCredential(r *http.Request) bool {
+	user, pass, ok := r.BasicAuth()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !ok || s.login == nil {
+		return false
+	}
+	u := subtle.ConstantTimeCompare([]byte(user), []byte(s.login.user))
+	p := subtle.ConstantTimeCompare([]byte(pass), []byte(s.login.pass))
+	return u&p == 1
 }
 
 func (s *Server) serveDAV(w http.ResponseWriter, r *http.Request) {
@@ -311,6 +376,13 @@ func (s *Server) serveDAV(w http.ResponseWriter, r *http.Request) {
 		panic(http.ErrAbortHandler)
 	}
 	r.Body = io.NopCloser(bytes.NewReader(body))
+	s.mu.Lock()
+	refuse := s.refuseWrites
+	s.mu.Unlock()
+	if refuse != 0 && (r.Method == http.MethodPut || r.Method == "MKCOL" || r.Method == "MOVE") {
+		http.Error(w, http.StatusText(refuse), refuse)
+		return
+	}
 	rec := httptest.NewRecorder()
 	s.turn.Lock()
 	if status := s.moveStatus(r); status != 0 {

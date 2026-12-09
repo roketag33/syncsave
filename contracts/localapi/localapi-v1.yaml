@@ -70,7 +70,11 @@ info:
     of `POST /v1/storage/connect` and `POST /v1/storage/reconnect`, never in
     a path, a query, an answer, a log or an error `detail` (E08-REQ-10,
     INV-20). Codes since story 8.1: `storage_not_connected` (404),
-    `storage_auth_failed` and `storage_test_failed` (422),
+    `storage_auth_failed`, `storage_test_failed` and `storage_refused`
+    (422: the storage refused the write by itself, a full quota or a
+    read-only folder), `storage_change_unsupported` (409: the Service
+    keeps archives of the Player in the storage already connected, whose
+    address and user name cannot change; only its app password),
     `storage_unavailable` and `storage_encryption_unavailable` (503),
     `storage_login_expired` (410), `storage_url_insecure` and
     `storage_url_invalid` (400). An executor without these operations
@@ -1361,11 +1365,15 @@ paths:
               schema:
                 $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
         '409':
-          $ref: '#/components/responses/NotEnrolled'
+          description: '`not_enrolled` (run `syncsave enroll` first) or `storage_change_unsupported` (archives of the Player are kept in the storage already connected: only its app password may change).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
         '413':
           $ref: '#/components/responses/RequestTooLarge'
         '422':
-          description: '`storage_auth_failed` (the storage refused the user name or the app password) or `storage_test_failed` (the test file did not come back as written).'
+          description: '`storage_auth_failed` (the storage refused the user name or the app password), `storage_test_failed` (the test file did not come back as written) or `storage_refused` (the storage refused to write the test file: a full quota or a read-only folder).'
           content:
             application/problem+json:
               schema:
@@ -1431,7 +1439,7 @@ paths:
               schema:
                 $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
         '422':
-          description: '`storage_auth_failed` or `storage_test_failed`: the credential given by the Login Flow did not pass the test.'
+          description: '`storage_auth_failed`, `storage_test_failed` or `storage_refused`: the credential given by the Login Flow did not pass the test.'
           content:
             application/problem+json:
               schema:
@@ -1488,11 +1496,15 @@ paths:
               schema:
                 $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
         '409':
-          $ref: '#/components/responses/NotEnrolled'
+          description: '`not_enrolled` (run `syncsave enroll` first) or `storage_change_unsupported` (a new address or user name while archives of the Player are kept in the storage already connected).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
         '413':
           $ref: '#/components/responses/RequestTooLarge'
         '422':
-          description: '`storage_auth_failed` or `storage_test_failed`.'
+          description: '`storage_auth_failed`, `storage_test_failed` or `storage_refused`.'
           content:
             application/problem+json:
               schema:
@@ -1801,8 +1813,13 @@ components:
         `licence_invalid`), never a state of its own.
         Since story 8.1, with `failed`: `storage_unavailable` (the storage of
         the Player did not answer; the Version stays queued and leaves at a
-        next tick) and `storage_auth_failed` (the storage refused its
-        credential; it is not contacted again until a reconnection).
+        next tick), `storage_auth_failed` (the storage refused its
+        credential; it is not contacted again until a reconnection),
+        `storage_refused` (the storage refused the write by itself, a full
+        quota or a read-only folder; the archives wait 15 minutes, or a
+        reconnection) and `storage_blob_invalid` (the storage holds, under
+        the key of the Version, a file that is not its archive; nothing is
+        committed and the Version stays queued).
     SyncResult:
       type: object
       required: [items]
@@ -2328,6 +2345,14 @@ components:
       properties:
         device:
           $ref: '#/components/schemas/DeviceItem'
+        storage_notice:
+          type: string
+          description: |
+            After a removal, when the Player has a storage of their own: the
+            removed Device still holds its app password, which SyncSave does
+            not revoke by itself; the text tells to revoke it in Nextcloud,
+            then to reconnect the storage (`POST /v1/storage/reconnect`).
+            Absent otherwise.
     DeviceRef:
       type: string
       minLength: 8
@@ -2447,7 +2472,10 @@ components:
         code:
           type: string
           description: |
-            With `error`: `storage_auth_failed` or `storage_unavailable`.
+            With `error`: `storage_auth_failed`, `storage_unavailable` or
+            `storage_refused` (the storage refused a write by itself, a full
+            quota or a read-only folder: the archives wait 15 minutes, or a
+            reconnection).
             With `not_connected`: `service_unreachable` or
             `storage_encryption_unavailable` when the Service could not tell.
             With `waiting_login`: `storage_unavailable` when Nextcloud did

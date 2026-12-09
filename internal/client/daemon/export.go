@@ -14,6 +14,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
+	"github.com/roketag33/syncsave/internal/server/blob"
 )
 
 // ExportResult lists the Saves an export wrote (E07-REQ-39).
@@ -93,7 +94,7 @@ func (o *Ops) Export(ctx context.Context, out string) (ExportResult, error) {
 		if err != nil {
 			return res, opErr(CodeServiceError, "the Service gave a Save key that cannot name a folder: %v", err)
 		}
-		if err := o.exportHead(ctx, c, *sv.Head, folder); err != nil {
+		if err := o.exportHead(ctx, c, st, *sv.Head, folder); err != nil {
 			if oe := (*OpError)(nil); errors.As(err, &oe) {
 				oe.Message = "save " + sv.Key.TitleID + ": " + oe.Message
 				// The folder is no longer empty: a new export needs another
@@ -128,11 +129,21 @@ func exportFolder(out string, key protocol.SaveKey) (string, error) {
 
 // exportHead downloads the archive of the Version id and extracts it into
 // folder, verified against its id (version.Extract leaves nothing on an
-// error). One download is bounded by FetchTimeout.
-func (o *Ops) exportHead(ctx context.Context, c *service.Client, id, folder string) error {
+// error). An archive kept in the storage of the Player (409
+// blob_in_player_storage) is read there, as a download does (follow-up
+// review of story 8.1); st may then take the credential of the Service in
+// memory, but the export saves nothing into the state folder. One download
+// is bounded by FetchTimeout.
+func (o *Ops) exportHead(ctx context.Context, c *service.Client, st *state.State, id, folder string) error {
 	ctx, cancel := context.WithTimeout(ctx, o.cfg.FetchTimeout)
 	defer cancel()
 	body, err := c.GetBlob(ctx, id, maxVersionBytes)
+	if service.IsCode(err, protocol.CodeBlobInPlayerStorage) {
+		body, err = o.playerBlob(ctx, c, st, id)
+		if err != nil {
+			return playerBlobError(err, id)
+		}
+	}
 	if err != nil {
 		return serviceError(err, "send the archive of a Head")
 	}
@@ -149,8 +160,27 @@ func (o *Ops) exportHead(ctx context.Context, c *service.Client, id, folder stri
 	case errors.As(err, &pathErr):
 		return opErr(CodeInvalidPath, "the Head %s could not be written into the export folder (a local error, such as a full disk); nothing of it was kept", shortVersion(id))
 	default:
-		return opErr(CodeServiceError, "the archive of the Head %s received from the Service is not valid; nothing of it was kept", shortVersion(id))
+		return opErr(CodeServiceError, "the archive of the Head %s received from the Service or the storage is not valid; nothing of it was kept", shortVersion(id))
 	}
+}
+
+// playerBlobError tells why the archive of Version id could not be read in
+// the storage of the Player; the text never holds the address, the user
+// name nor the password.
+func playerBlobError(err error, id string) error {
+	switch {
+	case errors.Is(err, errStorageCredential):
+		return opErr(CodeServiceUnreachable, "the archive of the Head %s is in the storage of the player, whose credential the Service could not give now; try again when it is reachable", shortVersion(id))
+	case errors.Is(err, errStorageBlocked):
+		return opErr(CodeStorageAuthFailed, "the archive of the Head %s is in the storage of the player, which refused its credential: run syncsave storage reconnect", shortVersion(id))
+	case errors.Is(err, blob.ErrNotFound):
+		return opErr(CodeServiceError, "the archive of the Head %s is missing from the storage of the player", shortVersion(id))
+	}
+	if oe := storageError(err).(*OpError); oe.Code != CodeStorageTestFailed {
+		oe.Message = "the archive of the Head " + shortVersion(id) + " is in the storage of the player: " + oe.Message
+		return oe
+	}
+	return opErr(CodeStorageUnavailable, "the archive of the Head %s could not be read in the storage of the player; try again", shortVersion(id))
 }
 
 // shortVersion shortens a Version id for a message: its first 12 hex
