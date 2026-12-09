@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -910,7 +911,7 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 	b := w.b
 	entry := state.QueueEntry{
 		Key: w.key, Adapter: b.Adapter, ProfileID: b.ProfileID, TitleID: b.TitleID,
-		VersionID: id, SizeBytes: w.size, FromFinish: finish,
+		VersionID: id, SizeBytes: w.size, FromFinish: finish, Ref: o.refOf(*b),
 	}
 	// OKR-3: the session of a finish lasted from its prepare to the mark,
 	// when that prepare ran in this process less than maxSessionAge before;
@@ -918,8 +919,12 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 	if start, ok := o.sessionStarts[b.Adapter]; ok && finish && mark >= start && mark-start <= maxSessionAge {
 		entry.SessionDurationMS = ptrInt((mark - start).Milliseconds())
 	}
+	// An entry made by the folder of another Save (story 3.3: the player
+	// bound that Save to this Game, then to another one) is not replaced:
+	// it waits apart (INV-3).
 	if i := slices.IndexFunc(st.Queue, func(e state.QueueEntry) bool {
-		return e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID
+		return e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID &&
+			(e.Ref == "" || e.Ref == entry.Ref)
 	}); i >= 0 {
 		old := st.Queue[i]
 		entry.BaseVersionID, entry.BaseSizeBytes, entry.ConflictID = old.BaseVersionID, old.BaseSizeBytes, old.ConflictID
@@ -1153,7 +1158,10 @@ func (o *Ops) send(ctx context.Context, c *service.Client, st *state.State, e st
 		return sendDropError, CauseArchiveMissing, protocol.CommitResponse{}, protocol.Problem{}
 	}
 	if st.Storage == nil {
-		if _, err := c.PutBlob(ctx, e.VersionID, f, info.Size()); err != nil {
+		// NopCloser: net/http closes a request body that is an io.Closer,
+		// and f is read again for the storage of the Player when the Service
+		// answers player_storage_connected (sendAdopted, putPlayerBlob).
+		if _, err := c.PutBlob(ctx, e.VersionID, io.NopCloser(f), info.Size()); err != nil {
 			if code := licenceRefusal(err); code != "" {
 				return sendLicenceRefused, code, protocol.CommitResponse{}, protocol.Problem{}
 			}

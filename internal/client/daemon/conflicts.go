@@ -331,7 +331,9 @@ func (o *Ops) Resolve(ctx context.Context, ref string) (ResolveResult, error) {
 	// Service: it would not be the base of any Binding, and the Head
 	// written after the choice would replace it (INV-3).
 	if slices.ContainsFunc(st.Queue, func(q state.QueueEntry) bool { return q.Key == si.Key }) {
-		return ResolveResult{}, opErr(CodeUnsentVersion, "a version of this device for this save is not sent yet; run syncsave sync, then syncsave conflicts")
+		// A Version held by the identity of its Game is not sent by syncsave
+		// sync: the message names what the player must do (games.go).
+		return ResolveResult{}, o.unsentVersion(st, si.Key)
 	}
 	resp, err := c.Resolve(ctx, cf.ConflictID, protocol.ResolveRequest{VersionID: id, BaseVersionID: copyID(si.Head)})
 	if service.IsCode(err, protocol.CodeHeadChanged) {

@@ -83,3 +83,56 @@ func TestGameBindingRecordJSON(t *testing.T) {
 		t.Errorf("JSON = %s, want %s", data, want)
 	}
 }
+
+// invisibleNames are names that would show differently from what they hold:
+// a zero width space, a right-to-left override, a byte order mark and a
+// line separator inside a name, and names made only of them.
+func invisibleNames() map[string]string {
+	zwsp, rlo, bom, ls := string(rune(0x200B)), string(rune(0x202E)), string(rune(0xFEFF)), string(rune(0x2028))
+	return map[string]string{
+		"zero width space":   "Synthetic" + zwsp + "Kart",
+		"right-to-left":      "Synthetic " + rlo + "traK",
+		"byte order mark":    bom + "Synthetic Kart",
+		"line separator":     "Synthetic" + ls + "Kart",
+		"only zero width":    zwsp + zwsp,
+		"only format":        rlo + bom,
+		"paragraph inside":   "Synthetic" + string(rune(0x2029)) + "Kart",
+		"zero width at ends": zwsp + "Synthetic Kart" + zwsp,
+	}
+}
+
+// A name that holds an invisible character, or no visible one, is refused
+// by the Service and by the Daemon alike.
+func TestGameNameRefusesInvisibleCharacters(t *testing.T) {
+	valid := protocol.GameBinding{System: "switch", Ref: "0400000000CD2000", GameID: "0400000000CD2000"}
+	for label, name := range invisibleNames() {
+		b := valid
+		b.Name = name
+		if err := b.Validate(); err == nil {
+			t.Errorf("Validate, %s: expected an error", label)
+		}
+		if got, err := protocol.CleanGameName(name); err == nil {
+			t.Errorf("CleanGameName, %s: %q accepted", label, got)
+		}
+	}
+	for _, r := range []rune{0x200B, 0x202E, 0xFEFF, 0x2028, 0x2029, 0x0007} {
+		if !protocol.InvisibleInGameName(r) {
+			t.Errorf("InvisibleInGameName(%U) = false", r)
+		}
+	}
+	// Visible names of other scripts and symbols stay valid.
+	for _, name := range []string{"Synthetic Kart", "Jeu inventé", "Juego ñ", "合成カート", "Kart 2: ★"} {
+		b := valid
+		b.Name = name
+		if err := b.Validate(); err != nil {
+			t.Errorf("Validate(%q): %v", name, err)
+		}
+		if got, err := protocol.CleanGameName(" " + name + " "); err != nil || got != name {
+			t.Errorf("CleanGameName(%q) = %q, %v", name, got, err)
+		}
+	}
+	// A line separator at both ends is a space: it is dropped.
+	if got, err := protocol.CleanGameName(string(rune(0x2028)) + "Kart"); err != nil || got != "Kart" {
+		t.Errorf("CleanGameName with a line separator at the start = %q, %v; want Kart", got, err)
+	}
+}

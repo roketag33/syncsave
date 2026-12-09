@@ -182,6 +182,16 @@ type Service struct {
 	// lic is the licence of the fake Player and its upload refusals (story
 	// 7.2), guarded by mu: see licence.go.
 	lic licenceState
+
+	// failNextGameBinding is the answer of the next PUT /v1/game-bindings,
+	// refuseGameBindings the answer of every request on /v1/game-bindings
+	// while set; holdNextGames, when set, makes the next request on
+	// /v1/game-bindings close gamesArrived once received, then wait until
+	// it is closed (games.go).
+	failNextGameBinding *failure
+	refuseGameBindings  *failure
+	holdNextGames       chan struct{}
+	gamesArrived        chan struct{}
 }
 
 type failure struct {

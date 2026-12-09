@@ -181,22 +181,22 @@ describe('typed client', () => {
     { name: 'games', run: (a) => a.games(), want: { method: 'GET', path: '/v1/games', options: {} } },
     {
       name: 'confirmGame',
-      run: (a) => a.confirmGame({ adapter: 'eden', ref: titleA, name: 'Synthetic' } as never),
+      run: (a) => a.confirmGame({ system: 'switch', ref: titleA, name: 'Synthetic' }),
       want: {
         method: 'POST',
         path: '/v1/games/confirm',
-        options: { body: { adapter: 'eden', ref: titleA, name: 'Synthetic' } },
+        options: { body: { system: 'switch', ref: titleA, name: 'Synthetic' } },
       },
     },
     {
       name: 'ignoreGame',
-      run: (a) => a.ignoreGame({ adapter: 'eden', ref: titleA } as never),
-      want: { method: 'POST', path: '/v1/games/ignore', options: { body: { adapter: 'eden', ref: titleA } } },
+      run: (a) => a.ignoreGame({ system: 'switch', ref: titleA }),
+      want: { method: 'POST', path: '/v1/games/ignore', options: { body: { system: 'switch', ref: titleA } } },
     },
     {
       name: 'unignoreGame',
-      run: (a) => a.unignoreGame({ adapter: 'eden', ref: titleA } as never),
-      want: { method: 'POST', path: '/v1/games/unignore', options: { body: { adapter: 'eden', ref: titleA } } },
+      run: (a) => a.unignoreGame({ system: 'switch', ref: titleA }),
+      want: { method: 'POST', path: '/v1/games/unignore', options: { body: { system: 'switch', ref: titleA } } },
     },
     {
       name: 'restore',

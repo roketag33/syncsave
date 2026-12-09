@@ -21,7 +21,9 @@ context:
   - contracts/catalog/adapter.schema.json
   - AGENTS.md
 warnings: [oversized]
-deferred: []
+deferred:
+  - "Revue de suivi, L2 : après deux renommages (X→Y puis X→Z), la Liaison sous Y reste signalée absente ; seule la Liaison sous la référence propre X est retirée. Inoffensif (la Version en file sous Y reste retenue, INV-3), atteignable seulement avec la 3.5."
+  - "Revue de suivi, constat 6 : la règle game_names / min_daemon_version est vérifiée par catalog-tool sign et verify, pas par syncsave-server admin publish-catalog."
 ---
 
 <intent-contract>
@@ -148,6 +150,71 @@ deferred: []
   - `[low]` `[patch]` Le paragraphe `info.description` du contrat local partagé était réécrit sur place. — Correctif : texte d'origine restauré, codes de la 3.3 ajoutés dans une phrase en fin de paragraphe. Dans l'OpenAPI, l'ajout de `too_many_game_bindings` en fin de l'énumération en prose de `Problem` est gardé : c'est un ajout d'un mot en fin de liste, inévitable.
   - `[low]` `[patch]` Aucun test API ne couvrait le 409 `too_many_game_bindings`. — Correctif : `TestAPIGameBindingsLimit`, avec un faux `GameBindingStore` qui rend `ErrTooManyGameBindings`.
   - `[low]` `[reject]` `queue_length` compte les entrées ignorées ou retenues. — Ces entrées attendent réellement dans la file (INV-3) : les compter dit la vérité au joueur.
+
+### Revue de suivi indépendante (Opus, xhigh)
+
+- verdicts : 7 constats et 3 latents — medium 1, low 6 (dont `prepare` en medium), latents 3 ; tous corrigés, deux restes notés sous `deferred`.
+- base : `main` au commit `0d74c1a`, migration `0007_game_bindings.sql` inchangée.
+- constats :
+  - `[medium]` `[patch]` 1. Une confirmation refusée en 404, 405 ou 501 n'était jamais partagée, et la CLI affichait « Game confirmed » sans réserve.
+    - Correctif : `sentOf` classe la réponse du `PUT`.
+      - 400, 409 `too_many_game_bindings`, 413 et 422 sont des refus définitifs : `Pending` passe à false et le code du refus va dans `state.GameBinding.Refused` (`omitempty`).
+      - 404, 405 et 501 viennent d'un Service plus ancien : la confirmation reste en attente. `o.gamesOld` fait alors repartir l'envoi au rythme de `PollEvery`, et non toutes les 30 s.
+      - Tout autre statut (5xx, 401, 403, 408, 429, autre 409) reste en attente.
+    - `GameResult.ConfirmationRefused` (`confirmation_refused`, un `Message`) porte la clé `catalog.confirmation_refused_limit`, ou `catalog.confirmation_refused` avec l'argument `code`. Les clés existent en en, fr et es.
+    - La CLI affiche « Game confirmed on this device only », puis la raison. `syncsave games` montre l'état et la raison.
+    - Une nouvelle confirmation efface le refus.
+    - Contrat local mis à jour, client de bureau régénéré.
+    - Tests : `TestRefusedConfirmationStaysOnThisDevice`, `TestOldServiceKeepsTheConfirmationPending`, `TestSentOfClassifiesTheAnswers`, `TestMergeBindingsKeepsTheRefusal`, `TestGamesCommandShowsARefusedConfirmation`.
+  - `[low]` `[patch]` 2. `GamesTick` gardait `o.mu` pendant le `PUT` et le `GET`.
+    - Correctif : motif du catalogue.
+      - `beginGamesCheck`, sous verrou : rythme, client, Joueur, jeton, liaisons de départ et confirmations en attente.
+      - `exchange`, sans verrou : les `PUT`, puis le `GET`.
+      - `endGamesCheck`, sous verrou : relit l'état ; si le Joueur ou le jeton a changé, rien n'est appliqué. Sinon, applique chaque résultat, puis fusionne la liste.
+    - Si une confirmation a changé les liaisons pendant l'appel, la liste n'est pas fusionnée : elle peut être plus ancienne. Le `GamesTick` suivant la relit aussitôt.
+    - Une confirmation de `ConfirmGame` a pu arriver au Service avant l'ancienne envoyée par `GamesTick`. Elle repasse alors en attente : le dernier choix du joueur gagne.
+    - `gamesLast` reste posé au début de l'essai, comme `catLast`, pour qu'un second essai ne parte pas pendant le premier.
+    - Le faux Service offre trois crochets de test : `HoldNextGameBindings`, `FailNextGameBinding` et `RefuseGameBindings`.
+    - Tests : `TestSlowGameBindingsDoNotDelayOperations` (un `prepare` et `Games` passent pendant l'appel) et `TestConfirmationDuringASlowTickWins`.
+  - `[low]` `[patch]` 3. Après un changement de Joueur, les liaisons arrivaient jusqu'à 15 min trop tard.
+    - Correctif : le rythme de `GamesTick` est tenu par Joueur. `o.gamesPlayer` note le Joueur du dernier essai ; un autre Joueur rend l'essai dû aussitôt.
+    - Cela couvre les trois appels d'`adopt` (enrôlement, création de compte, appairage) sans changer sa signature dans `daemon.go`, fichier partagé.
+    - Test : `TestAnotherPlayerReadsItsGameBindingsAtOnce`.
+  - `[low]` `[patch]` 4. `Resolve` renvoyait vers `syncsave sync` pour une Version que la file retient.
+    - Correctif : `unsentVersion` relance la détection. Si chaque Version en file de la Sauvegarde est retenue, le message renvoie vers `syncsave games unignore <ref>` pour une Sauvegarde ignorée, ou vers `syncsave games confirm <ref>` pour une Sauvegarde à l'identité retenue.
+    - Le code reste `unsent_version`.
+    - Test : `TestResolveWithAnIgnoredQueuedVersionNamesUnignore`.
+  - `[low]` `[patch]` 5. Les noms laissaient passer des caractères invisibles.
+    - Correctif : `protocol.validateGameName` (Service et Démon) et `adapters.ValidGameName` (catalogue) refusent aussi les catégories Cf, Zl et Zp, et exigent un caractère graphique qui n'est pas une espace.
+    - La migration 0007 n'est pas modifiée : la validation Go suffit.
+    - Contrats et schéma de catalogue décrits.
+    - Tests avec `string(rune(0x200B))`, `0x202E`, `0xFEFF`, `0x2028` et `0x2029` : `TestGameNameRefusesInvisibleCharacters` (protocole), `TestAPIGameBindingsInvisibleName` (Service), `TestConfirmRefusesAnInvisibleName` (Démon) et `TestGameNamesRefuseInvisibleCharacters` (catalogue).
+  - `[low]` `[patch]` 6. Un catalogue avec `game_names` est refusé par les Démons d'avant la 3.3 comme `invalid_catalog`, et non `daemon_too_old`.
+    - Correctif : `adapters.GameNamesMinDaemon` et `Catalog.CheckGameNamesDaemon`. `catalog-tool sign` et `verify` refusent, avec `game_names_need_newer_daemon`, un catalogue qui porte `game_names` sous cette version.
+    - Documenté dans l'aide de `catalog-tool` et dans la description de `game_names` du schéma.
+    - Test : `TestGameNamesNeedANewerDaemon`.
+  - `[low]` `[patch]` 7. Deux écarts de contrat.
+    - `client.test.ts` envoie `{system, ref, name}` à `confirmGame`, et `{system, ref}` à `ignoreGame` et `unignoreGame`, sans `as never`.
+    - L'OpenAPI ne rend plus `name` requis dans `GameBinding` (absent vaut vide). `GameBindingRecord` le garde requis, puisque le Service le rend toujours.
+    - Test Service : un corps sans `name` est gardé.
+- latents (atteignables avec la 3.5) :
+  - `[medium]` `[patch]` L1. La file sous une Liaison dépendait seulement de la clé.
+    - Correctif : `QueueEntry.Ref` (`omitempty`, un ancien `state.json` se relit) note la référence du dossier à la mise en file (`refOf`). `o.idents` garde, par (Adaptateur, profil, référence), le Jeu résolu et la retenue.
+    - `queueHeld` retient une entrée dont la Sauvegarde se résout aujourd'hui vers un autre Jeu, ou est retenue. Une entrée sans `Ref`, ou dont la Sauvegarde n'est plus détectée, est jugée par sa clé, comme avant.
+    - `enqueue` ne remplace plus l'entrée d'un autre dossier sous la même clé : elle attend à part (INV-3).
+    - Tests : `TestRenamedSaveLeavesNoGhostAndItsQueueFollowsIt` et `TestQueueHeldFollowsTheReference`.
+  - `[low]` `[patch]` L2. Une Liaison fantôme restait après un renommage.
+    - Correctif : après la boucle d'`identify`, la Liaison sous la référence propre d'une Sauvegarde renommée part dans `KeptBases` (`retire`), sauf si une autre Sauvegarde utilise cette clé.
+    - Une Liaison sans base qui tient un coffre, une écriture en attente ou un Conflit reste en place (INV-3, INV-7).
+    - Reste : la Liaison sous un Jeu confirmé plus tôt (X→Y→Z) reste signalée absente, voir `deferred`.
+  - `[low]` `[patch]` L3. La collision ne protégeait que si la vraie Sauvegarde était active.
+    - Correctif : une Sauvegarde dont le Jeu est sa propre référence prend sa clé même retenue ou ignorée.
+    - Test : `TestConfirmedGameDoesNotTakeTheKeyOfAHeldSave`.
+- hypothèses à soumettre :
+  - `[HYPOTHÈSE : aucune version du Démon n'a été publiée avant la 3.3 ; la première publiée, 0.1.0, lit game_names (GameNamesMinDaemon)]`.
+  - `[HYPOTHÈSE : refuser toute la catégorie Cf écarte aussi ZWJ et ZWNJ, utiles à certaines écritures et aux suites d'emoji ; à rouvrir si un nom réel en a besoin]`.
+  - `[HYPOTHÈSE : un Service plus ancien est relancé au rythme de PollEvery (15 min), et un refus non explicite (401, 403, autre 409) reste réessayé toutes les 30 s]`.
+- vérification locale : `gofmt`, `go vet` (linux, windows), `go mod tidy -diff`, `go mod verify`, `go build` et les trois compilations croisées passent. Dans `apps/desktop`, `npm ci`, `npm run generate`, `typecheck`, `lint` et `vitest` (144 tests) passent. Les tests Go tournent dans la CI (règle ASR).
 
 ## Design Notes
 

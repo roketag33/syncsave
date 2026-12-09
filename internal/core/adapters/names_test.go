@@ -83,3 +83,34 @@ func TestEmbeddedCatalogNamesNoGame(t *testing.T) {
 		t.Errorf("embedded game_names = %v, want none", c.GameNames)
 	}
 }
+
+// INV-2, AD-09: a name of the catalogue that holds an invisible character
+// (zero width space, right-to-left override, byte order mark, line or
+// paragraph separator inside), or no visible one, makes Parse refuse the
+// catalogue; the schema cannot express it.
+func TestGameNamesRefuseInvisibleCharacters(t *testing.T) {
+	zwsp, rlo, bom, ls := string(rune(0x200B)), string(rune(0x202E)), string(rune(0xFEFF)), string(rune(0x2028))
+	for label, name := range map[string]string{
+		"zero width space": "Invented" + zwsp + "Quest",
+		"right-to-left":    "Invented " + rlo + "tseuQ",
+		"byte order mark":  bom + "Invented Quest",
+		"line separator":   "Invented" + ls + "Quest",
+		"paragraph":        "Invented" + string(rune(0x2029)) + "Quest",
+		"only invisible":   zwsp + bom,
+	} {
+		if ValidGameName(name) {
+			t.Errorf("ValidGameName, %s: accepted", label)
+		}
+		data := mutate(t, func(m map[string]any) {
+			m["game_names"] = map[string]any{KeyFamilySwitchTitleID: map[string]any{titleA: name}}
+		})
+		if _, err := Parse(data); err == nil {
+			t.Errorf("Parse, %s: expected an error", label)
+		}
+	}
+	for _, name := range []string{"Invented Quest", "Quête inventée", "合成カート", " ★ "} {
+		if !ValidGameName(name) {
+			t.Errorf("ValidGameName(%q) = false", name)
+		}
+	}
+}

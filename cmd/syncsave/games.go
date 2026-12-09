@@ -87,6 +87,13 @@ func runGames(args []string, d deps) int {
 		if err != nil {
 			return fail(d, label, err)
 		}
+		if g.ConfirmationRefused != nil {
+			// The Service refused it for good: the player learns why, and
+			// that the other devices do not get it.
+			fmt.Fprintf(d.Stdout, "Game confirmed on this device only: %s\n", describeGame(g))
+			fmt.Fprintln(d.Stdout, messageText(*g.ConfirmationRefused))
+			break
+		}
 		fmt.Fprintf(d.Stdout, "Game confirmed: %s\n", describeGame(g))
 		if g.ConfirmationPending {
 			fmt.Fprintln(d.Stdout, "This device uses it already; it goes to your other devices once the Service receives it.")
@@ -144,6 +151,9 @@ func printGames(w io.Writer, res daemon.GamesResult) {
 	toConfirm := false
 	for _, g := range res.Games {
 		fmt.Fprintln(w, describeGame(g))
+		if g.ConfirmationRefused != nil {
+			fmt.Fprintln(w, "  "+messageText(*g.ConfirmationRefused))
+		}
 		if g.Status == daemon.GameToConfirm {
 			toConfirm = true
 		}
@@ -199,6 +209,9 @@ func gameState(g daemon.GameResult) string {
 	if g.ConfirmationPending {
 		s += ", confirmation waiting to be sent"
 	}
+	if g.ConfirmationRefused != nil {
+		s += ", confirmation refused by the Service: on this device only"
+	}
 	return s
 }
 
@@ -217,6 +230,16 @@ func unknownTitle(g daemon.GameResult) string {
 	messagesOnce.Do(func() { messages, _ = i18n.Load() })
 	if messages == nil {
 		return "Unrecognized game (ID " + m.Args["titleid"] + ")."
+	}
+	return messageText(m)
+}
+
+// messageText is the English text of a message of the Daemon (AD-22); its
+// key when the catalogue of messages cannot be read.
+func messageText(m daemon.Message) string {
+	messagesOnce.Do(func() { messages, _ = i18n.Load() })
+	if messages == nil {
+		return m.Key
 	}
 	args := make([]string, 0, 2*len(m.Args))
 	for k, v := range m.Args {

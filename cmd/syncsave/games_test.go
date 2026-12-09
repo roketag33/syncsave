@@ -333,3 +333,35 @@ func TestGamesTickSendsAPendingConfirmation(t *testing.T) {
 		t.Errorf("the logs hold a path or the token:\n%s", logs.String())
 	}
 }
+
+// A confirmation the Service refused for good is not shown as shared: the
+// CLI says it applies on this device only, and why, in English (AD-22).
+func TestGamesCommandShowsARefusedConfirmation(t *testing.T) {
+	dv := newDevice(t)
+	limit := daemon.GameResult{
+		System: "switch", Ref: synthtest.TitleB, GameID: synthtest.TitleB, Level: "internal_id", Name: "Synthetic Kart",
+		NameSource: "player", Status: daemon.GameIdentified, Key: &keyB, Adapters: []string{"eden"},
+		ConfirmationRefused: &daemon.Message{Key: daemon.MessageConfirmationRefusedLimit},
+	}
+	f := &gamesFake{game: limit, games: daemon.GamesResult{Games: []daemon.GameResult{limit}}}
+	r := dv.runWith(f, "games", "confirm", synthtest.TitleB, "--name", "Synthetic Kart")
+	wantConfirm := `Game confirmed on this device only: "Synthetic Kart" - identified, confirmation refused by the Service: on this device only (switch ` +
+		synthtest.TitleB + "; Eden)\n" +
+		"Your account already keeps the most confirmed games the server allows: this confirmation applies on this device only, your other devices do not get it.\n"
+	if r.code != 0 || r.stdout != wantConfirm {
+		t.Errorf("games confirm, refused (code %d):\n%s%s\nwant:\n%s", r.code, r.stdout, r.stderr, wantConfirm)
+	}
+	if strings.Contains(r.stdout, "Game confirmed: ") {
+		t.Errorf("a refused confirmation is shown as shared:\n%s", r.stdout)
+	}
+
+	other := limit
+	other.ConfirmationRefused = &daemon.Message{Key: daemon.MessageConfirmationRefused, Args: map[string]string{"code": protocol.CodeInvalidRequest}}
+	f = &gamesFake{games: daemon.GamesResult{Games: []daemon.GameResult{other}}}
+	r = dv.runWith(f, "games")
+	wantList := `"Synthetic Kart" - identified, confirmation refused by the Service: on this device only (switch ` + synthtest.TitleB + "; Eden)\n" +
+		"  The server refused this confirmation (code invalid_request): it applies on this device only, your other devices do not get it.\n"
+	if r.code != 0 || r.stdout != wantList {
+		t.Errorf("games with a refused confirmation (code %d):\n%s%s\nwant:\n%s", r.code, r.stdout, r.stderr, wantList)
+	}
+}

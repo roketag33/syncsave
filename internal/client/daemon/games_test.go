@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -646,5 +647,402 @@ func TestQueuedVersionOfAHeldSaveWaits(t *testing.T) {
 	}
 	if q := f.state().Queue; len(q) != 0 {
 		t.Errorf("queue after the confirmation = %+v", q)
+	}
+}
+
+// Invented TitleIDs of the follow-up review of story 3.3.
+const titleD = "0400000000AA4000"
+
+func keyOf(title string) protocol.SaveKey {
+	return protocol.SaveKey{System: "switch", TitleID: title, FormatFamily: "switch-save-fs", Slot: "account"}
+}
+
+// enrolledEdenAndLichii is a device with the Saves of TitleA and TitleB in
+// Eden and Lichii, enrolled, never synchronised.
+func enrolledEdenAndLichii(t *testing.T) (*fixture, *servicetest.Service) {
+	t.Helper()
+	f := newFixture(t)
+	synthtest.EdenAndLichii(t, f.appdata)
+	svc := servicetest.New(t)
+	f.enroll(svc)
+	return f, svc
+}
+
+// edenOnly is an enrolled device whose only emulator is Eden, with the
+// Saves of TitleA and TitleB, synchronised once.
+func edenOnly(t *testing.T) (*fixture, *servicetest.Service) {
+	t.Helper()
+	f := newFixture(t)
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "progress of game A"})
+	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, synthtest.TitleB, map[string]string{"save.bin": "progress of game B"})
+	svc := servicetest.New(t)
+	f.enroll(svc)
+	for k, it := range f.sync() {
+		if !sent(it) {
+			t.Fatalf("test setup: %s was not sent: %+v", k, it)
+		}
+	}
+	return f, svc
+}
+
+// A confirmation the Service refuses for good (400, 409
+// too_many_game_bindings, 413, 422) is no longer pending: it applies on
+// this device only, says why, and GamesTick does not send it again.
+// Confirming again sends it, and the refusal goes away.
+func TestRefusedConfirmationStaysOnThisDevice(t *testing.T) {
+	refused := func(code string) *daemon.Message {
+		return &daemon.Message{Key: daemon.MessageConfirmationRefused, Args: map[string]string{"code": code}}
+	}
+	cases := []struct {
+		status    int
+		code      string
+		wantCode  string
+		wantShown *daemon.Message
+	}{
+		{http.StatusConflict, protocol.CodeTooManyGameBindings, protocol.CodeTooManyGameBindings, &daemon.Message{Key: daemon.MessageConfirmationRefusedLimit}},
+		{http.StatusBadRequest, protocol.CodeInvalidRequest, protocol.CodeInvalidRequest, refused(protocol.CodeInvalidRequest)},
+		{http.StatusRequestEntityTooLarge, protocol.CodeRequestTooLarge, protocol.CodeRequestTooLarge, refused(protocol.CodeRequestTooLarge)},
+		{http.StatusUnprocessableEntity, "", "http_422", refused("http_422")},
+	}
+	for _, c := range cases {
+		t.Run(strconv.Itoa(c.status), func(t *testing.T) {
+			f, svc := enrolledEdenAndLichii(t)
+			puts := func() int { return svc.Calls(http.MethodPut, "/v1/game-bindings") }
+			svc.FailNextGameBinding(c.status, c.code)
+			got := f.confirmGame(daemon.GameRequest{Ref: synthtest.TitleB, Name: "Synthetic Kart"})
+			if got.ConfirmationPending || !reflect.DeepEqual(got.ConfirmationRefused, c.wantShown) ||
+				got.Status != daemon.GameIdentified || got.Name != "Synthetic Kart" {
+				t.Fatalf("refused confirmation = %+v, refusal %+v; want %+v", got, got.ConfirmationRefused, c.wantShown)
+			}
+			if b := f.state().GameBindingOf("switch", synthtest.TitleB); b == nil || b.Pending || b.Refused != c.wantCode {
+				t.Fatalf("stored binding = %+v, want refused with %s", b, c.wantCode)
+			}
+			if n := len(svc.GameBindings(servicetest.PlayerID)); n != 0 {
+				t.Fatalf("%d bindings kept by the Service", n)
+			}
+
+			f.gamesTick()
+			if n := puts(); n != 1 {
+				t.Errorf("%d PUT /v1/game-bindings after a refusal, want 1", n)
+			}
+			if g := f.games()[synthtest.TitleB]; !reflect.DeepEqual(g.ConfirmationRefused, c.wantShown) || g.ConfirmationPending || g.Name != "Synthetic Kart" {
+				t.Errorf("TitleB after GamesTick = %+v", g)
+			}
+
+			again := f.confirmGame(daemon.GameRequest{Ref: synthtest.TitleB, Name: "Synthetic Kart"})
+			if again.ConfirmationRefused != nil || again.ConfirmationPending {
+				t.Errorf("confirmed again = %+v", again)
+			}
+			if kept := svc.GameBindings(servicetest.PlayerID); len(kept) != 1 || kept[0].Name != "Synthetic Kart" {
+				t.Errorf("bindings at the Service = %+v", kept)
+			}
+			if b := f.state().GameBindingOf("switch", synthtest.TitleB); b == nil || b.Pending || b.Refused != "" {
+				t.Errorf("stored binding once kept = %+v", b)
+			}
+		})
+	}
+}
+
+// A Service older than the game bindings answers 404, 405 or 501: the
+// confirmation stays pending, never shown as refused, and is sent again at
+// the PollEvery rhythm instead of every 30 s; once the Service knows the
+// route, it is kept.
+func TestOldServiceKeepsTheConfirmationPending(t *testing.T) {
+	for _, c := range []struct {
+		status int
+		code   string
+	}{
+		{http.StatusNotFound, protocol.CodeNotFound},
+		{http.StatusMethodNotAllowed, protocol.CodeMethodNotAllowed},
+		{http.StatusNotImplemented, "not_implemented"},
+	} {
+		t.Run(strconv.Itoa(c.status), func(t *testing.T) {
+			f, svc := enrolledEdenAndLichii(t)
+			puts := func() int { return svc.Calls(http.MethodPut, "/v1/game-bindings") }
+			pending := func() {
+				t.Helper()
+				if b := f.state().GameBindingOf("switch", synthtest.TitleB); b == nil || !b.Pending || b.Refused != "" {
+					t.Fatalf("stored binding = %+v, want pending", b)
+				}
+			}
+			svc.RefuseGameBindings(c.status, c.code)
+			got := f.confirmGame(daemon.GameRequest{Ref: synthtest.TitleB, Name: "Synthetic Kart"})
+			if !got.ConfirmationPending || got.ConfirmationRefused != nil {
+				t.Fatalf("confirmation to an older Service = %+v", got)
+			}
+			pending()
+
+			f.gamesTick() // first call of the process: due
+			if n := puts(); n != 2 {
+				t.Fatalf("%d PUT after the first tick, want 2", n)
+			}
+			f.clock.advance(time.Minute)
+			f.gamesTick()
+			if n := puts(); n != 2 {
+				t.Errorf("%d PUT one minute later, want 2: an older Service is not asked every 30 s", n)
+			}
+			f.clock.advance(14 * time.Minute)
+			f.gamesTick()
+			if n := puts(); n != 3 {
+				t.Errorf("%d PUT 15 min after the last try, want 3", n)
+			}
+			pending()
+
+			svc.RefuseGameBindings(0, "")
+			f.clock.advance(15 * time.Minute)
+			f.gamesTick()
+			if n := puts(); n != 4 {
+				t.Errorf("%d PUT once the Service knows the route, want 4", n)
+			}
+			if kept := svc.GameBindings(servicetest.PlayerID); len(kept) != 1 || kept[0].Name != "Synthetic Kart" {
+				t.Errorf("bindings at the Service = %+v", kept)
+			}
+			if g := f.games()[synthtest.TitleB]; g.ConfirmationPending || g.ConfirmationRefused != nil {
+				t.Errorf("TitleB once kept = %+v", g)
+			}
+		})
+	}
+}
+
+// GamesTick calls the Service without the lock of the operations: while
+// the Service is slow, a prepare of the launcher and the list of the Games
+// run at once; the answer applies afterwards.
+func TestSlowGameBindingsDoNotDelayOperations(t *testing.T) {
+	f, svc := synced(t)
+	svc.Down()
+	f.confirmGame(daemon.GameRequest{Ref: synthtest.TitleB, Name: "Synthetic Kart"})
+	svc.Up()
+	arrived, release := svc.HoldNextGameBindings()
+	defer release()
+	done := make(chan error, 1)
+	go func() { done <- f.ops.GamesTick(context.Background()) }()
+	<-arrived
+	// The confirmation waits on the Service.
+	if !daemon.Unlocked(f.ops) {
+		release()
+		<-done
+		t.Fatal("the operations stay locked while the game bindings are sent")
+	}
+	f.prepare("eden")
+	if g := f.games()[synthtest.TitleB]; !g.ConfirmationPending {
+		t.Errorf("TitleB during the request = %+v, want pending", g)
+	}
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if b := f.state().GameBindingOf("switch", synthtest.TitleB); b == nil || b.Pending {
+		t.Errorf("binding after the slow answer = %+v", b)
+	}
+	if kept := svc.GameBindings(servicetest.PlayerID); len(kept) != 1 || kept[0].Name != "Synthetic Kart" {
+		t.Errorf("bindings at the Service = %+v", kept)
+	}
+}
+
+// The player names the Game again while GamesTick sends the former name: the
+// former name may reach the Service last, so the last choice is sent again
+// at once and wins.
+func TestConfirmationDuringASlowTickWins(t *testing.T) {
+	f, svc := synced(t)
+	svc.Down()
+	f.confirmGame(daemon.GameRequest{Ref: synthtest.TitleB, Name: "First Name"})
+	svc.Up()
+	arrived, release := svc.HoldNextGameBindings()
+	defer release()
+	done := make(chan error, 1)
+	go func() { done <- f.ops.GamesTick(context.Background()) }()
+	<-arrived
+	if got := f.confirmGame(daemon.GameRequest{Ref: synthtest.TitleB, Name: "Second Name"}); got.ConfirmationPending {
+		release()
+		<-done
+		t.Fatalf("the second name was not sent at once: %+v", got)
+	}
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if kept := svc.GameBindings(servicetest.PlayerID); len(kept) != 1 || kept[0].Name != "First Name" {
+		t.Fatalf("test setup: bindings at the Service = %+v, want the first name received last", kept)
+	}
+	if b := f.state().GameBindingOf("switch", synthtest.TitleB); b == nil || b.Name != "Second Name" || !b.Pending {
+		t.Fatalf("binding after the slow answer = %+v, want the second name pending", b)
+	}
+	f.gamesTick() // due at once: the list was not merged
+	if kept := svc.GameBindings(servicetest.PlayerID); len(kept) != 1 || kept[0].Name != "Second Name" {
+		t.Errorf("bindings at the Service = %+v, want the second name", kept)
+	}
+	if g := f.games()[synthtest.TitleB]; g.Name != "Second Name" || g.ConfirmationPending {
+		t.Errorf("TitleB = %+v", g)
+	}
+}
+
+// A Device that moves to another Player reads the bindings of that Player
+// at its next GamesTick, without waiting for the 15 min of the former one.
+func TestAnotherPlayerReadsItsGameBindingsAtOnce(t *testing.T) {
+	f, svc := enrolledEdenAndLichii(t)
+	gets := func() int { return svc.Calls(http.MethodGet, "/v1/game-bindings") }
+	f.gamesTick()
+	if gets() != 1 {
+		t.Fatalf("%d reads at the first tick, want 1", gets())
+	}
+
+	// A Device of another Player, whose account names TitleB.
+	other := newFixture(t)
+	synthtest.SwitchSave(t, other.appdata, "eden", synthtest.ProfileA, synthtest.TitleB, map[string]string{"save.bin": "progress of game B"})
+	if _, err := other.ops.CreateAccount(context.Background(), daemon.AccountRequest{ServerURL: svc.URL}); err != nil {
+		t.Fatal(err)
+	}
+	other.confirmGame(daemon.GameRequest{Ref: synthtest.TitleB, Name: "Kart of the other Player"})
+	otherPlayer := other.state().PlayerID
+	if otherPlayer == "" || otherPlayer == servicetest.PlayerID {
+		t.Fatalf("test setup: Player of the other account %q", otherPlayer)
+	}
+
+	f.enrollToken(svc, other.state().DeviceToken)
+	f.gamesTick() // same instant of the monotonic clock
+	if gets() != 2 {
+		t.Fatalf("%d reads after the move to another Player, want 2", gets())
+	}
+	if g := f.games()[synthtest.TitleB]; g.Name != "Kart of the other Player" || g.Status != daemon.GameIdentified {
+		t.Errorf("TitleB after the move = %+v", g)
+	}
+	// The former Player got nothing of this Device.
+	if n := len(svc.GameBindings(servicetest.PlayerID)); n != 0 {
+		t.Errorf("%d bindings sent to the former Player", n)
+	}
+}
+
+// A choice refused while a Version waits because its Game is ignored on
+// this device names syncsave games unignore, not syncsave sync, which would
+// never send it (INV-1, INV-3).
+func TestResolveWithAnIgnoredQueuedVersionNamesUnignore(t *testing.T) {
+	_, b, svc, vA, _, _ := twoDeviceConflict(t)
+	b.later("")
+	svc.Down()
+	b.play("eden", synthtest.TitleA, "the VM plays on offline, the conflict postponed")
+	b.finish("eden")
+	if len(b.state().Queue) != 1 {
+		t.Fatalf("test setup: queue %+v", b.state().Queue)
+	}
+	svc.Up()
+	_, err := b.ops.Resolve(context.Background(), vA)
+	if codeOf(err) != daemon.CodeUnsentVersion || !strings.Contains(err.Error(), "run syncsave sync") {
+		t.Fatalf("resolve with a queued Version: %v", err)
+	}
+
+	if _, err := b.ops.IgnoreGame(context.Background(), daemon.GameRef{Ref: synthtest.TitleA}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = b.ops.Resolve(context.Background(), vA)
+	if codeOf(err) != daemon.CodeUnsentVersion || !strings.Contains(err.Error(), "syncsave games unignore "+synthtest.TitleA) ||
+		strings.Contains(err.Error(), "run syncsave sync,") {
+		t.Errorf("resolve with an ignored queued Version: %v", err)
+	}
+	if len(b.state().Queue) != 1 {
+		t.Errorf("the ignored Version left the queue: %+v", b.state().Queue)
+	}
+}
+
+// A name with an invisible character is refused by the Daemon and nothing
+// is written.
+func TestConfirmRefusesAnInvisibleName(t *testing.T) {
+	f, svc := enrolledEdenAndLichii(t)
+	for label, name := range map[string]string{
+		"zero width space": "Synthetic" + string(rune(0x200B)) + "Kart",
+		"right-to-left":    "Synthetic " + string(rune(0x202E)) + "traK",
+		"byte order mark":  string(rune(0xFEFF)) + "Synthetic Kart",
+		"line separator":   "Synthetic" + string(rune(0x2028)) + "Kart",
+		"only invisible":   string(rune(0x200B)),
+	} {
+		if _, err := f.ops.ConfirmGame(context.Background(), daemon.GameRequest{Ref: synthtest.TitleB, Name: name}); codeOf(err) != daemon.CodeInvalidRequest {
+			t.Errorf("%s: %v, want %s", label, err, daemon.CodeInvalidRequest)
+		}
+	}
+	if st := f.state(); len(st.GameBindings) != 0 {
+		t.Errorf("a refused name was kept: %+v", st.GameBindings)
+	}
+	if n := svc.Calls(http.MethodPut, "/v1/game-bindings"); n != 0 {
+		t.Errorf("%d PUT /v1/game-bindings for refused names", n)
+	}
+}
+
+// A Save whose Game is its own reference keeps its key while it is held: a
+// Save confirmed as that Game is in collision and stays held, so that two
+// folders never share a key (INV-1).
+func TestConfirmedGameDoesNotTakeTheKeyOfAHeldSave(t *testing.T) {
+	f, svc := enrolledEdenAndLichii(t)
+	daemon.SetProposeOnly(f.ops, func(_, ref string) bool { return ref == synthtest.TitleA || ref == synthtest.TitleB })
+	got := f.confirmGame(daemon.GameRequest{Ref: synthtest.TitleA, GameID: synthtest.TitleB})
+	if !got.Held || got.Status != daemon.GameToConfirm || got.Key != nil {
+		t.Errorf("TitleA confirmed as the Game of the held TitleB = %+v", got)
+	}
+	st := f.state()
+	for _, b := range st.Bindings {
+		if b.TitleID == synthtest.TitleB || b.TitleID == synthtest.TitleA {
+			t.Errorf("a held Save is bound: %+v", b)
+		}
+	}
+	f.sync()
+	if _, ok := svc.Head(keyB()); ok {
+		t.Error("a Version reached the key of the held TitleB")
+	}
+}
+
+// A Save bound to another Game leaves no Binding reported absent under its
+// own reference: its base is kept aside. A Version queued under that Game
+// leaves only while the Save is still bound to it: once the player binds
+// the Save to a third Game, the Version waits in the queue (INV-1, INV-3)
+// and the folder goes under the third Game.
+func TestRenamedSaveLeavesNoGhostAndItsQueueFollowsIt(t *testing.T) {
+	f, svc := edenOnly(t)
+	baseA := f.binding("eden", synthtest.TitleA).BaseVersionID
+	if baseA == nil {
+		t.Fatal("test setup: no base for TitleA")
+	}
+	daemon.SetProposeOnly(f.ops, func(_, ref string) bool { return ref == synthtest.TitleA })
+	f.confirmGame(daemon.GameRequest{Ref: synthtest.TitleA, GameID: titleC})
+	st := f.state()
+	if hasBinding(st, "eden", synthtest.TitleA) {
+		t.Errorf("the Binding of TitleA stays after its Save was bound to %s: %+v", titleC, st.Bindings)
+	}
+	if kept := keptBase(st, "eden", synthtest.TitleA); kept == nil || *kept != *baseA {
+		t.Errorf("kept base of eden/TitleA = %v, want %s", kept, *baseA)
+	}
+	if !hasBinding(st, "eden", titleC) {
+		t.Fatalf("no Binding of %s: %+v", titleC, st.Bindings)
+	}
+	items := f.sync()
+	if it, ok := items["eden/"+synthtest.TitleA]; ok {
+		t.Errorf("a Binding of TitleA is still reported: %+v", it)
+	}
+	if !sent(items["eden/"+titleC]) {
+		t.Fatalf("the folder of TitleA was not sent as %s: %+v", titleC, items)
+	}
+	headC, _ := svc.Head(keyOf(titleC))
+
+	svc.Down()
+	queued := f.play("eden", synthtest.TitleA, "offline progress of game A")
+	f.finish("eden")
+	q := f.state().Queue
+	if len(q) != 1 || q[0].TitleID != titleC || q[0].Ref != synthtest.TitleA || q[0].VersionID != queued {
+		t.Fatalf("queue after the offline session = %+v", q)
+	}
+	f.confirmGame(daemon.GameRequest{Ref: synthtest.TitleA, GameID: titleD})
+	svc.Up()
+	f.sync()
+	if h, _ := svc.Head(keyOf(titleC)); h != headC {
+		t.Errorf("the Version queued as %s left after the Save was bound to %s: Head %s, want %s", titleC, titleD, h, headC)
+	}
+	waiting := false
+	for _, e := range f.state().Queue {
+		if e.TitleID == titleC && e.VersionID == queued {
+			waiting = true
+		}
+	}
+	if !waiting {
+		t.Errorf("the Version queued as %s left the queue: %+v", titleC, f.state().Queue)
+	}
+	if h, ok := svc.Head(keyOf(titleD)); !ok || h != queued {
+		t.Errorf("Head of %s = %s, %v; want %s", titleD, h, ok, queued)
 	}
 }
