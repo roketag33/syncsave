@@ -184,6 +184,31 @@ func TestLoadSyncSettings(t *testing.T) {
 	}
 }
 
+// Story 4.1: the folder of the signed client binaries is optional, absolute
+// and cleaned.
+func TestLoadReleasesDir(t *testing.T) {
+	cfg, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db"}), noFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ReleasesDir != "" {
+		t.Errorf("default: ReleasesDir %q, want empty", cfg.ReleasesDir)
+	}
+	cfg, err = Load(env(map[string]string{EnvDatabaseURL: "postgres://db", EnvReleasesDir: " /var/lib/syncsave/releases/ "}), noFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.ReleasesDir != "/var/lib/syncsave/releases" {
+		t.Errorf("ReleasesDir %q", cfg.ReleasesDir)
+	}
+	for _, raw := range []string{"relative/releases", "./releases", "releases"} {
+		_, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db", EnvReleasesDir: raw}), noFile)
+		if err == nil || !strings.Contains(err.Error(), EnvReleasesDir) {
+			t.Errorf("%q: expected an error naming %s, got %v", raw, EnvReleasesDir, err)
+		}
+	}
+}
+
 func TestLoadRejectsBadPublicURL(t *testing.T) {
 	for _, raw := range []string{"ftp://x.example", "syncsave.example", "https://", "https://x.example/?a=b", "javascript:alert(1)"} {
 		_, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db", EnvPublicURL: raw}), noFile)

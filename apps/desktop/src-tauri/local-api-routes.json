@@ -143,5 +143,15 @@
     "method": "POST",
     "path": "/v1/games/unignore",
     "operationId": "unignoreGame"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/update/check",
+    "operationId": "updateCheck"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/update/apply",
+    "operationId": "updateApply"
   }
 ]

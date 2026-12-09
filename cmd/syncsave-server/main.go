@@ -38,6 +38,7 @@ import (
 	"github.com/roketag33/syncsave/internal/server/blob/fsblob"
 	servercatalog "github.com/roketag33/syncsave/internal/server/catalog"
 	"github.com/roketag33/syncsave/internal/server/config"
+	"github.com/roketag33/syncsave/internal/server/releases"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
 )
@@ -63,6 +64,8 @@ Configuration (environment):
                           empty: the TCP peer is the client (optional)
   SYNCSAVE_BLOB_DIR      folder of the Version archives; empty disables /v1 (optional)
   SYNCSAVE_MAX_VERSION_BYTES  cap of a Version in bytes (default 536870912)
+  SYNCSAVE_RELEASES_DIR  folder of the signed client binaries (release-tool sign), served
+                          on /v1/releases; empty publishes nothing (optional)
 `
 
 const adminUsage = `Usage:
@@ -173,6 +176,13 @@ func serve(logOut io.Writer) int {
 	} else {
 		log.Warn("synchronisation disabled: " + config.EnvBlobDir + " is not set")
 	}
+	// The signed client binaries are optional too (story 4.1): without a
+	// folder, /v1/releases answers 404. A nil *releases.Dir never goes into
+	// the interface.
+	var releaseStore api.ReleaseStore
+	if cfg.ReleasesDir != "" {
+		releaseStore = releases.New(cfg.ReleasesDir)
+	}
 	sync, err := api.New(api.Options{
 		Store:           st,
 		Blobs:           blobs,
@@ -181,6 +191,7 @@ func serve(logOut io.Writer) int {
 		TrustedProxies:  cfg.TrustedProxies,
 		Catalogs:        st,
 		GameBindings:    st,
+		Releases:        releaseStore,
 	})
 	if err != nil {
 		log.Error("cannot build the API handler", "error", err.Error())

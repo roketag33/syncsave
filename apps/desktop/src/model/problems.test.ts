@@ -5,7 +5,18 @@ import { describe, expect, it } from 'vitest';
 import { catalog, createTranslator } from '../i18n';
 import { binding, keylessSave, save, statusOf, titleA, titleB } from '../test/fixtures';
 import { buildRows } from './games';
-import { allProblems, bindingProblems, causeKey, knownCauses, requestProblem, requestProblemId } from './problems';
+import {
+  allProblems,
+  bindingProblems,
+  causeKey,
+  knownCauses,
+  knownUpdateCodes,
+  requestProblem,
+  requestProblemId,
+  updateCauseKey,
+  updateProblem,
+  updateProblemId,
+} from './problems';
 
 const t = createTranslator('fr');
 
@@ -117,5 +128,48 @@ describe('causes', () => {
       for (const lang of ['en', 'fr', 'es'] as const) expect(catalog[lang][causeKey(cause)]).toBeTruthy();
     }
     expect(causeKey('something_else')).toBe('desktop.cause.generic');
+  });
+});
+
+// Story 4.1, E04-REQ-32, INV-9: while GET /v1/status carries update_failure,
+// Problems lists it with its cause, the version kept, and a new check.
+describe('update problems', () => {
+  it('name the refusal, keep the code, and offer a new check', () => {
+    expect(updateProblem({ code: 'update_invalid_signature', version: '0.3.0' })).toEqual({
+      id: updateProblemId,
+      cause: 'update_invalid_signature',
+      causeKey: 'desktop.cause.update_not_authentic',
+      consequenceKey: 'desktop.problems.consequence_update_kept',
+      action: { kind: 'check_update' },
+    });
+    expect(updateCauseKey('update_digest_mismatch')).toBe('desktop.cause.update_corrupted');
+    expect(updateCauseKey('update_size_mismatch')).toBe('desktop.cause.update_corrupted');
+    expect(updateCauseKey('update_downgrade')).toBe('desktop.cause.update_downgrade');
+    expect(updateCauseKey('update_something_new')).toBe('desktop.cause.update_refused');
+    expect(updateCauseKey('constructor')).toBe('desktop.cause.update_refused');
+  });
+
+  it('come after the failed request and before the Bindings, only while reported', () => {
+    const rows = buildRows(statusOf([save(titleA, [binding('eden', 'failed', { cause: 'read_error' })])]), t, 'fr');
+    expect(allProblems(rows, 'daemon_error', { code: 'update_downgrade' }).map((p) => p.id)).toEqual([
+      requestProblemId,
+      updateProblemId,
+      `switch/${titleA}:read_error`,
+    ]);
+    expect(allProblems(rows, null, null).map((p) => p.id)).toEqual([`switch/${titleA}:read_error`]);
+    expect(allProblems([], null, undefined)).toEqual([]);
+  });
+
+  it('each have a message in the three languages, with the action and the consequence', () => {
+    const keys = [
+      ...knownUpdateCodes.map(updateCauseKey),
+      updateCauseKey('unknown'),
+      'desktop.problems.consequence_update_kept',
+      'desktop.action.check_update',
+    ];
+    for (const key of keys) {
+      for (const lang of ['en', 'fr', 'es'] as const) expect(catalog[lang][key], `${lang} ${key}`).toBeTruthy();
+    }
+    expect(createTranslator('fr')('desktop.cause.update_not_authentic')).not.toContain('{product}');
   });
 });

@@ -64,5 +64,14 @@
   "desktop.cause.daemon_error": "Syncing couldn't run.",
   "desktop.cause.generic": "Syncing this save failed.",
   "desktop.toast.sync_failed": "Syncing failed. See Problems for details.",
-  "desktop.offline.hint": "Offline: your games still work. Saves will upload when you're back online."
+  "desktop.offline.hint": "Offline: your games still work. Saves will upload when you're back online.",
+  "desktop.action.check_update": "Check again",
+  "desktop.problems.consequence_update_kept": "The installed version stays in place. Your saves weren't changed.",
+  "desktop.cause.update_not_authentic": "The offered update isn't signed by {product}, so it was refused.",
+  "desktop.cause.update_corrupted": "The downloaded update doesn't match the signed version, so it was deleted.",
+  "desktop.cause.update_downgrade": "The sync service offers an older version than the one installed, so it was refused.",
+  "desktop.cause.update_no_file": "The new version isn't available for this device.",
+  "desktop.cause.update_unreachable": "The update couldn't be downloaded.",
+  "desktop.cause.update_install_failed": "The new version couldn't be installed.",
+  "desktop.cause.update_refused": "The update was refused."
 }

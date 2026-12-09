@@ -48,6 +48,9 @@ info:
     player; it never holds a token nor a path.
     Since story 3.3, the operation errors also hold `game_not_found` (404),
     `ambiguous_game`, `game_identity_fixed` and `game_not_to_confirm` (409).
+    Since story 4.1, `POST /v1/update/check` and `POST /v1/update/apply`
+    answer a refused or disabled update with 200 and its `code` in the
+    body (`update_*`, `not_enrolled`), never as an error.
 
     **Bodies.** JSON request bodies are at most 64 KiB, hold one object and
     no unknown field. The bodies of `POST /v1/finish`, `POST /v1/prepare`
@@ -1246,6 +1249,96 @@ paths:
           $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/update/check:
+    post:
+      operationId: updateCheck
+      summary: Check the Service for a newer signed version of the client
+      description: |
+        Asks the Service for the signed manifest of the client binaries
+        (`GET /v1/releases/manifest`, public, no token sent) and tells
+        whether a newer version has a file for this Daemon (story 4.1,
+        E04-REQ-31 to E04-REQ-34; contract
+        `contracts/distribution/manifest.md`). The signature is verified
+        against the distribution keys embedded in the binary before anything
+        of the manifest is read; versions are ordered by the version of the
+        manifest only, never by a date (INV-16). Downloads nothing. Without
+        an embedded distribution key (`update_no_trusted_key`) or before
+        enrolment (`not_enrolled`), the state is `disabled` and nothing is
+        asked of the Service. A refusal is an answer (`state` `refused` with
+        its `code`), kept for `GET /v1/status` (`update_failure`) until a
+        check or an apply succeeds. The body may be empty or `{}`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRequest'
+      responses:
+        '200':
+          description: The outcome of the check.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateResult'
+        '400':
+          description: '`invalid_request`: the body is not an empty object.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/update/apply:
+    post:
+      operationId: updateApply
+      summary: Download, verify and install a newer signed version
+      description: |
+        Checks as `POST /v1/update/check`, then downloads the file of the
+        newer version for this Daemon (`GET /v1/releases/files/{name}`) into
+        the `updates` folder of the state folder, reading its size plus one
+        byte at most, and keeps it only when its size and its SHA-256 match
+        the signed manifest (`update_size_mismatch`,
+        `update_digest_mismatch`); a refused file is removed and the version
+        in place stays as it was, byte for byte. The install waits for the
+        end of any upload or write of a Save (E04-REQ-36, INV-3). Once the
+        state is `installed` (`restart_required` true), the Daemon answers,
+        then stops cleanly; its service manager, or the application, starts
+        the new version. A manifest of an older version is refused
+        (`update_downgrade`, E04-REQ-33); one of the version in place is
+        `up_to_date` and installs nothing. The body may be empty or `{}`.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRequest'
+      responses:
+        '200':
+          description: The outcome of the apply.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateResult'
+        '400':
+          description: '`invalid_request`: the body is not an empty object.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     localToken:
@@ -1622,6 +1715,11 @@ components:
             not reach the Service (E04-REQ-16); false before the first one.
             Added after story 2.3: a client must treat an absent field as
             false.
+        update_failure:
+          $ref: '#/components/schemas/UpdateFailure'
+          description: |
+            The last refused update of this Daemon process (story 4.1,
+            INV-9); absent when none was refused, or since one succeeded.
     Session:
       type: object
       description: |
@@ -2216,3 +2314,59 @@ components:
         ref:
           type: string
           description: Ref of the Game, letter case ignored.
+    UpdateRequest:
+      type: object
+      additionalProperties: false
+      description: An empty object; the body may also be empty (story 4.1).
+    UpdateResult:
+      type: object
+      required: [state, current_version, kind, target, restart_required]
+      properties:
+        state:
+          type: string
+          enum: [up_to_date, available, installed, refused, disabled]
+          description: |
+            `up_to_date`: the Service publishes this version, or nothing.
+            `available`: a newer version, whose manifest is verified, has a
+            file for this kind and target. `installed`: the newer version is
+            verified and installed; it runs once the Daemon restarts.
+            `refused`: `code` says why; the version in place is kept.
+            `disabled`: nothing was asked of the Service (`code`).
+        current_version:
+          type: string
+          description: Version of this Daemon.
+        available_version:
+          type: string
+          description: Version of the manifest, present once its signature is verified.
+        kind:
+          type: string
+          enum: [daemon, desktop]
+          description: Kind of file this Daemon installs; `desktop` for the Daemon of the desktop application.
+        target:
+          type: string
+          description: Target of this Daemon (windows-amd64, linux-amd64, linux-arm64, linux-armv7); empty when the distribution has none.
+        code:
+          type: string
+          description: |
+            Stable code of a refusal or of a disabled update, never a path nor
+            a key (INV-9): update_invalid_manifest, update_no_trusted_key,
+            update_untrusted_key, update_invalid_signature,
+            update_size_mismatch, update_digest_mismatch, update_downgrade,
+            update_no_file, update_unreachable, update_install_failed,
+            not_enrolled.
+        restart_required:
+          type: boolean
+          description: True once a version is installed.
+    UpdateFailure:
+      type: object
+      description: |
+        The last refused update check or apply of this Daemon process
+        (INV-9), until a check or an apply succeeds.
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: A code of `UpdateResult.code`.
+        version:
+          type: string
+          description: Version of the refused manifest, when its signature was verified.

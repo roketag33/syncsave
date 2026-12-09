@@ -28,6 +28,8 @@ const (
 	// Waitlist protection (E01-REQ-54).
 	EnvSignupLimitPerHour = "SYNCSAVE_SIGNUP_LIMIT_PER_HOUR"
 	EnvTrustedProxies     = "SYNCSAVE_TRUSTED_PROXIES"
+	// Signed client binaries (story 4.1, AD-24).
+	EnvReleasesDir = "SYNCSAVE_RELEASES_DIR"
 )
 
 // DefaultHTTPAddr is the listen address used when SYNCSAVE_HTTP_ADDR is unset.
@@ -72,6 +74,10 @@ type Config struct {
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
 	// believed. Empty: the client address is always the TCP peer.
 	TrustedProxies []netip.Prefix
+	// ReleasesDir is the folder of the signed client binaries, written by
+	// release-tool sign and mounted read-only (story 4.1). Optional: empty
+	// publishes nothing (404 release_not_found on /v1/releases).
+	ReleasesDir string
 }
 
 // Load reads the configuration. getenv and readFile are usually os.Getenv and
@@ -142,6 +148,13 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 			return Config{}, fmt.Errorf("%s: %w", EnvTrustedProxies, err)
 		}
 		cfg.TrustedProxies = proxies
+	}
+
+	if dir := strings.TrimSpace(getenv(EnvReleasesDir)); dir != "" {
+		if !filepath.IsAbs(dir) {
+			return Config{}, fmt.Errorf("%s must be an absolute path", EnvReleasesDir)
+		}
+		cfg.ReleasesDir = filepath.Clean(dir)
 	}
 
 	return cfg, nil

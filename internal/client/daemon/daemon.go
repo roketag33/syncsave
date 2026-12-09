@@ -35,6 +35,7 @@ import (
 	"github.com/roketag33/syncsave/internal/core/catalogsign"
 	"github.com/roketag33/syncsave/internal/core/detect"
 	"github.com/roketag33/syncsave/internal/core/fsx"
+	"github.com/roketag33/syncsave/internal/core/releasesign"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
@@ -141,6 +142,17 @@ type Executor interface {
 	IgnoreGame(ctx context.Context, ref GameRef) (GameResult, error)
 	// UnignoreGame undoes IgnoreGame.
 	UnignoreGame(ctx context.Context, ref GameRef) (GamesResult, error)
+
+	// Operations of story 4.1 (update.go).
+
+	// UpdateCheck checks the signed manifest of the client binaries on the
+	// Service and tells whether a newer version is available (E04-REQ-31 to
+	// E04-REQ-34).
+	UpdateCheck(ctx context.Context) (UpdateResult, error)
+	// UpdateApply checks again, downloads and verifies the binary of a
+	// newer version, then installs it once no upload nor write of a Save
+	// runs (E04-REQ-31, E04-REQ-32, E04-REQ-36).
+	UpdateApply(ctx context.Context) (UpdateResult, error)
 }
 
 // ScanResult describes what a scan found and what it bound.
@@ -250,6 +262,28 @@ type Config struct {
 	// Hostname gives the default name of this Device when an account is
 	// created or joined (story 7.1); it defaults to os.Hostname.
 	Hostname func() (string, error)
+
+	// Fields of story 4.1 (update.go).
+
+	// ReleaseKeys are the public keys that may sign the manifest of the
+	// client binaries; nil means the keys embedded in the binary
+	// (packaging/keys/distribution.json). An empty set disables every remote
+	// update: no request is made (E04-REQ-34).
+	ReleaseKeys *releasesign.KeySet
+	// Packaging is "desktop" for the Daemon shipped with the desktop
+	// application, which updates through the installer of the application;
+	// "" means buildinfo.Packaging.
+	Packaging string
+	// Target is the target of the binaries this Daemon installs, such as
+	// linux-amd64; "" means the target of this binary.
+	Target string
+	// Installer installs a verified file; nil means the installer of the
+	// system (SystemInstaller).
+	Installer Installer
+	// Restart is called once an update is installed, after the lock is
+	// released; the Daemon stops cleanly there and systemd or the
+	// application starts it again. nil does nothing (the CLI).
+	Restart func()
 }
 
 // Defaults of Config.
@@ -311,6 +345,12 @@ type Ops struct {
 	// leave: a Save held, ignored or bound to another Game since, as the
 	// last detection found them (identify, games.go).
 	held map[bindingKey]bool
+
+	// updateMu serialises the update operations (update.go); it is taken
+	// before mu, never while mu is held. updateFailure, read and written
+	// under mu, is the last refused update check or apply (INV-9).
+	updateMu      sync.Mutex
+	updateFailure *UpdateFailure
 }
 
 var _ Executor = (*Ops)(nil)
@@ -366,6 +406,25 @@ func New(cfg Config) (*Ops, error) {
 	}
 	if cfg.CatalogClock == nil {
 		cfg.CatalogClock = newCatalogClock()
+	}
+	if cfg.ReleaseKeys == nil {
+		keys, err := releasesign.EmbeddedKeys()
+		if err != nil {
+			return nil, err
+		}
+		cfg.ReleaseKeys = keys
+	}
+	if cfg.Packaging == "" {
+		cfg.Packaging = buildinfo.Packaging
+	}
+	if cfg.Target == "" {
+		cfg.Target = defaultTarget()
+	}
+	if cfg.Installer == nil {
+		cfg.Installer = SystemInstaller{}
+	}
+	if cfg.Restart == nil {
+		cfg.Restart = func() {}
 	}
 	o := &Ops{cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{}}
 	o.loadCatalog()

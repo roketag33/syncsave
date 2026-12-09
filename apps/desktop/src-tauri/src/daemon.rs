@@ -41,8 +41,8 @@ pub const DAEMON_LOG: &str = "daemon.log";
 const WINDOWS_DIR_NAME: &str = concat!("Sync", "Save");
 /// The Daemon's folder under XDG and HOME paths.
 const UNIX_DIR_NAME: &str = "syncsave";
-/// File name of the Daemon next to the shell's executable. Provisional: a
-/// later story ships the Daemon as a Tauri `externalBin`.
+/// File name of the Daemon next to the shell's executable, where the
+/// installers of story 4.1 put the Tauri `externalBin` (NSIS, AppImage).
 const DAEMON_FILE_NAME: &str = if cfg!(windows) { "syncsave.exe" } else { "syncsave" };
 
 /// How long `ensure` waits for a Daemon to answer.

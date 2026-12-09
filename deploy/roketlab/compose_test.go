@@ -262,6 +262,92 @@ func mount(v any) (source, target string) {
 	return "", ""
 }
 
+// readOnly reports whether a Compose volume entry is mounted read-only: an
+// "ro" option in the mode of its short form, or read_only: true in its long
+// form.
+func readOnly(v any) bool {
+	switch m := v.(type) {
+	case string:
+		parts := strings.Split(m, ":")
+		if len(parts) < 3 {
+			return false
+		}
+		for _, opt := range strings.Split(parts[2], ",") {
+			if strings.TrimSpace(opt) == "ro" {
+				return true
+			}
+		}
+	case map[string]any:
+		ro, _ := m["read_only"].(bool)
+		return ro
+	}
+	return false
+}
+
+// Story 4.1: the server reads the signed client binaries from a named
+// volume mounted read-only on SYNCSAVE_RELEASES_DIR; the blobs volume
+// stays writable.
+func TestDevStackHasReadOnlyReleasesVolume(t *testing.T) {
+	data, err := os.ReadFile("compose.dev.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stack devStack
+	if err := yaml.Unmarshal(data, &stack); err != nil {
+		t.Fatal(err)
+	}
+	server, ok := stack.Services["server"]
+	if !ok {
+		t.Fatal("compose.dev.yaml has no server service")
+	}
+	dir := environment(server.Environment, "SYNCSAVE_RELEASES_DIR")
+	if dir != "/var/lib/syncsave/releases" {
+		t.Fatalf("server: SYNCSAVE_RELEASES_DIR is %q, want /var/lib/syncsave/releases", dir)
+	}
+	blobDir := environment(server.Environment, "SYNCSAVE_BLOB_DIR")
+	mounts := 0
+	for _, v := range server.Volumes {
+		source, target := mount(v)
+		switch target {
+		case dir:
+			mounts++
+			if _, named := stack.Volumes[source]; !named {
+				t.Errorf("server: %s is mounted from %q, not from a named volume", dir, source)
+			}
+			if !readOnly(v) {
+				t.Errorf("server: %s is not mounted read-only: %v", dir, v)
+			}
+		case blobDir:
+			if readOnly(v) {
+				t.Errorf("server: the blobs volume %s is read-only: %v", blobDir, v)
+			}
+		}
+	}
+	if mounts != 1 {
+		t.Errorf("server: %d volumes mounted on SYNCSAVE_RELEASES_DIR %s, want 1", mounts, dir)
+	}
+}
+
+func TestReadOnly(t *testing.T) {
+	for _, c := range []struct {
+		v    any
+		want bool
+	}{
+		{"releases:/var/lib/syncsave/releases:ro", true},
+		{"releases:/var/lib/syncsave/releases:ro,z", true},
+		{"releases:/var/lib/syncsave/releases:rw", false},
+		{"releases:/var/lib/syncsave/releases", false},
+		{"/var/lib/syncsave/releases", false},
+		{map[string]any{"source": "releases", "target": "/r", "read_only": true}, true},
+		{map[string]any{"source": "releases", "target": "/r"}, false},
+		{42, false},
+	} {
+		if got := readOnly(c.v); got != c.want {
+			t.Errorf("readOnly(%v) = %v, want %v", c.v, got, c.want)
+		}
+	}
+}
+
 // INV-12, OQ-29: the server keeps its Version archives in a named volume
 // mounted on SYNCSAVE_BLOB_DIR, and no stack runs MinIO.
 func TestDevStackHasBlobVolumeAndNoMinIO(t *testing.T) {

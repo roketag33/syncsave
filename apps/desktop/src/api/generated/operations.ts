@@ -47,6 +47,8 @@ export const routes = [
   { operationId: 'confirmGame', method: 'POST', path: '/v1/games/confirm' },
   { operationId: 'ignoreGame', method: 'POST', path: '/v1/games/ignore' },
   { operationId: 'unignoreGame', method: 'POST', path: '/v1/games/unignore' },
+  { operationId: 'updateCheck', method: 'POST', path: '/v1/update/check' },
+  { operationId: 'updateApply', method: 'POST', path: '/v1/update/apply' },
 ] as const;
 
 export type OperationId = (typeof routes)[number]['operationId'];
@@ -153,6 +155,12 @@ export function createLocalApi(t: CallTransport) {
     /** Stop ignoring a Game on this device */
     unignoreGame: (body: JsonBody<'unignoreGame'>) =>
       t.call<Json200<'unignoreGame'>>('POST', '/v1/games/unignore', { body }),
+    /** Check the Service for a newer signed version of the client */
+    updateCheck: (body?: JsonBody<'updateCheck'>) =>
+      t.call<Json200<'updateCheck'>>('POST', '/v1/update/check', { body }),
+    /** Download, verify and install a newer signed version */
+    updateApply: (body?: JsonBody<'updateApply'>) =>
+      t.call<Json200<'updateApply'>>('POST', '/v1/update/apply', { body }),
   };
 }
 

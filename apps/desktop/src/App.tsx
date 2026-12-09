@@ -42,7 +42,8 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
 
   const rows = useMemo(() => (view.status ? buildRows(view.status, t, lang) : []), [view.status, t, lang]);
   const requestError = view.requestError ?? view.statusError;
-  const problems = useMemo(() => allProblems(rows, requestError), [rows, requestError]);
+  const updateFailure = view.status?.update_failure ?? null;
+  const problems = useMemo(() => allProblems(rows, requestError, updateFailure), [rows, requestError, updateFailure]);
   const global = globalState({
     unreachable: view.unreachable,
     status: view.status,
@@ -104,6 +105,12 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
                 onRetry={() => void actions.syncNow()}
                 onSendAnyway={(targets) => void actions.sendAnyway(targets)}
                 busy={view.syncInFlight}
+                onCheckUpdate={() =>
+                  void api
+                    .updateCheck()
+                    .catch(() => undefined)
+                    .finally(() => actions.refresh())
+                }
               />
             ) : (
               <GameList

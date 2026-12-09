@@ -90,6 +90,8 @@ var routes = []Route{
 	{http.MethodPost, "/v1/games/confirm"},
 	{http.MethodPost, "/v1/games/ignore"},
 	{http.MethodPost, "/v1/games/unignore"},
+	{http.MethodPost, "/v1/update/check"},
+	{http.MethodPost, "/v1/update/apply"},
 }
 
 // Routes returns the routes of the local API.
@@ -242,6 +244,8 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/games/confirm", s.method(http.MethodPost, s.confirmGame))
 	mux.HandleFunc("/v1/games/ignore", s.method(http.MethodPost, s.ignoreGame))
 	mux.HandleFunc("/v1/games/unignore", s.method(http.MethodPost, s.unignoreGame))
+	mux.HandleFunc("/v1/update/check", s.method(http.MethodPost, s.updateCheck))
+	mux.HandleFunc("/v1/update/apply", s.method(http.MethodPost, s.updateApply))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, CodeNotFound, "")
 	})
@@ -530,6 +534,27 @@ func (s *server) restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.exec.Restore(r.Context(), req.Adapter, req.TitleID, req.Version)
+	s.answer(w, res, err)
+}
+
+// updateCheck and updateApply take an empty body, or an empty JSON object
+// (story 4.1). A refused update is an answer (state refused, with its
+// code), not an error.
+func (s *server) updateCheck(w http.ResponseWriter, r *http.Request) {
+	var req struct{}
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	res, err := s.exec.UpdateCheck(r.Context())
+	s.answer(w, res, err)
+}
+
+func (s *server) updateApply(w http.ResponseWriter, r *http.Request) {
+	var req struct{}
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	res, err := s.exec.UpdateApply(r.Context())
 	s.answer(w, res, err)
 }
 

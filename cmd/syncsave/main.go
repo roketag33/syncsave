@@ -20,6 +20,7 @@
 //	syncsave account join --server URL [--name N] [--device-type T]  join one by a code
 //	syncsave pair <code>                         approve the code of a joining device
 //	syncsave devices [rename <device> <name> | remove <device>] manage the devices
+//	syncsave update check|apply|keys             signed updates of the client (story 4.1)
 //
 // Every command takes --state-dir (default: SYNCSAVE_STATE_DIR, then
 // %LOCALAPPDATA%\SyncSave on Windows, $XDG_STATE_HOME/syncsave or
@@ -96,6 +97,9 @@ Usage:
   syncsave games ignore <title-id> [--system S] leave a game to confirm aside on this device
   syncsave games unignore <title-id> [--system S]
                                                 synchronise an ignored game again
+  syncsave update check                         check the Service for a newer signed version
+  syncsave update apply                         download, verify and install it
+  syncsave update keys                          print the public keys embedded in this binary
   syncsave help                                 show this help
 
 A <version> is a Version id, or its first 8 hex characters or more, as
@@ -174,6 +178,8 @@ func run(args []string, d deps) int {
 		return runAccount(args[0], args[1:], d)
 	case "games":
 		return runGames(args[1:], d)
+	case "update":
+		return runUpdate(args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
 		return 2
@@ -212,7 +218,17 @@ func runDaemon(args []string, d deps) int {
 
 	// Logs name no path of the device and no token.
 	logger := newLogger(d.Stderr).With("component", "daemon")
-	ops, err := daemon.New(opsConfig(dir, d, logger))
+	// Story 4.1: once an update is installed, the Daemon stops cleanly; the
+	// local API answers the request in flight first (graceful shutdown),
+	// then systemd (Restart=always) or the application starts it again.
+	daemonCtx, stopDaemon := context.WithCancel(d.Context)
+	defer stopDaemon()
+	cfg := opsConfig(dir, d, logger)
+	cfg.Restart = func() {
+		logger.Info("daemon stopping to run the installed update")
+		stopDaemon()
+	}
+	ops, err := daemon.New(cfg)
 	if err != nil {
 		fmt.Fprintf(d.Stderr, "syncsave daemon: %v\n", err)
 		return 1
@@ -242,14 +258,14 @@ func runDaemon(args []string, d deps) int {
 	}
 	// The local API listens already: the loop starts with a catch-up sync
 	// (E02-REQ-38), then ticks (E02-REQ-36).
-	loopCtx, stopLoop := context.WithCancel(d.Context)
+	loopCtx, stopLoop := context.WithCancel(daemonCtx)
 	var loop sync.WaitGroup
 	loop.Add(1)
 	go func() {
 		defer loop.Done()
 		runLoop(loopCtx, ops, d.TickEvery, logger)
 	}()
-	err = localapi.Serve(d.Context, ln, ops, dir, logger)
+	err = localapi.Serve(daemonCtx, ln, ops, dir, logger)
 	stopLoop()
 	loop.Wait()
 	if err != nil {
@@ -938,6 +954,10 @@ func printStatus(w io.Writer, res daemon.StatusResult) bool {
 		for _, e := range res.Catalog.NewEmulators {
 			fmt.Fprintf(w, "New: %s is now supported.\n", e.DisplayName)
 		}
+	}
+	// Story 4.1, INV-9: the last refused update, until one succeeds.
+	if f := res.UpdateFailure; f != nil {
+		fmt.Fprintf(w, "Last update refused (%s): the version in place is kept.\n", f.Code)
 	}
 	return failed
 }

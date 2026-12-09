@@ -1,0 +1,135 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+
+	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/core/catalogsign"
+	"github.com/roketag33/syncsave/internal/core/releasesign"
+)
+
+// Keys embedded in this binary, read from the repository at build time
+// (E04-REQ-35); tests replace them.
+var (
+	distributionKeys = releasesign.EmbeddedKeys
+	catalogueKeys    = catalogsign.EmbeddedKeys
+)
+
+// runUpdate runs the commands of story 4.1: update check, update apply and
+// update keys. check and apply exit with 1 when the update is refused or
+// disabled; their output names codes and versions, never a path nor a key.
+func runUpdate(args []string, d deps) int {
+	sub := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		sub, args = args[0], args[1:]
+	}
+	switch sub {
+	case "check", "apply", "keys":
+	default:
+		fmt.Fprintf(d.Stderr, "syncsave update: give check, apply or keys\n\n%s", usage)
+		return 2
+	}
+	label := "update " + sub
+	fs := flag.NewFlagSet("syncsave "+label, flag.ContinueOnError)
+	fs.SetOutput(d.Stderr)
+	stateFlag := fs.String("state-dir", "", "state folder")
+	if code, ok := parse(fs, args, 0, 0, d); !ok {
+		return code
+	}
+	if sub == "keys" {
+		// No state folder and no Daemon: the keys of this binary only.
+		return printKeys(d.Stdout, d.Stderr)
+	}
+
+	dir, err := stateDir(*stateFlag, d)
+	if err != nil {
+		fmt.Fprintf(d.Stderr, "syncsave %s: %v\n", label, err)
+		return 1
+	}
+	exec, release := d.Executor, func() {}
+	if exec == nil {
+		exec, release, err = executor(dir, d)
+		if err != nil {
+			fmt.Fprintf(d.Stderr, "syncsave %s: %v\n", label, err)
+			return 1
+		}
+	}
+	defer release()
+
+	var res daemon.UpdateResult
+	if sub == "check" {
+		res, err = exec.UpdateCheck(d.Context)
+	} else {
+		res, err = exec.UpdateApply(d.Context)
+	}
+	if err != nil {
+		return fail(d, label, err)
+	}
+	printUpdate(d.Stdout, res)
+	if res.State == daemon.UpdateRefused || res.State == daemon.UpdateDisabled {
+		return 1
+	}
+	return 0
+}
+
+// printKeys prints the key ids of the public keys embedded in this binary:
+// distribution, catalogue, licence, one line each (E04-REQ-35).
+func printKeys(stdout, stderr io.Writer) int {
+	dist, err := distributionKeys()
+	if err != nil {
+		fmt.Fprintf(stderr, "syncsave update keys: %v\n", err)
+		return 1
+	}
+	cat, err := catalogueKeys()
+	if err != nil {
+		fmt.Fprintf(stderr, "syncsave update keys: %v\n", err)
+		return 1
+	}
+	fmt.Fprintf(stdout, "distribution: %s\n", keyIDs(dist.IDs()))
+	fmt.Fprintf(stdout, "catalogue: %s\n", keyIDs(cat.IDs()))
+	// The licence key comes with story 7.2: no key is embedded yet.
+	fmt.Fprintln(stdout, "licence: none")
+	return 0
+}
+
+func keyIDs(ids []string) string {
+	if len(ids) == 0 {
+		return "none"
+	}
+	return strings.Join(ids, " ")
+}
+
+// printUpdate describes an update check or apply.
+func printUpdate(w io.Writer, res daemon.UpdateResult) {
+	what := fmt.Sprintf("%s, %s", res.Kind, res.Target)
+	if res.Target == "" {
+		what = res.Kind + ", no target"
+	}
+	switch res.State {
+	case daemon.UpdateUpToDate:
+		fmt.Fprintf(w, "SyncSave %s is up to date (%s).\n", res.CurrentVersion, what)
+	case daemon.UpdateAvailable:
+		fmt.Fprintf(w, "SyncSave %s is available (%s); this one is %s. Install it with: syncsave update apply\n",
+			res.AvailableVersion, what, res.CurrentVersion)
+	case daemon.UpdateInstalled:
+		fmt.Fprintf(w, "SyncSave %s is installed (%s); it runs once the daemon restarts.\n", res.AvailableVersion, what)
+	case daemon.UpdateDisabled:
+		switch res.Code {
+		case releasesign.CodeNoTrustedKey:
+			fmt.Fprintf(w, "Remote updates are disabled (%s): this build embeds no distribution key.\n", res.Code)
+		case daemon.CodeNotEnrolled:
+			fmt.Fprintf(w, "Remote updates wait for an account (%s): run syncsave account start or syncsave account join.\n", res.Code)
+		default:
+			fmt.Fprintf(w, "Remote updates are disabled (%s).\n", res.Code)
+		}
+	default:
+		line := fmt.Sprintf("Update refused (%s): SyncSave %s stays in place", res.Code, res.CurrentVersion)
+		if res.AvailableVersion != "" {
+			line += fmt.Sprintf("; the Service offers %s", res.AvailableVersion)
+		}
+		fmt.Fprintln(w, line+".")
+	}
+}

@@ -692,6 +692,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/update/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the Service for a newer signed version of the client
+         * @description Asks the Service for the signed manifest of the client binaries
+         *     (`GET /v1/releases/manifest`, public, no token sent) and tells
+         *     whether a newer version has a file for this Daemon (story 4.1,
+         *     E04-REQ-31 to E04-REQ-34; contract
+         *     `contracts/distribution/manifest.md`). The signature is verified
+         *     against the distribution keys embedded in the binary before anything
+         *     of the manifest is read; versions are ordered by the version of the
+         *     manifest only, never by a date (INV-16). Downloads nothing. Without
+         *     an embedded distribution key (`update_no_trusted_key`) or before
+         *     enrolment (`not_enrolled`), the state is `disabled` and nothing is
+         *     asked of the Service. A refusal is an answer (`state` `refused` with
+         *     its `code`), kept for `GET /v1/status` (`update_failure`) until a
+         *     check or an apply succeeds. The body may be empty or `{}`.
+         */
+        post: operations["updateCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/update/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download, verify and install a newer signed version
+         * @description Checks as `POST /v1/update/check`, then downloads the file of the
+         *     newer version for this Daemon (`GET /v1/releases/files/{name}`) into
+         *     the `updates` folder of the state folder, reading its size plus one
+         *     byte at most, and keeps it only when its size and its SHA-256 match
+         *     the signed manifest (`update_size_mismatch`,
+         *     `update_digest_mismatch`); a refused file is removed and the version
+         *     in place stays as it was, byte for byte. The install waits for the
+         *     end of any upload or write of a Save (E04-REQ-36, INV-3). Once the
+         *     state is `installed` (`restart_required` true), the Daemon answers,
+         *     then stops cleanly; its service manager, or the application, starts
+         *     the new version. A manifest of an older version is refused
+         *     (`update_downgrade`, E04-REQ-33); one of the version in place is
+         *     `up_to_date` and installs nothing. The body may be empty or `{}`.
+         */
+        post: operations["updateApply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -882,6 +946,11 @@ export interface components {
              *     false.
              */
             offline?: boolean;
+            /**
+             * @description The last refused update of this Daemon process (story 4.1,
+             *     INV-9); absent when none was refused, or since one succeeded.
+             */
+            update_failure?: components["schemas"]["UpdateFailure"];
         };
         /**
          * @description A game session of an emulator, from `prepare` to `finish` (OKR-3).
@@ -1276,6 +1345,52 @@ export interface components {
             system?: string;
             /** @description Ref of the Game, letter case ignored. */
             ref: string;
+        };
+        /** @description An empty object; the body may also be empty (story 4.1). */
+        UpdateRequest: Record<string, never>;
+        UpdateResult: {
+            /**
+             * @description `up_to_date`: the Service publishes this version, or nothing.
+             *     `available`: a newer version, whose manifest is verified, has a
+             *     file for this kind and target. `installed`: the newer version is
+             *     verified and installed; it runs once the Daemon restarts.
+             *     `refused`: `code` says why; the version in place is kept.
+             *     `disabled`: nothing was asked of the Service (`code`).
+             * @enum {string}
+             */
+            state: "up_to_date" | "available" | "installed" | "refused" | "disabled";
+            /** @description Version of this Daemon. */
+            current_version: string;
+            /** @description Version of the manifest, present once its signature is verified. */
+            available_version?: string;
+            /**
+             * @description Kind of file this Daemon installs; `desktop` for the Daemon of the desktop application.
+             * @enum {string}
+             */
+            kind: "daemon" | "desktop";
+            /** @description Target of this Daemon (windows-amd64, linux-amd64, linux-arm64, linux-armv7); empty when the distribution has none. */
+            target: string;
+            /**
+             * @description Stable code of a refusal or of a disabled update, never a path nor
+             *     a key (INV-9): update_invalid_manifest, update_no_trusted_key,
+             *     update_untrusted_key, update_invalid_signature,
+             *     update_size_mismatch, update_digest_mismatch, update_downgrade,
+             *     update_no_file, update_unreachable, update_install_failed,
+             *     not_enrolled.
+             */
+            code?: string;
+            /** @description True once a version is installed. */
+            restart_required: boolean;
+        };
+        /**
+         * @description The last refused update check or apply of this Daemon process
+         *     (INV-9), until a check or an apply succeeds.
+         */
+        UpdateFailure: {
+            /** @description A code of `UpdateResult.code`. */
+            code: string;
+            /** @description Version of the refused manifest, when its signature was verified. */
+            version?: string;
         };
         /**
          * @description Canonical key of a Save (AD-08): system, game id, format family and
@@ -2729,6 +2844,80 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["UpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The outcome of the check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateResult"];
+                };
+            };
+            /** @description `invalid_request`: the body is not an empty object. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateApply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["UpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The outcome of the apply. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateResult"];
+                };
+            };
+            /** @description `invalid_request`: the body is not an empty object. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
             413: components["responses"]["RequestTooLarge"];
             500: components["responses"]["InternalError"];
         };

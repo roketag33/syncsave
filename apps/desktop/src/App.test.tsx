@@ -343,3 +343,31 @@ describe('Polling, status failures and Quit', () => {
     expect(noTray.quits).toBe(1);
   });
 });
+
+// Story 4.1, E04-REQ-32, INV-9: a refused update reported by GET /v1/status
+// is listed in Problems with its cause and the version kept, until a check
+// succeeds; its action checks the Service again.
+describe('refused update', () => {
+  it('is listed in Problems while status reports it, and Check again asks the Daemon', async () => {
+    const user = userEvent.setup();
+    const fake = new FakeTransport();
+    fake.status = { ...statusOf([]), update_failure: { code: 'update_invalid_signature' } };
+    start(fake);
+    await screen.findByTestId('games-empty');
+    await user.click(within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view') }));
+
+    const [entry] = await screen.findAllByTestId('problem');
+    expect(entry).toHaveAttribute('data-cause', 'update_invalid_signature');
+    expect(entry).toHaveAttribute('data-problem-id', 'update');
+    expect(entry).toHaveTextContent(t('desktop.cause.update_not_authentic'));
+    expect(entry).toHaveTextContent(t('desktop.problems.consequence_update_kept'));
+
+    await user.click(within(entry as HTMLElement).getByRole('button', { name: t('desktop.action.check_update') }));
+    await waitFor(() => expect(fake.callsTo('POST', '/v1/update/check')).toHaveLength(1));
+    expect(fake.callsTo('POST', '/v1/sync')).toHaveLength(0);
+
+    fake.status = statusOf([]);
+    await repoll();
+    expect(await screen.findByTestId('problems-empty', undefined, slow)).toBeInTheDocument();
+  });
+});

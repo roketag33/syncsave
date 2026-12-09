@@ -179,6 +179,13 @@ type Service struct {
 	// gameBindings are the confirmed game bindings per Player id, guarded
 	// by mu (story 3.3).
 	gameBindings map[string][]protocol.GameBindingRecord
+	// release is the envelope served by GET /v1/releases/manifest, nil for
+	// 404 release_not_found; releaseFiles the files served by name
+	// (story 4.1); releaseTokens counts the release requests that carried
+	// an Authorization header (the routes are public). Guarded by mu.
+	release       []byte
+	releaseFiles  map[string][]byte
+	releaseTokens int
 }
 
 type failure struct {
@@ -217,6 +224,8 @@ func New(t testing.TB) *Service {
 	mux.HandleFunc("GET /v1/catalog", s.auth(s.getCatalog))
 	mux.HandleFunc("GET /v1/game-bindings", s.auth(s.listGameBindings))
 	mux.HandleFunc("PUT /v1/game-bindings", s.auth(s.putGameBinding))
+	mux.HandleFunc("GET /v1/releases/manifest", s.getReleaseManifest)
+	mux.HandleFunc("GET /v1/releases/files/{name}", s.getReleaseFile)
 	srv := httptest.NewServer(s.reachable(mux))
 	t.Cleanup(srv.Close)
 	// Cleanups run last in, first out: the waits of Hang end before Close
@@ -357,6 +366,62 @@ func (s *Service) getCatalog(w http.ResponseWriter, r *http.Request, _ device) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(env)
+}
+
+// SetRelease makes GET /v1/releases/manifest serve env, byte for byte, and
+// GET /v1/releases/files/{name} the files by name, as the Service serves
+// the folder written by release-tool sign (story 4.1). The fake Service
+// checks nothing, so a test can serve a tampered envelope or file. A nil
+// env answers 404 release_not_found.
+func (s *Service) SetRelease(env []byte, files map[string][]byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.release = bytes.Clone(env)
+	s.releaseFiles = map[string][]byte{}
+	for name, data := range files {
+		s.releaseFiles[name] = bytes.Clone(data)
+	}
+}
+
+// ReleaseTokens returns the number of release requests that carried an
+// Authorization header.
+func (s *Service) ReleaseTokens() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.releaseTokens
+}
+
+func (s *Service) getReleaseManifest(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	if r.Header.Get("Authorization") != "" {
+		s.releaseTokens++
+	}
+	env := s.release
+	s.mu.Unlock()
+	if env == nil {
+		problem(w, http.StatusNotFound, protocol.CodeReleaseNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(env)
+}
+
+func (s *Service) getReleaseFile(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	if r.Header.Get("Authorization") != "" {
+		s.releaseTokens++
+	}
+	data, ok := s.releaseFiles[r.PathValue("name")]
+	s.mu.Unlock()
+	if !ok {
+		problem(w, http.StatusNotFound, protocol.CodeReleaseNotFound)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 // CorruptNextBlob makes the next download answer the archive with its

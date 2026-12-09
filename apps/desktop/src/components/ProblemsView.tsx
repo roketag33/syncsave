@@ -11,6 +11,7 @@ export function ProblemsView({
   onRetry,
   onSendAnyway,
   busy,
+  onCheckUpdate,
 }: {
   problems: readonly Problem[];
   t: Translate;
@@ -18,6 +19,8 @@ export function ProblemsView({
   onRetry: () => void;
   onSendAnyway: (targets: { adapter: string; title_id: string }[]) => void;
   busy: boolean;
+  /** Checks the Service for an update again (story 4.1). */
+  onCheckUpdate?: () => void;
 }) {
   return (
     <section className="problems" aria-labelledby="problems-title">
@@ -41,6 +44,15 @@ export function ProblemsView({
               {p.action.kind === 'retry' ? (
                 <button type="button" className="button button--secondary" onClick={onRetry} disabled={busy}>
                   {t('desktop.action.retry')}
+                </button>
+              ) : p.action.kind === 'check_update' ? (
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={onCheckUpdate}
+                  disabled={busy || !onCheckUpdate}
+                >
+                  {t('desktop.action.check_update')}
                 </button>
               ) : (
                 <button

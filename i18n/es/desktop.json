@@ -64,5 +64,14 @@
   "desktop.cause.daemon_error": "No se pudo sincronizar.",
   "desktop.cause.generic": "Falló la sincronización de esta partida.",
   "desktop.toast.sync_failed": "Falló la sincronización. Consulta los detalles en Problemas.",
-  "desktop.offline.hint": "Sin conexión: tus juegos siguen funcionando. Las partidas se subirán cuando vuelvas a tener conexión."
+  "desktop.offline.hint": "Sin conexión: tus juegos siguen funcionando. Las partidas se subirán cuando vuelvas a tener conexión.",
+  "desktop.action.check_update": "Volver a comprobar",
+  "desktop.problems.consequence_update_kept": "La versión instalada se mantiene. Tus partidas no se han modificado.",
+  "desktop.cause.update_not_authentic": "La actualización ofrecida no está firmada por {product}, así que se ha rechazado.",
+  "desktop.cause.update_corrupted": "La actualización descargada no coincide con la versión firmada, así que se ha eliminado.",
+  "desktop.cause.update_downgrade": "El servicio de sincronización ofrece una versión más antigua que la instalada, así que se ha rechazado.",
+  "desktop.cause.update_no_file": "La nueva versión no está disponible para este dispositivo.",
+  "desktop.cause.update_unreachable": "No se pudo descargar la actualización.",
+  "desktop.cause.update_install_failed": "No se pudo instalar la nueva versión.",
+  "desktop.cause.update_refused": "Se ha rechazado la actualización."
 }
