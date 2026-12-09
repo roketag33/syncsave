@@ -540,7 +540,11 @@ func runCommand(name string, args []string, d deps) int {
 		if err != nil {
 			return fail(d, name, err)
 		}
-		games, _ := exec.Games(ctx)
+		// Without the Games of this device, the lines are the plain ones.
+		games, err := exec.Games(ctx)
+		if err != nil {
+			games = daemon.GamesResult{}
+		}
 		printSavesNamed(d.Stdout, res, gameNames(games))
 	case "prepare":
 		adapter := ""

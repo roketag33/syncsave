@@ -247,8 +247,9 @@ func TestJoinShowsCodeAndLinks(t *testing.T) {
 	if err != nil || st.State != daemon.JoinWaiting || st.PairingCode != codes[0] || st.ExpiresInMS != (9*time.Minute).Milliseconds() {
 		t.Fatalf("pending: %+v, %v", st, err)
 	}
-	// A second start towards the same Service gives the wait back.
-	again, err := b.ops.StartJoin(ctx, daemon.AccountRequest{ServerURL: svc.URL})
+	// A second start towards the same Service, with the same name and type,
+	// gives the wait back.
+	again, err := b.ops.StartJoin(ctx, daemon.AccountRequest{ServerURL: svc.URL, DeviceName: "Steam Deck", DeviceType: protocol.DeviceTypeSteamDeck})
 	if err != nil || again.PairingCode != codes[0] || len(svc.PairingCodes()) != 1 {
 		t.Errorf("second start: %+v, %v, codes %v", again, err, svc.PairingCodes())
 	}
