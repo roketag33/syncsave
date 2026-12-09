@@ -1,0 +1,125 @@
+// End-to-end tests of the desktop interface in the browser mode (CI only):
+// a real Daemon, a real Service behind a test gateway, Chromium.
+// E04-REQ-05, E04-REQ-11 to E04-REQ-14, INV-9, OKR-3.
+
+import { expect, test, type Page } from '@playwright/test';
+import { frenchMessages, Harness, prerequisites, titleId } from './harness';
+
+const fr = frenchMessages();
+const prereq = prerequisites();
+const required = process.env.SYNCSAVE_E2E_REQUIRED === '1';
+
+// The save may wait for its stability window (10 s) and for the retry of
+// the Daemon loop (30 s): allow for both.
+const settle = { timeout: 90_000 };
+
+test.describe.serial('desktop interface', () => {
+  test.skip('missing' in prereq && !required, 'needs SYNCSAVE_DAEMON_BIN, SYNCSAVE_SERVER_BIN and SYNCSAVE_E2E_DATABASE_URL');
+  let harness: Harness | undefined;
+
+  test.beforeAll(async () => {
+    if ('missing' in prereq) {
+      if (required) throw new Error(`end-to-end prerequisites missing: ${prereq.missing.join(', ')}`);
+      return;
+    }
+    harness = new Harness(prereq);
+    try {
+      await harness.start();
+    } catch (err) {
+      console.error(harness.logs());
+      throw err;
+    }
+  });
+
+  test.afterAll(async () => {
+    await harness?.close();
+  });
+
+  // eslint-disable-next-line no-empty-pattern -- Playwright needs the fixtures pattern.
+  test.afterEach(async ({}, testInfo) => {
+    if (harness && testInfo.status !== testInfo.expectedStatus) {
+      await testInfo.attach('logs', { body: harness.logs(), contentType: 'text/plain' });
+    }
+  });
+
+  function row(page: Page) {
+    return page.getByTestId('game-row').filter({ hasText: titleId });
+  }
+
+  async function expectUpToDate(page: Page) {
+    await expect(row(page)).toHaveAttribute('data-state', 'up_to_date', settle);
+    await expect(row(page)).toContainText(fr['state.ok'] ?? 'state.ok');
+  }
+
+  test('Sync now sends a changed save (E04-REQ-11)', async ({ page }) => {
+    const h = harness!;
+    await page.goto(h.appUrl);
+    await expect(page).toHaveTitle(fr['product.name'] ?? '');
+    // The catch-up sync of the Daemon sends the first content.
+    await expectUpToDate(page);
+
+    h.editSave();
+    await expect(row(page)).toHaveAttribute('data-state', 'local_changes', settle);
+    await expect(row(page)).toContainText(fr['state.to_upload'] ?? 'state.to_upload');
+
+    const syncs: string[] = [];
+    page.on('request', (req) => {
+      if (req.method() === 'POST' && new URL(req.url()).pathname === '/localapi/v1/sync') syncs.push(req.url());
+    });
+    await page.getByRole('button', { name: fr['desktop.action.sync_now'] }).click();
+    await expectUpToDate(page);
+    expect(syncs.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test('a failure stays in Problems until it passes (E04-REQ-12 to 14, INV-9)', async ({ page }) => {
+    const h = harness!;
+    await page.goto(h.appUrl);
+    await expectUpToDate(page);
+
+    // The Service stops; its gateway answers 502, as Traefik would.
+    await h.stopService();
+    h.editSave();
+    await expect(row(page)).toHaveAttribute('data-state', 'local_changes', settle);
+    await page.getByRole('button', { name: fr['desktop.action.sync_now'] }).click();
+
+    const banner = page.getByTestId('banner-problems');
+    await expect(banner).toBeVisible(settle);
+    await banner.getByRole('button', { name: fr['desktop.action.view'] }).click();
+    const entry = page.locator('[data-testid="problem"][data-cause="storage_error"]');
+    await expect(entry).toBeVisible();
+    await expect(entry).toContainText(fr['desktop.cause.storage_error'] ?? 'desktop.cause.storage_error');
+    await expect(entry).toContainText(fr['desktop.problems.consequence_kept'] ?? 'desktop.problems.consequence_kept');
+    const retry = entry.getByRole('button', { name: fr['desktop.action.retry'] });
+    await expect(retry).toBeVisible();
+
+    // A toast never carries a failure alone: each one has its entry.
+    for (const toast of await page.getByTestId('toast').all()) {
+      const id = await toast.getAttribute('data-problem');
+      await expect(page.locator(`[data-testid="problem"][data-problem-id="${id}"]`)).toHaveCount(1);
+    }
+
+    // The Service comes back; the player retries. The Daemon may also retry
+    // on its own (every 30 s): the entry goes either way.
+    await h.startService();
+    await retry.click({ timeout: 5_000 }).catch(() => undefined);
+    await expect(page.locator('[data-testid="problem"][data-cause="storage_error"]')).toHaveCount(0, settle);
+    await expect(page.getByTestId('problems-empty')).toBeVisible();
+    await page.getByRole('button', { name: fr['desktop.action.back'] }).click();
+    await expectUpToDate(page);
+  });
+
+  test('the player restarts a stopped Daemon (E04-REQ-05)', async ({ page }) => {
+    const h = harness!;
+    await page.goto(h.appUrl);
+    await expectUpToDate(page);
+
+    await h.stopDaemon();
+    const stopped = page.getByTestId('daemon-stopped');
+    await expect(stopped).toBeVisible();
+    await expect(stopped).toContainText(fr['desktop.stopped.title'] ?? 'desktop.stopped.title');
+
+    await stopped.getByRole('button', { name: fr['desktop.action.restart_daemon'] }).click();
+    await expect(stopped).toBeHidden();
+    await expectUpToDate(page);
+  });
+});

@@ -175,6 +175,9 @@ type StatusResult struct {
 	UploadDelays []state.UploadDelay `json:"upload_delays"`
 	// Sessions are the last game sessions, from prepare to finish (OKR-3).
 	Sessions []state.Session `json:"sessions"`
+	// Offline is true when the last synchronisation of this process could
+	// not reach the Service (E04-REQ-16); false before the first one.
+	Offline bool `json:"offline"`
 }
 
 // StatusSave is a Save, its Bindings and its open Conflict. Key is the zero
@@ -188,7 +191,10 @@ type StatusSave struct {
 
 // StatusBinding is the state of a Binding.
 type StatusBinding struct {
-	Adapter       string  `json:"adapter"`
+	Adapter string `json:"adapter"`
+	// DisplayName is the name of the emulator in the catalogue; empty when
+	// the Adapter is no longer in it (E04-REQ-09).
+	DisplayName   string  `json:"display_name,omitempty"`
 	ProfileID     string  `json:"profile_id"`
 	State         string  `json:"state"`
 	Cause         string  `json:"cause,omitempty"`
@@ -339,6 +345,7 @@ func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration)
 	unlisted := slices.ContainsFunc(st.Saves, func(sv state.SaveState) bool { return sv.SaveID == "" })
 	online, serviceCause := o.refresh(sctx, c, st, ws, unlisted)
 	o.fresh = online && serviceCause == ""
+	o.offline = !online
 	// 3, 4. One stability window for every candidate (none in a prepare).
 	if err := o.stabilize(ctx, st, ws, md); err != nil {
 		return SyncResult{}, err
@@ -1396,7 +1403,8 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 	if err != nil {
 		return StatusResult{}, err
 	}
-	res := StatusResult{Saves: []StatusSave{}, QueueLength: len(st.Queue), UploadDelays: slices.Clone(st.UploadDelays)}
+	res := StatusResult{Saves: []StatusSave{}, QueueLength: len(st.Queue), UploadDelays: slices.Clone(st.UploadDelays),
+		Offline: o.offline}
 	if res.UploadDelays == nil {
 		res.UploadDelays = []state.UploadDelay{}
 	}
@@ -1410,6 +1418,7 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 			BaseVersionID: copyID(b.BaseVersionID), PendingWrite: copyID(b.PendingWrite)}
 		var key protocol.SaveKey
 		if a, ok := o.cfg.Catalog.Lookup(b.Adapter); ok {
+			sb.DisplayName = a.DisplayName
 			key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cfg.Catalog.SaveFamily(a.FormatFamily), Slot: a.Slot}
 			o.statusOf(&sb, b, a, found, st, key)
 		} else {

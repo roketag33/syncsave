@@ -1,0 +1,303 @@
+//! Native shell of the desktop application: tray icon, main window, Daemon
+//! supervision and the relay of the local API's contract routes.
+//!
+//! Every displayed text comes from the web view (window title, tray tooltip
+//! and menu labels). The local API token never leaves this process: it is
+//! in no command result, error, event nor log line.
+
+pub mod daemon;
+pub mod http;
+pub mod redact;
+pub mod routes;
+pub mod tray;
+
+use std::sync::{Arc, Mutex};
+
+use serde::Serialize;
+use tauri::image::Image;
+use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, State, Window, WindowEvent};
+
+use crate::daemon::{lock, DaemonState, RelayResponse, Supervisor};
+use crate::redact::log_line;
+use crate::tray::{icon_bytes, window_mode, TrayModel, WindowMode};
+
+/// Id of the tray icon.
+const TRAY_ID: &str = "main";
+/// Label of the main window (`tauri.conf.json`).
+const MAIN_WINDOW: &str = "main";
+/// Event sent to the web view for a tray action. Payload: the string
+/// `"sync_now"`, `"open"` or `"conflicts"`.
+const TRAY_ACTION_EVENT: &str = "tray-action";
+/// `1` disables the tray icon.
+const ENV_NO_TRAY: &str = "SYNCSAVE_NO_TRAY";
+
+/// Rejection of a command, as the web view receives it:
+/// `{ "code": "daemon_unreachable" | "route_not_allowed" | "invalid_tray_model" | "internal_error" }`.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+struct CommandError {
+    code: String,
+}
+
+impl CommandError {
+    fn new(code: &str) -> Self {
+        Self { code: code.to_owned() }
+    }
+}
+
+/// The tray model last applied, to skip identical updates.
+struct TrayState(Mutex<Option<TrayModel>>);
+
+/// What closing the main window does, decided once at setup.
+struct ModeState(WindowMode);
+
+/// Runs blocking work (sockets, files, processes) off the async runtime.
+async fn run_blocking<T, F>(work: F) -> Result<T, CommandError>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| CommandError::new("internal_error"))
+}
+
+/// Relays one call to the local API. `body` is the JSON text of the request
+/// body, if any. Resolves to `{ status, body }` with the token removed.
+#[tauri::command]
+async fn local_api(
+    supervisor: State<'_, Arc<Supervisor>>,
+    method: String,
+    path: String,
+    body: Option<String>,
+) -> Result<RelayResponse, CommandError> {
+    let supervisor = Arc::clone(supervisor.inner());
+    run_blocking(move || supervisor.relay(&method, &path, body.as_deref()))
+        .await?
+        .map_err(|err| CommandError::new(err.code()))
+}
+
+/// Probes the Daemon: `{ state: "connected" | "unreachable", launched_by_app }`.
+#[tauri::command]
+async fn daemon_state(supervisor: State<'_, Arc<Supervisor>>) -> Result<DaemonState, CommandError> {
+    let supervisor = Arc::clone(supervisor.inner());
+    run_blocking(move || supervisor.state()).await
+}
+
+/// Launches the Daemon unless one answers, then waits for it (up to 10 s).
+#[tauri::command]
+async fn restart_daemon(
+    supervisor: State<'_, Arc<Supervisor>>,
+) -> Result<DaemonState, CommandError> {
+    let supervisor = Arc::clone(supervisor.inner());
+    run_blocking(move || supervisor.ensure()).await
+}
+
+/// Applies the tray model of the web view. A synchronous command: it runs on
+/// the main thread, where menus are built.
+#[tauri::command]
+fn update_tray(
+    app: AppHandle,
+    tray_state: State<'_, TrayState>,
+    model: TrayModel,
+) -> Result<(), CommandError> {
+    if model.validate().is_err() {
+        return Err(CommandError::new("invalid_tray_model"));
+    }
+    let mut last = lock(&tray_state.0);
+    if last.as_ref() == Some(&model) {
+        return Ok(());
+    }
+    // Without a tray icon the model is only stored.
+    if let Some(icon) = app.tray_by_id(TRAY_ID) {
+        if apply_tray(&app, &icon, &model).is_err() {
+            log_line("could not update the tray icon", "");
+            return Err(CommandError::new("internal_error"));
+        }
+    }
+    *last = Some(model);
+    Ok(())
+}
+
+/// Rebuilds the menu (entries in the model's order, a separator after the
+/// state line), then sets the icon and the tooltip.
+fn apply_tray<R: Runtime>(
+    app: &AppHandle<R>,
+    icon: &TrayIcon<R>,
+    model: &TrayModel,
+) -> tauri::Result<()> {
+    let menu = Menu::new(app)?;
+    for (index, item) in model.items.iter().enumerate() {
+        let entry = MenuItem::with_id(
+            app,
+            item.id.as_str(),
+            item.label.as_str(),
+            item.enabled,
+            None::<&str>,
+        )?;
+        menu.append(&entry)?;
+        if item.id == "status" && index + 1 < model.items.len() {
+            menu.append(&PredefinedMenuItem::separator(app)?)?;
+        }
+    }
+    icon.set_menu(Some(menu))?;
+    if let Some(bytes) = icon_bytes(&model.icon) {
+        icon.set_icon(Some(Image::from_bytes(bytes)?))?;
+    }
+    let tooltip = if model.tooltip.is_empty() { None } else { Some(model.tooltip.as_str()) };
+    icon.set_tooltip(tooltip)?;
+    Ok(())
+}
+
+/// Builds the tray icon with the `ok` image and no text: texts and the menu
+/// arrive with the first `update_tray`. Returns whether it was built.
+fn build_tray<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let Some(bytes) = icon_bytes("ok") else {
+        return false;
+    };
+    let image = match Image::from_bytes(bytes) {
+        Ok(image) => image,
+        Err(_) => {
+            log_line("the tray icon image is invalid", "");
+            return false;
+        }
+    };
+    let built = TrayIconBuilder::<R>::with_id(TRAY_ID)
+        .icon(image)
+        .show_menu_on_left_click(true)
+        .on_menu_event(handle_menu_event)
+        .on_tray_icon_event(handle_tray_event)
+        .build(app);
+    match built {
+        Ok(_) => true,
+        Err(_) => {
+            log_line("could not create the tray icon", "");
+            false
+        }
+    }
+}
+
+fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
+    let id: &str = event.id().as_ref();
+    match id {
+        "sync_now" => emit_action(app, "sync_now"),
+        "conflicts" => {
+            show_main(app);
+            emit_action(app, "conflicts");
+        }
+        "open" => open_main(app),
+        "quit" => quit_app(app),
+        // The state line is informative only.
+        "status" => {}
+        _ => log_line("ignored an unknown tray menu entry", ""),
+    }
+}
+
+fn handle_tray_event<R: Runtime>(icon: &TrayIcon<R>, event: TrayIconEvent) {
+    if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = event {
+        open_main(icon.app_handle());
+    }
+}
+
+/// Closing the main window hides or minimizes it; the app and the Daemon
+/// keep running. Quitting goes through the tray's `quit` entry.
+fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
+    if let WindowEvent::CloseRequested { api, .. } = event {
+        if window.label() != MAIN_WINDOW {
+            return;
+        }
+        api.prevent_close();
+        // Before setup decided, minimize: the window stays reachable.
+        let mode = window
+            .try_state::<ModeState>()
+            .map(|state| state.0)
+            .unwrap_or(WindowMode::Minimize);
+        let done = match mode {
+            WindowMode::Hide => window.hide(),
+            WindowMode::Minimize => window.minimize(),
+        };
+        if done.is_err() {
+            log_line("could not hide or minimize the main window", "");
+        }
+    }
+}
+
+fn emit_action<R: Runtime>(app: &AppHandle<R>, action: &str) {
+    if app.emit(TRAY_ACTION_EVENT, action).is_err() {
+        log_line("could not send a tray action to the window", "");
+    }
+}
+
+/// Shows, restores and focuses the main window.
+fn show_main<R: Runtime>(app: &AppHandle<R>) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        log_line("the main window is missing", "");
+        return;
+    };
+    let steps = [window.show(), window.unminimize(), window.set_focus()];
+    if steps.iter().any(Result::is_err) {
+        log_line("could not bring the main window forward", "");
+    }
+}
+
+fn open_main<R: Runtime>(app: &AppHandle<R>) {
+    show_main(app);
+    emit_action(app, "open");
+}
+
+/// Stops a Daemon the app launched (never one it only connected to), then
+/// exits.
+fn quit_app<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(supervisor) = app.try_state::<Arc<Supervisor>>() {
+        supervisor.kill_if_launched();
+    }
+    app.exit(0);
+}
+
+/// Runs the desktop application.
+pub fn run() {
+    let supervisor = Arc::new(Supervisor::from_env());
+    let at_setup = Arc::clone(&supervisor);
+    let at_exit = Arc::clone(&supervisor);
+    let built = tauri::Builder::default()
+        .manage(supervisor)
+        .manage(TrayState(Mutex::new(None)))
+        .invoke_handler(tauri::generate_handler![
+            local_api,
+            daemon_state,
+            restart_daemon,
+            update_tray
+        ])
+        .on_window_event(handle_window_event)
+        .setup(move |app| {
+            let no_tray = std::env::var(ENV_NO_TRAY).ok();
+            let tray_built = no_tray.as_deref() != Some("1") && build_tray(app.handle());
+            let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
+            let mode = window_mode(tray_built, desktop.as_deref(), no_tray.as_deref());
+            app.manage(ModeState(mode));
+            // Reach or launch the Daemon without blocking the window.
+            let spawned = std::thread::Builder::new()
+                .name("daemon-ensure".to_owned())
+                .spawn(move || {
+                    at_setup.ensure();
+                });
+            if spawned.is_err() {
+                log_line("could not start the daemon supervision thread", "");
+            }
+            Ok(())
+        })
+        .build(tauri::generate_context!());
+    match built {
+        Ok(app) => app.run(move |_app, event| {
+            // A Daemon the app launched stops with it.
+            if let RunEvent::Exit = event {
+                at_exit.kill_if_launched();
+            }
+        }),
+        Err(_) => {
+            log_line("the application could not start", "");
+            std::process::exit(1);
+        }
+    }
+}

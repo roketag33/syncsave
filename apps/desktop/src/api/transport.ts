@@ -1,0 +1,214 @@
+// The only module that talks to the outside of the web view (E04-REQ-01,
+// AD-03). Two transports carry the calls of the typed client to the local
+// API of the Daemon:
+//   - Tauri: the native shell relays the call (command `local_api`); the
+//     local API token stays in the shell and never reaches the web view;
+//   - browser: the Vite dev proxy (dev/localapi-proxy.ts) relays
+//     `/localapi/v1/...`, for the end-to-end tests.
+// Both refuse a route that is not in the contract before any call.
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { routes, type CallOptions, type CallTransport, type HttpMethod } from './generated/operations';
+
+/** The local API cannot be reached: the Daemon is stopped or not started. */
+export class DaemonUnreachableError extends Error {
+  readonly code = 'daemon_unreachable';
+  constructor() {
+    super('daemon_unreachable');
+    this.name = 'DaemonUnreachableError';
+  }
+}
+
+/** A refused call: an RFC 9457 problem of the local API, or a refusal of the relay. */
+export class LocalApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly detail: string;
+  constructor(status: number, code: string, detail = '') {
+    super(code);
+    this.name = 'LocalApiError';
+    this.status = status;
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+/** State of the Daemon as the native layer (or the dev proxy) sees it. */
+export interface DaemonStatus {
+  state: 'connected' | 'unreachable';
+  launched_by_app: boolean;
+}
+
+export type TrayIcon = 'ok' | 'syncing' | 'attention' | 'error' | 'offline';
+export type TrayItemId = 'status' | 'sync_now' | 'open' | 'conflicts' | 'quit';
+export type TrayAction = 'sync_now' | 'open' | 'conflicts';
+
+/** The notification menu, computed by the interface with translated labels. */
+export interface TrayModel {
+  icon: TrayIcon;
+  tooltip: string;
+  items: { id: TrayItemId; label: string; enabled: boolean }[];
+}
+
+export interface Transport extends CallTransport {
+  readonly kind: 'tauri' | 'browser';
+  daemonState(): Promise<DaemonStatus>;
+  restartDaemon(): Promise<DaemonStatus>;
+  updateTray(model: TrayModel): Promise<void>;
+  /** Subscribes to the actions of the notification menu; returns the unsubscribe function. */
+  onTrayAction(handler: (action: TrayAction) => void): () => void;
+  setTitle(title: string): void;
+}
+
+/** Characters a query value may keep; everything else is percent-encoded. */
+const unreserved = /[A-Za-z0-9._~-]/;
+
+function encodeQueryValue(value: string): string {
+  let out = '';
+  for (const ch of value) {
+    if (unreserved.test(ch)) {
+      out += ch;
+      continue;
+    }
+    for (const byte of new TextEncoder().encode(ch)) {
+      out += '%' + byte.toString(16).toUpperCase().padStart(2, '0');
+    }
+  }
+  return out;
+}
+
+/** The path and query of a call, refused unless the route is in the contract. */
+export function routePath(method: HttpMethod, path: string, query?: Readonly<Record<string, string>>): string {
+  if (!isAllowedRoute(method, path)) {
+    throw new LocalApiError(0, 'route_not_allowed');
+  }
+  const pairs = Object.entries(query ?? {}).map(([k, v]) => `${encodeQueryValue(k)}=${encodeQueryValue(v)}`);
+  return pairs.length > 0 ? `${path}?${pairs.join('&')}` : path;
+}
+
+/** Whether method and path name a route of the contract (exact match). */
+export function isAllowedRoute(method: string, path: string): boolean {
+  return routes.some((r) => r.method === method && r.path === path);
+}
+
+/** Turns the status and text of an answer into its JSON value, or throws its problem. */
+export function parseAnswer<T>(status: number, text: string): T {
+  if (status >= 200 && status < 300) {
+    return (text.trim() === '' ? undefined : JSON.parse(text)) as T;
+  }
+  let code = `http_${status}`;
+  let detail = '';
+  try {
+    const problem = JSON.parse(text) as { code?: unknown; detail?: unknown };
+    if (typeof problem.code === 'string' && problem.code !== '') code = problem.code;
+    if (typeof problem.detail === 'string') detail = problem.detail;
+  } catch {
+    // Not a problem document (a proxy page): keep the HTTP status as code.
+  }
+  if (code === 'daemon_unreachable') throw new DaemonUnreachableError();
+  throw new LocalApiError(status, code, detail);
+}
+
+function rejectionCode(err: unknown): string {
+  if (typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string') {
+    return err.code;
+  }
+  return 'internal_error';
+}
+
+/** The transport of the Tauri shell. */
+export function tauriTransport(): Transport {
+  return {
+    kind: 'tauri',
+    async call<T>(method: HttpMethod, path: string, options: CallOptions): Promise<T> {
+      const target = routePath(method, path, options.query);
+      let answer: { status: number; body: string };
+      try {
+        answer = await invoke<{ status: number; body: string }>('local_api', {
+          method,
+          path: target,
+          body: options.body === undefined ? null : JSON.stringify(options.body),
+        });
+      } catch (err) {
+        const code = rejectionCode(err);
+        if (code === 'daemon_unreachable') throw new DaemonUnreachableError();
+        throw new LocalApiError(0, code);
+      }
+      return parseAnswer<T>(answer.status, answer.body);
+    },
+    daemonState: () => invoke<DaemonStatus>('daemon_state'),
+    restartDaemon: () => invoke<DaemonStatus>('restart_daemon'),
+    async updateTray(model: TrayModel) {
+      await invoke('update_tray', { model });
+    },
+    onTrayAction(handler) {
+      let unlisten: (() => void) | undefined;
+      let stopped = false;
+      void listen<string>('tray-action', (event) => {
+        const action = event.payload;
+        if (action === 'sync_now' || action === 'open' || action === 'conflicts') handler(action);
+      }).then((fn) => {
+        if (stopped) fn();
+        else unlisten = fn;
+      });
+      return () => {
+        stopped = true;
+        unlisten?.();
+      };
+    },
+    setTitle(title: string) {
+      document.title = title;
+      void getCurrentWindow()
+        .setTitle(title)
+        .catch(() => undefined);
+    },
+  };
+}
+
+/** The transport of the browser mode, through the Vite dev proxy. */
+export function browserTransport(base = ''): Transport {
+  async function native(method: 'GET' | 'POST', path: string): Promise<DaemonStatus> {
+    try {
+      const res = await fetch(base + path, { method });
+      if (!res.ok) return { state: 'unreachable', launched_by_app: false };
+      return (await res.json()) as DaemonStatus;
+    } catch {
+      return { state: 'unreachable', launched_by_app: false };
+    }
+  }
+  return {
+    kind: 'browser',
+    async call<T>(method: HttpMethod, path: string, options: CallOptions): Promise<T> {
+      const target = routePath(method, path, options.query);
+      let res: Response;
+      try {
+        res = await fetch(`${base}/localapi${target}`, {
+          method,
+          headers: options.body === undefined ? undefined : { 'Content-Type': 'application/json' },
+          body: options.body === undefined ? undefined : JSON.stringify(options.body),
+        });
+      } catch {
+        // The dev server itself is gone.
+        throw new DaemonUnreachableError();
+      }
+      return parseAnswer<T>(res.status, await res.text());
+    },
+    daemonState: () => native('GET', '/native/daemon'),
+    restartDaemon: () => native('POST', '/native/daemon/restart'),
+    async updateTray() {
+      // No notification area in a browser.
+    },
+    onTrayAction() {
+      return () => undefined;
+    },
+    setTitle(title: string) {
+      document.title = title;
+    },
+  };
+}
+
+/** The transport of this window: Tauri inside the shell, else the browser mode. */
+export function defaultTransport(): Transport {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window ? tauriTransport() : browserTransport();
+}

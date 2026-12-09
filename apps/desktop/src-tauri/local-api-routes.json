@@ -1,0 +1,82 @@
+[
+  {
+    "method": "POST",
+    "path": "/v1/scan",
+    "operationId": "scan"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/profiles",
+    "operationId": "setProfile"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/links",
+    "operationId": "link"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/enroll",
+    "operationId": "enroll"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/sync",
+    "operationId": "sync"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/push",
+    "operationId": "push"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/finish",
+    "operationId": "finish"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/status",
+    "operationId": "status"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/confirmations",
+    "operationId": "confirmShrink"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/saves",
+    "operationId": "saves"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/prepare",
+    "operationId": "prepare"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/conflicts",
+    "operationId": "conflicts"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/resolutions",
+    "operationId": "resolve"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/postponements",
+    "operationId": "later"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/history",
+    "operationId": "history"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/restorations",
+    "operationId": "restore"
+  }
+]

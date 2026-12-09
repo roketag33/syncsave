@@ -1039,6 +1039,13 @@ components:
           description: The last game sessions (100 at most), oldest first; null or empty when none was recorded.
           items:
             $ref: '#/components/schemas/Session'
+        offline:
+          type: boolean
+          description: |
+            True when the last synchronisation of this Daemon process could
+            not reach the Service (E04-REQ-16); false before the first one.
+            Added after story 2.3: a client must treat an absent field as
+            false.
     Session:
       type: object
       description: |
@@ -1086,6 +1093,11 @@ components:
       properties:
         adapter:
           type: string
+        display_name:
+          type: string
+          description: |
+            Name of the emulator in the catalogue (E04-REQ-09); absent when
+            the Adapter is no longer in the catalogue. Added after story 2.3.
         profile_id:
           type: string
         state:
