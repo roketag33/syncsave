@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/roketag33/syncsave/internal/client/blobtargets/webdav"
@@ -67,6 +68,77 @@ func TestLoginFlow(t *testing.T) {
 	}
 }
 
+// Follow-up review of story 8.1 (M2): a player who logs in with another
+// name than the id of the account (e-mail, LDAP, SSO) gets the WebDAV
+// folder of the id, read from the OCS API; the credential works there.
+func TestLoginFlowLoginNameDiffersFromUserID(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := webdavtest.New(t)
+	const loginName = "player@example.org"
+	s.AddLoginName(loginName)
+	appPassword := "app-" + rand.Text()
+	s.LoginFlow(loginName, appPassword)
+	l, err := webdav.StartLogin(ctx, s.Client(), s.Origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ApproveLogin()
+	gets := s.Requests(http.MethodGet)
+	cred, done, err := l.Poll(ctx, s.Client())
+	if err != nil || !done {
+		t.Fatalf("Poll after approval = done %v, %v; want done", done, err)
+	}
+	if cred.URL != s.URL || cred.Username != loginName || cred.Password != appPassword {
+		t.Fatalf("Credentials = {%q, %q}, want {%q, %q}: the folder of the user id, the login name", cred.URL, cred.Username, s.URL, loginName)
+	}
+	if s.Requests(http.MethodGet) != gets+1 {
+		t.Errorf("%d GET for the user id, want 1", s.Requests(http.MethodGet)-gets)
+	}
+	s.SetPassword(appPassword)
+	st, err := webdav.New(webdav.Config{URL: cred.URL, Username: cred.Username, Password: cred.Password, HTTPClient: s.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Test(ctx, player); err != nil {
+		t.Errorf("Test with the credential of a login name = %v", err)
+	}
+}
+
+// Follow-up review of story 8.1 (M2): Nextcloud gives the app password once;
+// when the OCS API does not answer, the next Poll asks it again without
+// polling again, and the credential arrives.
+func TestLoginFlowUserIDTriedAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const appPassword = "app-password-secret-retry"
+	failures, polls := &atomic.Int32{}, &atomic.Int32{}
+	failures.Store(1)
+	origin, _, hc := fakeFlow{
+		login: sameOrigin("/flow"), endpoint: sameOrigin("/poll"), pollStatus: http.StatusOK,
+		pollBody:    `{"server":"{origin}","loginName":"bob","appPassword":"` + appPassword + `"}`,
+		ocsFailures: failures, polls: polls,
+	}.start(t)
+	l, err := webdav.StartLogin(ctx, hc, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred, done, err := l.Poll(ctx, hc)
+	if done || !errors.Is(err, webdav.ErrUnavailable) || cred != (webdav.Credentials{}) {
+		t.Fatalf("Poll with the OCS API in maintenance = done %v, %v; want ErrUnavailable", done, err)
+	}
+	if strings.Contains(err.Error(), appPassword) {
+		t.Error("the error message holds the app password")
+	}
+	cred, done, err = l.Poll(ctx, hc)
+	if err != nil || !done || cred.URL != origin+"/remote.php/dav/files/bob/" || cred.Password != appPassword {
+		t.Fatalf("second Poll = {%q}, done %v, %v; want the credential", cred.URL, done, err)
+	}
+	if n := polls.Load(); n != 1 {
+		t.Errorf("%d polls, want 1: the app password is kept while the user id is read again", n)
+	}
+}
+
 // E08-REQ-05: a server address in plain http towards a public host is
 // refused before any request.
 func TestStartLoginRefusesAddress(t *testing.T) {
@@ -95,22 +167,60 @@ func TestStartLoginRefusesAddress(t *testing.T) {
 
 // fakeFlow is a Login Flow server whose answers the test chooses: login and
 // endpoint get the origin of the server; the poll answers pollStatus with
-// pollBody. It checks the form token of the poll.
+// pollBody, where {origin} and {plain} stand for the address of this server
+// and of a plain http server on 127.0.0.1. It checks the form token of the
+// poll. Both servers answer the OCS user endpoint under any folder: the id
+// is ocsID, or the login name of the request when ocsID is empty; the
+// first ocsFailures answers are 503 when it is not nil. polls counts the
+// polls when not nil.
 type fakeFlow struct {
 	login, endpoint func(origin string) string
 	pollStatus      int
 	pollBody        string
+	ocsID           string
+	ocsFailures     *atomic.Int32
+	polls           *atomic.Int32
 }
 
 const fakeToken = "poll-token-secret-0123456789"
 
-func (f fakeFlow) start(t *testing.T) (origin string, hc *http.Client) {
+func (f fakeFlow) start(t *testing.T) (origin, plain string, hc *http.Client) {
 	t.Helper()
+	ocs := func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		switch {
+		case r.Method != http.MethodGet || r.Header.Get("OCS-APIRequest") != "true" || r.URL.Query().Get("format") != "json":
+			http.Error(w, "bad ocs request", http.StatusBadRequest)
+			return
+		case !ok || user == "" || pass == "":
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		case f.ocsFailures != nil && f.ocsFailures.Add(-1) >= 0:
+			http.Error(w, "maintenance", http.StatusServiceUnavailable)
+			return
+		}
+		id := f.ocsID
+		if id == "" {
+			id = user
+		}
+		raw, _ := json.Marshal(map[string]any{"ocs": map[string]any{"data": map[string]string{"id": id}}})
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(raw)
+	}
+	plainSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/ocs/v2.php/cloud/user") {
+			ocs(w, r)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(plainSrv.Close)
+	plain = plainSrv.URL
 	srv := httptest.NewUnstartedServer(nil)
 	origin = "https://" + srv.Listener.Addr().String()
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/index.php/login/v2":
+		switch p := r.URL.Path; {
+		case p == "/index.php/login/v2":
 			_, _ = io.Copy(io.Discard, r.Body)
 			raw, _ := json.Marshal(map[string]any{
 				"poll":  map[string]string{"token": fakeToken, "endpoint": f.endpoint(origin)},
@@ -118,21 +228,26 @@ func (f fakeFlow) start(t *testing.T) (origin string, hc *http.Client) {
 			})
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(raw)
-		case "/poll":
+		case p == "/poll":
 			if r.Method != http.MethodPost || r.ParseForm() != nil || r.PostForm.Get("token") != fakeToken {
 				http.Error(w, "bad poll", http.StatusBadRequest)
 				return
 			}
+			if f.polls != nil {
+				f.polls.Add(1)
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(f.pollStatus)
-			_, _ = io.WriteString(w, f.pollBody)
+			_, _ = io.WriteString(w, strings.NewReplacer("{origin}", origin, "{plain}", plain).Replace(f.pollBody))
+		case strings.HasSuffix(p, "/ocs/v2.php/cloud/user"):
+			ocs(w, r)
 		default:
 			http.NotFound(w, r)
 		}
 	})
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
-	return origin, srv.Client()
+	return origin, plain, srv.Client()
 }
 
 func sameOrigin(path string) func(string) string {
@@ -151,7 +266,7 @@ func TestLoginFlowChecksAnsweredAddresses(t *testing.T) {
 	const appPassword = "app-password-secret-xyz"
 
 	t.Run("InsecureLoginAddress", func(t *testing.T) {
-		origin, hc := fakeFlow{login: fixed("http://cloud.example/login/v2/flow/x"), endpoint: sameOrigin("/poll")}.start(t)
+		origin, _, hc := fakeFlow{login: fixed("http://cloud.example/login/v2/flow/x"), endpoint: sameOrigin("/poll")}.start(t)
 		_, err := webdav.StartLogin(ctx, hc, origin)
 		if !errors.Is(err, protocol.ErrStorageURLInsecure) {
 			t.Fatalf("StartLogin = %v, want ErrStorageURLInsecure", err)
@@ -162,7 +277,7 @@ func TestLoginFlowChecksAnsweredAddresses(t *testing.T) {
 	})
 
 	t.Run("InsecurePollAddress", func(t *testing.T) {
-		origin, hc := fakeFlow{login: sameOrigin("/flow"), endpoint: fixed("http://cloud.example/poll")}.start(t)
+		origin, _, hc := fakeFlow{login: sameOrigin("/flow"), endpoint: fixed("http://cloud.example/poll")}.start(t)
 		if _, err := webdav.StartLogin(ctx, hc, origin); !errors.Is(err, protocol.ErrStorageURLInsecure) {
 			t.Fatalf("StartLogin = %v, want ErrStorageURLInsecure", err)
 		}
@@ -174,7 +289,10 @@ func TestLoginFlowChecksAnsweredAddresses(t *testing.T) {
 		body    string
 		fails   bool  // Poll returns an error
 		wantErr error // when not nil, the error Poll wraps
-		// wantCred is the credential of a Poll that succeeds.
+		// ocsID is the user id the OCS API answers; "" is the login name.
+		ocsID string
+		// wantCred is the credential of a Poll that succeeds; {origin} and
+		// {plain} in its URL stand for the addresses of the fake servers.
 		wantCred webdav.Credentials
 	}{
 		{
@@ -187,14 +305,31 @@ func TestLoginFlowChecksAnsweredAddresses(t *testing.T) {
 		{
 			name:     "LoopbackHTTPServerOnAnotherHost",
 			status:   http.StatusOK,
-			body:     `{"server":"http://127.0.0.1:8081","loginName":"john doe","appPassword":"` + appPassword + `"}`,
-			wantCred: webdav.Credentials{URL: "http://127.0.0.1:8081/remote.php/dav/files/john%20doe/", Username: "john doe", Password: appPassword},
+			body:     `{"server":"{plain}","loginName":"john doe","appPassword":"` + appPassword + `"}`,
+			wantCred: webdav.Credentials{URL: "{plain}/remote.php/dav/files/john%20doe/", Username: "john doe", Password: appPassword},
 		},
 		{
 			name:     "HTTPSServerInAFolder",
 			status:   http.StatusOK,
-			body:     `{"server":"https://cloud.example/nextcloud/","loginName":"bob","appPassword":"` + appPassword + `"}`,
-			wantCred: webdav.Credentials{URL: "https://cloud.example/nextcloud/remote.php/dav/files/bob/", Username: "bob", Password: appPassword},
+			body:     `{"server":"{origin}/nextcloud/","loginName":"bob","appPassword":"` + appPassword + `"}`,
+			wantCred: webdav.Credentials{URL: "{origin}/nextcloud/remote.php/dav/files/bob/", Username: "bob", Password: appPassword},
+		},
+		{
+			// Follow-up review of story 8.1 (M2): the folder is named by
+			// the user id the OCS API gives, not by the login name.
+			name:     "LoginNameIsNotTheUserID",
+			status:   http.StatusOK,
+			body:     `{"server":"{origin}","loginName":"bob@example.org","appPassword":"` + appPassword + `"}`,
+			ocsID:    "5f0c2a9e-ldap-bob",
+			wantCred: webdav.Credentials{URL: "{origin}/remote.php/dav/files/5f0c2a9e-ldap-bob/", Username: "bob@example.org", Password: appPassword},
+		},
+		{
+			name:    "InvalidUserID",
+			status:  http.StatusOK,
+			body:    `{"server":"{origin}","loginName":"bob","appPassword":"` + appPassword + `"}`,
+			ocsID:   "..",
+			fails:   true,
+			wantErr: nil,
 		},
 		{
 			name:   "MissingAppPassword",
@@ -224,7 +359,7 @@ func TestLoginFlowChecksAnsweredAddresses(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			origin, hc := fakeFlow{login: sameOrigin("/flow"), endpoint: sameOrigin("/poll"), pollStatus: tc.status, pollBody: tc.body}.start(t)
+			origin, plain, hc := fakeFlow{login: sameOrigin("/flow"), endpoint: sameOrigin("/poll"), pollStatus: tc.status, pollBody: tc.body, ocsID: tc.ocsID}.start(t)
 			l, err := webdav.StartLogin(ctx, hc, origin)
 			if err != nil {
 				t.Fatalf("StartLogin = %v", err)
@@ -234,9 +369,11 @@ func TestLoginFlowChecksAnsweredAddresses(t *testing.T) {
 			}
 			cred, done, err := l.Poll(ctx, hc)
 			if !tc.fails {
-				if err != nil || !done || cred != tc.wantCred {
+				want := tc.wantCred
+				want.URL = strings.NewReplacer("{origin}", origin, "{plain}", plain).Replace(want.URL)
+				if err != nil || !done || cred != want {
 					t.Fatalf("Poll = {%q, %q, password equal: %v}, %v, %v; want {%q, %q}, done",
-						cred.URL, cred.Username, cred.Password == tc.wantCred.Password, done, err, tc.wantCred.URL, tc.wantCred.Username)
+						cred.URL, cred.Username, cred.Password == want.Password, done, err, want.URL, want.Username)
 				}
 				return
 			}

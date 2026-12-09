@@ -114,6 +114,9 @@ func runAccount(name string, args []string, d deps) int {
 			return fail(d, label, err)
 		}
 		fmt.Fprintf(d.Stdout, "Device %q (%s) removed: its token no longer works; its saves and Versions stay.\n", res.Device.Name, res.Device.DeviceID)
+		if res.StorageNotice != "" {
+			fmt.Fprintf(d.Stdout, "Storage: %s.\n", res.StorageNotice)
+		}
 	}
 	return 0
 }

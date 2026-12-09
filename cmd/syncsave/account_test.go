@@ -345,6 +345,16 @@ func TestPairAndDevicesOutput(t *testing.T) {
 	if r := dv.runWith(&accountExec{}, "devices"); r.code != 0 || r.stdout != "No device.\n" {
 		t.Errorf("no device: %q", r.stdout)
 	}
+	// Follow-up review of story 8.1 (M3): with a storage of the Player, the
+	// removal tells to revoke the app password the removed Device holds.
+	if r := dv.runWith(f, "devices", "remove", servicetest.DeviceID2); r.code != 0 || strings.Contains(r.stdout, "Storage:") {
+		t.Errorf("remove without a storage: exit %d, %q", r.code, r.stdout)
+	}
+	f.device.StorageNotice = daemon.RemovedDeviceStorageNotice
+	if r := dv.runWith(f, "devices", "remove", servicetest.DeviceID2); r.code != 0 || !strings.Contains(r.stdout, "Storage: "+daemon.RemovedDeviceStorageNotice+".") {
+		t.Errorf("remove with a storage: exit %d, %q", r.code, r.stdout)
+	}
+	f.device.StorageNotice = ""
 
 	f.err = &daemon.OpError{Code: daemon.CodeAmbiguousDevice, Message: "2 devices of this account start with 0190a1b2"}
 	if r := dv.runWith(f, "devices", "remove", "0190a1b2"); r.code != 1 || !strings.Contains(r.stderr, "syncsave devices remove: 2 devices") {

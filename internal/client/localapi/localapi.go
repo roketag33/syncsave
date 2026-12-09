@@ -621,8 +621,10 @@ func statusOf(code string) int {
 		return http.StatusConflict
 	case daemon.CodeStorageNotConnected:
 		return http.StatusNotFound
-	case daemon.CodeStorageAuthFailed, daemon.CodeStorageTestFailed:
+	case daemon.CodeStorageAuthFailed, daemon.CodeStorageTestFailed, daemon.CodeStorageRefused:
 		return http.StatusUnprocessableEntity
+	case daemon.CodeStorageChangeUnsupported:
+		return http.StatusConflict
 	case daemon.CodeStorageUnavailable, daemon.CodeStorageEncryptionUnavailable:
 		return http.StatusServiceUnavailable
 	case daemon.CodeStorageLoginExpired:

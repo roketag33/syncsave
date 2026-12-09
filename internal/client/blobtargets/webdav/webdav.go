@@ -39,10 +39,15 @@ import (
 // refused address are protocol.CodeStorageURLInsecure and
 // protocol.CodeStorageURLInvalid.
 const (
-	// CodeAuthFailed: the storage refused the credential (401 or 403).
+	// CodeAuthFailed: the storage refused the credential (401).
 	CodeAuthFailed = "storage_auth_failed"
-	// CodeUnavailable: the storage did not answer, or answered 5xx or 507.
+	// CodeUnavailable: the storage did not answer, or answered 5xx (507
+	// aside) or a status that passes (408, 423, 425, 429).
 	CodeUnavailable = "storage_unavailable"
+	// CodeRefused: the storage refused the request itself (another 4xx,
+	// such as 403 for a read-only folder or 413, or 507 for a full quota):
+	// trying again at once would meet the same answer.
+	CodeRefused = "storage_refused"
 	// CodeTestFailed: any other failure, among them a connection test that
 	// read back something else than it wrote.
 	CodeTestFailed = "storage_test_failed"
@@ -51,11 +56,15 @@ const (
 // Errors of the storage. Their text holds neither the URL, the username
 // nor the password.
 var (
-	// ErrUnauthorized: the storage answered 401 or 403.
+	// ErrUnauthorized: the storage answered 401 (or 403 to the Login Flow).
 	ErrUnauthorized = errors.New("storage refused the credential")
 	// ErrUnavailable: network error, time limit, canceled or expired
-	// context during a request, 5xx or 507 answer.
+	// context during a request, 5xx answer other than 507, or a status
+	// that passes (408, 423, 425, 429).
 	ErrUnavailable = errors.New("storage unavailable")
+	// ErrRefused: the storage refused the request itself: a 4xx other than
+	// 401 and those that pass, or 507 (quota full).
+	ErrRefused = errors.New("storage refused the request")
 	// ErrTestFailed: the connection test read back something else than it
 	// wrote.
 	ErrTestFailed = errors.New("storage did not give back what was written")
@@ -70,6 +79,8 @@ func Code(err error) string {
 		return CodeAuthFailed
 	case errors.Is(err, ErrUnavailable):
 		return CodeUnavailable
+	case errors.Is(err, ErrRefused):
+		return CodeRefused
 	case errors.Is(err, protocol.ErrStorageURLInsecure):
 		return protocol.CodeStorageURLInsecure
 	case errors.Is(err, protocol.ErrStorageURLInvalid):
@@ -217,15 +228,24 @@ func (c stallConn) Write(b []byte) (int, error) {
 // read to its end. An error of r is returned wrapped; it leaves nothing
 // under key, and the temporary file is deleted in every case.
 func (s *Store) Put(ctx context.Context, key string, r io.Reader) (int64, error) {
+	size, _, err := s.Upload(ctx, key, r)
+	return size, err
+}
+
+// Upload is Put that also reports whether key already held a blob, which
+// stays in place (existed true): size is then the size of that blob, whose
+// content the caller should check before trusting it (another device, or
+// anyone with access to the storage, wrote it).
+func (s *Store) Upload(ctx context.Context, key string, r io.Reader) (size int64, existed bool, err error) {
 	if err := blob.ValidateKey(key); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if r == nil {
 		r = bytes.NewReader(nil)
 	}
 	l := layout(key)
 	if err := s.ensureDirs(ctx, "put", l.all, false); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	// No ".part" extension: Nextcloud forbids it in every file name (it
 	// uses it internally) and would refuse the PUT with 400.
@@ -233,7 +253,7 @@ func (s *Store) Put(ctx context.Context, key string, r io.Reader) (int64, error)
 	defer s.cleanup(ctx, tmp)
 	sent, err := s.upload(ctx, tmp, l.tmpDirs, r)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	return s.publish(ctx, tmp, key, l.parents, sent)
 }
@@ -287,7 +307,9 @@ func (s *Store) upload(ctx context.Context, tmp string, tmpDirs []string, r io.R
 			again = serr == nil
 		}
 		if !again {
-			return 0, statusError("put", status)
+			// Not a refusal of the storage: the content cannot be sent
+			// a second time.
+			return 0, fmt.Errorf("webdav put: storage answered %d and the content cannot be read again", status)
 		}
 		if err := s.ensureDirs(ctx, "put", tmpDirs, true); err != nil {
 			return 0, err
@@ -323,47 +345,48 @@ func (s *Store) putTemp(ctx context.Context, tmp string, tr *tracker, size int64
 }
 
 // publish moves tmp under key, one move of a key at a time in this Store.
-func (s *Store) publish(ctx context.Context, tmp, key string, parents []string, sent int64) (int64, error) {
+// existed reports a key that already held a blob, kept in place.
+func (s *Store) publish(ctx context.Context, tmp, key string, parents []string, sent int64) (int64, bool, error) {
 	unlock, err := s.lockKey(ctx, key)
 	if err != nil {
-		return 0, unavailable("move", err)
+		return 0, false, unavailable("move", err)
 	}
 	defer unlock()
 	retried := false
 	for {
 		status, err := s.move(ctx, tmp, key)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		switch status {
 		case http.StatusCreated, http.StatusNoContent:
-			return sent, nil
+			return sent, false, nil
 		case http.StatusPreconditionFailed:
 			// The key already holds a blob: keys are immutable, keep it.
 			size, err := s.Stat(ctx, key)
 			if errors.Is(err, blob.ErrNotFound) {
-				return 0, errors.New("webdav move: storage answered 412 but the key is missing")
+				return 0, false, errors.New("webdav move: storage answered 412 but the key is missing")
 			}
-			return size, err
+			return size, err == nil, err
 		case http.StatusLocked:
 			// Someone else holds the key: done if a blob is there.
 			size, err := s.Stat(ctx, key)
 			if errors.Is(err, blob.ErrNotFound) {
-				return 0, fmt.Errorf("webdav move: storage answered 423: %w", ErrUnavailable)
+				return 0, false, fmt.Errorf("webdav move: storage answered 423: %w", ErrUnavailable)
 			}
-			return size, err
+			return size, err == nil, err
 		case http.StatusConflict:
 			// A parent folder is gone although known: create the parents
 			// again, then move once more.
 			if !retried {
 				retried = true
 				if err := s.ensureDirs(ctx, "move", parents, true); err != nil {
-					return 0, err
+					return 0, false, err
 				}
 				continue
 			}
 		}
-		return 0, statusError("move", status)
+		return 0, false, statusError("move", status)
 	}
 }
 
@@ -579,9 +602,11 @@ var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 
 // Test checks the credential before the Daemon keeps it: it creates
 // syncsave/, syncsave/<playerID>/ and its tmp/ folder, writes a small random
-// file in tmp/, reads it back, compares it and deletes it. A refused
-// credential gives ErrUnauthorized, a storage out of reach ErrUnavailable,
-// a different content ErrTestFailed.
+// file under a test key of the Player by the path of every archive (Upload:
+// a PUT in tmp/, then a MOVE), reads it back, compares it and deletes it. A
+// refused credential gives ErrUnauthorized, a storage out of reach
+// ErrUnavailable, a refused request ErrRefused, a different content
+// ErrTestFailed.
 func (s *Store) Test(ctx context.Context, playerID string) error {
 	if !uuidPattern.MatchString(playerID) {
 		return errors.New("webdav test: the player id is not a lowercase uuid")
@@ -590,7 +615,7 @@ func (s *Store) Test(ctx context.Context, playerID string) error {
 	if err := s.ensureDirs(ctx, "test", []string{"syncsave/", root, root + "tmp/"}, true); err != nil {
 		return err
 	}
-	probe := root + "tmp/connection-test-" + randomHex(16)
+	probe := root + "connection-test-" + randomHex(16)
 	want := make([]byte, 32)
 	_, _ = rand.Read(want)
 	done := false
@@ -599,13 +624,12 @@ func (s *Store) Test(ctx context.Context, playerID string) error {
 			s.cleanup(ctx, probe)
 		}
 	}()
-	resp, err := s.send(ctx, "test: put", http.MethodPut, probe, bytes.NewReader(want), int64(len(want)), nil)
+	n, existed, err := s.Upload(ctx, probe, bytes.NewReader(want))
 	if err != nil {
 		return err
 	}
-	drain(resp)
-	if resp.StatusCode/100 != 2 {
-		return statusError("test: put", resp.StatusCode)
+	if existed || n != int64(len(want)) {
+		return fmt.Errorf("webdav test: the test file was not written whole: %w", ErrTestFailed)
 	}
 	rc, err := s.Get(ctx, probe)
 	if errors.Is(err, blob.ErrNotFound) {
@@ -663,14 +687,21 @@ func (s *Store) resource(rel string) string {
 	return s.base + strings.Join(segs, "/")
 }
 
-// statusError maps an unexpected status: 401 to ErrUnauthorized; 403 (a
-// refused write: read-only folder, file policy) and 5xx (507 included) to
-// ErrUnavailable, tried again without the player (E08-REQ-21).
+// statusError maps an unexpected status: 401 to ErrUnauthorized; a status
+// that passes (408, 423, 425, 429) and 5xx other than 507 to
+// ErrUnavailable, tried again without the player (E08-REQ-21); any other
+// 4xx (403 for a read-only folder or a file policy, 413…) and 507 (quota
+// full) to ErrRefused, which needs the player.
 func statusError(op string, status int) error {
 	switch {
 	case status == http.StatusUnauthorized:
 		return fmt.Errorf("webdav %s: storage answered %d: %w", op, status, ErrUnauthorized)
-	case status == http.StatusForbidden || status >= 500:
+	case status == http.StatusRequestTimeout, status == http.StatusLocked, status == http.StatusTooEarly,
+		status == http.StatusTooManyRequests:
+		return fmt.Errorf("webdav %s: storage answered %d: %w", op, status, ErrUnavailable)
+	case status == http.StatusInsufficientStorage, status >= 400 && status < 500:
+		return fmt.Errorf("webdav %s: storage answered %d: %w", op, status, ErrRefused)
+	case status >= 500:
 		return fmt.Errorf("webdav %s: storage answered %d: %w", op, status, ErrUnavailable)
 	default:
 		return fmt.Errorf("webdav %s: storage answered %d", op, status)

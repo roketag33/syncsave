@@ -343,6 +343,11 @@ type Ops struct {
 	// storageLogin is the Nextcloud login in progress (story 8.1), in
 	// memory only, as join.
 	storageLogin *storageLogin
+	// storageRefusedAt is the monotonic time the storage of the Player last
+	// refused a write by itself (storage_refused: a full quota, a read-only
+	// folder), in memory only: until storageRefusedRetry has passed, the
+	// archives are not sent again; a restart tries once more.
+	storageRefusedAt *time.Duration
 
 	// gamesPlayer is the Player of the last GamesTick request: another
 	// Player (adopt) makes the next GamesTick due at once. gamesOld is true
@@ -808,6 +813,7 @@ func (o *Ops) Enroll(ctx context.Context, serverURL, token string) (EnrollResult
 	if err := o.save(st); err != nil {
 		return EnrollResult{}, err
 	}
+	o.forgetStorageLogin()
 	// The Device is linked now: a pairing in progress must not adopt
 	// another token over this one.
 	o.join = nil

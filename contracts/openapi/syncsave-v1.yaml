@@ -582,7 +582,8 @@ paths:
             `blob_missing`: no archive of `version_id` is recorded for this
             Player; upload it with `PUT /v1/blobs/{version_id}` first, or, for
             a Player with a storage of their own, declare it in `blob`.
-            Nothing changed.
+            Nothing changed. While the licence refuses new Versions, 403
+            (`LicenceRefusal`) is answered instead.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -1875,10 +1876,17 @@ paths:
         credential (E08-REQ-01, E08-REQ-06). The Device has tested the
         credential first: it wrote, read back and deleted a test file in the
         storage. The Service checks the address with the rule of the Daemon
-        (E08-REQ-05), seals the application password with AES-256-GCM, the
-        Player id as additional data, and keeps the address and the user
-        name in clear. The password is never logged nor answered here.
-        Replacing a credential keeps `connected_at`.
+        (E08-REQ-05) and, since it keeps one storage for every Device of the
+        Player, accepts `https` only (a loopback address would name another
+        computer on each Device). It seals the application password with
+        AES-256-GCM, `player_id|kind|url|username` as additional data, and
+        keeps the address and the user name in clear. The password is never
+        logged nor answered here. Replacing a credential keeps
+        `connected_at`. Once archives of the Player are kept in their
+        storage (a commit declared one), only the password may be replaced:
+        another `kind`, `url` or `username` answers 409
+        `storage_change_unsupported` and changes nothing (the migration
+        between storages is not offered yet).
 
         From then on the Service takes no archive for the Player
         (`PUT /v1/blobs/{version_id}` answers 409 `player_storage_connected`)
@@ -1927,6 +1935,25 @@ paths:
                         const: invalid_request
         '401':
           $ref: '#/components/responses/InvalidDeviceToken'
+        '409':
+          description: |
+            `storage_change_unsupported`: the request names another `kind`,
+            `url` or `username` than the storage already connected, which
+            keeps archives of the Player; only its password may be replaced.
+            Nothing is kept.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 409
+                      code:
+                        const: storage_change_unsupported
         '413':
           description: |
             `request_too_large`: the body is larger than 64 KiB. Nothing is
@@ -1949,9 +1976,9 @@ paths:
             The address of the storage is refused; nothing is kept and
             `detail` never quotes it. Codes:
 
-            - `storage_url_insecure`: plain `http` towards a host that is not
-              a loopback address (`localhost`, `127.0.0.0/8`, `::1`); use
-              `https`;
+            - `storage_url_insecure`: plain `http`, even towards a loopback
+              address (the Service keeps the storage for every Device of the
+              Player); use `https`;
             - `storage_url_invalid`: not an `http` or `https` URL with a host,
               or it holds credentials, a query or a fragment, or it is longer
               than 2048 characters once normalised.
@@ -2240,9 +2267,11 @@ components:
         The licence does not allow a new Version (INV-15); nothing is stored
         and nothing changes. `PUT /v1/blobs/{version_id}` answers it before it
         reads the body, even for an archive already stored; `POST /v1/commits`
-        answers it for a Version the Save does not keep yet (after 422
-        `blob_missing`), while the commit of a Version the Save already keeps
-        (a restore) is accepted. Downloads, the Saves, the changes, the
+        answers it for a Version the Save does not keep yet, even when no
+        archive of it is recorded (instead of 422 `blob_missing`, so that a
+        Device tells a refused Version from a missing archive), and records
+        no archive declared in `blob`; the commit of a Version the Save
+        already keeps (a restore) is accepted. Downloads, the Saves, the changes, the
         history and the resolution of a Conflict are never refused. The state
         comes before the seat. Codes:
 
@@ -2323,7 +2352,8 @@ components:
             licence_trial_ended, licence_refunded, licence_device_limit,
             licence_unavailable, storage_not_connected, storage_url_insecure,
             storage_url_invalid, storage_encryption_unavailable,
-            player_storage_connected, blob_in_player_storage.
+            player_storage_connected, blob_in_player_storage,
+            storage_change_unsupported.
             `syncsave-server admin publish-catalog` writes the same problem on
             its standard error when it refuses an envelope: invalid_envelope
             (400); no_trusted_key, untrusted_key, invalid_signature,
@@ -2967,8 +2997,9 @@ components:
           minLength: 1
           description: |
             Base address of the storage, the folder that holds `syncsave/`:
-            `https`, or `http` towards a loopback address (`localhost`,
-            `127.0.0.0/8`, `::1`); no credentials, query or fragment. Spaces
+            `https` only (the Daemon tests `http` towards a loopback address
+            on its own computer, but the Service refuses it); no
+            credentials, query or fragment. Spaces
             at both ends are dropped; the Service keeps it with a single
             trailing slash, at most 2048 characters.
           examples:

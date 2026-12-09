@@ -197,10 +197,10 @@ func TestAPIStorageConnectAndGet(t *testing.T) {
 	noPasswordInLogs(t, logs, pw, pw2)
 }
 
-// E08-REQ-05: plain http is refused towards a public host and accepted
-// towards a loopback address; an address that is not a usable URL is
-// refused; neither answer quotes the address. The address is kept with a
-// single trailing slash.
+// E08-REQ-05: plain http is refused, towards a public host and, at the
+// Service, towards a loopback address too; an address that is not a usable
+// URL is refused; neither answer quotes the address. The address is kept
+// with a single trailing slash.
 func TestAPIStorageURLRules(t *testing.T) {
 	e, logs := newStorageEnv(t, 0, testSealer(t))
 	pw := storagePassword(t)
@@ -237,12 +237,26 @@ func TestAPIStorageURLRules(t *testing.T) {
 	}
 	problem(t, e.do(http.MethodGet, "/v1/storage", e.token, nil), http.StatusNotFound, protocol.CodeStorageNotConnected)
 
+	// Follow-up review of story 8.1 (L3): the Service keeps one storage for
+	// every Device of the Player, where a loopback address would name
+	// another computer: plain http is refused even towards a loopback
+	// address.
+	for _, loopback := range []string{
+		"http://127.0.0.1:8080/dav/",
+		"http://localhost:8080/remote.php/dav/files/alice",
+		"http://[::1]:8080/dav",
+		"HTTP://127.0.0.1/dav",
+	} {
+		r := put(loopback)
+		problem(t, r, http.StatusUnprocessableEntity, protocol.CodeStorageURLInsecure)
+		noSecret(t, r, pw)
+	}
+	problem(t, e.do(http.MethodGet, "/v1/storage", e.token, nil), http.StatusNotFound, protocol.CodeStorageNotConnected)
+
 	for raw, want := range map[string]string{
-		"http://127.0.0.1:8080/dav/":                       "http://127.0.0.1:8080/dav/",
-		"http://localhost:8080/remote.php/dav/files/alice": "http://localhost:8080/remote.php/dav/files/alice/",
-		"http://[::1]:8080/dav":                            "http://[::1]:8080/dav/",
-		"HTTPS://cloud.example":                            "https://cloud.example/",
-		"  https://cloud.example/dav//  ":                  "https://cloud.example/dav/",
+		"HTTPS://cloud.example":           "https://cloud.example/",
+		"  https://cloud.example/dav//  ": "https://cloud.example/dav/",
+		"https://127.0.0.1:8443/dav":      "https://127.0.0.1:8443/dav/",
 	} {
 		info := decode[protocol.StorageInfo](t, put(raw), http.StatusOK)
 		if info.URL != want {
@@ -579,5 +593,124 @@ func TestAPIPlayerStorageBlobSizes(t *testing.T) {
 	}
 	if d := e.download(tokenB, idB); d.status != http.StatusOK || !bytes.Equal(d.body, arcB) {
 		t.Errorf("hosted archive of B: status %d", d.status)
+	}
+}
+
+// Follow-up review of story 8.1 (H2): before any archive is kept in the
+// storage of the Player, its address may change; once a commit declared
+// one, another address or user name answers 409 storage_change_unsupported
+// and changes nothing, while a new password is still taken.
+func TestAPIStorageChangeUnsupported(t *testing.T) {
+	e, logs := newStorageEnv(t, 0, testSealer(t))
+	pw := storagePassword(t)
+	const otherURL = "https://other.example/remote.php/dav/files/alice/"
+
+	// An archive hosted at the Service is not in the storage of the Player.
+	e.pushVersion(e.token, "hosted before the storage", nil)
+
+	// No archive kept in the storage yet: the address and the user name
+	// change freely, and back.
+	decode[protocol.StorageInfo](t, e.send(http.MethodPut, "/v1/storage", e.token, webdavRequest(otherURL, "alice", pw)), http.StatusOK)
+	decode[protocol.StorageInfo](t, e.send(http.MethodPut, "/v1/storage", e.token, webdavRequest(testStorageURL, "bob", pw)), http.StatusOK)
+	e.connectStorage(e.token, pw)
+
+	key := testKey
+	key.TitleID = "0400000000AB2000"
+	id := playerVersionID("kept in the storage of the player")
+	decode[protocol.CommitResponse](t, e.commit(e.token, protocol.CommitRequest{
+		Key: key, VersionID: id, Blob: &protocol.CommitBlob{CompressedBytes: 10, SizeBytes: 10, FileCount: 1},
+	}), http.StatusOK)
+
+	deck, _, _ := e.enroll(e.player)
+	for name, req := range map[string]protocol.StorageConnectRequest{
+		"another address":   webdavRequest(otherURL, "alice", pw),
+		"another user name": webdavRequest(testStorageURL, "bob", pw),
+	} {
+		for _, token := range []string{e.token, deck} {
+			r := e.send(http.MethodPut, "/v1/storage", token, req)
+			problem(t, r, http.StatusConflict, protocol.CodeStorageChangeUnsupported)
+			noSecret(t, r, pw)
+		}
+		cred := decode[protocol.StorageCredential](t, e.do(http.MethodGet, "/v1/storage", deck, nil), http.StatusOK)
+		if cred.URL != testStorageURL || cred.Username != "alice" || cred.Password != pw {
+			t.Errorf("%s: credential after the refusal = %s %s, want the storage unchanged", name, cred.URL, cred.Username)
+		}
+	}
+
+	// The password alone may change, from any Device of the Player.
+	pw2 := storagePassword(t)
+	decode[protocol.StorageInfo](t, e.send(http.MethodPut, "/v1/storage", deck, webdavRequest(testStorageURL, "alice", pw2)), http.StatusOK)
+	if cred := decode[protocol.StorageCredential](t, e.do(http.MethodGet, "/v1/storage", e.token, nil), http.StatusOK); cred.Password != pw2 {
+		t.Error("GET does not give the new password")
+	}
+	// Another Player keeps their own freedom.
+	tokenB, _, _ := e.enroll("")
+	decode[protocol.StorageInfo](t, e.send(http.MethodPut, "/v1/storage", tokenB, webdavRequest(otherURL, "carol", pw)), http.StatusOK)
+	decode[protocol.StorageInfo](t, e.send(http.MethodPut, "/v1/storage", tokenB, webdavRequest(testStorageURL, "carol", pw)), http.StatusOK)
+	noPasswordInLogs(t, logs, pw, pw2)
+}
+
+// Follow-up review of story 8.1 (L5): the sealed password is bound to the
+// address and the user name of its row as well as to the Player: a row
+// whose address or user name changed behind the Service no longer opens.
+func TestAPIStorageSealBoundToRow(t *testing.T) {
+	e, _ := newStorageEnv(t, 0, testSealer(t))
+	ctx := context.Background()
+	pw := storagePassword(t)
+	e.connectStorage(e.token, pw)
+	decode[protocol.StorageCredential](t, e.do(http.MethodGet, "/v1/storage", e.token, nil), http.StatusOK)
+
+	for _, change := range []string{
+		`UPDATE storage_connections SET url = 'https://evil.example/dav/' WHERE player_id = $1`,
+		`UPDATE storage_connections SET url = $2, username = 'mallory' WHERE player_id = $1`,
+	} {
+		args := []any{e.player}
+		if strings.Contains(change, "$2") {
+			args = append(args, testStorageURL)
+		}
+		if _, err := e.pool.Exec(ctx, change, args...); err != nil {
+			t.Fatal(err)
+		}
+		r := e.do(http.MethodGet, "/v1/storage", e.token, nil)
+		problem(t, r, http.StatusServiceUnavailable, protocol.CodeStorageEncryptionUnavailable)
+		noSecret(t, r, pw)
+	}
+	// The sealed value of a Player copied to another Player does not open.
+	tokenB, playerB, _ := e.enroll("")
+	e.connectStorage(tokenB, storagePassword(t))
+	if _, err := e.pool.Exec(ctx, `
+		UPDATE storage_connections SET password_sealed = (SELECT password_sealed FROM storage_connections WHERE player_id = $1),
+		       url = $3, username = 'alice'
+		WHERE player_id = $2`, e.player, playerB, testStorageURL); err != nil {
+		t.Fatal(err)
+	}
+	problem(t, e.do(http.MethodGet, "/v1/storage", tokenB, nil), http.StatusServiceUnavailable, protocol.CodeStorageEncryptionUnavailable)
+}
+
+// Follow-up review of story 8.1 (L4): a commit the licence refuses records
+// no archive of the storage of the Player (403 with the code of the
+// licence, no blob row); a Version the Save keeps is still restored.
+func TestAPIPlayerStorageLicenceRefusedRecordsNothing(t *testing.T) {
+	e, _ := newStorageEnv(t, 0, testSealer(t))
+	ctx := context.Background()
+	e.connectStorage(e.token, storagePassword(t))
+	declared := &protocol.CommitBlob{CompressedBytes: 10, SizeBytes: 10, FileCount: 1}
+	v1, v2 := playerVersionID("before the trial ended"), playerVersionID("after the trial ended")
+	decode[protocol.CommitResponse](t, e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: v1, Blob: declared}), http.StatusOK)
+
+	if _, err := e.pool.Exec(ctx, `UPDATE players SET trial_started_at = now() - interval '15 days' WHERE id = $1`, e.player); err != nil {
+		t.Fatal(err)
+	}
+	problem(t, e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: v2, BaseVersionID: &v1, Blob: declared}),
+		http.StatusForbidden, protocol.CodeLicenceTrialEnded)
+	if n := e.countRows(`SELECT count(*) FROM blobs WHERE version_id = $1`, v2); n != 0 {
+		t.Errorf("%d blob rows for the refused Version, want 0", n)
+	}
+	if n := e.countRows(`SELECT count(*) FROM versions WHERE version_id = $1`, v2); n != 0 {
+		t.Errorf("%d version rows for the refused Version, want 0", n)
+	}
+	// The kept Version is restored as before (INV-15).
+	if res := decode[protocol.CommitResponse](t, e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: v1, BaseVersionID: &v1, Blob: declared}), http.StatusOK); res.Head != v1 {
+		t.Errorf("restore of the kept Version = %+v, want head %s", res, v1)
 	}
 }

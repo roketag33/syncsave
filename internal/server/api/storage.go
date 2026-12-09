@@ -40,8 +40,11 @@ func (s *server) encryptionUnavailable(w http.ResponseWriter, r *http.Request) {
 // handlePutStorage answers PUT /v1/storage: a Device hands over the
 // credential of the storage of its Player, which it has just tested
 // (E08-REQ-01, E08-REQ-06). The password is sealed with AES-256-GCM, the
-// Player id as additional data, and never written anywhere in clear: not in
-// a log, not in an answer (INV-20). The answer describes the storage
+// Player id, the kind, the address and the user name as additional data
+// (storageAAD), and never written anywhere in clear: not in a log, not in
+// an answer (INV-20). The address must be https here. Another address or
+// user name, while archives of the Player are kept in the current storage,
+// answers 409 storage_change_unsupported. The answer describes the storage
 // without its secret.
 func (s *server) handlePutStorage(w http.ResponseWriter, r *http.Request, dev store.Device) {
 	if !s.storageReady() {
@@ -67,6 +70,14 @@ func (s *server) handlePutStorage(w http.ResponseWriter, r *http.Request, dev st
 	case utf8.RuneCountInString(storageURL) > maxStorageURLChars:
 		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeStorageURLInvalid, "the storage address is longer than 2048 characters")
 		return
+	case strings.HasPrefix(storageURL, "http:"):
+		// A loopback address names another computer on each Device: the
+		// credential the Service keeps for all of them must be https
+		// (follow-up review of story 8.1). The Daemon alone may test a
+		// storage on its own computer in plain http.
+		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeStorageURLInsecure,
+			"the Service keeps a storage for every device of the player: use its https address")
+		return
 	}
 	if !validStorageUsername(req.Username) {
 		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "username must be 1 to 256 characters without a control character")
@@ -77,7 +88,7 @@ func (s *server) handlePutStorage(w http.ResponseWriter, r *http.Request, dev st
 		return
 	}
 	plain := []byte(req.Password)
-	sealed, err := s.sealer.Seal(plain, []byte(dev.PlayerID))
+	sealed, err := s.sealer.Seal(plain, storageAAD(dev.PlayerID, req.Kind, storageURL, req.Username))
 	clear(plain)
 	if err != nil {
 		s.internalError(w, r, err) // the error of Seal never holds the plaintext
@@ -86,11 +97,26 @@ func (s *server) handlePutStorage(w http.ResponseWriter, r *http.Request, dev st
 	conn, err := s.storage.PutStorageConnection(r.Context(), store.StorageConnection{
 		PlayerID: dev.PlayerID, Kind: req.Kind, URL: storageURL, Username: req.Username, PasswordSealed: sealed,
 	})
+	if errors.Is(err, store.ErrStorageChangeUnsupported) {
+		s.problem(w, r, http.StatusConflict, protocol.CodeStorageChangeUnsupported,
+			"archives of the player are kept in the storage already connected: only its password may change")
+		return
+	}
 	if err != nil {
 		s.internalError(w, r, err) // the store sees the sealed password only
 		return
 	}
 	writeJSON(w, http.StatusOK, protocol.StorageInfo{Kind: conn.Kind, URL: conn.URL, Username: conn.Username, ConnectedAt: conn.ConnectedAt})
+}
+
+// storageAAD is the additional data that binds a sealed password to its
+// Player and to the storage it opens: player_id|kind|url|username, so that
+// a sealed value copied to another Player or another storage row does not
+// open (follow-up review of story 8.1). The URL is the normalised one. The
+// uuid and the kind hold no '|'; the URL and the user name come from the
+// same row.
+func storageAAD(playerID, kind, url, username string) []byte {
+	return []byte(playerID + "|" + kind + "|" + url + "|" + username)
 }
 
 // validStorageUsername reports whether name is 1 to 256 characters without
@@ -121,7 +147,7 @@ func (s *server) handleGetStorage(w http.ResponseWriter, r *http.Request, dev st
 		s.internalError(w, r, err)
 		return
 	}
-	plain, err := s.sealer.Open(conn.PasswordSealed, []byte(dev.PlayerID))
+	plain, err := s.sealer.Open(conn.PasswordSealed, storageAAD(dev.PlayerID, conn.Kind, conn.URL, conn.Username))
 	if err != nil {
 		s.log.LogAttrs(r.Context(), slog.LevelError, "storage credential cannot be unsealed",
 			slog.String("request_id", web.RequestID(r.Context())),

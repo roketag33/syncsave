@@ -110,6 +110,72 @@ func TestStorageConnectionChecks(t *testing.T) {
 	}
 }
 
+// Follow-up review of story 8.1 (H2): once an archive of the Player is kept
+// in their storage, another kind, address or user name answers
+// ErrStorageChangeUnsupported and changes nothing; the password alone is
+// still replaced. A hosted archive, or one of another Player, does not
+// count.
+func TestStorageConnectionChangeWithPlayerArchives(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	pc := enroll(t, st, "", "PC")
+	other := enroll(t, st, "", "Other")
+	conn := store.StorageConnection{
+		PlayerID: pc.PlayerID, Kind: protocol.StorageKindWebDAV,
+		URL: "https://cloud.example/remote.php/dav/files/alice/", Username: "alice", PasswordSealed: []byte{1},
+	}
+	if _, err := st.PutStorageConnection(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+	// A hosted archive and an archive of another Player kept in their own
+	// storage leave the address free.
+	if _, err := st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{VersionID: vid("hosted"), CompressedBytes: 5, SizeBytes: 9, FileCount: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RecordBlob(ctx, other.PlayerID, store.BlobRecord{
+		VersionID: vid("theirs"), CompressedBytes: 5, SizeBytes: 9, FileCount: 1, Location: protocol.BlobLocationPlayer,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	moved := conn
+	moved.URL = "https://other.example/dav/"
+	if _, err := st.PutStorageConnection(ctx, moved); err != nil {
+		t.Fatalf("change without an archive in the storage: %v", err)
+	}
+	if _, err := st.PutStorageConnection(ctx, conn); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{
+		VersionID: vid("mine"), CompressedBytes: 7, SizeBytes: 11, FileCount: 2, Location: protocol.BlobLocationPlayer,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for name, change := range map[string]func(*store.StorageConnection){
+		"url":      func(c *store.StorageConnection) { c.URL = "https://other.example/dav/" },
+		"username": func(c *store.StorageConnection) { c.Username = "bob" },
+	} {
+		c := conn
+		c.PasswordSealed = []byte{9, 9}
+		change(&c)
+		if _, err := st.PutStorageConnection(ctx, c); !errors.Is(err, store.ErrStorageChangeUnsupported) {
+			t.Errorf("%s: err = %v, want ErrStorageChangeUnsupported", name, err)
+		}
+		got, err := st.StorageConnection(ctx, pc.PlayerID)
+		if err != nil || got.URL != conn.URL || got.Username != conn.Username || !bytes.Equal(got.PasswordSealed, []byte{1}) {
+			t.Errorf("%s: row after the refusal = %+v, %v; want it unchanged", name, got, err)
+		}
+	}
+	renewed := conn
+	renewed.PasswordSealed = []byte{2, 2}
+	if got, err := st.PutStorageConnection(ctx, renewed); err != nil || !bytes.Equal(got.PasswordSealed, []byte{2, 2}) {
+		t.Errorf("new password: %+v, %v", got, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM storage_connections`); n != 1 {
+		t.Errorf("%d storage rows, want 1", n)
+	}
+}
+
 // E08-REQ-18: RecordBlob writes the location of an archive ("" means the
 // Service) and Blob reads it back; the first record keeps its location.
 func TestRecordBlobLocation(t *testing.T) {

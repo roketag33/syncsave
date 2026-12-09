@@ -117,9 +117,12 @@ type DevicesResult struct {
 	Devices []DeviceItem `json:"devices"`
 }
 
-// DeviceResult is a Device after a rename or a removal.
+// DeviceResult is a Device after a rename or a removal. StorageNotice,
+// after a removal while the Player has a storage of their own, tells to
+// revoke the app password the removed Device still holds.
 type DeviceResult struct {
-	Device DeviceItem `json:"device"`
+	Device        DeviceItem `json:"device"`
+	StorageNotice string     `json:"storage_notice,omitempty"`
 }
 
 // joining is the pairing in progress. Its wait token and code stay in
@@ -331,6 +334,7 @@ func (o *Ops) CreateAccount(ctx context.Context, req AccountRequest) (AccountRes
 		return AccountResult{}, err
 	}
 	o.join = nil
+	o.forgetStorageLogin()
 	o.cfg.Logger.Info("account created", "device_type", acc.DeviceType)
 	return AccountResult{
 		ServerURL: base, PlayerID: acc.PlayerID, DeviceID: acc.DeviceID, DeviceName: acc.DeviceName, DeviceType: acc.DeviceType,
@@ -458,6 +462,7 @@ func (o *Ops) JoinStatus(ctx context.Context) (JoinStatus, error) {
 	if err := o.save(st); err != nil {
 		return JoinStatus{}, err
 	}
+	o.forgetStorageLogin()
 	o.cfg.Logger.Info("device linked by a pairing code", "pairing_duration_ms", d)
 	linked := JoinStatus{
 		State: JoinLinked, ServerURL: j.server, PlayerID: res.PlayerID, DeviceID: res.DeviceID, DeviceName: res.DeviceName,
@@ -609,5 +614,26 @@ func (o *Ops) RemoveDevice(ctx context.Context, ref string) (DeviceResult, error
 		return DeviceResult{}, accountError(err, "remove the device")
 	}
 	o.cfg.Logger.Info("device removed", "device_type", rec.Type)
-	return DeviceResult{Device: deviceItem(rec)}, nil
+	res := DeviceResult{Device: deviceItem(rec)}
+	if o.storageConnected(ctx, c) {
+		res.StorageNotice = RemovedDeviceStorageNotice
+	}
+	return res, nil
+}
+
+// RemovedDeviceStorageNotice tells the player, after the removal of a
+// Device, that it still holds the app password of the storage of the
+// Player: SyncSave does not revoke it in Nextcloud by itself (follow-up
+// review of story 8.1).
+const RemovedDeviceStorageNotice = "the removed device still knows the app password of your storage: revoke that app password in the security settings of your Nextcloud, then run syncsave storage reconnect --nextcloud <server> on this device (or --user <name> with a new app password on standard input); your other devices take the new one from the Service"
+
+// storageConnected reports whether the Player has a storage of their own:
+// kept on this Device, or else known to the Service. A Service out of reach
+// says no.
+func (o *Ops) storageConnected(ctx context.Context, c *service.Client) bool {
+	if st, err := state.Load(o.cfg.StateDir); err == nil && st.Storage != nil {
+		return true
+	}
+	_, err := c.GetStorage(ctx)
+	return err == nil
 }

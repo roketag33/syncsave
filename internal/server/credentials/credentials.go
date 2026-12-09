@@ -6,8 +6,10 @@
 // never the Service (INV-20).
 //
 // A sealed value is a random 12-byte nonce followed by the GCM ciphertext
-// and its 16-byte tag. The additional data binds it to its Player: the uuid
-// of the Player, so that a value copied to another Player does not open.
+// and its 16-byte tag. The additional data, chosen by the caller, binds it
+// to its Player and its storage (the API uses player_id|kind|url|username),
+// so that a value copied to another Player or another storage does not
+// open.
 //
 // No error of this package holds a key, a plaintext or the content of the
 // key file.

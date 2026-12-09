@@ -194,6 +194,9 @@ func TestLocalAPIStorageStatuses(t *testing.T) {
 		{daemon.CodeStorageUnavailable, http.StatusServiceUnavailable},
 		{daemon.CodeStorageEncryptionUnavailable, http.StatusServiceUnavailable},
 		{daemon.CodeStorageLoginExpired, http.StatusGone},
+		// Follow-up review of story 8.1 (H2, L2).
+		{daemon.CodeStorageRefused, http.StatusUnprocessableEntity},
+		{daemon.CodeStorageChangeUnsupported, http.StatusConflict},
 		{daemon.CodeStorageURLInsecure, http.StatusBadRequest},
 		{daemon.CodeStorageURLInvalid, http.StatusBadRequest},
 		{daemon.CodeNotEnrolled, http.StatusConflict},

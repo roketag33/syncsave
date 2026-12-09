@@ -26,6 +26,11 @@ const (
 	// CodeBlobInPlayerStorage: the archive of this Version is in the
 	// storage of the Player, not at the Service.
 	CodeBlobInPlayerStorage = "blob_in_player_storage"
+	// CodeStorageChangeUnsupported: the Player asks for another address or
+	// user name of their storage while archives of their Versions are kept
+	// in the current one; only the password may change (follow-up review
+	// of story 8.1; a migration between storages waits for story 8.3).
+	CodeStorageChangeUnsupported = "storage_change_unsupported"
 )
 
 // StorageKindWebDAV is the only storage kind of this version: a WebDAV
