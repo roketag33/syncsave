@@ -124,6 +124,11 @@ describe('globalState', () => {
 });
 
 describe('conflictCount', () => {
+  it('shows the count of the banner when the open Conflicts are known, even for a game absent from this device', () => {
+    const s = statusOf([save(titleA, [binding('eden', 'up_to_date')])]);
+    expect(globalState({ ...input(s), conflicts: 1 })).toMatchObject({ icon: 'attention', textKey: 'desktop.conflicts', textArgs: { n: 1 } });
+  });
+
   it('counts the rows in conflict', () => {
     const s = statusOf([save(titleA, [binding('eden', 'conflict')]), save(titleB, [binding('eden', 'up_to_date')])]);
     expect(conflictCount(buildRows(s, t, 'en'))).toBe(1);

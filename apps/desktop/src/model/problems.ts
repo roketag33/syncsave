@@ -97,7 +97,11 @@ export function isSettled(status: StatusResult): boolean {
   return status.saves.every((s) => s.bindings.every((b) => !waiting.includes(b.state)));
 }
 
-/** The toasts whose entry is still in Problems: a toast never outlives it (E04-REQ-14). */
-export function withActiveProblem<T extends { problemId: string }>(toasts: readonly T[], problems: readonly Problem[]): T[] {
-  return toasts.filter((toast) => problems.some((p) => p.id === toast.problemId));
+/**
+ * The toasts to show: a toast of a failure only while its entry is still in
+ * Problems, never longer (E04-REQ-14); an information toast, without a
+ * problem, until its time is over.
+ */
+export function withActiveProblem<T extends { problemId?: string }>(toasts: readonly T[], problems: readonly Problem[]): T[] {
+  return toasts.filter((toast) => toast.problemId === undefined || problems.some((p) => p.id === toast.problemId));
 }

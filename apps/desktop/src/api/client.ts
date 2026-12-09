@@ -11,6 +11,14 @@ export type StatusBinding = components['schemas']['StatusBinding'];
 export type SaveKey = components['schemas']['SaveKey'];
 export type StateCode = components['schemas']['State'];
 export type SyncResult = components['schemas']['SyncResult'];
+export type SyncItem = components['schemas']['SyncItem'];
+export type ConflictsResult = components['schemas']['ConflictsResult'];
+export type ConflictEntry = components['schemas']['ConflictEntry'];
+export type ConflictVersions = components['schemas']['ConflictVersions'];
+export type HistoryResult = components['schemas']['HistoryResult'];
+export type HistoryEntry = components['schemas']['HistoryEntry'];
+export type ResolveResult = components['schemas']['ResolveResult'];
+export type RestoreResult = components['schemas']['RestoreResult'];
 
 export type { LocalApi };
 

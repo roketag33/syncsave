@@ -13,6 +13,8 @@ export interface GlobalInput {
   syncInFlight: boolean;
   /** Number of active problems (failed Bindings and failed requests). */
   problems: number;
+  /** Number of open Conflicts as the banner shows it; the rows in conflict when absent. */
+  conflicts?: number;
 }
 
 export interface GlobalState {
@@ -58,7 +60,7 @@ export function globalState(input: GlobalInput): GlobalState {
   if (!input.status) {
     return { icon: 'syncing', textKey: 'desktop.games.loading', animated: false, offline, loading: true };
   }
-  const conflicts = conflictCount(input.rows);
+  const conflicts = input.conflicts ?? conflictCount(input.rows);
   if (conflicts > 0) {
     return { icon: 'attention', textKey: 'desktop.conflicts', textArgs: { n: conflicts }, animated: false, offline };
   }

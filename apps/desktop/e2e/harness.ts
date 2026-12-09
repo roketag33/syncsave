@@ -41,11 +41,12 @@ export function prerequisites(): Prerequisites | { missing: string[] } {
   return missing.length > 0 ? { missing } : { daemonBin, serverBin, databaseUrl };
 }
 
-/** The French messages of the interface, read from the catalogue. */
+/** The French messages of the interface, read from the catalogue, with the conflict.* messages it shares with the page. */
 export function frenchMessages(): Record<string, string> {
   const read = (file: string) =>
     JSON.parse(readFileSync(path.join(repoRoot, 'i18n', 'fr', file), 'utf8')) as Record<string, string>;
-  return { ...read('common.json'), ...read('desktop.json') };
+  const shared = Object.fromEntries(Object.entries(read('landing.json')).filter(([key]) => key.startsWith('conflict.')));
+  return { ...read('common.json'), ...shared, ...read('desktop.json') };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -139,10 +140,19 @@ function startGateway(port: number, upstreamPort: number): Promise<Server> {
   return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server)));
 }
 
+/** The save file of the synthetic game in an Eden folder. */
+function edenSaveFile(edenDir: string): string {
+  return path.join(edenDir, 'nand', 'user', 'save', '0000000000000000', profileId, titleId, 'main.sav');
+}
+
 export class Harness {
   readonly dir: string;
   readonly stateDir: string;
   readonly saveFile: string;
+  /** The second Device of the player (addDevice): its state and its Eden folder. */
+  readonly deviceStateDir: string;
+  readonly deviceEdenDir: string;
+  readonly deviceSaveFile: string;
   appUrl = '';
   private servicePort = 0;
   private gatewayPort = 0;
@@ -151,21 +161,17 @@ export class Harness {
   private daemon: ChildProcess | undefined;
   private vite: ViteDevServer | undefined;
   private edits = 0;
+  private deviceEdits = 0;
+  /** The player of the first Device, printed by admin enroll. */
+  private playerId = '';
 
   constructor(private readonly prereq: Prerequisites) {
     this.dir = mkdtempSync(path.join(tmpdir(), 'syncsave-e2e-'));
     this.stateDir = path.join(this.dir, 'state');
-    this.saveFile = path.join(
-      this.dir,
-      'eden',
-      'nand',
-      'user',
-      'save',
-      '0000000000000000',
-      profileId,
-      titleId,
-      'main.sav',
-    );
+    this.saveFile = edenSaveFile(path.join(this.dir, 'eden'));
+    this.deviceStateDir = path.join(this.dir, 'deck', 'state');
+    this.deviceEdenDir = path.join(this.dir, 'deck', 'eden');
+    this.deviceSaveFile = edenSaveFile(this.deviceEdenDir);
   }
 
   private serviceEnv(): NodeJS.ProcessEnv {
@@ -184,6 +190,10 @@ export class Harness {
     return { ...process.env, SYNCSAVE_STATE_DIR: this.stateDir };
   }
 
+  private deviceEnv(): NodeJS.ProcessEnv {
+    return { ...process.env, SYNCSAVE_STATE_DIR: this.deviceStateDir };
+  }
+
   async start(): Promise<void> {
     this.servicePort = await freePort();
     this.gatewayPort = await freePort();
@@ -198,6 +208,7 @@ export class Harness {
     const enrolled = await run(this.prereq.serverBin, ['admin', 'enroll', '--device-name', 'E2E PC'], this.serviceEnv());
     const token = /^device_token: (\S+)$/m.exec(enrolled)?.[1];
     if (!token) throw new Error('admin enroll printed no device token');
+    this.playerId = /^player_id: (\S+)$/m.exec(enrolled)?.[1] ?? '';
     await run(this.prereq.daemonBin, ['link', 'eden', path.join(this.dir, 'eden')], this.daemonEnv());
     await run(
       this.prereq.daemonBin,
@@ -256,13 +267,49 @@ export class Harness {
     writeFileSync(this.saveFile, Buffer.from(`synthetic save ${this.edits}\n`));
   }
 
+  /**
+   * Adds a second Device of the same player, without a Daemon: its own
+   * state and Eden folder, the same game with the same content as the
+   * current save of the first Device, linked and enrolled.
+   */
+  async addDevice(name: string): Promise<void> {
+    if (!this.playerId) throw new Error('admin enroll printed no player id');
+    const enrolled = await run(
+      this.prereq.serverBin,
+      ['admin', 'enroll', '--device-name', name, '--player', this.playerId],
+      this.serviceEnv(),
+    );
+    const token = /^device_token: (\S+)$/m.exec(enrolled)?.[1];
+    if (!token) throw new Error('admin enroll printed no device token');
+    mkdirSync(path.dirname(this.deviceSaveFile), { recursive: true });
+    writeFileSync(this.deviceSaveFile, readFileSync(this.saveFile));
+    await run(this.prereq.daemonBin, ['link', 'eden', this.deviceEdenDir], this.deviceEnv());
+    await run(
+      this.prereq.daemonBin,
+      ['enroll', '--server', `http://127.0.0.1:${this.gatewayPort}`, '--token-file', '-'],
+      this.deviceEnv(),
+      token + '\n',
+    );
+  }
+
+  /** Changes the content of the save of the second Device. */
+  editDeviceSave(): void {
+    this.deviceEdits++;
+    writeFileSync(this.deviceSaveFile, Buffer.from(`synthetic deck save ${this.deviceEdits}\n`));
+  }
+
+  /** Synchronises the second Device once, in the process of the command (it has no Daemon). */
+  async syncDevice(): Promise<void> {
+    await run(this.prereq.daemonBin, ['sync'], this.deviceEnv());
+  }
+
   /** Logs of the Service and the Daemon, for a failed run (no token is ever logged). */
   logs(): string {
     const read = (name: string) => {
       const file = path.join(this.dir, name);
       return existsSync(file) ? readFileSync(file, 'utf8') : '';
     };
-    return `--- service.log\n${read('service.log')}\n--- daemon.log\n${read('daemon.log')}\n--- state/daemon.log\n${read(path.join('state', 'daemon.log'))}`;
+    return `--- service.log\n${read('service.log')}\n--- daemon.log\n${read('daemon.log')}\n--- state/daemon.log\n${read(path.join('state', 'daemon.log'))}\n--- deck/state/daemon.log\n${read(path.join('deck', 'state', 'daemon.log'))}`;
   }
 
   async close(): Promise<void> {

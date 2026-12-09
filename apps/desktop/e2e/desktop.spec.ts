@@ -92,8 +92,9 @@ test.describe.serial('desktop interface', () => {
     const retry = entry.getByRole('button', { name: fr['desktop.action.retry'] });
     await expect(retry).toBeVisible();
 
-    // A toast never carries a failure alone: each one has its entry.
-    for (const toast of await page.getByTestId('toast').all()) {
+    // A toast never carries a failure alone: each one has its entry (an
+    // information toast has none).
+    for (const toast of await page.locator('[data-testid="toast"][data-problem]').all()) {
       const id = await toast.getAttribute('data-problem');
       await expect(page.locator(`[data-testid="problem"][data-problem-id="${id}"]`)).toHaveCount(1);
     }
