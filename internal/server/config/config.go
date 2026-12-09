@@ -28,6 +28,9 @@ const (
 	// Waitlist protection (E01-REQ-54).
 	EnvSignupLimitPerHour = "SYNCSAVE_SIGNUP_LIMIT_PER_HOUR"
 	EnvTrustedProxies     = "SYNCSAVE_TRUSTED_PROXIES"
+	// Licence signing key (AD-15): the path of a Docker secret, never the
+	// key itself.
+	EnvLicenceKeyFile = "SYNCSAVE_LICENCE_KEY_FILE"
 )
 
 // DefaultHTTPAddr is the listen address used when SYNCSAVE_HTTP_ADDR is unset.
@@ -72,6 +75,10 @@ type Config struct {
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
 	// believed. Empty: the client address is always the TCP peer.
 	TrustedProxies []netip.Prefix
+	// LicenceKeyFile is the path of the licence signing key, a PKCS#8 PEM
+	// Ed25519 key mounted as a Docker secret. Optional here: "serve"
+	// requires it, the admin commands do not.
+	LicenceKeyFile string
 }
 
 // Load reads the configuration. getenv and readFile are usually os.Getenv and
@@ -143,6 +150,8 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		}
 		cfg.TrustedProxies = proxies
 	}
+
+	cfg.LicenceKeyFile = strings.TrimSpace(getenv(EnvLicenceKeyFile))
 
 	return cfg, nil
 }

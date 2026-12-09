@@ -90,6 +90,7 @@ Usage:
   syncsave devices                              list the devices of the account
   syncsave devices rename <device> <name>       rename a device
   syncsave devices remove <device>              remove a device; its Versions stay
+  syncsave export --out DIR                     write the last Version of every save of the account into DIR
   syncsave help                                 show this help
 
 A <version> is a Version id, or its first 8 hex characters or more, as
@@ -166,6 +167,8 @@ func run(args []string, d deps) int {
 		return runCommand(args[0], args[1:], d)
 	case "account", "pair", "devices":
 		return runAccount(args[0], args[1:], d)
+	case "export":
+		return runExport(args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
 		return 2
@@ -928,6 +931,8 @@ func printStatus(w io.Writer, res daemon.StatusResult) bool {
 			fmt.Fprintf(w, "New: %s is now supported.\n", e.DisplayName)
 		}
 	}
+	// Story 7.2: the licence, when it suspends the upload or is checked.
+	printLicence(w, res.Licence)
 	return failed
 }
 

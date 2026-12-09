@@ -192,3 +192,26 @@ func TestLoadRejectsBadPublicURL(t *testing.T) {
 		}
 	}
 }
+
+// E07-REQ-43: the path of the licence signing key is optional for Load
+// ("serve" requires it), trimmed, and the file is not read here.
+func TestLoadLicenceKeyFile(t *testing.T) {
+	cfg, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db"}), noFile)
+	if err != nil || cfg.LicenceKeyFile != "" {
+		t.Errorf("unset: LicenceKeyFile %q, err %v; want empty", cfg.LicenceKeyFile, err)
+	}
+	read := false
+	cfg, err = Load(env(map[string]string{
+		EnvDatabaseURL:    "postgres://db",
+		EnvLicenceKeyFile: " /run/secrets/licence_signing_key ",
+	}), func(string) ([]byte, error) { read = true; return nil, errors.New("no file") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.LicenceKeyFile != "/run/secrets/licence_signing_key" || read {
+		t.Errorf("LicenceKeyFile %q, file read %v; want the trimmed path, unread", cfg.LicenceKeyFile, read)
+	}
+	if EnvLicenceKeyFile != "SYNCSAVE_LICENCE_KEY_FILE" {
+		t.Errorf("EnvLicenceKeyFile = %q", EnvLicenceKeyFile)
+	}
+}

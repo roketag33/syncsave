@@ -15,3 +15,4 @@ dist
 !**/.env.example
 **/*_test.go
 deploy/**/compose*.yaml
+deploy/roketlab/secrets

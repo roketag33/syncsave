@@ -5,6 +5,8 @@ package e2e
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +42,9 @@ type service struct {
 	addr     string
 	// requests records every request the Service received.
 	requests *requestLog
+	// licencePub is the public key of the licence tokens the Service signs
+	// (story 7.2); its private key is generated in memory for the test.
+	licencePub ed25519.PublicKey
 }
 
 // request is a request the Service received: its method, its path, its
@@ -99,13 +104,17 @@ func startService(t *testing.T) *service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := api.New(api.Options{Store: st, Blobs: blobs, Catalogs: st})
+	licencePub, licenceKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := api.New(api.Options{Store: st, Blobs: blobs, Catalogs: st, LicenceKey: licenceKey})
 	if err != nil {
 		t.Fatal(err)
 	}
 	requests := &requestLog{}
 	h = requests.wrap(h)
-	s := &service{st: st, pool: pool, blobRoot: root, h: h, srv: httptest.NewServer(h), requests: requests}
+	s := &service{st: st, pool: pool, blobRoot: root, h: h, srv: httptest.NewServer(h), requests: requests, licencePub: licencePub}
 	s.url, s.addr = s.srv.URL, s.srv.Listener.Addr().String()
 	t.Cleanup(func() { s.srv.Close() })
 	return s

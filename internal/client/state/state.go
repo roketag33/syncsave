@@ -208,6 +208,17 @@ type State struct {
 	// emulators the last accepted catalogue made the Daemon find. The
 	// catalogue itself is kept apart, in catalog.signed.json.
 	Catalog *CatalogState `json:"catalog,omitempty"`
+	// LicenceToken, LastServiceTime and LicenceRefusal come with story 7.2.
+	// LicenceToken is the last licence token of this Device that verified
+	// (AD-15); like the device token, it is never logged. LastServiceTime is
+	// the latest Service time seen, the issued_at of a verified token, RFC
+	// 3339 in UTC: it never goes back and is one of the floors of the
+	// bounded wall clock, which serves the licence alone (AD-16, INV-16).
+	// LicenceRefusal is the licence code of the last upload the Service
+	// refused (403), until it accepts one.
+	LicenceToken    string `json:"licence_token,omitempty"`
+	LastServiceTime string `json:"last_service_time,omitempty"`
+	LicenceRefusal  string `json:"licence_refusal,omitempty"`
 }
 
 // Outcomes of a check of the signed catalogue (CatalogCheck.Outcome).

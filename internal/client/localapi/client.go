@@ -235,3 +235,9 @@ func (c *Client) Catalog(ctx context.Context) (daemon.CatalogResult, error) {
 	var out daemon.CatalogResult
 	return out, c.call(ctx, http.MethodGet, "/v1/catalog", nil, &out)
 }
+
+// Export runs Ops.Export in the Daemon.
+func (c *Client) Export(ctx context.Context, out string) (daemon.ExportResult, error) {
+	var res daemon.ExportResult
+	return res, c.call(ctx, http.MethodPost, "/v1/exports", ExportRequest{Out: out}, &res)
+}

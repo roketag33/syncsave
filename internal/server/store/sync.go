@@ -184,6 +184,11 @@ type CommitInput struct {
 	// ConflictID attaches the commit to an open Conflict of the Save
 	// (INV-18); nil for a plain conditional commit.
 	ConflictID *string
+	// DenyNew, when set, is the licence code that refuses a Version the
+	// Save does not keep yet (INV-15): Commit then answers
+	// *UploadDeniedError and writes nothing. A Version already kept by the
+	// Save (a restoration) is still validated. Empty: no licence check.
+	DenyNew string
 }
 
 // CommitResult is a successful commit.
@@ -198,6 +203,8 @@ type CommitResult struct {
 //   - the archive of the Version must be recorded for the Player
 //     (ErrBlobMissing otherwise);
 //   - the Save of the key is created if needed, then locked;
+//   - with DenyNew set, a Version the Save does not keep yet is refused
+//     with *UploadDeniedError and nothing is written (INV-15);
 //   - the Version is recorded, immutable: a Version already recorded in the
 //     Save keeps its first reception time, so restoring an older Version
 //     (E02-REQ-54) does not make it look new; its archive is no longer
@@ -258,6 +265,20 @@ func (s *Store) Commit(ctx context.Context, in CommitInput) (CommitResult, error
 			in.PlayerID, in.Key.System, in.Key.TitleID, in.Key.FormatFamily, in.Key.Slot,
 		).Scan(&res.SaveID, &head); err != nil {
 			return fmt.Errorf("lock save: %w", err)
+		}
+		if in.DenyNew != "" {
+			var kept bool
+			if err := tx.QueryRow(ctx,
+				`SELECT EXISTS (SELECT 1 FROM versions WHERE save_id = $1 AND version_id = $2)`,
+				res.SaveID, in.VersionID,
+			).Scan(&kept); err != nil {
+				return fmt.Errorf("find version: %w", err)
+			}
+			if !kept {
+				// The transaction rolls back: a Save created above for this
+				// commit disappears with it.
+				return &UploadDeniedError{Code: in.DenyNew}
+			}
 		}
 
 		if _, err := tx.Exec(ctx, `

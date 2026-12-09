@@ -177,6 +177,9 @@ type StatusResult struct {
 	Sessions []state.Session `json:"sessions"`
 	// Catalog is the catalogue of Adapters in use (E03-REQ-16).
 	Catalog CatalogResult `json:"catalog"`
+	// Licence says whether the licence suspends the upload, and why
+	// (story 7.2, E07-REQ-34).
+	Licence LicenceStatus `json:"licence"`
 }
 
 // StatusSave is a Save, its Bindings and its open Conflict. Key is the zero
@@ -355,11 +358,15 @@ func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration)
 	// 6. Write the known Heads into the Bindings that wait for them,
 	// downloaded first when this device has no archive of them.
 	o.propagate(sctx, c, st, ws, md)
+	// The Service answered: the licence token is renewed (story 7.2), after
+	// the Heads, so that a prepare does not wait for it before the game.
+	o.renewLicence(sctx, c, st)
 	if err := o.save(st); err != nil {
 		return SyncResult{}, err
 	}
-	// 7. Send the queue.
-	if o.fresh {
+	// 7. Send the queue, unless the licence token held suspends the upload:
+	// the queue then waits as it is (INV-3, E07-REQ-30).
+	if o.fresh && o.licenceCause(st) == "" {
 		if err := o.flush(sctx, c, st, ws); err != nil {
 			return SyncResult{}, err
 		}
@@ -1053,6 +1060,9 @@ const (
 	sendOffline   // unreachable or busy: the entry and the rest wait
 	sendKeepError // refused for now: the entry waits, its Binding fails
 	sendDropError // refused for good: the entry leaves, its Binding fails
+	// sendLicenceRefused: refused by the licence (403, story 7.2): the
+	// entry and the rest wait, nothing fails (INV-3, INV-15).
+	sendLicenceRefused
 )
 
 // flush sends the queue in order (PutBlob, then Commit); it stops at the
@@ -1064,8 +1074,14 @@ func (o *Ops) flush(ctx context.Context, c *service.Client, st *state.State, ws 
 		switch outcome {
 		case sendOffline:
 			return nil
+		case sendLicenceRefused:
+			// The Service refused the upload for the licence: the queue
+			// waits as it is and the Saves say why (E07-REQ-36).
+			st.LicenceRefusal = cause
+			return o.save(st)
 		case sentOK:
 			st.Queue = slices.Delete(st.Queue, i, i+1)
+			st.LicenceRefusal = ""
 			o.accepted(st, e, resp)
 			// The Version of this Binding went to the Service in this run, even
 			// when it was queued by an earlier one.
@@ -1089,6 +1105,13 @@ func (o *Ops) flush(ctx context.Context, c *service.Client, st *state.State, ws 
 			return err
 		}
 	}
+	// The whole queue went through without a licence refusal (sent, in
+	// conflict, refused for another reason, or empty): a refusal recorded
+	// earlier no longer holds anything back (E07-REQ-34).
+	if st.LicenceRefusal != "" {
+		st.LicenceRefusal = ""
+		return o.save(st)
+	}
 	return nil
 }
 
@@ -1105,6 +1128,9 @@ func (o *Ops) send(ctx context.Context, c *service.Client, e state.QueueEntry) (
 		return sendDropError, CauseArchiveMissing, protocol.CommitResponse{}, protocol.Problem{}
 	}
 	if _, err := c.PutBlob(ctx, e.VersionID, f, info.Size()); err != nil {
+		if code := licenceRefusal(err); code != "" {
+			return sendLicenceRefused, code, protocol.CommitResponse{}, protocol.Problem{}
+		}
 		outcome, cause := classify(err)
 		return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
 	}
@@ -1119,6 +1145,9 @@ func (o *Ops) send(ctx context.Context, c *service.Client, e state.QueueEntry) (
 	var pe *service.ProblemError
 	if errors.As(err, &pe) && pe.Status == 409 && pe.Problem.Code == protocol.CodeHeadChanged {
 		return sentConflict, "", protocol.CommitResponse{}, pe.Problem
+	}
+	if code := licenceRefusal(err); code != "" {
+		return sendLicenceRefused, code, protocol.CommitResponse{}, protocol.Problem{}
 	}
 	outcome, cause := classify(err)
 	return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
@@ -1281,6 +1310,7 @@ func (o *Ops) rejected(st *state.State, e state.QueueEntry) {
 // gate, or its Head could not be downloaded in it (E02-REQ-44).
 func (o *Ops) settle(st *state.State, ws []*work, serviceCause string, md mode) SyncResult {
 	res := SyncResult{Items: make([]SyncItem, 0, len(ws))}
+	licenceCause := o.uploadCause(st)
 	for _, w := range ws {
 		b := w.b
 		sv := saveState(st, w.key)
@@ -1313,6 +1343,7 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string, md mode) 
 		default:
 			s, cause = StateBehind, CauseHeadUnknown
 		}
+		s, cause = withLicence(s, cause, licenceCause)
 		if md == modePrepare && w.source && w.a != nil && (s == StateUpToDate || s == StateBehind) &&
 			(!o.fresh || cause == CauseFetchFailed) {
 			s, cause = StateUnverified, CauseOffline
@@ -1407,6 +1438,7 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 		res.Sessions = []state.Session{}
 	}
 	res.Catalog = o.catalogResult(st)
+	res.Licence = o.licenceStatus(st)
 	index := map[protocol.SaveKey]int{}
 	for _, b := range st.Bindings {
 		sb := StatusBinding{Adapter: b.Adapter, ProfileID: b.ProfileID, State: b.State, Cause: b.Cause,
@@ -1415,6 +1447,8 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 		if a, ok := o.cat.Lookup(b.Adapter); ok {
 			key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
 			o.statusOf(&sb, b, a, found, st, key)
+			// The licence may have changed since the last synchronisation.
+			sb.State, sb.Cause = withLicence(sb.State, sb.Cause, res.Licence.Cause)
 		} else {
 			// No key: the Adapter is no longer in the catalogue.
 			sb.State, sb.Cause = StateFailed, CauseUnknownAdapter

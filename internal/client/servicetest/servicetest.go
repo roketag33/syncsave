@@ -169,6 +169,9 @@ type Service struct {
 	catalog         []byte
 	catalogVersion  int
 	failNextCatalog *failure
+	// lic is the licence of the fake Player and its upload refusals (story
+	// 7.2), guarded by mu: see licence.go.
+	lic licenceState
 }
 
 type failure struct {
@@ -205,6 +208,7 @@ func New(t testing.TB) *Service {
 	mux.HandleFunc("PATCH /v1/devices/{device_id}", s.auth(s.renameDevice))
 	mux.HandleFunc("DELETE /v1/devices/{device_id}", s.auth(s.removeDevice))
 	mux.HandleFunc("GET /v1/catalog", s.auth(s.getCatalog))
+	mux.HandleFunc("GET /v1/licence", s.auth(s.getLicence))
 	srv := httptest.NewServer(s.reachable(mux))
 	t.Cleanup(srv.Close)
 	// Cleanups run last in, first out: the waits of Hang end before Close
@@ -527,6 +531,9 @@ func (s *Service) auth(next func(http.ResponseWriter, *http.Request, device)) ht
 }
 
 func (s *Service) putBlob(w http.ResponseWriter, r *http.Request, _ device) {
+	if s.uploadDenied(w) {
+		return
+	}
 	id := r.PathValue("version_id")
 	data, err := io.ReadAll(io.LimitReader(r.Body, 1<<30))
 	if err != nil {
@@ -604,6 +611,10 @@ func (s *Service) commit(w http.ResponseWriter, r *http.Request, d device) {
 	b, ok := s.blobs[req.VersionID]
 	if !ok {
 		problem(w, http.StatusUnprocessableEntity, protocol.CodeBlobMissing)
+		return
+	}
+	// After blob_missing, as in store.Commit (story 7.2).
+	if s.deniesNew(w, req) {
 		return
 	}
 	sv := s.saveOf(req.Key)

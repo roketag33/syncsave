@@ -178,10 +178,17 @@ func TestAdminPublishCatalog(t *testing.T) {
 	}
 }
 
-// AD-09: the Service only checks signatures; no code of the Service reads or
-// handles a private key.
+// AD-09: the Service only checks catalogue signatures; no code of the
+// Service signs a catalogue, parses a private key or writes a PEM private
+// key itself. AD-15 (story 7.2): the one private key the Service holds is
+// the licence signing key, loaded by core/licence from a Docker secret; only
+// the files listed in licenceKeyFiles may name an ed25519.PrivateKey.
 func TestServiceReadsNoPrivateKey(t *testing.T) {
-	forbidden := []string{"ed25519.PrivateKey", "ParsePKCS8PrivateKey", "PRIVATE KEY"}
+	forbidden := []string{"catalogsign.Sign", "ParsePKCS8PrivateKey", "PRIVATE KEY"}
+	licenceKeyFiles := map[string]bool{
+		"licence.go": false, // serve and admin licence keygen
+		filepath.Join("..", "..", "internal", "server", "api", "api.go"): false, // Options.LicenceKey
+	}
 	checked := 0
 	for _, root := range []string{".", filepath.Join("..", "..", "internal", "server")} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -201,6 +208,11 @@ func TestServiceReadsNoPrivateKey(t *testing.T) {
 					t.Errorf("%s contains %q: the Service must never read a private key", path, word)
 				}
 			}
+			if _, licenceFile := licenceKeyFiles[path]; licenceFile {
+				licenceKeyFiles[path] = true
+			} else if bytes.Contains(data, []byte("ed25519.PrivateKey")) {
+				t.Errorf("%s contains ed25519.PrivateKey: only the licence signing key may be held, in %v", path, licenceKeyFiles)
+			}
 			return nil
 		})
 		if err != nil {
@@ -209,5 +221,10 @@ func TestServiceReadsNoPrivateKey(t *testing.T) {
 	}
 	if checked < 10 {
 		t.Fatalf("only %d Go files checked: wrong roots", checked)
+	}
+	for path, seen := range licenceKeyFiles {
+		if !seen {
+			t.Errorf("%s was not checked: update licenceKeyFiles", path)
+		}
 	}
 }

@@ -436,3 +436,59 @@ func TestLoadReadsAStateOfStory23WithTheCatalog(t *testing.T) {
 		t.Errorf("round trip lost the fields of story 3.1: %+v %+v", again.DetectionCatalogs, c)
 	}
 }
+
+// A state.json written by the Daemon of story 7.1 reads without error: the
+// licence fields of story 7.2 are optional, absent from the file until they
+// are known, and survive a round trip.
+func TestLoadReadsAStateOfStory71(t *testing.T) {
+	dir := t.TempDir()
+	const v71 = `{
+  "server_url": "http://127.0.0.1:8080",
+  "device_token": "ssd_FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfake123",
+  "device_id": "0190a1b2-c3d4-7e5f-8a9b-000000000002",
+  "player_id": "0190a1b2-c3d4-7e5f-8a9b-000000000001",
+  "profiles": {},
+  "manual_roots": {},
+  "bindings": [],
+  "kept_bases": [],
+  "detections": {"eden": "auto"},
+  "pairing_duration_ms": 40000,
+  "detection_catalogs": {"eden": 1}
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(v71), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load of a 7.1 state: %v", err)
+	}
+	if s.LicenceToken != "" || s.LastServiceTime != "" || s.LicenceRefusal != "" || s.PairingDurationMS == nil {
+		t.Fatalf("state = %+v", s)
+	}
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"licence_token", "last_service_time", "licence_refusal"} {
+		if strings.Contains(string(raw), field) {
+			t.Errorf("an unknown %s is written: %s", field, raw)
+		}
+	}
+	s.LicenceToken = "sslt1.cGF5bG9hZA.c2ln"
+	s.LastServiceTime = "2026-12-20T08:30:00Z"
+	s.LicenceRefusal = "licence_refunded"
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.LicenceToken != s.LicenceToken || again.LastServiceTime != s.LastServiceTime || again.LicenceRefusal != s.LicenceRefusal {
+		t.Errorf("round trip lost the licence fields: %+v", again)
+	}
+}
