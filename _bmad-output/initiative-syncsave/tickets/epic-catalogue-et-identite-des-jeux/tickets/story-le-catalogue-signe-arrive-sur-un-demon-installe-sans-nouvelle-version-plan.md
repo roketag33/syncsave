@@ -199,3 +199,24 @@ Revue sur f9bab81, 8 constats, 8 corrigés :
 
 **Manual checks (if no CLI):**
 - Verify manuel du fondateur, hors construction : `catalog-tool keygen --out <hors dépôt>` sur son poste ; ajout de l'entrée affichée à `catalog/keys.json`, commit, nouvelle version des binaires ; `catalog-tool sign` puis `catalog-tool verify` du premier catalogue réel ; `docker exec -i syncsave-server syncsave-server admin publish-catalog --file - < signed.json` ; `syncsave status` montre sa version, origine `received`.
+
+## Auto Run Result
+
+Status: in-review
+
+Le statut reste `in-review` jusqu'à une CI verte sur `main` : aucun test n'a pu tourner sur ce PC (règle Defender). Il passe à `built` par `tickets.py mark` après cette CI.
+
+**Changement livré.** Un Démon installé reçoit un catalogue d'Adaptateurs signé (Ed25519) sans nouvelle version du binaire. Il le demande au Service au démarrage, puis toutes les 24 h, sur une horloge qui compte la veille sous Linux et jamais sur l'horloge murale (INV-16). Il refuse :
+- une signature fausse ou une clé inconnue ;
+- un format inconnu ou un catalogue qui exige un Démon plus récent ;
+- une version qui n'est pas plus haute que celle en usage ;
+- un catalogue qui change les clés de Liaisons existantes ;
+- toute cible refusée par INV-2 (clés, firmware, ROM).
+
+Le catalogue accepté est rangé dans l'état et sert hors ligne ; s'il a été altéré, le Démon revient au catalogue embarqué. Le Service publie le catalogue par `admin publish-catalog` sans détenir de clé privée. `catalog-tool` crée la clé (hors dépôt, droits restreints sous Windows comme sous POSIX), signe et vérifie.
+
+**Revue.**
+- Revue `quick` : 8 constats, 4 corrigés, 3 rejetés avec risque résiduel noté, 1 traité par l'ordre de fusion (7.1 avant 3.1).
+- Revue de suivi indépendante (Opus, xhigh) : 8 constats, 8 corrigés, dont deux de gravité moyenne (contournement d'INV-2 par la jonction racine / `save_layout`, ordre des Adaptateurs).
+
+**Reste à l'utilisateur.** Créer la vraie clé de signature (`catalog-tool keygen` hors dépôt), ajouter sa clé publique à `catalog/keys.json`, signer et publier le premier catalogue réel (section Verification). D'ici là, le Démon refuse tout catalogue distant (`TestNoProductionKeyRefusesRemoteCatalogues`).

@@ -36,7 +36,7 @@ func newGamesDaemon(t *testing.T, appdata string, cat *adapters.Catalog, keys *c
 	dir := filepath.Join(t.TempDir(), "SyncSave")
 	clock := &fakeClock{}
 	ops, err := daemon.New(daemon.Config{
-		StateDir: dir, GOOS: "windows", Getenv: synthtest.Env(appdata), Clock: clock,
+		StateDir: dir, GOOS: "windows", Getenv: synthtest.Env(appdata), Clock: clock, CatalogClock: clock,
 		Processes: func() (map[string]bool, error) { return map[string]bool{}, nil },
 		Catalog:   cat, TrustedKeys: keys,
 	})
