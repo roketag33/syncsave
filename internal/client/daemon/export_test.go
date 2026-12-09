@@ -21,3 +21,7 @@ func Unlocked(o *Ops) bool {
 	o.mu.Unlock()
 	return true
 }
+
+// SetProposeOnly makes the identity of the Saves for which f answers true
+// only proposed, as a key family without an internal id would (story 3.3).
+func SetProposeOnly(o *Ops, f func(adapter, ref string) bool) { o.proposeOnly = f }

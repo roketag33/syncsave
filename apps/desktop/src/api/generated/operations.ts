@@ -43,6 +43,10 @@ export const routes = [
   { operationId: 'renameDevice', method: 'POST', path: '/v1/devices/rename' },
   { operationId: 'removeDevice', method: 'POST', path: '/v1/devices/remove' },
   { operationId: 'catalog', method: 'GET', path: '/v1/catalog' },
+  { operationId: 'games', method: 'GET', path: '/v1/games' },
+  { operationId: 'confirmGame', method: 'POST', path: '/v1/games/confirm' },
+  { operationId: 'ignoreGame', method: 'POST', path: '/v1/games/ignore' },
+  { operationId: 'unignoreGame', method: 'POST', path: '/v1/games/unignore' },
 ] as const;
 
 export type OperationId = (typeof routes)[number]['operationId'];
@@ -137,6 +141,18 @@ export function createLocalApi(t: CallTransport) {
     /** Catalogue of Adapters in use, without calling the Service */
     catalog: () =>
       t.call<Json200<'catalog'>>('GET', '/v1/catalog', {}),
+    /** Games of the Saves of this device, without calling the Service */
+    games: () =>
+      t.call<Json200<'games'>>('GET', '/v1/games', {}),
+    /** Confirm, and name, the Game of a Save */
+    confirmGame: (body: JsonBody<'confirmGame'>) =>
+      t.call<Json200<'confirmGame'>>('POST', '/v1/games/confirm', { body }),
+    /** Ignore a Game to confirm on this device */
+    ignoreGame: (body: JsonBody<'ignoreGame'>) =>
+      t.call<Json200<'ignoreGame'>>('POST', '/v1/games/ignore', { body }),
+    /** Stop ignoring a Game on this device */
+    unignoreGame: (body: JsonBody<'unignoreGame'>) =>
+      t.call<Json200<'unignoreGame'>>('POST', '/v1/games/unignore', { body }),
   };
 }
 

@@ -178,6 +178,26 @@ describe('typed client', () => {
       want: { method: 'POST', path: '/v1/devices/remove', options: { body: { device: '0190a1b2' } } },
     },
     { name: 'catalog', run: (a) => a.catalog(), want: { method: 'GET', path: '/v1/catalog', options: {} } },
+    { name: 'games', run: (a) => a.games(), want: { method: 'GET', path: '/v1/games', options: {} } },
+    {
+      name: 'confirmGame',
+      run: (a) => a.confirmGame({ adapter: 'eden', ref: titleA, name: 'Synthetic' } as never),
+      want: {
+        method: 'POST',
+        path: '/v1/games/confirm',
+        options: { body: { adapter: 'eden', ref: titleA, name: 'Synthetic' } },
+      },
+    },
+    {
+      name: 'ignoreGame',
+      run: (a) => a.ignoreGame({ adapter: 'eden', ref: titleA } as never),
+      want: { method: 'POST', path: '/v1/games/ignore', options: { body: { adapter: 'eden', ref: titleA } } },
+    },
+    {
+      name: 'unignoreGame',
+      run: (a) => a.unignoreGame({ adapter: 'eden', ref: titleA } as never),
+      want: { method: 'POST', path: '/v1/games/unignore', options: { body: { adapter: 'eden', ref: titleA } } },
+    },
     {
       name: 'restore',
       run: (a) => a.restore({ version: versionA } as never),

@@ -588,6 +588,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/games": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Games of the Saves of this device, without calling the Service
+         * @description One Game per Save reference of the chosen profiles (story 3.3,
+         *     AD-08): its id and the level of its identity (`internal_id`, read
+         *     from the path such as a Switch TitleID; `rom_hash`; `confirmed` by
+         *     the player; `proposed`, held until the player confirms it), its name
+         *     from the catalogue in use (`game_names`) or from the player, and its
+         *     status: `identified`, `to_confirm` (the catalogue does not name it,
+         *     or its identity is only proposed) or `ignored` on this device. A Game
+         *     without a name to confirm carries `message`, the i18n key
+         *     `catalog.unknown_title` with the argument `titleid`, for the
+         *     interface to translate. A Switch Save to confirm is still
+         *     synchronised; a held or ignored Save is neither sent nor written
+         *     (INV-1). Works before enrolment and offline.
+         */
+        get: operations["games"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/games/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm, and name, the Game of a Save
+         * @description Confirms the Game of a Save reference and may name it (E03-REQ-32,
+         *     E03-REQ-33). The binding applies at once on this device: a held Save
+         *     is bound and goes with the next synchronisation; an ignored one is
+         *     no longer ignored. The Daemon then sends it to the Service
+         *     (`PUT /v1/game-bindings`) so that the other Devices of the Player
+         *     apply it without a question; while the Service cannot keep it,
+         *     `confirmation_pending` stays true and the Daemon sends it again
+         *     every 30 s. A Save identified by its path keeps its Game: only its
+         *     name changes.
+         */
+        post: operations["confirmGame"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/games/ignore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ignore a Game to confirm on this device
+         * @description Ignores a Game to confirm on this device (E03-REQ-36): its Save is
+         *     neither sent nor written, its Bindings leave and keep their base for
+         *     `/v1/games/unignore`. Ignoring stays on this device and is never
+         *     sent to the Service. Ignoring an ignored Game answers it again.
+         */
+        post: operations["ignoreGame"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/games/unignore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop ignoring a Game on this device
+         * @description Undoes `/v1/games/ignore`: the Save is bound again, with its base.
+         *     It succeeds when the ref is not ignored or its Save is gone, and
+         *     answers the Games of this device.
+         */
+        post: operations["unignoreGame"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1100,6 +1204,79 @@ export interface components {
             /** @description The version received, when it could be read after the signature was verified. */
             catalog_version?: number;
         };
+        GamesResult: {
+            /** @description One Game per Save reference, sorted by system then ref; never null. */
+            games: components["schemas"]["GameResult"][];
+        };
+        /** @description The Game of a Save reference of this device (story 3.3, AD-08). */
+        GameResult: {
+            /** @example switch */
+            system: string;
+            /** @description Names the Save the same way on every Device; for Switch, the TitleID in upper case. */
+            ref: string;
+            /** @description Id of the Game; absent when the identity is only proposed and unknown. */
+            game_id?: string;
+            /**
+             * @description Strongest evidence of the identity: an id read from the path, a
+             *     hash of the ROM, the confirmation of the player, or only a
+             *     proposal (the Save is then held). A confirmation never replaces a
+             *     stronger level: it only names the Game.
+             * @enum {string}
+             */
+            level: "internal_id" | "rom_hash" | "confirmed" | "proposed";
+            /** @description Name of the Game; absent when neither the catalogue nor the player names it. */
+            name?: string;
+            /** @enum {string} */
+            name_source?: "catalog" | "player";
+            /**
+             * @description `ignored` wins over the others.
+             * @enum {string}
+             */
+            status: "identified" | "to_confirm" | "ignored";
+            /** @description True when the Save is neither sent nor written until the player confirms its Game (INV-1). */
+            held: boolean;
+            /** @description Key of the Save; absent when it is held or ignored. */
+            key?: components["schemas"]["SaveKey"];
+            /** @description Emulators of this device that hold the Save. */
+            adapters: string[];
+            message?: components["schemas"]["Message"];
+            /** @description True while the confirmation of the player is not kept by the Service yet. */
+            confirmation_pending: boolean;
+        };
+        /**
+         * @description A text for the player as an i18n key and its arguments; the interface
+         *     translates it. `catalog.unknown_title` (argument `titleid`) asks which
+         *     Game an unknown id is.
+         */
+        Message: {
+            /** @example catalog.unknown_title */
+            key: string;
+            args?: {
+                [key: string]: string;
+            };
+        };
+        GameRequest: {
+            /** @description System of the Save; needed only when the ref names Saves of several systems. */
+            system?: string;
+            /** @description Ref of the Game, letter case ignored, as `syncsave games` prints it. */
+            ref: string;
+            /**
+             * @description Id of the confirmed Game; absent keeps the Game of the resolution.
+             *     For a Switch Save, only its own TitleID is accepted.
+             */
+            game_id?: string;
+            /**
+             * @description Name of the Game, 1 to 128 characters without a control character
+             *     once trimmed; absent or empty gives no name.
+             */
+            name?: string;
+        };
+        GameRefRequest: {
+            /** @description System of the Save; needed only when the ref names Saves of several systems. */
+            system?: string;
+            /** @description Ref of the Game, letter case ignored. */
+            ref: string;
+        };
         /**
          * @description Canonical key of a Save (AD-08): system, game id, format family and
          *     slot. A commit whose key breaks a pattern answers 400
@@ -1157,7 +1334,7 @@ export interface components {
              *     pairing_code_invalid, pairing_code_expired, pairing_code_used,
              *     pairing_not_found, too_many_code_attempts, too_many_accounts,
              *     too_many_pairings, device_not_found, current_device,
-             *     catalog_not_found.
+             *     catalog_not_found, too_many_game_bindings.
              *     `syncsave-server admin publish-catalog` writes the same problem on
              *     its standard error when it refuses an envelope: invalid_envelope
              *     (400); no_trusted_key, untrusted_key, invalid_signature,
@@ -1355,6 +1532,15 @@ export interface components {
         };
         /** @description `unknown_device` (no Device of the account matches the reference) or `device_not_found` (the Service does not know it). */
         UnknownDevice: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `game_not_found`: no Save of the chosen profiles of this device has this ref. */
+        GameNotFound: {
             headers: {
                 [name: string]: unknown;
             };
@@ -2368,6 +2554,182 @@ export interface operations {
             };
             401: components["responses"]["InvalidLocalToken"];
             403: components["responses"]["ForbiddenHost"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    games: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Games, sorted by system then ref. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GamesResult"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    confirmGame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GameRequest"];
+            };
+        };
+        responses: {
+            /** @description The Game once confirmed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameResult"];
+                };
+            };
+            /**
+             * @description `invalid_request`: no body, an unknown field, no `ref`, a `name`
+             *     made of spaces only, longer than 128 characters or holding a
+             *     control character, or a `game_id` that is not an id of a Game of
+             *     the emulator. Nothing is written.
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            404: components["responses"]["GameNotFound"];
+            /**
+             * @description `ambiguous_game`: the ref names Saves of several systems, give
+             *     `system`; `game_identity_fixed`: `game_id` differs from the Game
+             *     read from the path of the Save (a Switch TitleID). Nothing is
+             *     written.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    ignoreGame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GameRefRequest"];
+            };
+        };
+        responses: {
+            /** @description The Game, with the status `ignored`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameResult"];
+                };
+            };
+            /** @description `invalid_request`: no body, an unknown field or no `ref`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            404: components["responses"]["GameNotFound"];
+            /**
+             * @description `game_not_to_confirm`: the Game is identified, only a Game to
+             *     confirm can be ignored; `ambiguous_game`: give `system`.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    unignoreGame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GameRefRequest"];
+            };
+        };
+        responses: {
+            /** @description The Games of this device. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GamesResult"];
+                };
+            };
+            /** @description `invalid_request`: no body, an unknown field or no `ref`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `ambiguous_game`: the ref is ignored under several systems; give `system`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
             500: components["responses"]["InternalError"];
         };
     };

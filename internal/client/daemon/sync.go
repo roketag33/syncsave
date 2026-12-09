@@ -1067,6 +1067,13 @@ const (
 func (o *Ops) flush(ctx context.Context, c *service.Client, st *state.State, ws []*work) error {
 	for i := 0; i < len(st.Queue); {
 		e := st.Queue[i]
+		if o.queueHeld(st, e) {
+			// The player ignored this Save on this Device, or its Game waits
+			// for a confirmation or changed: its Version is not sent and
+			// stays in the queue (INV-1, INV-3).
+			i++
+			continue
+		}
 		outcome, cause, resp, problem := o.send(ctx, c, e)
 		switch outcome {
 		case sendOffline:
@@ -1610,7 +1617,7 @@ func (o *Ops) Tick(ctx context.Context) error {
 			}
 		}
 	}
-	if (len(st.Queue) > 0 || retryable(st)) && (!o.ran || now-o.lastRun >= retryEvery) {
+	if (o.sendableQueue(st) || retryable(st)) && (!o.ran || now-o.lastRun >= retryEvery) {
 		_, err := o.run(ctx, "", modePoll, now)
 		return err
 	}

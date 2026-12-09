@@ -208,6 +208,14 @@ type State struct {
 	// emulators the last accepted catalogue made the Daemon find. The
 	// catalogue itself is kept apart, in catalog.signed.json.
 	Catalog *CatalogState `json:"catalog,omitempty"`
+	// GameBindings and IgnoredGames come with story 3.3.
+	// GameBindings are the Games the player confirmed, on this Device or on
+	// another Device of the Player (AD-08); a pending one is not yet kept
+	// by the Service.
+	GameBindings []GameBinding `json:"game_bindings,omitempty"`
+	// IgnoredGames are the Saves the player ignored on this Device: neither
+	// sent nor written (INV-1). Ignoring is never sent to the Service.
+	IgnoredGames []GameRef `json:"ignored_games,omitempty"`
 }
 
 // Outcomes of a check of the signed catalogue (CatalogCheck.Outcome).

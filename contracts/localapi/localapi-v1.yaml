@@ -46,6 +46,8 @@ info:
     not fail as a request: each Binding reports `failed` with its cause in
     the answer. The `detail` of an operation error is a message for the
     player; it never holds a token nor a path.
+    Since story 3.3, the operation errors also hold `game_not_found` (404),
+    `ambiguous_game`, `game_identity_fixed` and `game_not_to_confirm` (409).
 
     **Bodies.** JSON request bodies are at most 64 KiB, hold one object and
     no unknown field. The bodies of `POST /v1/finish`, `POST /v1/prepare`
@@ -1070,6 +1072,180 @@ paths:
           $ref: '#/components/responses/ForbiddenHost'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/games:
+    get:
+      operationId: games
+      summary: Games of the Saves of this device, without calling the Service
+      description: |
+        One Game per Save reference of the chosen profiles (story 3.3,
+        AD-08): its id and the level of its identity (`internal_id`, read
+        from the path such as a Switch TitleID; `rom_hash`; `confirmed` by
+        the player; `proposed`, held until the player confirms it), its name
+        from the catalogue in use (`game_names`) or from the player, and its
+        status: `identified`, `to_confirm` (the catalogue does not name it,
+        or its identity is only proposed) or `ignored` on this device. A Game
+        without a name to confirm carries `message`, the i18n key
+        `catalog.unknown_title` with the argument `titleid`, for the
+        interface to translate. A Switch Save to confirm is still
+        synchronised; a held or ignored Save is neither sent nor written
+        (INV-1). Works before enrolment and offline.
+      responses:
+        '200':
+          description: The Games, sorted by system then ref.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GamesResult'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/games/confirm:
+    post:
+      operationId: confirmGame
+      summary: Confirm, and name, the Game of a Save
+      description: |
+        Confirms the Game of a Save reference and may name it (E03-REQ-32,
+        E03-REQ-33). The binding applies at once on this device: a held Save
+        is bound and goes with the next synchronisation; an ignored one is
+        no longer ignored. The Daemon then sends it to the Service
+        (`PUT /v1/game-bindings`) so that the other Devices of the Player
+        apply it without a question; while the Service cannot keep it,
+        `confirmation_pending` stays true and the Daemon sends it again
+        every 30 s. A Save identified by its path keeps its Game: only its
+        name changes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameRequest'
+      responses:
+        '200':
+          description: The Game once confirmed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameResult'
+        '400':
+          description: |
+            `invalid_request`: no body, an unknown field, no `ref`, a `name`
+            made of spaces only, longer than 128 characters or holding a
+            control character, or a `game_id` that is not an id of a Game of
+            the emulator. Nothing is written.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          $ref: '#/components/responses/GameNotFound'
+        '409':
+          description: |
+            `ambiguous_game`: the ref names Saves of several systems, give
+            `system`; `game_identity_fixed`: `game_id` differs from the Game
+            read from the path of the Save (a Switch TitleID). Nothing is
+            written.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/games/ignore:
+    post:
+      operationId: ignoreGame
+      summary: Ignore a Game to confirm on this device
+      description: |
+        Ignores a Game to confirm on this device (E03-REQ-36): its Save is
+        neither sent nor written, its Bindings leave and keep their base for
+        `/v1/games/unignore`. Ignoring stays on this device and is never
+        sent to the Service. Ignoring an ignored Game answers it again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameRefRequest'
+      responses:
+        '200':
+          description: The Game, with the status `ignored`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameResult'
+        '400':
+          description: '`invalid_request`: no body, an unknown field or no `ref`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          $ref: '#/components/responses/GameNotFound'
+        '409':
+          description: |
+            `game_not_to_confirm`: the Game is identified, only a Game to
+            confirm can be ignored; `ambiguous_game`: give `system`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/games/unignore:
+    post:
+      operationId: unignoreGame
+      summary: Stop ignoring a Game on this device
+      description: |
+        Undoes `/v1/games/ignore`: the Save is bound again, with its base.
+        It succeeds when the ref is not ignored or its Save is gone, and
+        answers the Games of this device.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameRefRequest'
+      responses:
+        '200':
+          description: The Games of this device.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GamesResult'
+        '400':
+          description: '`invalid_request`: no body, an unknown field or no `ref`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          description: '`ambiguous_game`: the ref is ignored under several systems; give `system`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     localToken:
@@ -1138,6 +1314,12 @@ components:
             $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
     UnknownDevice:
       description: '`unknown_device` (no Device of the account matches the reference) or `device_not_found` (the Service does not know it).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+    GameNotFound:
+      description: '`game_not_found`: no Save of the chosen profiles of this device has this ref.'
       content:
         application/problem+json:
           schema:
@@ -1928,3 +2110,109 @@ components:
         catalog_version:
           type: integer
           description: The version received, when it could be read after the signature was verified.
+    GamesResult:
+      type: object
+      required: [games]
+      properties:
+        games:
+          type: array
+          description: One Game per Save reference, sorted by system then ref; never null.
+          items:
+            $ref: '#/components/schemas/GameResult'
+    GameResult:
+      type: object
+      description: The Game of a Save reference of this device (story 3.3, AD-08).
+      required: [system, ref, level, status, held, adapters, confirmation_pending]
+      properties:
+        system:
+          type: string
+          examples:
+            - 'switch'
+        ref:
+          type: string
+          description: Names the Save the same way on every Device; for Switch, the TitleID in upper case.
+        game_id:
+          type: string
+          description: Id of the Game; absent when the identity is only proposed and unknown.
+        level:
+          type: string
+          enum: [internal_id, rom_hash, confirmed, proposed]
+          description: |
+            Strongest evidence of the identity: an id read from the path, a
+            hash of the ROM, the confirmation of the player, or only a
+            proposal (the Save is then held). A confirmation never replaces a
+            stronger level: it only names the Game.
+        name:
+          type: string
+          description: Name of the Game; absent when neither the catalogue nor the player names it.
+        name_source:
+          type: string
+          enum: [catalog, player]
+        status:
+          type: string
+          enum: [identified, to_confirm, ignored]
+          description: '`ignored` wins over the others.'
+        held:
+          type: boolean
+          description: True when the Save is neither sent nor written until the player confirms its Game (INV-1).
+        key:
+          $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+          description: Key of the Save; absent when it is held or ignored.
+        adapters:
+          type: array
+          description: Emulators of this device that hold the Save.
+          items:
+            type: string
+        message:
+          $ref: '#/components/schemas/Message'
+        confirmation_pending:
+          type: boolean
+          description: True while the confirmation of the player is not kept by the Service yet.
+    Message:
+      type: object
+      description: |
+        A text for the player as an i18n key and its arguments; the interface
+        translates it. `catalog.unknown_title` (argument `titleid`) asks which
+        Game an unknown id is.
+      required: [key]
+      properties:
+        key:
+          type: string
+          examples:
+            - 'catalog.unknown_title'
+        args:
+          type: object
+          additionalProperties:
+            type: string
+    GameRequest:
+      type: object
+      additionalProperties: false
+      required: [ref]
+      properties:
+        system:
+          type: string
+          description: System of the Save; needed only when the ref names Saves of several systems.
+        ref:
+          type: string
+          description: Ref of the Game, letter case ignored, as `syncsave games` prints it.
+        game_id:
+          type: string
+          description: |
+            Id of the confirmed Game; absent keeps the Game of the resolution.
+            For a Switch Save, only its own TitleID is accepted.
+        name:
+          type: string
+          description: |
+            Name of the Game, 1 to 128 characters without a control character
+            once trimmed; absent or empty gives no name.
+    GameRefRequest:
+      type: object
+      additionalProperties: false
+      required: [ref]
+      properties:
+        system:
+          type: string
+          description: System of the Save; needed only when the ref names Saves of several systems.
+        ref:
+          type: string
+          description: Ref of the Game, letter case ignored.

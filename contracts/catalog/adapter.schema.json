@@ -27,6 +27,18 @@
         "uniqueItems": true,
         "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)+$", "maxLength": 64 }
       }
+    },
+    "game_names": {
+      "description": "Names of Games (story 3.3, AD-09): key family, then canonical id, then name. A Game absent from this list is shown by its id and the player is asked which Game it is. The Core also checks that a name is 1 to 128 characters without a control character once the spaces at both ends are dropped.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "switch-title-id": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[0-9A-F]{16}$" },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 128 }
+        }
+      }
     }
   },
   "$defs": {

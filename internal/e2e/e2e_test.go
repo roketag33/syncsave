@@ -99,7 +99,7 @@ func startService(t *testing.T) *service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := api.New(api.Options{Store: st, Blobs: blobs, Catalogs: st})
+	h, err := api.New(api.Options{Store: st, Blobs: blobs, Catalogs: st, GameBindings: st})
 	if err != nil {
 		t.Fatal(err)
 	}

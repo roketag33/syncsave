@@ -93,6 +93,9 @@ type Options struct {
 	// Catalogs serves the signed catalogue of Adapters (E03-REQ-05). Nil:
 	// GET /v1/catalog answers 404 catalog_not_found.
 	Catalogs CatalogStore
+	// GameBindings keeps the confirmed game bindings of the Players (story
+	// 3.3). Nil: GET and PUT /v1/game-bindings answer 503 sync_disabled.
+	GameBindings GameBindingStore
 }
 
 // CatalogStore is the part of the database that serves the signed
@@ -125,6 +128,8 @@ var routes = []Route{
 	{http.MethodPatch, "/v1/devices/{device_id}"},
 	{http.MethodDelete, "/v1/devices/{device_id}"},
 	{http.MethodGet, "/v1/catalog"},
+	{http.MethodGet, "/v1/game-bindings"},
+	{http.MethodPut, "/v1/game-bindings"},
 }
 
 // publicRoutes need no device token: a Device without an account creates
@@ -158,6 +163,8 @@ type server struct {
 	codes, accounts, pairings *limiter
 	// catalogs serves GET /v1/catalog; nil when none is configured.
 	catalogs CatalogStore
+	// games serves /v1/game-bindings; nil when none is configured.
+	games GameBindingStore
 }
 
 type deviceHandler func(w http.ResponseWriter, r *http.Request, dev store.Device)
@@ -183,6 +190,7 @@ func New(opts Options) (http.Handler, error) {
 		accounts: newLimiter(maxAccountsPerHour),
 		pairings: newLimiter(maxPairingsPerHour),
 		catalogs: opts.Catalogs,
+		games:    opts.GameBindings,
 	}
 	if s.max == 0 {
 		s.max = DefaultMaxVersionBytes
@@ -212,6 +220,8 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodPatch, "/v1/devices/{device_id}"}:               s.handleRenameDevice,
 		{http.MethodDelete, "/v1/devices/{device_id}"}:              s.handleRemoveDevice,
 		{http.MethodGet, "/v1/catalog"}:                             s.handleCatalog,
+		{http.MethodGet, "/v1/game-bindings"}:                       s.handleGetGameBindings,
+		{http.MethodPut, "/v1/game-bindings"}:                       s.handlePutGameBinding,
 	}
 	if len(handlers) != len(routes) {
 		return nil, errors.New("api: the handlers do not match the routes")
