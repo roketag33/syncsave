@@ -73,10 +73,11 @@ describe('boundary of the web view', () => {
   });
 
   it('never names the product: the name comes from product.name', () => {
-    // The generated files copy the contract, which names the commands.
+    // The generated files copy the contract, which names the commands; the
+    // keys of the local storage are not shown.
     const found = files
       .filter((f) => !f.name.startsWith('api/generated/'))
-      .filter((f) => /syncsave/i.test(code(f.text).replace(/['"]syncsave\.lang['"]/g, '')))
+      .filter((f) => /syncsave/i.test(code(f.text).replace(/['"]syncsave\.(?:lang|not_taken)['"]/g, '')))
       .map((f) => f.name);
     expect(found).toEqual([]);
   });

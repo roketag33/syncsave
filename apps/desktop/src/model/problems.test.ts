@@ -141,6 +141,11 @@ describe('withActiveProblem', () => {
     expect(withActiveProblem(toasts, [requestProblem('daemon_error')]).map((x) => x.id)).toEqual([1]);
     expect(withActiveProblem(toasts, [])).toEqual([]);
   });
+
+  it('keeps an information toast, which points to no problem', () => {
+    const toasts: { id: number; problemId?: string }[] = [{ id: 1, problemId: requestProblemId }, { id: 2 }];
+    expect(withActiveProblem(toasts, []).map((x) => x.id)).toEqual([2]);
+  });
 });
 
 describe('causes', () => {

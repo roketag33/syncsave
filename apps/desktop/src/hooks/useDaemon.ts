@@ -1,23 +1,37 @@
-// Drives the Daemon through the local API only (AD-03): polls GET /v1/status
-// (every 2 s while the window is visible, 30 s while hidden, slower when the
-// Daemon answers slowly, never two requests in flight), reads the names of
-// the games (GET /v1/games) when the set of games changes, runs "Sync now"
-// (exactly one POST /v1/sync at a time), confirms a shrunken save, restarts
-// a stopped Daemon, and keeps the failed requests and their toasts (a toast
-// never carries a failure alone, E04-REQ-14).
+// Drives the Daemon through the local API only (AD-03, INV-7): polls GET
+// /v1/status (every 2 s while the window is visible, 30 s while hidden,
+// slower when the Daemon answers slowly, never two requests in flight).
+// After a status, one after the other, it reads the names of the games (GET
+// /v1/games) when the set of games changes, and the open Conflicts (GET
+// /v1/conflicts reads the Service) only when they may have changed. It runs
+// "Sync now" (exactly one POST /v1/sync at a time), confirms a shrunken
+// save, restarts a stopped Daemon, and keeps the failed requests and their
+// toasts (a toast never carries a failure alone, E04-REQ-14). It leaves
+// every decision on a Conflict or a restoration to the Daemon.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LocalApi, StatusResult } from '../api/client';
+import type {
+  ConflictEntry,
+  ConflictsResult,
+  HistoryResult,
+  LocalApi,
+  ResolveResult,
+  RestoreResult,
+  StatusResult,
+} from '../api/client';
 import { DaemonUnreachableError, LocalApiError, type Transport } from '../api/transport';
+import { laterRef, newConflictKeys, saveKeyId, statusConflictKeys } from '../model/conflicts';
 import {
   buildRows,
   emptyActivity,
   gameNames,
+  gameRowId,
   gamesSignature,
   noNames,
   updateActivity,
   type Activity,
   type GameNames,
 } from '../model/games';
+import { rememberNotTaken } from '../model/history';
 import { isSettled, requestProblemId } from '../model/problems';
 
 /** Row ids and signatures do not depend on the language. */
@@ -49,14 +63,29 @@ export const toastMs = 8_000;
  * polling callbacks keep their identity and polling keeps its pace. */
 const monotonic = () => performance.now();
 
+/** An argument of a toast: a value, or a message of the catalogue translated when shown. */
+export type ToastArg = string | number | { key: string; args?: Readonly<Record<string, string | number>> };
+
 export interface Toast {
   id: number;
   messageKey: string;
-  /** The problem entry this toast points to (E04-REQ-14). */
-  problemId: string;
+  args?: Readonly<Record<string, ToastArg>>;
+  /** The problem entry of a failure this toast points to (E04-REQ-14); none for an information. */
+  problemId?: string;
+  /** An information that asks for the player's attention, as a new Conflict. */
+  tone?: 'attention';
 }
 
 export type RestartState = 'idle' | 'restarting' | 'failed';
+
+/** The answer of a decision: its result, or the code of its refusal. */
+export type Outcome<T> = { ok: true; value: T } | { ok: false; code: string };
+
+export interface RestoreTarget {
+  adapter: string;
+  title_id: string;
+  version: string;
+}
 
 export interface DaemonView {
   status: StatusResult | null;
@@ -78,6 +107,11 @@ export interface DaemonView {
   activity: Activity;
   /** Names of the games the Daemon knows (GET /v1/games), by row id. */
   names: GameNames;
+  /** The last answer of GET /v1/conflicts; null before it, or when the last one failed. */
+  conflicts: ConflictsResult | null;
+  /** Code of the last failed GET /v1/conflicts, until one succeeds. */
+  conflictsError: string | null;
+  conflictsLoading: boolean;
 }
 
 export interface DaemonActions {
@@ -86,10 +120,20 @@ export interface DaemonActions {
   restartDaemon(): Promise<void>;
   dismissToast(id: number): void;
   refresh(): void;
+  /** Reads the open Conflicts again. */
+  loadConflicts(): Promise<void>;
+  /** Postpones one Conflict (INV-18); it stays open. */
+  later(entry: ConflictEntry): Promise<void>;
+  /** Keeps one Version of the Conflict; the Daemon writes it (INV-7). */
+  resolve(entry: ConflictEntry, versionId: string): Promise<Outcome<ResolveResult>>;
+  history(adapter: string, titleId: string): Promise<HistoryResult>;
+  restore(target: RestoreTarget): Promise<Outcome<RestoreResult>>;
+  /** Shows an information toast. */
+  notify(messageKey: string, args?: Readonly<Record<string, ToastArg>>): void;
 }
 
-function errorCode(err: unknown): string {
-  if (err instanceof LocalApiError) return err.code;
+export function errorCode(err: unknown): string {
+  if (err instanceof LocalApiError || err instanceof DaemonUnreachableError) return err.code;
   return 'daemon_error';
 }
 
@@ -105,6 +149,9 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
     statusAt: 0,
     activity: emptyActivity,
     names: noNames,
+    conflicts: null,
+    conflictsError: null,
+    conflictsLoading: false,
   });
   const inFlight = useRef(false);
   const syncing = useRef(false);
@@ -114,17 +161,36 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
   const toastSeq = useRef(0);
   const mounted = useRef(true);
   const pollRef = useRef<() => void>(() => undefined);
+  /** Settles when the status poll in flight, with its reads, is over. */
+  const pollDone = useRef<Promise<void>>(Promise.resolve());
   /** Duration of the last GET /v1/status, on the monotonic clock. */
   const lastAnswerMs = useRef(0);
   /** Set of games the names were last asked for; null asks again. */
   const namesFor = useRef<string | null>(null);
+  /** The names last read, for the toasts written outside a render. */
+  const namesRef = useRef<GameNames>(noNames);
   /** Bumped by every failed request: a status asked before it cannot clear it. */
   const errorSeq = useRef(0);
+  /** The GET /v1/conflicts in flight, with the reads asked meanwhile. */
+  const conflictsInFlight = useRef<Promise<void> | null>(null);
+  const conflictsAgain = useRef(false);
+  /** A read of the Conflicts asked while a status poll was in flight: the poll does it. */
+  const conflictsWanted = useRef(false);
+  /** The Saves in conflict at the previous status; null before the first one. */
+  const conflictKeys = useRef<string[] | null>(null);
 
   const schedule = useCallback((delay?: number) => {
     if (timer.current !== null) clearTimeout(timer.current);
     const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
     timer.current = setTimeout(() => pollRef.current(), delay ?? pollDelay(hidden, lastAnswerMs.current));
+  }, []);
+
+  const pushToast = useCallback((toast: Omit<Toast, 'id'>) => {
+    const id = ++toastSeq.current;
+    setView((v) => ({ ...v, toasts: [...v.toasts, { ...toast, id }] }));
+    setTimeout(() => {
+      if (mounted.current) setView((v) => ({ ...v, toasts: v.toasts.filter((x) => x.id !== id) }));
+    }, toastMs);
   }, []);
 
   /** Asks for the names of the games when the set of games changed; a failure keeps the generic labels. */
@@ -135,6 +201,7 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
       namesFor.current = signature;
       try {
         const names = gameNames((await api.games()).games);
+        namesRef.current = names;
         if (mounted.current) setView((v) => ({ ...v, names }));
       } catch {
         // The rows keep "Game {title_id}"; asked again when the games change.
@@ -143,10 +210,102 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
     [api],
   );
 
+  /** Runs GET /v1/conflicts; the callers make sure no other read is in flight. */
+  const readConflicts = useCallback(async () => {
+    if (mounted.current) setView((v) => ({ ...v, conflictsLoading: true }));
+    try {
+      do {
+        conflictsAgain.current = false;
+        try {
+          const conflicts = await api.conflicts();
+          if (mounted.current) setView((v) => ({ ...v, conflicts, conflictsError: null }));
+        } catch (err) {
+          // A stopped Daemon is the business of the status poll; any other
+          // failure leaves the count to the status and the list says so.
+          if (!(err instanceof DaemonUnreachableError) && mounted.current) {
+            const code = errorCode(err);
+            setView((v) => ({ ...v, conflicts: null, conflictsError: code }));
+          }
+        }
+      } while (conflictsAgain.current && mounted.current);
+    } finally {
+      if (mounted.current) setView((v) => ({ ...v, conflictsLoading: false }));
+    }
+  }, [api]);
+
+  /** One GET /v1/conflicts at a time; a read asked meanwhile runs once after it. */
+  const runConflicts = useCallback((): Promise<void> => {
+    if (conflictsInFlight.current) {
+      conflictsAgain.current = true;
+      return conflictsInFlight.current;
+    }
+    const running = readConflicts().finally(() => {
+      conflictsInFlight.current = null;
+    });
+    conflictsInFlight.current = running;
+    return running;
+  }, [readConflicts]);
+
+  const loadConflicts = useCallback(async () => {
+    // Never beside a status: a poll in flight reads the Conflicts at its end.
+    while (inFlight.current) {
+      conflictsWanted.current = true;
+      await pollDone.current;
+      if (!conflictsWanted.current) return;
+    }
+    conflictsWanted.current = false;
+    await runConflicts();
+  }, [runConflicts]);
+
+  /**
+   * Reads the Conflicts when the Saves in conflict changed (or a read was
+   * asked during the poll), and tells about a new one without opening
+   * anything (E04-REQ-48), by the name of the game when the Daemon knows it.
+   */
+  const followConflicts = useCallback(
+    async (status: StatusResult) => {
+      const keys = statusConflictKeys(status);
+      const previous = conflictKeys.current;
+      conflictKeys.current = keys;
+      const changed = previous === null || previous.join('|') !== keys.join('|');
+      if (changed) {
+        const fresh = newConflictKeys(previous, keys);
+        const told = new Set<string>();
+        for (const save of status.saves) {
+          if (!save.key || !fresh.includes(saveKeyId(save.key))) continue;
+          const game = gameRowId(save.key.system, save.key.title_id);
+          if (told.has(game)) continue;
+          told.add(game);
+          pushToast({
+            messageKey: 'desktop.toast.conflict_new',
+            args: { game: namesRef.current.get(game) ?? { key: 'desktop.games.unnamed', args: { title_id: save.key.title_id } } },
+            tone: 'attention',
+          });
+        }
+      }
+      if (!changed && !conflictsWanted.current) return;
+      conflictsWanted.current = false;
+      await runConflicts();
+    },
+    [runConflicts, pushToast],
+  );
+
   const poll = useCallback(async () => {
     if (!mounted.current) return;
     if (inFlight.current) return; // never two requests of status in flight
     inFlight.current = true;
+    let finish!: () => void;
+    pollDone.current = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    // A read of the Conflicts asked by a decision ends before the status
+    // starts (readConflicts never rejects).
+    if (conflictsInFlight.current) await conflictsInFlight.current;
+    if (!mounted.current) {
+      inFlight.current = false;
+      finish();
+      return;
+    }
     const asked = now();
     startedAt.current ??= asked;
     const seq = errorSeq.current;
@@ -169,8 +328,10 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
           statusAt: at,
           activity: updateActivity(v.activity, buildRows(status, keyOnly, 'en'), at),
         }));
-        // After the status, never beside it: one request at a time.
+        // After the status, never beside it: one request at a time, the
+        // names first so that a new Conflict is told by the name of its game.
         await refreshNames(status);
+        if (mounted.current) await followConflicts(status);
       }
     } catch (err) {
       if (err instanceof DaemonUnreachableError) {
@@ -185,9 +346,10 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
       }
     } finally {
       inFlight.current = false;
+      finish();
       if (mounted.current) schedule();
     }
-  }, [api, now, schedule, refreshNames]);
+  }, [api, now, schedule, refreshNames, followConflicts]);
 
   useEffect(() => {
     pollRef.current = () => void poll();
@@ -206,12 +368,10 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
     };
   }, [poll, schedule]);
 
-  const pushToast = useCallback((messageKey: string, problemId: string) => {
-    const id = ++toastSeq.current;
-    setView((v) => ({ ...v, toasts: [...v.toasts, { id, messageKey, problemId }] }));
-    setTimeout(() => {
-      if (mounted.current) setView((v) => ({ ...v, toasts: v.toasts.filter((x) => x.id !== id) }));
-    }, toastMs);
+  /** A stopped Daemon met by a request: the stopped screen shows at once. */
+  const markUnreachable = useCallback(() => {
+    everConnected.current = true;
+    if (mounted.current) setView((v) => ({ ...v, unreachable: true }));
   }, []);
 
   const syncNow = useCallback(async () => {
@@ -225,8 +385,7 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
       if (mounted.current) setView((v) => ({ ...v, requestError: null }));
     } catch (err) {
       if (err instanceof DaemonUnreachableError) {
-        everConnected.current = true;
-        if (mounted.current) setView((v) => ({ ...v, unreachable: true }));
+        markUnreachable();
       } else if (mounted.current) {
         // The entry in Problems first, then its toast (E04-REQ-14). A
         // request that outlasted its wait still runs in the Daemon: its
@@ -234,7 +393,7 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
         errorSeq.current++;
         const code = errorCode(err);
         setView((v) => ({ ...v, requestError: code }));
-        if (code !== 'daemon_timeout') pushToast('desktop.toast.sync_failed', requestProblemId);
+        if (code !== 'daemon_timeout') pushToast({ messageKey: 'desktop.toast.sync_failed', problemId: requestProblemId });
       }
     } finally {
       syncing.current = false;
@@ -243,7 +402,7 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
         schedule(0);
       }
     }
-  }, [api, pushToast, schedule]);
+  }, [api, pushToast, schedule, markUnreachable]);
 
   const sendAnyway = useCallback(
     async (targets: { adapter: string; title_id: string }[]) => {
@@ -257,7 +416,7 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
         if (mounted.current) {
           errorSeq.current++;
           setView((v) => ({ ...v, requestError: errorCode(err) }));
-          pushToast('desktop.toast.sync_failed', requestProblemId);
+          pushToast({ messageKey: 'desktop.toast.sync_failed', problemId: requestProblemId });
         }
         return;
       }
@@ -286,5 +445,74 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
 
   const refresh = useCallback(() => schedule(0), [schedule]);
 
-  return [view, { syncNow, sendAnyway, restartDaemon, dismissToast, refresh }];
+  const later = useCallback(
+    async (entry: ConflictEntry) => {
+      const ref = laterRef(entry);
+      // A Conflict this Device does not know closes without any call: the
+      // local API could only postpone every Conflict at once (E04-REQ-39).
+      if (ref !== null) {
+        try {
+          await api.later({ ref });
+        } catch (err) {
+          if (err instanceof DaemonUnreachableError) markUnreachable();
+          else if (mounted.current && !(err instanceof LocalApiError && err.status === 404)) {
+            // The Conflict stays open, as Later promises (INV-18), and stays
+            // listed in "To decide": nothing is lost, so no synchronisation
+            // problem is listed, only an information toast. A 404 means the
+            // Conflict was closed meanwhile: nothing to say.
+            pushToast({ messageKey: 'desktop.toast.later_failed' });
+          }
+        }
+      }
+      await loadConflicts();
+    },
+    [api, loadConflicts, pushToast, markUnreachable],
+  );
+
+  const resolve = useCallback(
+    async (entry: ConflictEntry, versionId: string): Promise<Outcome<ResolveResult>> => {
+      try {
+        const value = await api.resolve({ version: versionId });
+        rememberNotTaken(
+          entry.key,
+          entry.versions.filter((v) => v.version_id !== versionId).map((v) => v.version_id),
+        );
+        void loadConflicts();
+        if (mounted.current) schedule(0);
+        return { ok: true, value };
+      } catch (err) {
+        if (err instanceof DaemonUnreachableError) markUnreachable();
+        // A Conflict closed meanwhile leaves the list.
+        else void loadConflicts();
+        return { ok: false, code: errorCode(err) };
+      }
+    },
+    [api, loadConflicts, schedule, markUnreachable],
+  );
+
+  const history = useCallback((adapter: string, titleId: string) => api.history({ adapter, title_id: titleId }), [api]);
+
+  const restore = useCallback(
+    async (target: RestoreTarget): Promise<Outcome<RestoreResult>> => {
+      try {
+        const value = await api.restore(target);
+        if (mounted.current) schedule(0);
+        return { ok: true, value };
+      } catch (err) {
+        if (err instanceof DaemonUnreachableError) markUnreachable();
+        return { ok: false, code: errorCode(err) };
+      }
+    },
+    [api, schedule, markUnreachable],
+  );
+
+  const notify = useCallback(
+    (messageKey: string, args?: Readonly<Record<string, ToastArg>>) => pushToast({ messageKey, args }),
+    [pushToast],
+  );
+
+  return [
+    view,
+    { syncNow, sendAnyway, restartDaemon, dismissToast, refresh, loadConflicts, later, resolve, history, restore, notify },
+  ];
 }

@@ -1,6 +1,16 @@
 // Synthetic statuses of the local API and an in-memory transport, for the
 // unit and component tests. No real save, device or token.
-import type { StateCode, StatusBinding, StatusResult, StatusSave } from '../api/client';
+import type {
+  ConflictEntry,
+  ConflictsResult,
+  ConflictVersions,
+  HistoryEntry,
+  SaveKey,
+  StateCode,
+  StatusBinding,
+  StatusResult,
+  StatusSave,
+} from '../api/client';
 import type { GameInfo } from '../model/games';
 import type { CallOptions, HttpMethod } from '../api/generated/operations';
 import { DaemonUnreachableError, routePath, type DaemonStatus, type Transport, type TrayAction, type TrayModel } from '../api/transport';
@@ -12,6 +22,9 @@ export const profileA = '0123456789ABCDEF0123456789ABCDEF';
 export const profileB = 'FEDCBA9876543210FEDCBA9876543210';
 export const versionA = 'sha256:' + 'a'.repeat(64);
 export const versionB = 'sha256:' + 'b'.repeat(64);
+export const versionC = 'sha256:' + 'c'.repeat(64);
+export const conflictIdA = '01890000-0000-7000-8000-00000000000a';
+export const saveIdA = '01890000-0000-7000-8000-0000000000aa';
 
 const displayNames: Record<string, string> = { eden: 'Eden', lichii: 'Lichii' };
 
@@ -38,12 +51,43 @@ export function binding(adapter: string, state: StateCode, extra: Partial<Status
   return b;
 }
 
+export function saveKey(titleId: string): SaveKey {
+  return { system: 'switch', title_id: titleId, format_family: 'switch-save-fs', slot: 'account' };
+}
+
 export function save(titleId: string, bindings: StatusBinding[], extra: Partial<StatusSave> = {}): StatusSave {
   return {
-    key: { system: 'switch', title_id: titleId, format_family: 'switch-save-fs', slot: 'account' },
+    key: saveKey(titleId),
     bindings,
     ...extra,
   };
+}
+
+/** A Version of a Conflict; every field this Device would not know is null. */
+export function conflictVersion(extra: Partial<ConflictVersions> = {}): ConflictVersions {
+  return {
+    version_id: versionA,
+    this_device: false,
+    adapter: '',
+    device_name: '',
+    session_duration_ms: null,
+    received_at: null,
+    size_bytes: null,
+    ...extra,
+  };
+}
+
+/** A distinct Conflict id per game: conflictIdA for titleA, derived from the title id otherwise. */
+export function conflictIdOf(titleId: string): string {
+  return titleId === titleA ? conflictIdA : `01890000-0000-7000-8000-${titleId.slice(-12).toLowerCase()}`;
+}
+
+export function conflictEntry(titleId: string, versions: ConflictVersions[], extra: Partial<ConflictEntry> = {}): ConflictEntry {
+  return { key: saveKey(titleId), conflict_id: conflictIdOf(titleId), postponed: false, known_here: true, versions, ...extra };
+}
+
+export function historyEntry(extra: Partial<HistoryEntry> = {}): HistoryEntry {
+  return { ...conflictVersion(), head: false, in_open_conflict: false, ...extra };
 }
 
 export function keylessSave(bindings: StatusBinding[]): StatusSave {
@@ -115,6 +159,30 @@ export class FakeTransport implements Transport {
   games: GameInfo[] = [];
   onSync: () => Promise<unknown> = async () => ({ items: [] });
   onConfirm: (body: unknown) => Promise<unknown> = async (body) => body;
+  /**
+   * What GET /v1/conflicts answers; when null, one entry without Versions
+   * for each Save the status says is in conflict.
+   */
+  conflicts: ConflictsResult | null = null;
+  /** When set, GET /v1/conflicts fails with it. */
+  conflictsFailure: unknown = null;
+  onResolve: (body: unknown) => Promise<unknown> = async (body) => ({
+    key: saveKey(titleA),
+    conflict_id: conflictIdA,
+    chosen: (body as { version: string }).version,
+    head: (body as { version: string }).version,
+    sync: { items: [] },
+  });
+  onLater: (body: unknown) => Promise<unknown> = async () => ({ conflicts: [] });
+  onHistory: (query: Readonly<Record<string, string>>) => Promise<unknown> = async (query) => ({
+    key: saveKey(query.title_id ?? titleA),
+    save_id: saveIdA,
+    versions: [],
+  });
+  onRestore: (body: unknown) => Promise<unknown> = async (body) => {
+    const b = body as { title_id: string; version: string };
+    return { key: saveKey(b.title_id), version_id: b.version, head: b.version, sync: { items: [] } };
+  };
   onRestart: () => Promise<DaemonStatus> = async () => {
     this.unreachable = false;
     return { state: 'connected', launched_by_app: true };
@@ -136,9 +204,27 @@ export class FakeTransport implements Transport {
         return (await this.onSync()) as T;
       case 'POST /v1/confirmations':
         return (await this.onConfirm(options.body)) as T;
+      case 'GET /v1/conflicts':
+        if (this.conflictsFailure) throw this.conflictsFailure;
+        return structuredClone(this.conflicts ?? this.conflictsOfStatus()) as T;
+      case 'POST /v1/resolutions':
+        return (await this.onResolve(options.body)) as T;
+      case 'POST /v1/postponements':
+        return (await this.onLater(options.body)) as T;
+      case 'GET /v1/history':
+        return (await this.onHistory(options.query ?? {})) as T;
+      case 'POST /v1/restorations':
+        return (await this.onRestore(options.body)) as T;
       default:
         throw new Error(`unexpected call ${method} ${path}`);
     }
+  }
+
+  private conflictsOfStatus(): ConflictsResult {
+    const conflicts = this.status.saves
+      .filter((s) => s.key && (s.conflict || s.bindings.some((b) => b.state === 'conflict')))
+      .map((s) => conflictEntry(s.key?.title_id ?? '', [], { key: s.key as SaveKey }));
+    return { conflicts, offline: false };
   }
 
   callsTo(method: HttpMethod, path: string): RecordedCall[] {
