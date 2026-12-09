@@ -265,6 +265,8 @@ paths:
                         enum: [invalid_version_id, invalid_request]
         '401':
           $ref: '#/components/responses/InvalidDeviceToken'
+        '403':
+          $ref: '#/components/responses/LicenceRefusal'
         '413':
           description: |
             `version_too_large`: `Content-Length`, the body, or the sum of the
@@ -442,6 +444,8 @@ paths:
                         enum: [invalid_request, invalid_version_id]
         '401':
           $ref: '#/components/responses/InvalidDeviceToken'
+        '403':
+          $ref: '#/components/responses/LicenceRefusal'
         '409':
           description: |
             `head_changed`: the Save has a Head that is neither `version_id`
@@ -1655,6 +1659,61 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/SyncDisabled'
+  /v1/licence:
+    get:
+      operationId: getLicence
+      summary: Get the signed licence token of the Device
+      description: |
+        Issues a licence token for the Device of the token (AD-15,
+        `contracts/licence/licence-token.md`): an Ed25519 signature by the
+        licence signing key of the Service over the claims returned beside
+        it. The Daemon verifies it offline with the public keys embedded in
+        its binary and keeps the newest one.
+
+        Every time comes from the Service clock (INV-16): `issued_at` is now,
+        `expires_at` is 30 days later. A trial ends 14 days after its start;
+        the Service records it as `trial_ended` when it reads the licence.
+        `rights.upload_until` is the end of the trial for a trial, `expires_at`
+        for an `active` or `preordered` licence, null otherwise or when the
+        Device holds none of the three seats of the licence (the three oldest
+        active Devices that are not web sessions). Each call issues a new
+        token. The token travels in the body only and is never logged.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      responses:
+        '200':
+          description: The token and the claims it signs.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenceResponse'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: |
+            - `sync_disabled`: synchronisation is not configured on this
+              Service (SYNCSAVE_BLOB_DIR is empty); answered before the device
+              token is checked;
+            - `licence_unavailable`: the Service has no licence signing key.
+              The refusals of new Versions (403) apply all the same.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 503
+                      code:
+                        enum: [sync_disabled, licence_unavailable]
 components:
   securitySchemes:
     deviceToken:
@@ -1898,6 +1957,40 @@ components:
                     const: 404
                   code:
                     const: device_not_found
+    LicenceRefusal:
+      description: |
+        The licence does not allow a new Version (INV-15); nothing is stored
+        and nothing changes. `PUT /v1/blobs/{version_id}` answers it before it
+        reads the body, even for an archive already stored; `POST /v1/commits`
+        answers it for a Version the Save does not keep yet (after 422
+        `blob_missing`), while the commit of a Version the Save already keeps
+        (a restore) is accepted. Downloads, the Saves, the changes, the
+        history and the resolution of a Conflict are never refused. The state
+        comes before the seat. Codes:
+
+        - `licence_trial_ended`: the trial of the Player has ended;
+        - `licence_refunded`: the licence was refunded;
+        - `licence_device_limit`: the Device holds none of the three seats of
+          the licence.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status:
+                    const: 403
+                  code:
+                    enum: [licence_trial_ended, licence_refunded, licence_device_limit]
+          example:
+            type: 'about:blank'
+            title: 'Forbidden'
+            status: 403
+            code: 'licence_trial_ended'
+            detail: 'the trial has ended; new versions are refused, recovery still works'
   schemas:
     VersionId:
       type: string
@@ -1948,7 +2041,9 @@ components:
             pairing_code_invalid, pairing_code_expired, pairing_code_used,
             pairing_not_found, too_many_code_attempts, too_many_accounts,
             too_many_pairings, device_not_found, current_device,
-            catalog_not_found, too_many_game_bindings.
+            catalog_not_found, too_many_game_bindings,
+            licence_trial_ended, licence_refunded, licence_device_limit,
+            licence_unavailable.
             `syncsave-server admin publish-catalog` writes the same problem on
             its standard error when it refuses an envelope: invalid_envelope
             (400); no_trusted_key, untrusted_key, invalid_signature,
@@ -2560,6 +2655,75 @@ components:
             character.
           examples:
             - 'Portable'
+    LicenceRights:
+      type: object
+      description: Rights of the Device under its licence, by the Service clock (INV-16).
+      required: [upload_until, device_seat, hosting_until]
+      additionalProperties: false
+      properties:
+        upload_until:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            End of the right to upload new Versions: the end of the trial for a
+            trial, `expires_at` for an `active` or `preordered` licence; null
+            for `trial_ended` or `refunded`, and for a Device without a seat.
+        device_seat:
+          type: boolean
+          description: True when the Device is one of the three oldest active Devices of the Player that are not web sessions.
+        hosting_until:
+          type: [string, 'null']
+          format: date-time
+          description: End of the hosted option; null without one.
+    LicenceClaims:
+      type: object
+      description: |
+        Claims of a licence token (`contracts/licence/licence-token.md`),
+        exactly as signed. Times are RFC 3339 in UTC, to the second.
+      required: [format, key_id, player_id, device_id, licence_state, issued_at, expires_at, rights]
+      additionalProperties: false
+      properties:
+        format:
+          type: string
+          const: syncsave-licence-token-v1
+        key_id:
+          type: string
+          pattern: '^[0-9a-f]{16}$'
+          description: First 16 hex digits of the SHA-256 of the public key that verifies the token.
+        player_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        licence_state:
+          type: string
+          enum: [trial, trial_ended, preordered, active, refunded]
+        issued_at:
+          type: string
+          format: date-time
+          description: Service time of the issue.
+        expires_at:
+          type: string
+          format: date-time
+          description: End of validity, 30 days after `issued_at`.
+        rights:
+          $ref: '#/components/schemas/LicenceRights'
+    LicenceResponse:
+      type: object
+      description: Answer of `GET /v1/licence`.
+      required: [token, licence]
+      properties:
+        token:
+          type: string
+          maxLength: 4096
+          pattern: '^sslt1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'
+          description: |
+            `sslt1.` + unpadded base64url of the JSON claims + `.` + unpadded
+            base64url of the 64-byte Ed25519 signature. A secret of the Device:
+            never logged, never in a URL.
+        licence:
+          $ref: '#/components/schemas/LicenceClaims'
     GameBinding:
       type: object
       description: |

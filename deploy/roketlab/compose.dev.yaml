@@ -4,6 +4,8 @@
 # at most (INV-12, checked by compose_test.go).
 #
 #   cp deploy/roketlab/.env.example deploy/roketlab/.env
+#   syncsave-server admin licence keygen --out deploy/roketlab/secrets/licence-signing-key
+#   sudo chown 65532:65532 deploy/roketlab/secrets/licence-signing-key   # Linux: the image runs as nonroot
 #   docker compose -f deploy/roketlab/compose.dev.yaml up --build
 #   open http://localhost:8080/fr?c=test
 #
@@ -61,6 +63,11 @@ services:
       SYNCSAVE_TRUSTED_PROXIES: ${SYNCSAVE_TRUSTED_PROXIES:-}
       # Version archives (file driver of the BlobStore, AD-11); no MinIO (OQ-29).
       SYNCSAVE_BLOB_DIR: /var/lib/syncsave/blobs
+      # Licence signing key (AD-15), a Docker secret: serve refuses to start
+      # without it. Never in the image, in Git nor in a variable.
+      SYNCSAVE_LICENCE_KEY_FILE: /run/secrets/licence_signing_key
+    secrets:
+      - licence_signing_key
     depends_on:
       postgres:
         condition: service_healthy
@@ -87,3 +94,9 @@ services:
 volumes:
   pgdata:
   blobs:
+
+# Made once by: syncsave-server admin licence keygen --out deploy/roketlab/secrets/licence-signing-key
+# (deploy/roketlab/secrets/ is ignored by git and kept out of the image).
+secrets:
+  licence_signing_key:
+    file: ${SYNCSAVE_LICENCE_KEY_PATH:-./secrets/licence-signing-key}

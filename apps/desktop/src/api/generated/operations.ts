@@ -47,6 +47,7 @@ export const routes = [
   { operationId: 'confirmGame', method: 'POST', path: '/v1/games/confirm' },
   { operationId: 'ignoreGame', method: 'POST', path: '/v1/games/ignore' },
   { operationId: 'unignoreGame', method: 'POST', path: '/v1/games/unignore' },
+  { operationId: 'export', method: 'POST', path: '/v1/exports' },
 ] as const;
 
 export type OperationId = (typeof routes)[number]['operationId'];
@@ -153,6 +154,9 @@ export function createLocalApi(t: CallTransport) {
     /** Stop ignoring a Game on this device */
     unignoreGame: (body: JsonBody<'unignoreGame'>) =>
       t.call<Json200<'unignoreGame'>>('POST', '/v1/games/unignore', { body }),
+    /** Write the Head of every Save of the account into a folder */
+    export: (body: JsonBody<'export'>) =>
+      t.call<Json200<'export'>>('POST', '/v1/exports', { body }),
   };
 }
 

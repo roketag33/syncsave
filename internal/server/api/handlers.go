@@ -63,6 +63,12 @@ func (s *server) handleCommit(w http.ResponseWriter, r *http.Request, dev store.
 		}
 	}
 
+	// INV-15: without the right to upload, only a Version the Save already
+	// keeps may become the Head again (a restoration).
+	denyNew, ok := s.uploadDenial(w, r, dev)
+	if !ok {
+		return
+	}
 	res, err := s.store.Commit(r.Context(), store.CommitInput{
 		PlayerID:          dev.PlayerID,
 		DeviceID:          dev.ID,
@@ -71,9 +77,14 @@ func (s *server) handleCommit(w http.ResponseWriter, r *http.Request, dev store.
 		BaseVersionID:     req.BaseVersionID,
 		SessionDurationMS: req.SessionDurationMS,
 		ConflictID:        req.ConflictID,
+		DenyNew:           denyNew,
 	})
 	var changed *store.HeadChangedError
+	var denied *store.UploadDeniedError
 	switch {
+	case errors.As(err, &denied):
+		s.licenceRefusal(w, r, denied.Code)
+		return
 	case errors.As(err, &changed):
 		head := changed.Head
 		s.writeProblem(w, r, protocol.Problem{
@@ -326,6 +337,15 @@ func (s *server) handlePutBlob(w http.ResponseWriter, r *http.Request, dev store
 	id := r.PathValue("version_id")
 	if !protocol.ValidVersionID(id) {
 		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidVersionID, "version ids are sha256:<64 lower-case hex>")
+		return
+	}
+	// INV-15: without the right to upload, refuse before reading the body.
+	denied, ok := s.uploadDenial(w, r, dev)
+	if !ok {
+		return
+	}
+	if denied != "" {
+		s.licenceRefusal(w, r, denied)
 		return
 	}
 	if r.ContentLength > s.max {

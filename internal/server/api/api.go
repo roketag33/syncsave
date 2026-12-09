@@ -17,6 +17,7 @@ package api
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,6 +72,7 @@ type Store interface {
 	Devices(ctx context.Context, playerID string) ([]store.DeviceDetails, error)
 	RenameDevice(ctx context.Context, playerID, deviceID, name string) (store.DeviceDetails, error)
 	RemoveDevice(ctx context.Context, playerID, deviceID, currentDeviceID string) (store.DeviceDetails, error)
+	Entitlement(ctx context.Context, playerID, deviceID string) (store.Entitlement, error)
 }
 
 // Options configures the API.
@@ -96,6 +98,11 @@ type Options struct {
 	// GameBindings keeps the confirmed game bindings of the Players (story
 	// 3.3). Nil: GET and PUT /v1/game-bindings answer 503 sync_disabled.
 	GameBindings GameBindingStore
+
+	// LicenceKey signs the licence tokens of GET /v1/licence (AD-15); it is
+	// read from a Docker secret. Nil: GET /v1/licence answers 503
+	// licence_unavailable, and the refusals of new Versions still apply.
+	LicenceKey ed25519.PrivateKey
 }
 
 // CatalogStore is the part of the database that serves the signed
@@ -130,6 +137,7 @@ var routes = []Route{
 	{http.MethodGet, "/v1/catalog"},
 	{http.MethodGet, "/v1/game-bindings"},
 	{http.MethodPut, "/v1/game-bindings"},
+	{http.MethodGet, "/v1/licence"},
 }
 
 // publicRoutes need no device token: a Device without an account creates
@@ -165,6 +173,8 @@ type server struct {
 	catalogs CatalogStore
 	// games serves /v1/game-bindings; nil when none is configured.
 	games GameBindingStore
+	// licenceKey signs GET /v1/licence; nil when none is configured.
+	licenceKey ed25519.PrivateKey
 }
 
 type deviceHandler func(w http.ResponseWriter, r *http.Request, dev store.Device)
@@ -182,6 +192,9 @@ func New(opts Options) (http.Handler, error) {
 			return nil, errors.New("api: invalid trusted proxy prefix")
 		}
 	}
+	if opts.LicenceKey != nil && len(opts.LicenceKey) != ed25519.PrivateKeySize {
+		return nil, errors.New("api: invalid licence key")
+	}
 	s := &server{store: opts.Store, blobs: opts.Blobs, max: opts.MaxVersionBytes, log: opts.Logger,
 		uploads: make(chan struct{}, maxConcurrentUploads),
 		trusted: slices.Clone(opts.TrustedProxies), now: opts.Now,
@@ -191,6 +204,8 @@ func New(opts Options) (http.Handler, error) {
 		pairings: newLimiter(maxPairingsPerHour),
 		catalogs: opts.Catalogs,
 		games:    opts.GameBindings,
+		// The key is copied: the caller may wipe its own slice.
+		licenceKey: slices.Clone(opts.LicenceKey),
 	}
 	if s.max == 0 {
 		s.max = DefaultMaxVersionBytes
@@ -222,6 +237,7 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodGet, "/v1/catalog"}:                             s.handleCatalog,
 		{http.MethodGet, "/v1/game-bindings"}:                       s.handleGetGameBindings,
 		{http.MethodPut, "/v1/game-bindings"}:                       s.handlePutGameBinding,
+		{http.MethodGet, "/v1/licence"}:                             s.handleLicence,
 	}
 	if len(handlers) != len(routes) {
 		return nil, errors.New("api: the handlers do not match the routes")

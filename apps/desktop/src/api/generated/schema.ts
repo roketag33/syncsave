@@ -692,6 +692,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write the Head of every Save of the account into a folder
+         * @description Downloads the Head of every Save of the Player, verifies each
+         *     archive against its Version id and extracts it into
+         *     `<out>/<system>/<format_family>/<title_id>--<slot>` (story 7.2,
+         *     E07-REQ-39). `out` is absolute and absent or empty: the export never
+         *     writes into a folder that holds anything. Writes nothing into the
+         *     emulator folders nor the state folder. Whatever the licence: a
+         *     suspended upload never holds the saves back (INV-15). Needs the
+         *     Service.
+         */
+        post: operations["export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -824,6 +851,11 @@ export interface components {
          *     `read_error`, `write_error`, `archive_missing`, `head_unknown`,
          *     `empty` (up to date, no file in scope); otherwise the code of the
          *     Service (`invalid_device_token`, `sync_disabled`, `version_mismatch`...).
+         *     Since story 7.2, a Version that waits in the queue while the licence
+         *     suspends the upload is `local_changes` with the licence code as its
+         *     cause (`licence_trial_ended`, `licence_refunded`,
+         *     `licence_device_limit`, `licence_no_upload`, `licence_expired`,
+         *     `licence_invalid`), never a state of its own.
          */
         Cause: string;
         SyncResult: {
@@ -882,6 +914,8 @@ export interface components {
              *     false.
              */
             offline?: boolean;
+            /** @description Whether the licence suspends the upload, and why (story 7.2, E07-REQ-34). */
+            licence?: components["schemas"]["LicenceStatus"];
         };
         /**
          * @description A game session of an emulator, from `prepare` to `finish` (OKR-3).
@@ -1204,6 +1238,73 @@ export interface components {
             /** @description The version received, when it could be read after the signature was verified. */
             catalog_version?: number;
         };
+        /**
+         * @description What the Daemon knows of the licence (story 7.2). The Daemon keeps
+         *     the last licence token the Service signed for this Device (renewed
+         *     at each synchronisation that reaches the Service) and checks it
+         *     offline at the bounded time: the latest of the system time, the
+         *     build date and the last time of the Service seen (INV-16). A
+         *     suspended upload suspends nothing else: the Versions stay in their
+         *     emulator folders and in the queue (INV-3), and fetching, prepare,
+         *     restore, resolving a Conflict and export go on (INV-15).
+         */
+        LicenceStatus: {
+            /**
+             * @description True when this Daemon checks the licence offline (it holds a
+             *     trusted licence key). False: the Service decides alone, and a
+             *     refusal of the Service suspends the upload the same way.
+             */
+            checked: boolean;
+            /** @description True when `cause` is set. */
+            upload_suspended: boolean;
+            /**
+             * @description Why the upload is suspended: the code the token held gives, else
+             *     the last refusal of the Service. Absent when the upload may go
+             *     on.
+             * @enum {string}
+             */
+            cause?: "licence_trial_ended" | "licence_refunded" | "licence_device_limit" | "licence_no_upload" | "licence_expired" | "licence_invalid";
+            /**
+             * @description State of the licence in the token held, once verified; absent without one.
+             * @enum {string}
+             */
+            licence_state?: "trial" | "trial_ended" | "preordered" | "active" | "refunded";
+            /**
+             * Format: date-time
+             * @description End of validity of the token held, on the clock of the Service; null without a verified token.
+             */
+            expires_at: string | null;
+            /**
+             * Format: date-time
+             * @description End of the right to upload in the token held; null without one, or without a right to upload.
+             */
+            upload_until: string | null;
+            /**
+             * Format: date-time
+             * @description End of the hosted option in the token held; null without one.
+             */
+            hosting_until: string | null;
+        };
+        ExportRequest: {
+            /**
+             * @description Absolute path of the folder of the export, absent or empty.
+             * @example /home/deck/syncsave-export
+             */
+            out: string;
+        };
+        ExportResult: {
+            /** @description The folder of the export, absolute and cleaned. */
+            out: string;
+            /** @description The Saves whose Head was written, sorted by key; never null. */
+            saves: components["schemas"]["ExportedSave"][];
+        };
+        ExportedSave: {
+            key: components["schemas"]["SaveKey"];
+            /** @description The Head of the Save, whose files the folder holds. */
+            version_id: string;
+            /** @description `<out>/<system>/<format_family>/<title_id>--<slot>`. */
+            folder: string;
+        };
         GamesResult: {
             /** @description One Game per Save reference, sorted by system then ref; never null. */
             games: components["schemas"]["GameResult"][];
@@ -1334,7 +1435,9 @@ export interface components {
              *     pairing_code_invalid, pairing_code_expired, pairing_code_used,
              *     pairing_not_found, too_many_code_attempts, too_many_accounts,
              *     too_many_pairings, device_not_found, current_device,
-             *     catalog_not_found, too_many_game_bindings.
+             *     catalog_not_found, too_many_game_bindings,
+             *     licence_trial_ended, licence_refunded, licence_device_limit,
+             *     licence_unavailable.
              *     `syncsave-server admin publish-catalog` writes the same problem on
              *     its standard error when it refuses an envelope: invalid_envelope
              *     (400); no_trusted_key, untrusted_key, invalid_signature,
@@ -2731,6 +2834,54 @@ export interface operations {
             };
             413: components["responses"]["RequestTooLarge"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportRequest"];
+            };
+        };
+        responses: {
+            /** @description The Saves whose Head was written, and where. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportResult"];
+                };
+            };
+            /** @description `invalid_request` (no body or an unknown field) or `invalid_path` (`out` is not absolute, or cannot be read or created). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_enrolled` or `export_target_not_empty` (`out` holds something, or is a file). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            503: components["responses"]["ServiceUnreachable"];
         };
     };
 }

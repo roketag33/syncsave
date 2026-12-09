@@ -41,7 +41,8 @@ info:
     they are: `pairing_code_invalid` (404), `pairing_code_expired` (410),
     `pairing_code_used` (409), `too_many_code_attempts`,
     `too_many_accounts`, `too_many_pairings` (429), `current_device` (409),
-    `device_not_found` (404); the others answer
+    `device_not_found` (404), and since story 7.2
+    `export_target_not_empty` (409); the others answer
     400. A synchronisation that reaches the Service and gets an error does
     not fail as a request: each Binding reports `failed` with its cause in
     the answer. The `detail` of an operation error is a message for the
@@ -1246,6 +1247,56 @@ paths:
           $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/exports:
+    post:
+      operationId: export
+      summary: Write the Head of every Save of the account into a folder
+      description: |
+        Downloads the Head of every Save of the Player, verifies each
+        archive against its Version id and extracts it into
+        `<out>/<system>/<format_family>/<title_id>--<slot>` (story 7.2,
+        E07-REQ-39). `out` is absolute and absent or empty: the export never
+        writes into a folder that holds anything. Writes nothing into the
+        emulator folders nor the state folder. Whatever the licence: a
+        suspended upload never holds the saves back (INV-15). Needs the
+        Service.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportRequest'
+      responses:
+        '200':
+          description: The Saves whose Head was written, and where.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportResult'
+        '400':
+          description: '`invalid_request` (no body or an unknown field) or `invalid_path` (`out` is not absolute, or cannot be read or created).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          description: '`not_enrolled` or `export_target_not_empty` (`out` holds something, or is a file).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
 components:
   securitySchemes:
     localToken:
@@ -1533,6 +1584,11 @@ components:
         `read_error`, `write_error`, `archive_missing`, `head_unknown`,
         `empty` (up to date, no file in scope); otherwise the code of the
         Service (`invalid_device_token`, `sync_disabled`, `version_mismatch`...).
+        Since story 7.2, a Version that waits in the queue while the licence
+        suspends the upload is `local_changes` with the licence code as its
+        cause (`licence_trial_ended`, `licence_refunded`,
+        `licence_device_limit`, `licence_no_upload`, `licence_expired`,
+        `licence_invalid`), never a state of its own.
     SyncResult:
       type: object
       required: [items]
@@ -1622,6 +1678,9 @@ components:
             not reach the Service (E04-REQ-16); false before the first one.
             Added after story 2.3: a client must treat an absent field as
             false.
+        licence:
+          $ref: '#/components/schemas/LicenceStatus'
+          description: Whether the licence suspends the upload, and why (story 7.2, E07-REQ-34).
     Session:
       type: object
       description: |
@@ -2110,6 +2169,85 @@ components:
         catalog_version:
           type: integer
           description: The version received, when it could be read after the signature was verified.
+    LicenceStatus:
+      type: object
+      description: |
+        What the Daemon knows of the licence (story 7.2). The Daemon keeps
+        the last licence token the Service signed for this Device (renewed
+        at each synchronisation that reaches the Service) and checks it
+        offline at the bounded time: the latest of the system time, the
+        build date and the last time of the Service seen (INV-16). A
+        suspended upload suspends nothing else: the Versions stay in their
+        emulator folders and in the queue (INV-3), and fetching, prepare,
+        restore, resolving a Conflict and export go on (INV-15).
+      required: [checked, upload_suspended, expires_at, upload_until, hosting_until]
+      properties:
+        checked:
+          type: boolean
+          description: |
+            True when this Daemon checks the licence offline (it holds a
+            trusted licence key). False: the Service decides alone, and a
+            refusal of the Service suspends the upload the same way.
+        upload_suspended:
+          type: boolean
+          description: True when `cause` is set.
+        cause:
+          type: string
+          description: |
+            Why the upload is suspended: the code the token held gives, else
+            the last refusal of the Service. Absent when the upload may go
+            on.
+          enum: [licence_trial_ended, licence_refunded, licence_device_limit, licence_no_upload, licence_expired, licence_invalid]
+        licence_state:
+          type: string
+          description: State of the licence in the token held, once verified; absent without one.
+          enum: [trial, trial_ended, preordered, active, refunded]
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: End of validity of the token held, on the clock of the Service; null without a verified token.
+        upload_until:
+          type: [string, 'null']
+          format: date-time
+          description: End of the right to upload in the token held; null without one, or without a right to upload.
+        hosting_until:
+          type: [string, 'null']
+          format: date-time
+          description: End of the hosted option in the token held; null without one.
+    ExportRequest:
+      type: object
+      additionalProperties: false
+      required: [out]
+      properties:
+        out:
+          type: string
+          description: Absolute path of the folder of the export, absent or empty.
+          examples: ['/home/deck/syncsave-export']
+    ExportResult:
+      type: object
+      required: [out, saves]
+      properties:
+        out:
+          type: string
+          description: The folder of the export, absolute and cleaned.
+        saves:
+          type: array
+          description: The Saves whose Head was written, sorted by key; never null.
+          items:
+            $ref: '#/components/schemas/ExportedSave'
+    ExportedSave:
+      type: object
+      required: [key, version_id, folder]
+      properties:
+        key:
+          $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+        version_id:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: The Head of the Save, whose files the folder holds.
+        folder:
+          type: string
+          description: '`<out>/<system>/<format_family>/<title_id>--<slot>`.'
     GamesResult:
       type: object
       required: [games]

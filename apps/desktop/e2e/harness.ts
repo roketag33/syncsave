@@ -174,6 +174,9 @@ export class Harness {
       SYNCSAVE_DATABASE_URL: this.prereq.databaseUrl,
       SYNCSAVE_HTTP_ADDR: `127.0.0.1:${this.servicePort}`,
       SYNCSAVE_BLOB_DIR: path.join(this.dir, 'blobs'),
+      // Since story 7.2, serve needs the licence signing key (a Docker
+      // secret on roketlab); start() creates a synthetic one.
+      SYNCSAVE_LICENCE_KEY_FILE: path.join(this.dir, 'licence.pem'),
     };
   }
 
@@ -185,6 +188,7 @@ export class Harness {
     this.servicePort = await freePort();
     this.gatewayPort = await freePort();
     mkdirSync(path.join(this.dir, 'blobs'), { recursive: true });
+    await run(this.prereq.serverBin, ['admin', 'licence', 'keygen', '--out', path.join(this.dir, 'licence.pem')], this.serviceEnv());
     await this.startService();
     this.gateway = await startGateway(this.gatewayPort, this.servicePort);
 

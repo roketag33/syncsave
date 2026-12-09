@@ -203,6 +203,11 @@ describe('typed client', () => {
       run: (a) => a.restore({ version: versionA } as never),
       want: { method: 'POST', path: '/v1/restorations', options: { body: { version: versionA } } },
     },
+    {
+      name: 'export',
+      run: (a) => a.export({ out: '/tmp/synthetic-export' }),
+      want: { method: 'POST', path: '/v1/exports', options: { body: { out: '/tmp/synthetic-export' } } },
+    },
   ];
 
   it('has one function per operation of the contract', () => {

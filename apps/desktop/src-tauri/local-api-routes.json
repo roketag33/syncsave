@@ -143,5 +143,10 @@
     "method": "POST",
     "path": "/v1/games/unignore",
     "operationId": "unignoreGame"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/exports",
+    "operationId": "export"
   }
 ]

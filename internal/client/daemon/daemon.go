@@ -35,6 +35,7 @@ import (
 	"github.com/roketag33/syncsave/internal/core/catalogsign"
 	"github.com/roketag33/syncsave/internal/core/detect"
 	"github.com/roketag33/syncsave/internal/core/fsx"
+	"github.com/roketag33/syncsave/internal/core/licence"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
@@ -57,6 +58,9 @@ const (
 	CodeAmbiguousVersion   = "ambiguous_version"
 	CodeVersionGone        = "version_gone"
 	CodeUnsentVersion      = "unsent_version"
+
+	// Codes of story 7.2.
+	CodeExportTargetNotEmpty = "export_target_not_empty"
 )
 
 // OpError is an error the player can act on. Its message is meant for the
@@ -141,6 +145,12 @@ type Executor interface {
 	IgnoreGame(ctx context.Context, ref GameRef) (GameResult, error)
 	// UnignoreGame undoes IgnoreGame.
 	UnignoreGame(ctx context.Context, ref GameRef) (GamesResult, error)
+
+	// Operations of story 7.2 (export.go).
+
+	// Export writes the Head of every Save of the Player into the folder
+	// out, absent or empty, whatever the licence (E07-REQ-39, INV-15).
+	Export(ctx context.Context, out string) (ExportResult, error)
 }
 
 // ScanResult describes what a scan found and what it bound.
@@ -250,6 +260,19 @@ type Config struct {
 	// Hostname gives the default name of this Device when an account is
 	// created or joined (story 7.1); it defaults to os.Hostname.
 	Hostname func() (string, error)
+	// LicenceKeys are the public keys that may sign a licence token (story
+	// 7.2); nil means the keys embedded in the binary (licence/keys.json).
+	// Without any key the Daemon does not check the licence: it never asks
+	// for a token and leaves the decision to the Service.
+	LicenceKeys *licence.KeySet
+	// WallClock gives the system time. It is read only to judge the end of
+	// validity and of the right to upload of a licence token, through the
+	// bounded time (licence.BoundedNow), never to decide on, sort or measure
+	// a save (INV-16, E07-REQ-28); it defaults to time.Now.
+	WallClock func() time.Time
+	// BuildTime is the date of the build, a floor of the bounded time of
+	// the licence; zero means buildinfo.BuildTime().
+	BuildTime time.Time
 }
 
 // Defaults of Config.
@@ -366,6 +389,19 @@ func New(cfg Config) (*Ops, error) {
 	}
 	if cfg.CatalogClock == nil {
 		cfg.CatalogClock = newCatalogClock()
+	}
+	if cfg.LicenceKeys == nil {
+		keys, err := licence.EmbeddedKeys()
+		if err != nil {
+			return nil, err
+		}
+		cfg.LicenceKeys = keys
+	}
+	if cfg.WallClock == nil {
+		cfg.WallClock = time.Now
+	}
+	if cfg.BuildTime.IsZero() {
+		cfg.BuildTime = buildinfo.BuildTime()
 	}
 	o := &Ops{cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{}}
 	o.loadCatalog()
@@ -776,6 +812,12 @@ func adopt(st *state.State, base, token, deviceID, playerID string) {
 		// The Games confirmed for the former Player are not sent to the
 		// new one; its own come with the next GamesTick (story 3.3).
 		st.GameBindings = nil
+	}
+	// A licence token names one Device of one Player (story 7.2): another
+	// Device or Player asks for its own. The last time of the Service seen
+	// stays: it only ever moves forward (INV-16).
+	if st.DeviceID != deviceID || st.PlayerID != playerID {
+		st.LicenceToken, st.LicenceRefusal = "", ""
 	}
 	st.ServerURL, st.DeviceToken, st.DeviceID, st.PlayerID = base, token, deviceID, playerID
 }

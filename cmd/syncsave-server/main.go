@@ -9,6 +9,10 @@
 //	syncsave-server admin publish-catalog --file FILE|-
 //	                               check and publish a signed catalogue
 //	syncsave-server healthcheck    GET the local /healthz (Compose healthcheck)
+//	syncsave-server admin licence set --player UUID [--state S] [--hosting-days N]
+//	                               set the licence of a Player
+//	syncsave-server admin licence keygen --out FILE
+//	                               create a licence signing key (no database)
 package main
 
 import (
@@ -50,6 +54,10 @@ const usage = `Usage:
   syncsave-server admin publish-catalog --file FILE|-
                                  check a signed catalogue of Adapters and publish it
   syncsave-server healthcheck    check that the local server answers /healthz
+  syncsave-server admin licence set --player UUID [--state STATE] [--hosting-days N]
+                                 set the licence of a Player and print it
+  syncsave-server admin licence keygen --out FILE
+                                 create a licence signing key (no database)
 
 Configuration (environment):
   SYNCSAVE_DATABASE_URL or SYNCSAVE_DATABASE_URL_FILE  Postgres connection (required)
@@ -63,6 +71,7 @@ Configuration (environment):
                           empty: the TCP peer is the client (optional)
   SYNCSAVE_BLOB_DIR      folder of the Version archives; empty disables /v1 (optional)
   SYNCSAVE_MAX_VERSION_BYTES  cap of a Version in bytes (default 536870912)
+  SYNCSAVE_LICENCE_KEY_FILE  path of the licence signing key, a Docker secret (required by serve)
 `
 
 const adminUsage = `Usage:
@@ -74,6 +83,12 @@ const adminUsage = `Usage:
       check a signed catalogue (made by catalog-tool sign) with the public
       keys embedded in this binary, then publish it on GET /v1/catalog; a
       refusal is an RFC 9457 problem on stderr and nothing is kept
+  syncsave-server admin licence set --player UUID [--state STATE] [--hosting-days N]
+      set the licence of a Player (trial, trial_ended, preordered, active,
+      refunded) and its hosted option, then print the licence
+  syncsave-server admin licence keygen --out FILE
+      create a licence signing key in FILE (mode 0600, never overwritten)
+      and print its key id and public key; no database
 `
 
 // catalogKeys returns the public keys that publish-catalog trusts: the keys
@@ -121,6 +136,17 @@ func serve(logOut io.Writer) int {
 	cfg, err := config.Load(os.Getenv, os.ReadFile)
 	if err != nil {
 		log.Error("invalid configuration", "error", err.Error())
+		return 1
+	}
+	// The licence signing key comes before anything else: without it the
+	// Service does not start (E07-REQ-43). Its errors never quote the key.
+	if cfg.LicenceKeyFile == "" {
+		log.Error(licenceKeyRequired)
+		return 1
+	}
+	licenceKey, err := loadLicenceKey(cfg.LicenceKeyFile, os.ReadFile)
+	if err != nil {
+		log.Error("invalid licence signing key", "error", err.Error())
 		return 1
 	}
 	catalog, err := i18n.Load()
@@ -181,7 +207,10 @@ func serve(logOut io.Writer) int {
 		TrustedProxies:  cfg.TrustedProxies,
 		Catalogs:        st,
 		GameBindings:    st,
+		LicenceKey:      licenceKey,
 	})
+	// The API keeps its own copy of the key.
+	clear(licenceKey)
 	if err != nil {
 		log.Error("cannot build the API handler", "error", err.Error())
 		return 1
@@ -286,6 +315,8 @@ func admin(args []string, stdout, stderr io.Writer) int {
 		return adminEnroll(args[1:], stdout, stderr)
 	case "publish-catalog":
 		return adminPublishCatalog(args[1:], stdout, stderr)
+	case "licence":
+		return adminLicence(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, adminUsage)
 		return 0

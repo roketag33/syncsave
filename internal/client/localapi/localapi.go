@@ -90,6 +90,7 @@ var routes = []Route{
 	{http.MethodPost, "/v1/games/confirm"},
 	{http.MethodPost, "/v1/games/ignore"},
 	{http.MethodPost, "/v1/games/unignore"},
+	{http.MethodPost, "/v1/exports"},
 }
 
 // Routes returns the routes of the local API.
@@ -173,6 +174,12 @@ type RemoveRequest struct {
 	Device string `json:"device"`
 }
 
+// ExportRequest is the body of POST /v1/exports: the folder, absolute and
+// absent or empty, that receives the Head of every Save (story 7.2).
+type ExportRequest struct {
+	Out string `json:"out"`
+}
+
 // CheckAddr refuses a listen address that is not a loopback IP address with
 // a port. "localhost" is read as 127.0.0.1.
 func CheckAddr(addr string) (string, error) {
@@ -242,6 +249,7 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/games/confirm", s.method(http.MethodPost, s.confirmGame))
 	mux.HandleFunc("/v1/games/ignore", s.method(http.MethodPost, s.ignoreGame))
 	mux.HandleFunc("/v1/games/unignore", s.method(http.MethodPost, s.unignoreGame))
+	mux.HandleFunc("/v1/exports", s.method(http.MethodPost, s.export))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, CodeNotFound, "")
 	})
@@ -533,6 +541,15 @@ func (s *server) restore(w http.ResponseWriter, r *http.Request) {
 	s.answer(w, res, err)
 }
 
+func (s *server) export(w http.ResponseWriter, r *http.Request) {
+	var req ExportRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	res, err := s.exec.Export(r.Context(), req.Out)
+	s.answer(w, res, err)
+}
+
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	dec.DisallowUnknownFields()
@@ -593,6 +610,9 @@ func statusOf(code string) int {
 		return http.StatusBadGateway
 	case daemon.CodeServiceUnreachable:
 		return http.StatusServiceUnavailable
+	// Code of story 7.2.
+	case daemon.CodeExportTargetNotEmpty:
+		return http.StatusConflict
 	default:
 		return http.StatusBadRequest
 	}

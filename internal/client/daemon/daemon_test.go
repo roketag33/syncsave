@@ -18,6 +18,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/catalogsign"
+	"github.com/roketag33/syncsave/internal/core/licence"
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/synthtest"
@@ -50,6 +51,11 @@ type fixture struct {
 	// "" means synthtest.ProfileA.
 	profile string
 	ops     *daemon.Ops
+	// licenceKeys, wallClock and buildTime go to the next reopen (nil, nil
+	// and zero: the embedded keys, time.Now and the build date).
+	licenceKeys *licence.KeySet
+	wallClock   func() time.Time
+	buildTime   time.Time
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -152,6 +158,7 @@ func (f *fixture) reopen() {
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
+		LicenceKeys: f.licenceKeys, WallClock: f.wallClock, BuildTime: f.buildTime,
 	})
 	if err != nil {
 		f.t.Fatal(err)

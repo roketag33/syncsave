@@ -84,6 +84,12 @@ func (memoryStore) RemoveDevice(context.Context, string, string, string) (store.
 	return store.DeviceDetails{}, errors.New("not used")
 }
 
+// Entitlement grants the right to upload: the limits are tested here, not
+// the licence.
+func (memoryStore) Entitlement(context.Context, string, string) (store.Entitlement, error) {
+	return store.Entitlement{State: protocol.LicenceActive, Seated: true, Now: time.Now()}, nil
+}
+
 // startedReader signals once that the upload route reads the body, which
 // happens only after it took an upload slot.
 type startedReader struct {
