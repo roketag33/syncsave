@@ -3,16 +3,16 @@ title: "Le premier appareil crée le compte et les suivants le rejoignent par un
 type: feature
 ticket: '1'
 created: '2026-12-08'
-status: in-progress
+status: in-review
 baseline_revision: '03409172314776395f370d0d623e5f80cddee862'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md
   - _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md
@@ -168,9 +168,26 @@ Hypothèses prises pendant la construction (à valider par l'utilisateur) :
 - [HYPOTHÈSE : le Démon refuse localement, en `pairing_code_invalid`, un code mal formé (`pair`), sans appeler le Service. Un tel refus ne compte donc pas dans la limite de saisies fausses du Service.]
 - [HYPOTHÈSE : le faux Service vérifie l'existence de l'Appareil avant le nom lors d'un renommage, alors que l'API réelle vérifie le nom d'abord. Le Démon valide le nom avant tout appel, donc ce cas n'apparaît pas.]
 
+Hypothèses prises pendant la revue (à valider par l'utilisateur) :
+- [HYPOTHÈSE : une requête admise réserve sa place dans la limite jusqu'à sa fin. Si les événements comptés et les requêtes en cours atteignent déjà le seuil, la requête suivante reçoit 429 avec `Retry-After: 1`. Une rafale parallèle ne passe donc plus le seuil.]
+- [HYPOTHÈSE : un 5xx du Service ou du proxy pendant une opération du compte se traduit par `service_unreachable`. Cela vaut aussi pendant l'attente d'approbation, qui continue.]
+- [HYPOTHÈSE : `StartJoin` ne reprend une attente en mémoire que si son code est encore valide. Sinon il repart d'un nouveau code, et la durée d'appairage se compte depuis ce code. Un `enroll` met fin à l'attente en cours.]
+- [HYPOTHÈSE : un Appareil dont l'approbateur a été retiré entre l'approbation et le relevé est quand même créé ; le joueur le voit dans la liste et peut le retirer. À trancher : invalider ces approbations au retrait.]
+- [HYPOTHÈSE : l'échec de l'écriture de `last_seen_at` n'empêche pas l'authentification ; cette date n'est qu'une donnée de suivi.]
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-09 — Review pass
+- verdicts: 6 findings — high 0, medium 3, low 3, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` Les limites anti-abus (E07-REQ-11, E07-REQ-12) se contournent par des requêtes concurrentes : `admit` ne réservait rien avant `record`, donc une rafale parallèle passait le seuil. — Vérifié dans `ratelimit.go` et les trois gestionnaires de `accounts.go`. Correctif : `admit` réserve une place (`pending`) et refuse avec `Retry-After: 1` quand événements et requêtes en cours atteignent le seuil ; `done(key, now, counted)`, différé, solde chaque requête admise ; `sweep` épargne une entrée qui a une requête en cours. Tests ajoutés : `TestLimiterCountsRequestsInFlight` et `TestLimiterKeepsEntriesInFlight` ; les tests existants sont adaptés.
+  - `[medium]` `[patch]` `account join` s'arrêtait sur une réponse 5xx (proxy 502, 503) : `accountError` la rendait en `service_error` et la boucle de la CLI sortait sans `CancelJoin`, alors que `checkUnlinked` traitait déjà ce statut comme injoignable. — Correctif : dans `accountError`, une `ProblemError` de statut ≥ 500 donne `service_unreachable`. Test : `TestJoinKeepsWaitingOnProxyError`.
+  - `[medium]` `[patch]` Une attente restée en mémoire était reprise sans contrôle. `StartJoin` rendait un code expiré et comptait la durée depuis la session abandonnée (E07-REQ-80). `Enroll` gardait l'attente, qui pouvait plus tard adopter un jeton par-dessus l'enrôlement. — Correctif : la reprise exige un code encore valide, sinon un nouveau code est demandé après `checkUnlinked` ; `Enroll` remet `o.join` à nil. Tests : `TestStartJoinDropsAnExpiredWait`, `TestEnrollEndsTheWait`.
+  - `[low]` `[reject]` `CollectPairing` crée l'Appareil même si l'Appareil approbateur a été retiré entre-temps. — Réel, mais il faut qu'un jeton ait été volé, puis retiré dans les 10 minutes de vie du code. Le nouvel Appareil apparaît alors dans la liste et se retire. Le correctif ajoute une garde et une sémantique que le plan ne fixe pas : rejeté, et noté en `[HYPOTHÈSE]` dans Implementation Notes pour décision.
+  - `[low]` `[patch]` Un échec de l'écriture de `last_seen_at` faisait échouer `DeviceByToken`, donc l'authentification de toute requête, y compris les lectures de E02. — Correctif direct : le tampon est posé au mieux et son erreur ignorée, commentaire à l'appui.
+  - `[low]` `[patch]` Le message `not_enrolled` n'indiquait que `syncsave enroll --token-file`, qu'un joueur du parcours 7.1 ne connaît pas. — Correctif direct du texte : il propose `syncsave account start` et `syncsave account join`, puis `enroll` avec un jeton d'administrateur. Aucun test ne lit ce texte.
 
 ## Design Notes
 
@@ -227,3 +244,60 @@ Hypothèses prises pendant la construction (à valider par l'utilisateur) :
 
 **Manual checks (if no CLI):**
 - Relire chaque test nouveau : horloges simulées, aucune attente réelle, assertions sur les codes stables ; aucun jeton, code ni jeton d'attente dans les journaux capturés.
+
+## Auto Run Result
+
+Status: in-review
+
+Le statut reste `in-review` et non `built`, sur consigne de l'orchestrateur : aucun test n'a pu tourner sur ce PC (règle Defender). Le passage à `built` se fera après une CI verte.
+
+**Changement livré.** Le premier Appareil crée le compte sans aucune saisie, avec un essai daté par l'horloge du Service. Les Appareils suivants rejoignent le compte par un code de 8 signes, valable 10 minutes et à usage unique, qu'un Appareil relié approuve. La CLI liste les Appareils, les renomme et les retire. Le Service applique des limites par adresse :
+- 10 saisies fausses par heure ;
+- 5 créations de compte par heure ;
+- 30 codes émis par heure.
+
+Le Démon enregistre la durée d'appairage (OKR-5). `admin enroll` et `syncsave enroll` restent inchangés.
+
+**Fichiers.**
+- Service :
+  - `internal/server/store/migrations/0005_accounts.sql` : colonnes de type, d'activité et de retrait, et table `pairing_codes` ;
+  - `internal/server/store/accounts.go` : compte, appairage et Appareils, toujours filtrés par Joueur ;
+  - `internal/server/store/sync.go` : `Device.Type`, filtre des Appareils retirés, tampon `last_seen_at` posé au mieux ;
+  - `internal/server/api/accounts.go` : les sept routes ;
+  - `internal/server/api/pairing.go` : tirage du code et du jeton d'attente ;
+  - `internal/server/api/ratelimit.go` : limiteur en mémoire avec réservation des requêtes en cours ;
+  - `internal/server/api/api.go` : routes publiques et options ;
+  - `internal/server/web/clientip.go` : adresse du client derrière un proxy de confiance ;
+  - `cmd/syncsave-server/main.go` : liste des proxies de confiance.
+- Protocole et clients :
+  - `internal/protocol/account.go` : types et codes d'erreur ;
+  - `internal/client/service/account.go` : client anonyme ;
+  - `internal/client/servicetest/accounts.go` : faux Service ;
+  - `internal/client/state/state.go` : `pairing_duration_ms`.
+- Démon et CLI :
+  - `internal/client/daemon/account.go` : les huit opérations ;
+  - `internal/client/daemon/daemon.go` : `adopt`, l'attente close par `Enroll`, nouveau message `not_enrolled` ;
+  - `internal/client/localapi/` : routes locales ;
+  - `cmd/syncsave/account.go` et `main.go` : sous-commandes.
+- Contrats et déploiement : `contracts/openapi/syncsave-v1.yaml`, `contracts/localapi/localapi-v1.yaml`, `deploy/roketlab/.env.example`.
+- Tests : les fichiers `*_test.go` cités dans Tasks, plus les tests de revue (`TestLimiterCountsRequestsInFlight`, `TestLimiterKeepsEntriesInFlight`, `TestJoinKeepsWaitingOnProxyError`, `TestStartJoinDropsAnExpiredWait`, `TestEnrollEndsTheWait`).
+
+**Revue** (lentille `quick`, 6 constats) :
+- 5 correctifs appliqués : 3 de gravité moyenne (limites contournables en parallèle, arrêt de `account join` sur un 5xx, attente périmée reprise), 2 de gravité faible (tampon `last_seen_at` bloquant, message `not_enrolled`) ;
+- aucun constat reporté ;
+- 1 rejeté, de gravité faible : un approbateur retiré avant le relevé n'annule pas l'appairage. Il faut un jeton volé et une fenêtre de 10 minutes, et le nouvel Appareil reste visible et se retire. Le point est noté en `[HYPOTHÈSE]` pour décision.
+
+**Revue de suivi recommandée : true.** Trois correctifs de gravité moyenne ont été appliqués ; aucun de gravité haute. Le risque non vérifié : la réservation du limiteur, que soldent des `defer` dans les gestionnaires. Seuls des tests unitaires la couvrent, aucun test d'API concurrent, et rien n'a tourné localement.
+
+**Vérification locale** (après les correctifs) : toutes les commandes passent.
+- `gofmt -l .` ne sort rien.
+- `GOOS=linux go vet ./...` et `GOOS=windows go vet ./...` ne donnent aucun diagnostic.
+- `go mod tidy -diff` ne montre aucun écart ; `go mod verify` répond « all modules verified ».
+- `CGO_ENABLED=0 go build ./...` passe, ainsi que les compilations de `./cmd/syncsave-server` (linux/amd64) et de `./cmd/syncsave` (linux/amd64 et windows/amd64).
+- Non lancés : `go test` (Defender) et Compose (Docker absent du poste).
+
+**Risques résiduels.**
+- Aucun test n'a tourné : la CI les exécutera pour la première fois.
+- Les tests de la CLI et du Démon dépendent de sorties exactes et des identifiants du faux Service.
+- Le préfixe de 8 caractères est souvent ambigu avec UUIDv7.
+- Les hypothèses `[HYPOTHÈSE]` restent à valider par l'utilisateur.

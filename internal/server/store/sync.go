@@ -108,7 +108,9 @@ func (s *Store) EnrollDevice(ctx context.Context, in NewDevice) (Device, error) 
 // DeviceByToken returns the Device whose token has this digest. The token
 // of a removed Device is unknown (E07-REQ-17). It stamps the last activity
 // of the Device with the Service time (INV-16) when it is unset or older
-// than a minute, with one conditional write.
+// than a minute, with one conditional write. The stamp is bookkeeping only:
+// its failure does not refuse the request (a read keeps working on a
+// database that refuses writes).
 func (s *Store) DeviceByToken(ctx context.Context, tokenSHA256 []byte) (Device, error) {
 	var d Device
 	var lastSeen *time.Time
@@ -125,12 +127,10 @@ func (s *Store) DeviceByToken(ctx context.Context, tokenSHA256 []byte) (Device, 
 	now := s.now().UTC()
 	stale := now.Add(-lastSeenEvery)
 	if lastSeen == nil || lastSeen.Before(stale) {
-		if _, err := s.pool.Exec(ctx, `
+		_, _ = s.pool.Exec(ctx, `
 			UPDATE devices SET last_seen_at = $2
 			WHERE id = $1 AND (last_seen_at IS NULL OR last_seen_at < $3)`,
-			d.ID, now, stale); err != nil {
-			return Device{}, fmt.Errorf("stamp device activity: %w", err)
-		}
+			d.ID, now, stale)
 	}
 	return d, nil
 }

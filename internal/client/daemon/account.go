@@ -221,6 +221,10 @@ func accountError(err error, what string) error {
 		return opErr(pe.Problem.Code, "the Service refused to %s: %s", what, describeRefusal(pe.Problem.Code))
 	case errors.As(err, &pe) && pe.Problem.Code == protocol.CodeInvalidRequest:
 		return opErr(CodeInvalidRequest, "the Service refused to %s: invalid request", what)
+	case errors.As(err, &pe) && pe.Status >= http.StatusInternalServerError:
+		// A proxy or a Service that cannot answer now, as for checkUnlinked:
+		// a wait for an approval goes on.
+		return opErr(CodeServiceUnreachable, "the Service cannot answer now, so it cannot %s; try again when it is reachable", what)
 	case errors.As(err, &pe):
 		return opErr(CodeServiceError, "the Service refused to %s (%s)", what, pe.Problem.Code)
 	default:
@@ -325,8 +329,11 @@ func (o *Ops) requestCode(ctx context.Context, j *joining) error {
 
 // StartJoin asks the Service for a pairing code that a linked Device
 // approves (E07-REQ-04), and keeps the wait in memory. A StartJoin towards
-// the same Service while a wait is in progress gives that wait back. A
-// Device still linked is refused (already_linked).
+// the same Service while a wait is in progress and its code still valid
+// gives that wait back; a wait whose code expired, left by a join that
+// stopped without cancelling, is dropped, so that its time does not count
+// in the pairing duration (E07-REQ-80). A Device still linked is refused
+// (already_linked).
 func (o *Ops) StartJoin(ctx context.Context, req AccountRequest) (JoinStatus, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -335,7 +342,9 @@ func (o *Ops) StartJoin(ctx context.Context, req AccountRequest) (JoinStatus, er
 		return JoinStatus{}, err
 	}
 	if j := o.join; j != nil && j.linked == nil && j.server == base {
-		return o.waiting(j), nil
+		if w := o.waiting(j); w.ExpiresInMS > 0 {
+			return w, nil
+		}
 	}
 	o.join = nil
 	st, err := state.Load(o.cfg.StateDir)

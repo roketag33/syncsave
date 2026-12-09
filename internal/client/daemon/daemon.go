@@ -657,6 +657,9 @@ func (o *Ops) Enroll(ctx context.Context, serverURL, token string) (EnrollResult
 	if err := o.save(st); err != nil {
 		return EnrollResult{}, err
 	}
+	// The Device is linked now: a pairing in progress must not adopt
+	// another token over this one.
+	o.join = nil
 	return EnrollResult{ServerURL: base, DeviceID: dev.DeviceID, DeviceName: dev.Name, PlayerID: dev.PlayerID}, nil
 }
 
@@ -680,7 +683,7 @@ func adopt(st *state.State, base, token, deviceID, playerID string) {
 
 func (o *Ops) client(st *state.State) (*service.Client, error) {
 	if !st.Enrolled() {
-		return nil, opErr(CodeNotEnrolled, "this device is not enrolled: run syncsave enroll --server <url> --token-file <file>")
+		return nil, opErr(CodeNotEnrolled, "this device is not linked to an account: run syncsave account start to create one, or syncsave account join to join yours (or syncsave enroll --server <url> --token-file <file> with a token from the administrator)")
 	}
 	return o.newClient(st.ServerURL, st.DeviceToken)
 }

@@ -55,6 +55,8 @@ type limitEntry struct {
 	// events are the instants of the counted events, oldest first.
 	events       []time.Time
 	blockedUntil time.Time
+	// pending counts the admitted requests that done has not settled yet.
+	pending int
 }
 
 func newLimiter(threshold int) *limiter {
@@ -68,47 +70,64 @@ func newLimiter(threshold int) *limiter {
 }
 
 // admit is asked before a request is processed. It refuses a blocked key,
-// with the time left until the block ends, and a new key when the table is
-// full, with the time until an entry expires. It counts nothing.
+// with the time left until the block ends; a key whose counted events and
+// requests in flight already reach the threshold, for a second; and a new
+// key when the table is full, with the time until an entry expires. An
+// admitted request holds a slot until done settles it, so concurrent
+// requests cannot pass the threshold together: every admitted request must
+// be settled by done exactly once.
 func (l *limiter) admit(key netip.Prefix, now time.Time) (ok bool, retryAfter time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if now.Sub(l.lastSweep) >= limitSweepEvery {
 		l.sweep(now)
 	}
-	if e, found := l.entries[key]; found {
-		if now.Before(e.blockedUntil) {
-			return false, e.blockedUntil.Sub(now)
+	e, found := l.entries[key]
+	if !found {
+		if len(l.entries) >= l.maxKeys && !now.Before(l.fullUntil) {
+			// The cached expiry has passed (or was never computed): free
+			// the expired entries, then look again.
+			l.sweep(now)
+			if len(l.entries) >= l.maxKeys {
+				l.fullUntil = l.firstExpiry(now)
+			}
 		}
-		return true, 0
-	}
-	if len(l.entries) >= l.maxKeys && !now.Before(l.fullUntil) {
-		// The cached expiry has passed (or was never computed): free the
-		// expired entries, then look again.
-		l.sweep(now)
 		if len(l.entries) >= l.maxKeys {
-			l.fullUntil = l.firstExpiry(now)
+			return false, l.fullUntil.Sub(now)
 		}
+		e = &limitEntry{}
+		l.entries[key] = e
 	}
-	if len(l.entries) >= l.maxKeys {
-		return false, l.fullUntil.Sub(now)
+	if now.Before(e.blockedUntil) {
+		return false, e.blockedUntil.Sub(now)
 	}
+	e.prune(now, l.window)
+	if len(e.events)+e.pending >= l.threshold {
+		// The requests in flight may still reach the threshold: retry once
+		// they are settled.
+		return false, time.Second
+	}
+	e.pending++
 	return true, 0
 }
 
-// record counts one event of key at now, after the request was processed.
-// The event that reaches the threshold blocks the key until now + block and
-// empties its count. A new key is not tracked when the table is full.
-func (l *limiter) record(key netip.Prefix, now time.Time) {
+// done settles at now a request admitted by admit. A counted request adds
+// an event: the event that reaches the threshold blocks the key until
+// now + block and empties its count.
+func (l *limiter) done(key netip.Prefix, now time.Time, counted bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	e, found := l.entries[key]
 	if !found {
-		if len(l.entries) >= l.maxKeys {
-			return
-		}
-		e = &limitEntry{}
-		l.entries[key] = e
+		// Only for a request that was not admitted: an entry with a request
+		// in flight is never swept.
+		return
+	}
+	if e.pending > 0 {
+		e.pending--
+	}
+	if !counted {
+		return
 	}
 	e.prune(now, l.window)
 	e.events = append(e.events, now)
@@ -141,10 +160,10 @@ func (e *limitEntry) expiry(window time.Duration) time.Time {
 	return end
 }
 
-// sweep removes the expired entries.
+// sweep removes the expired entries without a request in flight.
 func (l *limiter) sweep(now time.Time) {
 	for key, e := range l.entries {
-		if !now.Before(e.expiry(l.window)) {
+		if e.pending == 0 && !now.Before(e.expiry(l.window)) {
 			delete(l.entries, key)
 		}
 	}
@@ -152,11 +171,16 @@ func (l *limiter) sweep(now time.Time) {
 }
 
 // firstExpiry returns when the first entry expires, or one window from now
-// when none is tracked.
+// when none is tracked. An entry with a request in flight expires a second
+// from now at the earliest: it cannot be swept before it is settled.
 func (l *limiter) firstExpiry(now time.Time) time.Time {
 	first := now.Add(l.window)
 	for _, e := range l.entries {
-		if end := e.expiry(l.window); end.Before(first) {
+		end := e.expiry(l.window)
+		if soon := now.Add(time.Second); e.pending > 0 && end.Before(soon) {
+			end = soon
+		}
+		if end.Before(first) {
 			first = end
 		}
 	}

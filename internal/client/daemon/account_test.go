@@ -3,8 +3,11 @@ package daemon_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -542,6 +545,84 @@ func TestJoinKeepsWaitingWhenUnreachable(t *testing.T) {
 	}
 	if again, err = b.ops.JoinStatus(ctx); err != nil || again.State != daemon.JoinLinked {
 		t.Errorf("link once back: %+v, %v", again, err)
+	}
+}
+
+// A proxy that answers 502 while the code waits, as when the Service
+// restarts behind it: service_unreachable, and the wait goes on.
+func TestJoinKeepsWaitingOnProxyError(t *testing.T) {
+	ctx := context.Background()
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/pairings" {
+			http.Error(w, "bad gateway", http.StatusBadGateway)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(protocol.PairingResponse{
+			PairingCode: "2345-6789", WaitToken: "ssw_synthetic-wait-token",
+			ExpiresInMS: (10 * time.Minute).Milliseconds(), IntervalMS: 2000,
+		})
+	}))
+	t.Cleanup(proxy.Close)
+	b := newFixture(t)
+	st, err := b.ops.StartJoin(ctx, daemon.AccountRequest{ServerURL: proxy.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ops.JoinStatus(ctx); codeOf(err) != daemon.CodeServiceUnreachable {
+		t.Errorf("status behind a failing proxy: %v; want service_unreachable", err)
+	}
+	again, err := b.ops.StartJoin(ctx, daemon.AccountRequest{ServerURL: proxy.URL})
+	if err != nil || again.State != daemon.JoinWaiting || again.PairingCode != st.PairingCode {
+		t.Errorf("the wait must go on: %+v, %v", again, err)
+	}
+}
+
+// A wait whose code expired, left by a join that stopped without
+// cancelling, is not given back: a new start asks for a new code, and the
+// pairing duration counts from it only (E07-REQ-80).
+func TestStartJoinDropsAnExpiredWait(t *testing.T) {
+	svc := servicetest.New(t)
+	ctx := context.Background()
+	a := newFixture(t)
+	a.enroll(svc)
+	b := newFixture(t)
+	if _, err := b.ops.StartJoin(ctx, daemon.AccountRequest{ServerURL: svc.URL}); err != nil {
+		t.Fatal(err)
+	}
+	b.clock.advance(30 * time.Minute)
+	st, err := b.ops.StartJoin(ctx, daemon.AccountRequest{ServerURL: svc.URL})
+	if err != nil || st.State != daemon.JoinWaiting || len(svc.PairingCodes()) != 2 {
+		t.Fatalf("start after an expired wait: %+v, %v, codes %v", st, err, svc.PairingCodes())
+	}
+	if st.ExpiresInMS != (10 * time.Minute).Milliseconds() {
+		t.Errorf("new code valid for %d ms, want 10 minutes", st.ExpiresInMS)
+	}
+	if _, err := a.ops.Pair(ctx, st.PairingCode); err != nil {
+		t.Fatal(err)
+	}
+	linked, err := b.ops.JoinStatus(ctx)
+	if err != nil || linked.State != daemon.JoinLinked || linked.PairingDurationMS == nil || *linked.PairingDurationMS != 0 {
+		t.Errorf("link: %+v, %v; want a pairing duration counted from the new code", linked, err)
+	}
+}
+
+// An enrolment while a wait is in progress ends that wait: the Device is
+// linked, so the next join is refused (already_linked).
+func TestEnrollEndsTheWait(t *testing.T) {
+	svc := servicetest.New(t)
+	ctx := context.Background()
+	b := newFixture(t)
+	if _, err := b.ops.StartJoin(ctx, daemon.AccountRequest{ServerURL: svc.URL}); err != nil {
+		t.Fatal(err)
+	}
+	b.enroll(svc)
+	if st, err := b.ops.JoinStatus(ctx); err != nil || st.State != daemon.JoinNone {
+		t.Errorf("status after the enrolment: %+v, %v; want no wait", st, err)
+	}
+	if _, err := b.ops.StartJoin(ctx, daemon.AccountRequest{ServerURL: svc.URL}); codeOf(err) != daemon.CodeAlreadyLinked {
+		t.Errorf("join after the enrolment: %v; want already_linked", err)
 	}
 }
 

@@ -26,6 +26,8 @@ func (s *server) handleCreateAccount(w http.ResponseWriter, r *http.Request, _ s
 		s.tooMany(w, r, retry, protocol.CodeTooManyAccounts, "too many accounts were created from this address; retry later")
 		return
 	}
+	created := false
+	defer func() { s.accounts.done(key, s.now(), created) }()
 	var req protocol.AccountRequest
 	if !s.decodeJSON(w, r, &req, "the body must be a JSON account request") {
 		return
@@ -40,7 +42,7 @@ func (s *server) handleCreateAccount(w http.ResponseWriter, r *http.Request, _ s
 		s.internalError(w, r, err)
 		return
 	}
-	s.accounts.record(key, s.now())
+	created = true
 	writeJSON(w, http.StatusCreated, protocol.AccountResponse{
 		PlayerID:       acc.Device.PlayerID,
 		DeviceID:       acc.Device.ID,
@@ -62,6 +64,8 @@ func (s *server) handleCreatePairing(w http.ResponseWriter, r *http.Request, _ s
 		s.tooMany(w, r, retry, protocol.CodeTooManyPairings, "too many pairing codes were asked from this address; retry later")
 		return
 	}
+	issued := false
+	defer func() { s.pairings.done(key, s.now(), issued) }()
 	var req protocol.PairingRequest
 	if !s.decodeJSON(w, r, &req, "the body must be a JSON pairing request") {
 		return
@@ -85,7 +89,7 @@ func (s *server) handleCreatePairing(w http.ResponseWriter, r *http.Request, _ s
 		s.internalError(w, r, err)
 		return
 	}
-	s.pairings.record(key, s.now())
+	issued = true
 	writeJSON(w, http.StatusCreated, protocol.PairingResponse{
 		PairingCode: code,
 		WaitToken:   wait,
@@ -151,12 +155,14 @@ func (s *server) handleApprovePairing(w http.ResponseWriter, r *http.Request, de
 		s.tooMany(w, r, retry, protocol.CodeTooManyCodeAttempts, "too many wrong pairing codes from this address; retry later")
 		return
 	}
+	counted := false
+	defer func() { s.codes.done(key, s.now(), counted) }()
 	var req protocol.ApprovalRequest
 	if !s.decodeJSON(w, r, &req, "the body must be a JSON approval request") {
 		return
 	}
 	wrong := func(status int, code, detail string) {
-		s.codes.record(key, s.now())
+		counted = true
 		s.problem(w, r, status, code, detail)
 	}
 	codeDigest, ok := HashPairingCode(req.PairingCode)
