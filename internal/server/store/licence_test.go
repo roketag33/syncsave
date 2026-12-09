@@ -189,10 +189,32 @@ func TestSetLicenceStatesAndHosting(t *testing.T) {
 		t.Errorf("trial set after its end: %q", e.State)
 	}
 
+	// Follow-up review of 7.2 (assumption): RestartTrial puts the start of
+	// the trial at the Service time, so the trial runs 14 days more; it
+	// ends again at 14 days by the Service clock.
+	restart := clock.Add(time.Minute)
+	l = setLicence(t, st, d.PlayerID, store.LicenceChange{State: ptr(protocol.LicenceTrial), RestartTrial: true})
+	if l.State != protocol.LicenceTrial || !sameTime(l.TrialStartedAt, restart) || !sameTime(l.ChangedAt, restart) {
+		t.Errorf("trial restarted: %+v", l)
+	}
+	if e := entitlement(t, st, d); e.State != protocol.LicenceTrial || e.Denial() != "" || !e.TrialEndsAt.Equal(restart.Add(14*day)) {
+		t.Errorf("restarted trial entitlement: %+v, denial %q", e, e.Denial())
+	}
+	clock.Add(14*day - time.Minute)
+	if e := entitlement(t, st, d); e.State != protocol.LicenceTrial {
+		t.Errorf("restarted trial ended before 14 days: %q", e.State)
+	}
+	clock.Add(time.Minute)
+	if e := entitlement(t, st, d); e.State != protocol.LicenceTrialEnded {
+		t.Errorf("restarted trial after 14 days: %q", e.State)
+	}
+
 	for name, ch := range map[string]store.LicenceChange{
-		"unknown state":  {State: ptr("lifetime")},
-		"nothing":        {},
-		"negative hosts": {HostingDays: ptr(-1)},
+		"unknown state":            {State: ptr("lifetime")},
+		"nothing":                  {},
+		"negative hosts":           {HostingDays: ptr(-1)},
+		"restart without a state":  {RestartTrial: true},
+		"restart of another state": {State: ptr(protocol.LicenceActive), RestartTrial: true},
 	} {
 		if _, err := st.SetLicence(context.Background(), d.PlayerID, ch); !errors.Is(err, store.ErrInvalidLicenceChange) {
 			t.Errorf("%s: err = %v, want ErrInvalidLicenceChange", name, err)

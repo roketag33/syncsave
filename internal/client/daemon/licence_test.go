@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -531,5 +532,233 @@ func TestAdoptClearsLicenceToken(t *testing.T) {
 	d.sync()
 	if c := d.claims(); c.DeviceID != servicetest.DeviceID2 {
 		t.Errorf("token of %s, want %s", c.DeviceID, servicetest.DeviceID2)
+	}
+}
+
+// totalCalls counts every request the fake Service received.
+func totalCalls(svc *servicetest.Service) int {
+	n := 0
+	for _, c := range svc.AllCalls() {
+		n += c
+	}
+	return n
+}
+
+// quietUntilPoll ticks every retryEvery for 14 minutes after a
+// synchronisation: no tick may call the Service.
+func quietUntilPoll(t *testing.T, f *fixture, svc *servicetest.Service) {
+	t.Helper()
+	calls := totalCalls(svc)
+	for i := 0; i < 28; i++ {
+		f.clock.advance(30 * time.Second)
+		f.tick()
+		if n := totalCalls(svc); n != calls {
+			t.Fatalf("tick %d (%v after the sync) called the Service: %v", i+1, time.Duration(i+1)*30*time.Second, svc.AllCalls())
+		}
+	}
+}
+
+// Follow-up review of 7.2: while the token held suspends the upload, the
+// loop does not try the queue every retryEvery (no GET /v1/changes, no GET
+// /v1/licence, no archive): it waits for the PollEvery synchronisation,
+// which renews the token and tries the queue again once it allows the
+// upload.
+func TestSuspendedTickWaitsForPoll(t *testing.T) {
+	d := licensed(t)
+	d.svc.SetLicenceKey(nil)
+	d.wall.set(d.svc.Now().Add(31 * 24 * time.Hour))
+	v := d.play("eden", synthtest.TitleA, "progress while the token is expired")
+	if it := d.sync()["eden/"+synthtest.TitleA]; it.State != daemon.StateLocalChanges || it.Cause != protocol.CodeLicenceExpired {
+		t.Fatalf("test setup: %+v", it)
+	}
+	quietUntilPoll(t, d.fixture, d.svc)
+	if d.svc.Calls(http.MethodPut, "/v1/blobs/"+v) != 0 {
+		t.Fatalf("an archive was sent while suspended")
+	}
+
+	// PollEvery after the sync: the changes feed is read and the token
+	// asked again (the Service still cannot sign: suspended still).
+	calls, licences := totalCalls(d.svc), d.svc.LicenceCalls()
+	d.clock.advance(time.Minute)
+	d.tick()
+	if totalCalls(d.svc) <= calls+1 || d.svc.LicenceCalls() != licences+1 {
+		t.Errorf("no poll after PollEvery: %v", d.svc.AllCalls())
+	}
+	if d.svc.Calls(http.MethodPut, "/v1/blobs/"+v) != 0 {
+		t.Errorf("an archive was sent while suspended")
+	}
+	quietUntilPoll(t, d.fixture, d.svc)
+
+	// The Service signs again, 31 days later, for an active licence (the
+	// trial is over by then): the next poll renews the token and sends the
+	// queue.
+	d.svc.SetLicence(protocol.LicenceActive, true, "")
+	d.svc.SetLicenceKey(d.priv)
+	d.svc.Advance(31 * 24 * time.Hour)
+	d.clock.advance(time.Minute)
+	d.tick()
+	if head, _ := d.svc.Head(keyA()); head != v {
+		t.Errorf("Head %s after the poll, want %s", head, v)
+	}
+	if st := d.state(); len(st.Queue) != 0 {
+		t.Errorf("queue %v after the poll", queuedIDs(st))
+	}
+}
+
+// Follow-up review of 7.2: a Daemon that does not check the licence and met
+// the refusal of the Service waits for the PollEvery synchronisation too,
+// instead of a refused archive every retryEvery; the poll tries the queue
+// again and sends it once the licence is back.
+func TestServiceRefusalTickWaitsForPoll(t *testing.T) {
+	f, svc := synced(t)
+	svc.SetLicence(protocol.LicenceRefunded, true, protocol.CodeLicenceRefunded)
+	v := f.play("eden", synthtest.TitleA, "progress after the refund")
+	if it := f.sync()["eden/"+synthtest.TitleA]; it.State != daemon.StateLocalChanges || it.Cause != protocol.CodeLicenceRefunded {
+		t.Fatalf("test setup: %+v", it)
+	}
+	if n := svc.Calls(http.MethodPut, "/v1/blobs/"+v); n != 1 {
+		t.Fatalf("test setup: %d archives tried", n)
+	}
+	quietUntilPoll(t, f, svc)
+	f.clock.advance(time.Minute)
+	f.tick()
+	if n := svc.Calls(http.MethodPut, "/v1/blobs/"+v); n != 2 {
+		t.Errorf("%d archives tried after PollEvery, want 2", n)
+	}
+	if st := f.state(); st.LicenceRefusal != protocol.CodeLicenceRefunded || !slices.Contains(queuedIDs(st), v) {
+		t.Errorf("after the poll: refusal %q, queue %v", st.LicenceRefusal, queuedIDs(st))
+	}
+
+	svc.SetLicence(protocol.LicenceActive, true, "")
+	quietUntilPoll(t, f, svc)
+	f.clock.advance(time.Minute)
+	f.tick()
+	if head, _ := svc.Head(keyA()); head != v {
+		t.Errorf("Head %s once the licence is back, want %s", head, v)
+	}
+	if st := f.state(); st.LicenceRefusal != "" || len(st.Queue) != 0 {
+		t.Errorf("once the licence is back: refusal %q, queue %v", st.LicenceRefusal, queuedIDs(st))
+	}
+}
+
+// Follow-up review of 7.2, INV-15: a Version the Backup already keeps (sent
+// earlier, then another one restored) does not stay stuck in the queue
+// when the Service refuses its archive for the licence: the commit is
+// tried and the Service validates it. A new Version behind it stays
+// queued, local_changes with the licence cause.
+func TestKeptVersionCommittedDespiteRefusedArchive(t *testing.T) {
+	f, svc := synced(t)
+	h0, _ := svc.Head(keyA())
+	v1 := f.play("eden", synthtest.TitleA, "progress kept by the Backup")
+	if it := f.sync()["eden/"+synthtest.TitleA]; !sent(it) || it.VersionID != v1 {
+		t.Fatalf("test setup: %+v", it)
+	}
+	if res := f.restore("eden", synthtest.TitleA, h0); res.Head != h0 {
+		t.Fatalf("test setup: restore %+v", res)
+	}
+	svc.SetLicence(protocol.LicenceRefunded, true, protocol.CodeLicenceRefunded)
+
+	// The player plays back to the very content of v1 (same Version id).
+	if again := f.play("eden", synthtest.TitleA, "progress kept by the Backup"); again != v1 {
+		t.Fatalf("test setup: the same content gives %s, want %s", again, v1)
+	}
+	commits := svc.Commits()
+	if it := f.sync()["eden/"+synthtest.TitleA]; !sent(it) || it.VersionID != v1 {
+		t.Errorf("kept Version with a refused archive: %+v", it)
+	}
+	if head, _ := svc.Head(keyA()); head != v1 {
+		t.Errorf("Head %s, want the kept %s", head, v1)
+	}
+	if n := svc.Calls(http.MethodPut, "/v1/blobs/"+v1); n != 2 {
+		t.Errorf("%d archives of %s, want 2 (the first accepted, the second refused)", n, v1)
+	}
+	if svc.Commits() != commits+1 {
+		t.Errorf("%d commits, want 1", svc.Commits()-commits)
+	}
+	if st := f.state(); slices.Contains(queuedIDs(st), v1) {
+		t.Errorf("the kept Version stays queued: %v", queuedIDs(st))
+	}
+
+	// A new Version: its archive and its commit are refused, it waits.
+	v2 := f.play("eden", synthtest.TitleA, "new progress after the refund")
+	before := snapshot(t, f.dir("eden", synthtest.TitleA))
+	if it := f.sync()["eden/"+synthtest.TitleA]; it.State != daemon.StateLocalChanges || it.Cause != protocol.CodeLicenceRefunded || it.VersionID != v2 {
+		t.Errorf("new Version with a refused archive: %+v", it)
+	}
+	sameTree(t, before, snapshot(t, f.dir("eden", synthtest.TitleA)))
+	if st := f.state(); !slices.Contains(queuedIDs(st), v2) || st.LicenceRefusal != protocol.CodeLicenceRefunded {
+		t.Errorf("queue %v, refusal %q", queuedIDs(st), st.LicenceRefusal)
+	}
+	if head, _ := svc.Head(keyA()); head != v1 {
+		t.Errorf("Head %s, want %s", head, v1)
+	}
+}
+
+// Follow-up review of 7.2: the Service accepts the archive, then refuses
+// the commit for the licence (403, the licence changed between the two
+// calls): the entry stays queued, the Save is local_changes with the
+// licence cause, nothing fails; the next synchronisation sends it once the
+// licence allows it.
+func TestLicenceRefusalAtCommitAfterAcceptedPut(t *testing.T) {
+	f, svc := synced(t)
+	v := f.play("eden", synthtest.TitleA, "progress refused at the commit")
+	before := snapshot(t, f.dir("eden", synthtest.TitleA))
+	svc.FailNextCommit(http.StatusForbidden, protocol.CodeLicenceDeviceLimit)
+	puts := svc.Puts()
+	it := f.sync()["eden/"+synthtest.TitleA]
+	if it.State != daemon.StateLocalChanges || it.Cause != protocol.CodeLicenceDeviceLimit || it.VersionID != v {
+		t.Errorf("refused at the commit: %+v", it)
+	}
+	if svc.Puts() != puts+1 {
+		t.Errorf("%d archives accepted, want 1", svc.Puts()-puts)
+	}
+	sameTree(t, before, snapshot(t, f.dir("eden", synthtest.TitleA)))
+	st := f.state()
+	if !slices.Contains(queuedIDs(st), v) || st.LicenceRefusal != protocol.CodeLicenceDeviceLimit {
+		t.Errorf("queue %v, refusal %q", queuedIDs(st), st.LicenceRefusal)
+	}
+	if ls := f.status().Licence; !ls.UploadSuspended || ls.Cause != protocol.CodeLicenceDeviceLimit {
+		t.Errorf("licence status: %+v", ls)
+	}
+	if it := f.sync()["eden/"+synthtest.TitleA]; !sent(it) || it.VersionID != v {
+		t.Errorf("next sync: %+v", it)
+	}
+	if st := f.state(); st.LicenceRefusal != "" || len(st.Queue) != 0 {
+		t.Errorf("after the upload: refusal %q, queue %v", st.LicenceRefusal, queuedIDs(st))
+	}
+}
+
+// Follow-up review of 7.2: while the licence suspends the upload, a choice
+// refused because a Version of this device waits in the queue names the
+// licence cause and the export, not syncsave sync, which cannot send it.
+func TestSuspendedResolveNamesLicenceAndExport(t *testing.T) {
+	_, b, svc, vA, _, id := twoDeviceConflict(t)
+	b.later("")
+	svc.SetLicence(protocol.LicenceRefunded, true, protocol.CodeLicenceRefunded)
+	vB2 := b.play("eden", synthtest.TitleA, "the VM plays on, the conflict postponed")
+	if it := b.sync()["eden/"+synthtest.TitleA]; it.Written || !slices.Contains(queuedIDs(b.state()), vB2) {
+		t.Fatalf("test setup: %+v, queue %v", it, queuedIDs(b.state()))
+	}
+	if b.state().LicenceRefusal != protocol.CodeLicenceRefunded {
+		t.Fatalf("test setup: refusal %q", b.state().LicenceRefusal)
+	}
+	before := snapshot(t, b.dir("eden", synthtest.TitleA))
+	_, err := b.ops.Resolve(context.Background(), vA)
+	var oe *daemon.OpError
+	if !errors.As(err, &oe) || oe.Code != daemon.CodeUnsentVersion || !strings.Contains(oe.Message, protocol.CodeLicenceRefunded) ||
+		!strings.Contains(oe.Message, "syncsave export") || strings.Contains(oe.Message, "run syncsave sync") {
+		t.Errorf("resolve with a queued Version while refused: %v", err)
+	}
+	sameTree(t, before, snapshot(t, b.dir("eden", synthtest.TitleA)))
+	if svc.Resolved(id) {
+		t.Errorf("conflict %s resolved", id)
+	}
+	// Restore meets the open Conflict: it names the licence and the export
+	// too.
+	_, err = b.ops.Restore(context.Background(), "eden", synthtest.TitleA, vA)
+	oe = nil
+	if !errors.As(err, &oe) || oe.Code != daemon.CodeConflictOpen || !strings.Contains(oe.Message, protocol.CodeLicenceRefunded) ||
+		!strings.Contains(oe.Message, "syncsave export") {
+		t.Errorf("restore while a Version waits and the upload is refused: %v", err)
 	}
 }

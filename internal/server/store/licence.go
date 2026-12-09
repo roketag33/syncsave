@@ -155,8 +155,14 @@ func (s *Store) Entitlement(ctx context.Context, playerID, deviceID string) (Ent
 // nil field is left as it is.
 type LicenceChange struct {
 	// State is one of protocol.Licence*. Setting trial keeps the start of
-	// the trial.
+	// the trial, unless RestartTrial is set.
 	State *string
+	// RestartTrial sets the start of the trial to the Service time, so that
+	// a trial set again after its end runs TrialDays more. It needs State
+	// set to trial. Assumption, to be confirmed by the user: an explicit
+	// option (admin licence set --restart-trial), the default keeping the
+	// start of the trial.
+	RestartTrial bool
 	// HostingDays sets the end of the hosted option to now plus this many
 	// days, by the Service clock; 0 removes it.
 	HostingDays *int
@@ -175,8 +181,9 @@ type Licence struct {
 // SetLicence applies a licence change to the Player (E07-REQ-40,
 // E07-REQ-41) and returns the licence recorded. A change of state stamps
 // licence_changed_at with the Service time. An unknown or malformed Player
-// id answers ErrPlayerNotFound; an unknown state, negative hosting days or
-// an empty change ErrInvalidLicenceChange.
+// id answers ErrPlayerNotFound; an unknown state, negative hosting days,
+// RestartTrial without the state trial, or an empty change
+// ErrInvalidLicenceChange.
 func (s *Store) SetLicence(ctx context.Context, playerID string, ch LicenceChange) (Licence, error) {
 	if ch.State == nil && ch.HostingDays == nil {
 		return Licence{}, ErrInvalidLicenceChange
@@ -185,6 +192,9 @@ func (s *Store) SetLicence(ctx context.Context, playerID string, ch LicenceChang
 		return Licence{}, ErrInvalidLicenceChange
 	}
 	if ch.HostingDays != nil && *ch.HostingDays < 0 {
+		return Licence{}, ErrInvalidLicenceChange
+	}
+	if ch.RestartTrial && (ch.State == nil || *ch.State != protocol.LicenceTrial) {
 		return Licence{}, ErrInvalidLicenceChange
 	}
 	parsed, err := uuid.Parse(playerID)
@@ -207,6 +217,11 @@ func (s *Store) SetLicence(ctx context.Context, playerID string, ch LicenceChang
 				UPDATE players SET licence_state = $2, licence_changed_at = $3
 				WHERE id = $1`, parsed.String(), *ch.State, now); err != nil {
 				return fmt.Errorf("set licence state: %w", err)
+			}
+		}
+		if ch.RestartTrial {
+			if _, err := tx.Exec(ctx, `UPDATE players SET trial_started_at = $2 WHERE id = $1`, parsed.String(), now); err != nil {
+				return fmt.Errorf("restart trial: %w", err)
 			}
 		}
 		if ch.HostingDays != nil {

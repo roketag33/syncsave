@@ -321,6 +321,11 @@ func (o *Ops) refOf(b state.Binding) string {
 // saved.
 func (o *Ops) unsentVersion(st *state.State, key protocol.SaveKey) *OpError {
 	generic := opErr(CodeUnsentVersion, "a version of this device for this save is not sent yet; run syncsave sync, then syncsave conflicts")
+	// While the licence suspends the upload, syncsave sync would not send
+	// it either (follow-up review of story 7.2).
+	if cause := o.uploadCause(st); cause != "" {
+		return unsentLicence(cause)
+	}
 	if _, err := o.detect(st); err != nil {
 		return generic
 	}
@@ -368,9 +373,16 @@ func keepBase(st *state.State, k bindingKey) {
 }
 
 // sendableQueue reports whether the queue holds an entry that is not held:
-// a held one waits without a retry (INV-1).
+// a held one waits without a retry (INV-1). While the licence suspends the
+// upload (the token held, or the last refusal of the Service), no entry is
+// sendable either: the queue waits for the PollEvery synchronisation, which
+// renews the token and tries the queue again, instead of a call to the
+// Service every retryEvery (follow-up review of story 7.2).
 func (o *Ops) sendableQueue(st *state.State) bool {
-	return slices.ContainsFunc(st.Queue, func(e state.QueueEntry) bool { return !o.queueHeld(st, e) })
+	if !slices.ContainsFunc(st.Queue, func(e state.QueueEntry) bool { return !o.queueHeld(st, e) }) {
+		return false
+	}
+	return o.uploadCause(st) == ""
 }
 
 // game is a Game of this device with what an operation needs of it.

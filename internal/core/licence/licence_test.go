@@ -316,7 +316,24 @@ func TestDecisionCauses(t *testing.T) {
 			c.Rights.UploadUntil = nil
 			return c
 		}, "device-1", "player-1", inTrial, protocol.CodeLicenceDeviceLimit},
-		{"trial over by upload_until", trialClaims, "device-1", "player-1", issued.Add(14 * 24 * time.Hour), protocol.CodeLicenceTrialEnded},
+		// Follow-up review of 7.2: the bounded time judges expires_at only;
+		// a past upload_until is left to the Service (its 403 suspends).
+		{"past upload_until, left to the Service", trialClaims, "device-1", "player-1", issued.Add(14 * 24 * time.Hour), ""},
+		{"past upload_until, active, left to the Service", func() protocol.LicenceClaims {
+			c := active
+			c.Rights.UploadUntil = strp(licence.FormatTime(inTrial))
+			return c
+		}, "device-1", "player-1", inTrial.Add(48 * time.Hour), ""},
+		{"trial without upload_until", func() protocol.LicenceClaims {
+			c := trialClaims()
+			c.Rights.UploadUntil = nil
+			return c
+		}, "device-1", "player-1", inTrial, protocol.CodeLicenceTrialEnded},
+		{"unreadable upload_until", func() protocol.LicenceClaims {
+			c := trialClaims()
+			c.Rights.UploadUntil = strp("soon")
+			return c
+		}, "device-1", "player-1", inTrial, protocol.CodeLicenceInvalid},
 		{"trial_ended", func() protocol.LicenceClaims {
 			c := trialClaims()
 			c.LicenceState = protocol.LicenceTrialEnded

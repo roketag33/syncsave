@@ -125,7 +125,8 @@ Construit le 2026-12-09, toutes les tâches livrées, l'arbre compile. Aucun tes
 - [HYPOTHÈSE : `preordered` donne le droit d'envoi, comme `active`.]
 - [HYPOTHÈSE : le refus du Service vise `PUT /v1/blobs` et la validation d'une Version absente de la Sauvegarde. Restaurer une Version gardée, résoudre un Conflit et les `GET` restent permis.]
 - [HYPOTHÈSE : la migration `0007` ne date que les débuts d'essai nuls ; un début déjà posé reste.]
-- [HYPOTHÈSE : `admin licence set --state trial` garde le début d'essai.]
+- [HYPOTHÈSE : `admin licence set --state trial` garde le début d'essai ; l'option explicite `--restart-trial`, permise seulement avec `--state trial`, le remet à l'heure du Service pour 14 jours de plus (revue de suivi).]
+- [HYPOTHÈSE : hors ligne, le Démon ne juge à l'heure bornée que `expires_at` ; il lit dans le jeton l'état, le siège et la présence d'un `upload_until`, sans comparer d'heure à `upload_until`, dont la fin est laissée au Service (revue de suivi).]
 - [HYPOTHÈSE : les sièges vont aux trois plus anciens Appareils actifs non `web`, triés par `created_at` puis `id`.]
 - [HYPOTHÈSE : dans le code de refus, l'état prime sur le siège : une licence `refunded` répond `licence_refunded` même sur un Appareil sans siège.]
 - [HYPOTHÈSE : la clé privée n'est lue que d'un fichier (`SYNCSAVE_LICENCE_KEY_FILE`, secret Docker), jamais d'une variable en clair.]
@@ -192,6 +193,38 @@ Construit le 2026-12-09, toutes les tâches livrées, l'arbre compile. Aucun tes
   - `[low]` `[reject]` Une coupure réseau pendant l'extraction d'une Tête donne le message « archive invalide » au lieu d'une erreur de transport. — Réel, mais l'export se relance (avec le message du correctif ci-dessus) et distinguer les erreurs de transport de `version.Extract` ajoute une branche de classification : rejeté.
   - `[low]` `[reject]` Deux Têtes peuvent viser le même dossier (`title--slot` ambigu, casse sur un système insensible, noms réservés Windows). — Réel en théorie ; les TitleID sont des identifiants hexadécimaux de console, le slot est rare, et le correctif ajoute un schéma de nommage : rejeté.
   - `[low]` `[reject]` La vérification hors ligne est inactive dans les binaires actuels (`keys.json` vide). — Réel et voulu : la paire de production et la clé publique des clients distribués relèvent de E04 (AD-24) d'après le ticket lui-même. Le choix est soumis à l'utilisateur en `[HYPOTHÈSE]` ; le Service refuse les nouvelles Versions en attendant.
+
+### Revue de suivi indépendante (Opus, xhigh)
+
+- verdicts : 6 constats — medium 2, low 3, couverture 1 ; tous traités, aucun rejeté.
+- constats :
+  - `[medium]` `[patch]` Sous suspension, le Démon relançait une synchro toutes les 30 s : une file non vide restait « à envoyer », et `Tick` relançait `run` au rythme de `retryEvery` au lieu de `PollEvery`. Chaque tour coûtait un `GET /v1/changes`, un `GET /v1/licence` et un `PUT` refusé, ou un envoi au stockage du joueur (8.1) suivi d'un refus au commit.
+    - Correctif : `sendableQueue` (`games.go`) répond faux dès que `uploadCause(st)` n'est pas vide, qu'il s'agisse d'une cause du jeton ou d'un refus du Service gardé. Le poll de 15 min renouvelle le jeton et réessaie la file.
+    - Tests : `TestSuspendedTickWaitsForPoll` (jeton expiré) et `TestServiceRefusalTickWaitsForPoll` (Démon sans clé, refus 403). Aucun appel pendant 14 min de ticks de 30 s, un poll à `PollEvery`, puis l'envoi une fois la licence revenue.
+    - Stockage du joueur, vérifié à la lecture : avec une cause du jeton, `run` ne lance pas `flush` (`o.licenceCause(st) == ""`). Aucune archive ne part donc vers le stockage avant le commit.
+    - Reste connu : un Démon sans clé, qui ne connaît que le refus du Service, n'a pas d'autre moyen de savoir que la suspension est levée. Son poll de 15 min envoie donc encore une fois l'archive au stockage du joueur avant le refus au commit, toutes les 15 min au lieu de toutes les 30 s. Les binaires de E04 embarqueront la clé.
+  - `[medium]` `[patch]` (correctif minimal) Un 4ᵉ Appareil sans siège, avec des sauvegardes à lui, ne pouvait jamais récupérer la Tête du compte. Sa première synchro donne un Conflit local, et la Version locale part en file sans pouvoir être envoyée. `restore` répondait `conflict_open`, `resolve` `unknown_version`, et `unsent_version` disait « run syncsave sync », qui ne peut plus aboutir.
+    - Correctif : sous suspension, `unsent_version` (`unsentVersion`, `Resolve` sur une Version de ce seul Appareil) et `conflict_open` (`Restore`, quand une Version de l'Appareil attend en file) nomment la cause de licence et renvoient vers `syncsave export --out DIR`.
+    - La ligne de `status` n'affirme plus que les conflits « still work » : elle dit qu'un Conflit avec une Version en attente ne se décide qu'une fois l'envoi permis, et renvoie vers l'export.
+    - Tests : e2e `TestE2EFourthDeviceWithOwnSaveGetsTheHeadsByExport`, où le 4ᵉ Appareil a une sauvegarde divergente face à une Tête existante. Le dossier reste intact, la Version reste en file, `restore` et `resolve` nomment la cause et l'export, et l'export écrit la Tête. Aussi `TestSuspendedResolveNamesLicenceAndExport` (Conflit du Service reporté) et `TestStatusShowsTheLicence` adapté.
+    - Correctif complet, non implémenté : voir l'hypothèse ci-dessous.
+  - `[low]` `[patch]` `admin licence set --state trial` ne prolongeait pas un essai expiré : le début d'essai restait, et la lecture suivante repassait en `trial_ended`.
+    - Correctif : option explicite `--restart-trial` (champ `store.LicenceChange.RestartTrial`), permise seulement avec `--state trial`. Elle remet `trial_started_at` à l'heure du Service, et le comportement par défaut ne change pas. `[HYPOTHÈSE]` ci-dessus.
+    - Tests : `TestSetLicenceStatesAndHosting` (redémarrage, fin à 14 jours, refus sans `trial`) ; `TestAdminLicenceSet` et `TestAdminLicenceSetRefusals`.
+  - `[low]` `[patch]` L'heure bornée jugeait aussi `upload_until`, alors que le ticket ne nomme comme exception à INV-16 que la fin de validité du jeton.
+    - Correctif : `Decide` ne compare plus aucune heure à `upload_until`. Un `upload_until` présent laisse partir l'envoi jusqu'à `expires_at` ; un `upload_until` nul reste « sans droit d'envoi », c'est une donnée du jeton et non une lecture d'horloge. Passé `upload_until`, le 403 du Service suspend l'envoi.
+    - Contrat mis à jour : paragraphe « Heure bornée », tableau des causes, vecteur de décision du 2026-12-15 (cause vide). Cas ajoutés dans `TestDecisionCauses`. `[HYPOTHÈSE]` ci-dessus.
+  - `[low]` `[patch]` Une Version déjà gardée par la Sauvegarde restait bloquée en file quand le `PUT` était refusé pour la licence.
+    - Correctif : `send` tente quand même le commit (`commitRefusedBlob`). Le Service le valide si la Version est gardée (`DenyNew`). Sinon il répond 403, ou `blob_missing` quand l'archive n'est jamais arrivée, et l'entrée reste en file sous la cause du refus, sans échec ni retrait (INV-3).
+    - Après une validation de ce genre, `LicenceRefusal` garde la cause pour les entrées suivantes. La branche du stockage du joueur (8.1) et `io.NopCloser(f)` sont intactes.
+    - Test : `TestKeptVersionCommittedDespiteRefusedArchive`.
+  - `[couverture]` `[patch]` Test du Démon pour un 403 de licence au commit après un `PUT` accepté : `TestLicenceRefusalAtCommitAfterAcceptedPut`. Les vecteurs du contrat restent sans jeton figé (hypothèse inchangée).
+- [HYPOTHÈSE : opération « récupérer » sous suspension, non implémentée, à soumettre au fondateur. Le joueur demande explicitement, pour une Sauvegarde, d'écrire la Tête du compte dans les dossiers de cet Appareil. La Version locale est d'abord copiée au coffre (INV-7) et reste en file, dans le Conflit local, jusqu'à ce que la licence permette l'envoi. C'est ce qu'attend PARC-10 (« les dernières versions sont écrites sur cet appareil, copie avant écriture »). Risques :
+  - INV-3 : l'écriture remplace dans le dossier une Version non envoyée. Seuls le coffre et la file la gardent, et un coffre purgé (`vaultKeep`) ou une file perdue la feraient disparaître. Il faudrait épingler cette Version au coffre tant qu'elle attend.
+  - INV-5 : écrire la Tête revient à choisir pour le joueur un côté du Conflit local. Le choix doit rester explicite et réversible, sans préférence affichée, et le Conflit doit rester ouvert jusqu'à l'envoi.
+  - INV-7 : la copie avant écriture doit réussir avant toute écriture, et l'ordre coffre, puis file, puis écriture doit survivre à un arrêt brutal.
+  - Une fois la licence revenue, la Version en file part sur une base qui n'est plus celle du dossier. Le Service ouvre alors un Conflit (INV-4), ce qui est juste, mais le joueur doit le comprendre.
+  - En attendant, `syncsave export` donne les Têtes hors des dossiers d'émulateur, sans rien remplacer.]
 
 ## Design Notes
 

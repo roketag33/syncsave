@@ -83,7 +83,10 @@ func printExport(w io.Writer, res daemon.ExportResult) {
 func printLicence(w io.Writer, l daemon.LicenceStatus) {
 	switch {
 	case l.UploadSuspended:
-		fmt.Fprintf(w, "Upload suspended by the licence (%s): your saves stay on this device and in the queue; fetching, prepare, restore, conflicts and export still work.\n", l.Cause)
+		// Follow-up review of 7.2: a Conflict with a Version of this device
+		// that waits in the queue cannot be decided while the upload is
+		// suspended; export is the way to the saves of the account.
+		fmt.Fprintf(w, "Upload suspended by the licence (%s): your saves stay on this device and in the queue. Fetching, prepare, restore and export still work; a conflict with a version that waits on this device cannot be decided until the upload is allowed again: run syncsave export --out DIR to get the saves of the account.\n", l.Cause)
 	case l.Checked && l.LicenceState != "":
 		line := "Licence: " + l.LicenceState
 		if l.UploadUntil != nil {
