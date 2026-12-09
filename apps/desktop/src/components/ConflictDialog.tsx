@@ -2,11 +2,13 @@
 // selected (INV-4, INV-5); "Continue with this version" stays inactive
 // until the player selects one; "Later" and Escape keep the Conflict open
 // (INV-18). The choice goes to the Daemon, which writes the Version (INV-7).
+// When the Conflict is not this Device's to postpone (known elsewhere only,
+// or already decided elsewhere), the dialog only offers "Close".
 import { useId, useMemo, useState, type KeyboardEvent } from 'react';
 import type { ConflictEntry } from '../api/client';
 import type { Outcome } from '../hooks/useDaemon';
 import type { Translate } from '../i18n';
-import { buildCards, resolveErrorKey } from '../model/conflicts';
+import { buildCards, isClosedRefusal, resolvable, resolveErrorKey, versionsSignature } from '../model/conflicts';
 import { gameLabel, noNames, type GameNames } from '../model/games';
 import { Modal } from './Modal';
 import { VersionCard } from './VersionCard';
@@ -20,9 +22,12 @@ export function ConflictDialog({
   lang,
   names,
   gameNames = noNames,
+  live,
   onLater,
+  onClose,
   onResolve,
 }: {
+  /** The Conflict as last read: its cards follow a later read of the list. */
   entry: ConflictEntry;
   offline: boolean;
   t: Translate;
@@ -30,16 +35,39 @@ export function ConflictDialog({
   names: ReadonlyMap<string, string>;
   /** Names of the games the Daemon knows (GET /v1/games). */
   gameNames?: GameNames;
+  /** The toasts announced while the dialog is open. */
+  live?: string;
   onLater: () => void;
+  /** Closes without postponing anything. */
+  onClose: () => void;
   onResolve: (versionId: string) => Promise<Outcome<unknown>>;
 }) {
   const titleId = useId();
+  const bodyId = useId();
   const cards = useMemo(() => buildCards(entry.versions, { t, lang, names }), [entry.versions, t, lang, names]);
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Other Versions joined the Conflict since the dialog opened: the player
+  // chooses again among the new cards, nothing stays selected.
+  const signature = versionsSignature(entry);
+  const [shownSignature, setShownSignature] = useState(signature);
+  const [changed, setChanged] = useState(false);
+  if (signature !== shownSignature) {
+    setShownSignature(signature);
+    setSelected(null);
+    setError(null);
+    setChanged(true);
+  }
+
+  const unsent = !resolvable(entry);
+  const closed = isClosedRefusal(error);
+  // "Later: play with this device's save" means nothing for a Conflict this
+  // Device does not know, nor for one already decided elsewhere.
+  const closeOnly = !entry.known_here || closed;
 
   const select = (versionId: string) => {
+    if (busy) return;
     setSelected(versionId);
     setError(null);
   };
@@ -49,6 +77,7 @@ export function ConflictDialog({
     const step = nextKeys[e.key];
     if (step === undefined) return;
     e.preventDefault();
+    if (busy) return;
     const target = (index + step + cards.length) % cards.length;
     const next = cards[target];
     if (!next) return;
@@ -58,9 +87,10 @@ export function ConflictDialog({
   };
 
   const submit = async () => {
-    if (selected === null || busy || offline) return;
+    if (selected === null || busy || offline || unsent || closed) return;
     setBusy(true);
     setError(null);
+    setChanged(false);
     const outcome = await onResolve(selected);
     // On success the dialog closes.
     if (!outcome.ok) {
@@ -71,17 +101,25 @@ export function ConflictDialog({
 
   // While the choice is being applied, neither Later nor Escape may close
   // the dialog: a postponement would race the resolution.
-  const later = () => {
-    if (!busy) onLater();
+  const dismiss = () => {
+    if (busy) return;
+    if (closeOnly) onClose();
+    else onLater();
   };
 
   return (
-    <Modal labelledBy={titleId} onEscape={later} testId="conflict-dialog">
+    <Modal labelledBy={titleId} describedBy={bodyId} onEscape={dismiss} testId="conflict-dialog" live={live}>
       <h2 id={titleId} className="modal__title">
         {t('conflict.title', { game: gameLabel(gameNames, entry.key, t) })}
       </h2>
-      <p>{t('conflict.body')}</p>
+      <p id={bodyId}>{t('conflict.body')}</p>
       {offline ? <p className="modal__note">{t('desktop.conflict.offline')}</p> : null}
+      {unsent && !offline ? <p className="modal__note">{t('desktop.conflict.unsent_first')}</p> : null}
+      {changed ? (
+        <p className="modal__note" role="status">
+          {t('desktop.conflict.changed')}
+        </p>
+      ) : null}
       <div className="version-cards" role="radiogroup" aria-labelledby={titleId}>
         {cards.map((card, i) => (
           <VersionCard
@@ -91,6 +129,7 @@ export function ConflictDialog({
             radio={{
               name: 'conflict-version',
               checked: selected === card.versionId,
+              disabled: busy,
               onChange: () => select(card.versionId),
               onKeyDown: onKeyDown(i),
             }}
@@ -104,13 +143,13 @@ export function ConflictDialog({
         </p>
       ) : null}
       <div className="modal__actions">
-        <button type="button" className="button button--secondary" onClick={later} disabled={busy}>
-          {t('conflict.later')}
+        <button type="button" className="button button--secondary" onClick={dismiss} disabled={busy}>
+          {closeOnly ? t('desktop.action.close') : t('conflict.later')}
         </button>
         <button
           type="button"
           className="button button--primary"
-          disabled={selected === null || offline || busy}
+          disabled={selected === null || offline || busy || unsent || closed}
           onClick={() => void submit()}
         >
           {t('conflict.continue')}

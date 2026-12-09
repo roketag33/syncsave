@@ -31,7 +31,7 @@ import {
   type Activity,
   type GameNames,
 } from '../model/games';
-import { rememberNotTaken } from '../model/history';
+import { rememberNotTaken, restoreKeptInConflict } from '../model/history';
 import { isSettled, requestProblemId } from '../model/problems';
 
 /** Row ids and signatures do not depend on the language. */
@@ -58,6 +58,14 @@ export function pollDelay(hidden: boolean, lastAnswerMs: number): number {
 /** While the shell starts the Daemon, an unreachable API is not a stopped Daemon yet. */
 export const startupGraceMs = 10_000;
 export const toastMs = 8_000;
+/**
+ * The open Conflicts are read again after a status at least this often,
+ * even when the status shows no change: a Conflict born or decided on
+ * another Device only shows in GET /v1/conflicts.
+ */
+export const conflictsRefreshMs = 60_000;
+/** Statuses during which a Conflict told by the toast of a restoration gets no toast of its own. */
+const announcedStatuses = 3;
 
 /** The monotonic clock (INV-16). One function for every render, so that the
  * polling callbacks keep their identity and polling keeps its pace. */
@@ -178,6 +186,13 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
   const conflictsWanted = useRef(false);
   /** The Saves in conflict at the previous status; null before the first one. */
   const conflictKeys = useRef<string[] | null>(null);
+  /** When the last GET /v1/conflicts started, on the monotonic clock; null before the first one. */
+  const conflictsReadAt = useRef<number | null>(null);
+  /**
+   * Saves whose Conflict the toast of a restoration already told, with the
+   * number of statuses that may still bring it: no second toast for them.
+   */
+  const announced = useRef(new Map<string, number>());
 
   const schedule = useCallback((delay?: number) => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -216,6 +231,7 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
     try {
       do {
         conflictsAgain.current = false;
+        conflictsReadAt.current = now();
         try {
           const conflicts = await api.conflicts();
           if (mounted.current) setView((v) => ({ ...v, conflicts, conflictsError: null }));
@@ -231,7 +247,7 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
     } finally {
       if (mounted.current) setView((v) => ({ ...v, conflictsLoading: false }));
     }
-  }, [api]);
+  }, [api, now]);
 
   /** One GET /v1/conflicts at a time; a read asked meanwhile runs once after it. */
   const runConflicts = useCallback((): Promise<void> => {
@@ -259,8 +275,11 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
 
   /**
    * Reads the Conflicts when the Saves in conflict changed (or a read was
-   * asked during the poll), and tells about a new one without opening
-   * anything (E04-REQ-48), by the name of the game when the Daemon knows it.
+   * asked during the poll, or the last read is older than
+   * conflictsRefreshMs: a Conflict born or decided on another Device does
+   * not show in the status of this one), and tells about a new one without
+   * opening anything (E04-REQ-48), by the name of the game when the Daemon
+   * knows it, unless the toast of a restoration already told it.
    */
   const followConflicts = useCallback(
     async (status: StatusResult) => {
@@ -268,8 +287,13 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
       const previous = conflictKeys.current;
       conflictKeys.current = keys;
       const changed = previous === null || previous.join('|') !== keys.join('|');
+      const quiet = new Set(announced.current.keys());
+      for (const [key, left] of announced.current) {
+        if (keys.includes(key) || left <= 1) announced.current.delete(key);
+        else announced.current.set(key, left - 1);
+      }
       if (changed) {
-        const fresh = newConflictKeys(previous, keys);
+        const fresh = newConflictKeys(previous, keys).filter((key) => !quiet.has(key));
         const told = new Set<string>();
         for (const save of status.saves) {
           if (!save.key || !fresh.includes(saveKeyId(save.key))) continue;
@@ -283,11 +307,12 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
           });
         }
       }
-      if (!changed && !conflictsWanted.current) return;
+      const stale = conflictsReadAt.current !== null && now() - conflictsReadAt.current >= conflictsRefreshMs;
+      if (!changed && !conflictsWanted.current && !stale) return;
       conflictsWanted.current = false;
       await runConflicts();
     },
-    [runConflicts, pushToast],
+    [runConflicts, pushToast, now],
   );
 
   const poll = useCallback(async () => {
@@ -496,6 +521,8 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
     async (target: RestoreTarget): Promise<Outcome<RestoreResult>> => {
       try {
         const value = await api.restore(target);
+        // Its toast tells the Conflict: the status that shows it says nothing more.
+        if (restoreKeptInConflict(value)) announced.current.set(saveKeyId(value.key), announcedStatuses);
         if (mounted.current) schedule(0);
         return { ok: true, value };
       } catch (err) {

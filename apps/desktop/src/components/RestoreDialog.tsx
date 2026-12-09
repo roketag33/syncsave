@@ -15,6 +15,8 @@ export function RestoreDialog({
   t,
   lang,
   names,
+  waiting = false,
+  live,
   onCancel,
   onConfirm,
 }: {
@@ -22,10 +24,15 @@ export function RestoreDialog({
   t: Translate;
   lang: string;
   names: ReadonlyMap<string, string>;
+  /** A Version of this Device waits to be sent: the restoration may end in a Conflict (INV-3). */
+  waiting?: boolean;
+  /** The toasts announced while the dialog is open. */
+  live?: string;
   onCancel: () => void;
   onConfirm: () => Promise<Outcome<unknown>>;
 }) {
   const titleId = useId();
+  const noteId = useId();
   const card = useMemo(() => buildCards([entry], { t, lang, names }, conflictRows, false)[0], [entry, t, lang, names]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,10 +56,21 @@ export function RestoreDialog({
   };
 
   return (
-    <Modal labelledBy={titleId} onEscape={cancel} testId="restore-dialog">
+    <Modal
+      labelledBy={titleId}
+      describedBy={waiting ? noteId : undefined}
+      onEscape={cancel}
+      testId="restore-dialog"
+      live={live}
+    >
       <h2 id={titleId} className="modal__title">
         {t('restore.confirm', { date })}
       </h2>
+      {waiting ? (
+        <p id={noteId} className="modal__note" data-testid="restore-waiting">
+          {t('desktop.restore.waiting_upload')}
+        </p>
+      ) : null}
       {card ? <VersionCard card={card} t={t} /> : null}
       {error ? (
         <p className="modal__error" role="alert">

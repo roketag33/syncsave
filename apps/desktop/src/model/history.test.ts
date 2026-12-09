@@ -3,9 +3,20 @@
 // the Versions not taken first, a tolerant memory, and the restoration toast.
 import { describe, expect, it } from 'vitest';
 import type { RestoreResult } from '../api/client';
-import { historyEntry, saveKey, titleA, titleB, versionA, versionB, versionC } from '../test/fixtures';
+import { binding, historyEntry, saveKey, titleA, titleB, versionA, versionB, versionC } from '../test/fixtures';
 import { saveKeyId } from './conflicts';
-import { historyItems, loadNotTaken, notTakenFor, notTakenStorageKey, rememberNotTaken, restoreBlocked, restoreToast } from './history';
+import {
+  forgetNotTaken,
+  historyItems,
+  loadNotTaken,
+  notTakenFor,
+  notTakenStorageKey,
+  rememberNotTaken,
+  restoreBlocked,
+  restoreKeptInConflict,
+  restoreToast,
+  waitingUpload,
+} from './history';
 
 const names = new Map([['eden', 'Eden']]);
 
@@ -101,5 +112,50 @@ describe('restoreToast', () => {
   it('says the Version was kept in a Conflict when the Head is another one', () => {
     expect(restoreToast(result({ head: versionC }), names, 'x')).toEqual({ messageKey: 'desktop.restore.kept_in_conflict' });
     expect(restoreToast(result({ head: '' }), names, 'x')).toEqual({ messageKey: 'desktop.restore.kept_in_conflict' });
+  });
+
+  it('says the Version was kept in a Conflict when a Version of this Device waited to be sent (INV-3)', () => {
+    const item = { key: saveKey(titleA), adapter: 'eden', profile_id: 'p', written: false, excluded_files: 0 } as const;
+    const byAction = result({ sync: { items: [{ ...item, state: 'local_changes', action: 'conflict' }] } });
+    const byState = result({ sync: { items: [{ ...item, state: 'conflict', action: 'none' }] } });
+    const otherSave = result({ sync: { items: [{ ...item, key: saveKey(titleB), state: 'conflict', action: 'conflict' }] } });
+    expect(restoreKeptInConflict(byAction)).toBe(true);
+    expect(restoreKeptInConflict(byState)).toBe(true);
+    expect(restoreKeptInConflict(otherSave)).toBe(false);
+    expect(restoreToast(byAction, names, 'x')).toEqual({ messageKey: 'desktop.restore.kept_in_conflict' });
+    // Kept in a Conflict, nothing is written at the close of the emulator.
+    const both = result({ sync: { items: [{ ...item, state: 'conflict', cause: 'emulator_running', action: 'conflict' }] } });
+    expect(restoreToast(both, names, 'x')).toEqual({ messageKey: 'desktop.restore.kept_in_conflict' });
+  });
+});
+
+describe('a Version of this Device waiting to be sent', () => {
+  it('waits in local_changes and upload_pending only', () => {
+    expect(waitingUpload([binding('eden', 'local_changes')])).toBe(true);
+    expect(waitingUpload([binding('eden', 'up_to_date'), binding('ryujinx', 'upload_pending')])).toBe(true);
+    expect(waitingUpload([binding('eden', 'up_to_date'), binding('ryujinx', 'conflict'), binding('x', 'behind')])).toBe(false);
+    expect(waitingUpload([])).toBe(false);
+  });
+});
+
+describe('forgetting a Version restored here [HYPOTHÈSE]', () => {
+  it('removes the Version from the Versions not taken of its Save only', () => {
+    rememberNotTaken(saveKey(titleA), [versionA, versionC]);
+    rememberNotTaken(saveKey(titleB), [versionA]);
+    forgetNotTaken(saveKey(titleA), versionA);
+    expect(notTakenFor(saveKey(titleA))).toEqual([versionC]);
+    expect(notTakenFor(saveKey(titleB))).toEqual([versionA]);
+    forgetNotTaken(saveKey(titleA), versionB);
+    expect(notTakenFor(saveKey(titleA))).toEqual([versionC]);
+    // Later Versions became the Head: the Version not restored keeps its mark.
+    const items = historyItems(
+      [historyEntry({ version_id: versionB, head: true }), historyEntry({ version_id: versionC }), historyEntry({ version_id: versionA })],
+      notTakenFor(saveKey(titleA)),
+    );
+    expect(items.map((i) => [i.entry.version_id, i.notTaken])).toEqual([
+      [versionC, true],
+      [versionB, false],
+      [versionA, false],
+    ]);
   });
 });

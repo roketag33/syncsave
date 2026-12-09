@@ -24,7 +24,7 @@ export function Banners({
         <div className="banner banner--attention" data-testid="banner-conflicts">
           <PillGlyph icon="pages" />
           <span>{t('desktop.conflicts', { n: conflicts })}</span>
-          <button type="button" className="button button--secondary" onClick={onViewConflicts}>
+          <button type="button" className="button button--secondary" onClick={onViewConflicts} aria-label={t('desktop.action.view_conflicts')}>
             {t('desktop.action.view')}
           </button>
         </div>
@@ -33,7 +33,7 @@ export function Banners({
         <div className="banner banner--error" data-testid="banner-problems">
           <PillGlyph icon="triangle" />
           <span>{t('desktop.problems_count', { n: problems })}</span>
-          <button type="button" className="button button--secondary" onClick={onViewProblems}>
+          <button type="button" className="button button--secondary" onClick={onViewProblems} aria-label={t('desktop.action.view_problems')}>
             {t('desktop.action.view')}
           </button>
         </div>

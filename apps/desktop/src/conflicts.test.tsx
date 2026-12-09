@@ -14,6 +14,7 @@ import {
   conflictEntry,
   conflictIdA,
   conflictVersion,
+  deferred,
   FakeTransport,
   game as gameInfo,
   historyEntry,
@@ -70,7 +71,7 @@ async function repoll() {
 
 async function openList(user: UserEvent) {
   const banner = await screen.findByTestId('banner-conflicts');
-  await user.click(within(banner).getByRole('button', { name: t('desktop.action.view') }));
+  await user.click(within(banner).getByRole('button', { name: t('desktop.action.view_conflicts') }));
   return screen.findAllByTestId('conflict-entry');
 }
 
@@ -141,7 +142,7 @@ describe('saves to decide (E04-REQ-38, E04-REQ-39, E04-REQ-47)', () => {
     start(fake);
     await waitFor(() => expect(fake.callsTo('GET', '/v1/conflicts').length).toBeGreaterThan(0));
     expect(screen.getByTestId('banner-conflicts')).toHaveTextContent(t('desktop.conflicts', { n: 1 }));
-    await user.click(within(screen.getByTestId('banner-conflicts')).getByRole('button', { name: t('desktop.action.view') }));
+    await user.click(within(screen.getByTestId('banner-conflicts')).getByRole('button', { name: t('desktop.action.view_conflicts') }));
     const error = await screen.findByTestId('conflicts-error');
     expect(error).toHaveTextContent(t('desktop.conflicts.error'));
 
@@ -350,8 +351,60 @@ describe('deciding (E04-REQ-45, E04-REQ-46, E04-REQ-50)', () => {
     expect(await screen.findByText(t('conflict.done', { device: t('desktop.card.this_device_name') }))).toBeInTheDocument();
   });
 
+  for (const [status, code] of [
+    [409, 'conflict_closed'],
+    [404, 'unknown_version'],
+  ] as const) {
+    it(`says a Conflict decided elsewhere is closed and only offers "Close" (${status} ${code})`, async () => {
+      const user = userEvent.setup();
+      const fake = conflictFake();
+      fake.onResolve = async () => {
+        throw new LocalApiError(status, code);
+      };
+      const dialog = await openDialog(user, fake);
+      await user.click(within(dialog).getAllByRole('radio')[1] as HTMLElement);
+      await user.click(continueButton(dialog));
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(t('desktop.conflict.error.conflict_closed'));
+      expect(within(dialog).queryByRole('button', { name: t('conflict.later') })).toBeNull();
+      expect(continueButton(dialog)).toBeDisabled();
+      await user.click(within(dialog).getByRole('button', { name: t('desktop.action.close') }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      // Closing postpones nothing: the Conflict is no longer open.
+      expect(fake.callsTo('POST', '/v1/postponements')).toHaveLength(0);
+    });
+  }
+
+  it('does not decide from the window a Conflict found here and not sent yet [HYPOTHÈSE]', async () => {
+    const user = userEvent.setup();
+    const fake = conflictFake();
+    fake.conflicts = { conflicts: [conflictEntry(titleA, [remote, local], { conflict_id: '' })], offline: false };
+    const dialog = await openDialog(user, fake);
+    expect(dialog).toHaveTextContent(t('desktop.conflict.unsent_first'));
+    await user.click(within(dialog).getAllByRole('radio')[1] as HTMLElement);
+    expect(continueButton(dialog)).toBeDisabled();
+    expect(fake.callsTo('POST', '/v1/resolutions')).toHaveLength(0);
+    // Later still postpones it, by the Version of this Device.
+    await user.click(within(dialog).getByRole('button', { name: t('conflict.later') }));
+    await waitFor(() => expect(fake.callsTo('POST', '/v1/postponements').map((c) => c.options.body)).toEqual([{ ref: versionA }]));
+  });
+
+  it('freezes the cards while the choice is applied', async () => {
+    const user = userEvent.setup();
+    const fake = conflictFake();
+    const pending = deferred<unknown>();
+    fake.onResolve = () => pending.promise;
+    const dialog = await openDialog(user, fake);
+    const radios = within(dialog).getAllByRole('radio');
+    await user.click(radios[1] as HTMLElement);
+    await user.click(continueButton(dialog));
+    for (const radio of radios) expect(radio).toBeDisabled();
+    await act(async () => pending.reject(new LocalApiError(502, 'service_error')));
+    await within(dialog).findByRole('alert');
+    for (const radio of radios) expect(radio).toBeEnabled();
+    expect(radios[1]).toBeChecked();
+  });
+
   for (const [status, code, key] of [
-    [409, 'conflict_closed', 'desktop.conflict.error.conflict_closed'],
     [409, 'unsent_version', 'desktop.conflict.error.unsent_version'],
     [503, 'service_unreachable', 'desktop.conflict.error.service_unreachable'],
     [502, 'service_error', 'desktop.conflict.error.generic'],
@@ -397,7 +450,9 @@ describe('deciding (E04-REQ-45, E04-REQ-46, E04-REQ-50)', () => {
     const fake = conflictFake();
     fake.conflicts = { conflicts: [conflictEntry(titleA, [remote, local], { known_here: false })], offline: false };
     const dialog = await openDialog(user, fake);
-    await user.click(within(dialog).getByRole('button', { name: t('conflict.later') }));
+    // "Later: play with this device's save" means nothing here: "Close".
+    expect(within(dialog).queryByRole('button', { name: t('conflict.later') })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: t('desktop.action.close') }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(fake.callsTo('POST', '/v1/postponements')).toHaveLength(0);
   });
@@ -699,4 +754,177 @@ describe('restoring (E04-REQ-51 to E04-REQ-53)', () => {
       expect(screen.getByRole('dialog')).toBe(dialog);
     });
   }
+});
+
+describe('follow-up review of story 4.2', () => {
+  const handheld = conflictVersion({ version_id: versionC, device_name: 'Synthetic Handheld', received_at: received });
+  const reads = (fake: FakeTransport) => fake.callsTo('GET', '/v1/conflicts').length;
+
+  it('reads the Conflicts again on "Choose" and shows the cards of that read', async () => {
+    const user = userEvent.setup();
+    const fake = conflictFake();
+    start(fake);
+    const [entry] = await openList(user);
+    await waitFor(() => expect(reads(fake)).toBe(2));
+    fake.conflicts = { conflicts: [conflictEntry(titleA, [remote, local, handheld])], offline: false };
+    await user.click(within(entry as HTMLElement).getByRole('button', { name: t('desktop.action.decide') }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(within(dialog).getAllByRole('radio')).toHaveLength(3));
+    expect(reads(fake)).toBe(3);
+  });
+
+  it('shows the new cards and clears the selection when the Versions of the open Conflict change', async () => {
+    const user = userEvent.setup();
+    const fake = conflictFake();
+    const dialog = await openDialog(user, fake);
+    await waitFor(() => expect(reads(fake)).toBe(3));
+    await user.click(within(dialog).getAllByRole('radio')[1] as HTMLElement);
+    expect(continueButton(dialog)).toBeEnabled();
+
+    // A Version joins the Conflict; another Save enters conflict, so the list is read again.
+    fake.status = statusOf([save(titleA, [binding('eden', 'conflict')]), save(titleB, [binding('eden', 'conflict')])]);
+    fake.conflicts = {
+      conflicts: [conflictEntry(titleA, [remote, local, handheld]), conflictEntry(titleB, [remote, local])],
+      offline: false,
+    };
+    await repoll();
+    await waitFor(() => expect(within(dialog).getAllByRole('radio')).toHaveLength(3));
+    expect(within(dialog).getAllByRole('radio').every((r) => !(r as HTMLInputElement).checked)).toBe(true);
+    expect(continueButton(dialog)).toBeDisabled();
+    expect(dialog).toHaveTextContent(t('desktop.conflict.changed'));
+  });
+
+  it('closes the dialog when the Daemon stops, and does not bring it back after the restart', async () => {
+    const user = userEvent.setup();
+    const fake = conflictFake();
+    await openDialog(user, fake);
+    fake.unreachable = true;
+    await repoll();
+    await screen.findByTestId('daemon-stopped');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await user.click(screen.getByRole('button', { name: t('desktop.action.restart_daemon') }));
+    await screen.findByTestId('banner-conflicts');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(fake.callsTo('POST', '/v1/postponements')).toHaveLength(0);
+  });
+
+  it('gives the two "View" buttons distinct names, describes the dialog by its text, and puts no list in a card label', async () => {
+    const user = userEvent.setup();
+    const fake = conflictFake();
+    fake.status = statusOf([
+      save(titleA, [binding('eden', 'conflict')]),
+      save(titleB, [binding('eden', 'failed', { cause: 'storage_error' })]),
+    ]);
+    start(fake);
+    await screen.findByTestId('banner-problems');
+    const names = [screen.getByTestId('banner-conflicts'), screen.getByTestId('banner-problems')].map((b) =>
+      within(b).getByRole('button').getAttribute('aria-label'),
+    );
+    expect(names).toEqual([t('desktop.action.view_conflicts'), t('desktop.action.view_problems')]);
+    expect(names[0]).not.toBe(names[1]);
+
+    await openList(user);
+    await user.click(screen.getAllByRole('button', { name: t('desktop.action.decide') })[0] as HTMLElement);
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveAccessibleDescription(t('conflict.body'));
+    expect(dialog.querySelector('label dl, label div, label dt, label dd')).toBeNull();
+  });
+
+  it('announces inside the open dialog a toast that comes meanwhile', async () => {
+    const user = userEvent.setup();
+    const fake = conflictFake();
+    const dialog = await openDialog(user, fake);
+    expect(within(dialog).getByTestId('modal-live')).toHaveTextContent('');
+    const gameB = t('desktop.games.unnamed', { title_id: titleB });
+    fake.status = statusOf([save(titleA, [binding('eden', 'conflict')]), save(titleB, [binding('eden', 'conflict')])]);
+    fake.conflicts = { conflicts: [conflictEntry(titleA, [remote, local]), conflictEntry(titleB, [remote, local])], offline: false };
+    await repoll();
+    await waitFor(() =>
+      expect(within(dialog).getByTestId('modal-live')).toHaveTextContent(t('desktop.toast.conflict_new', { game: gameB })),
+    );
+  });
+});
+
+describe('restoring beside a Version not sent yet (follow-up review)', () => {
+  const older = historyEntry({ version_id: versionC, device_name: 'Synthetic Deck', received_at: '2026-11-30T10:00:00Z' });
+  const current = historyEntry({ version_id: versionB, head: true, received_at: received });
+
+  function waitingFake() {
+    const fake = new FakeTransport();
+    fake.status = statusOf([save(titleA, [binding('eden', 'local_changes')])]);
+    fake.conflicts = { conflicts: [], offline: false };
+    fake.onHistory = async () => ({ key: saveKey(titleA), save_id: 'synthetic', versions: [current, older] });
+    return fake;
+  }
+
+  async function openRestore(user: UserEvent) {
+    await user.click(await screen.findByRole('button', { name: game }));
+    const detail = await screen.findByTestId('game-detail');
+    const items = await within(detail).findAllByTestId('history-item');
+    const item = items.find((i) => i.dataset.version === versionC) as HTMLElement;
+    await user.click(within(item).getByRole('button', { name: t('conflict.continue') }));
+    return screen.findByRole('dialog');
+  }
+
+  it('says beforehand that a Version of this Device waits, then tells the Conflict once', async () => {
+    const user = userEvent.setup();
+    const fake = waitingFake();
+    fake.onRestore = async () => {
+      // The Daemon kept both Versions (INV-3): the next status shows the Conflict.
+      fake.status = statusOf([save(titleA, [binding('eden', 'conflict')])]);
+      fake.conflicts = { conflicts: [conflictEntry(titleA, [remote, local])], offline: false };
+      return {
+        key: saveKey(titleA),
+        version_id: versionC,
+        head: versionC,
+        sync: {
+          items: [
+            { key: saveKey(titleA), adapter: 'eden', profile_id: 'synthetic', state: 'conflict', action: 'conflict', written: false, excluded_files: 0 },
+          ],
+        },
+      };
+    };
+    start(fake);
+    const dialog = await openRestore(user);
+    expect(within(dialog).getByTestId('restore-waiting')).toHaveTextContent(t('desktop.restore.waiting_upload'));
+    expect(dialog).toHaveAccessibleDescription(t('desktop.restore.waiting_upload'));
+    await user.click(within(dialog).getByRole('button', { name: t('conflict.continue') }));
+    expect(await screen.findByText(t('desktop.restore.kept_in_conflict'))).toBeInTheDocument();
+    expect(screen.queryByText(t('desktop.restore.done', { date: formatDate(older.received_at, 'fr') ?? '' }))).toBeNull();
+    await screen.findByTestId('banner-conflicts', undefined, slow);
+    await repoll();
+    expect(screen.queryByText(t('desktop.toast.conflict_new', { game }))).toBeNull();
+  });
+
+  it('says nothing of a waiting Version when every Binding is up to date', async () => {
+    const user = userEvent.setup();
+    const fake = waitingFake();
+    fake.status = statusOf([save(titleA, [binding('eden', 'up_to_date')])]);
+    start(fake);
+    const dialog = await openRestore(user);
+    expect(within(dialog).queryByTestId('restore-waiting')).toBeNull();
+  });
+
+  it('keeps the history shown while it is read again, then puts the focus on the title of the game', async () => {
+    const user = userEvent.setup();
+    const fake = waitingFake();
+    fake.status = statusOf([save(titleA, [binding('eden', 'up_to_date')])]);
+    start(fake);
+    const dialog = await openRestore(user);
+    const again = deferred<unknown>();
+    fake.onHistory = () => again.promise;
+    await user.click(within(dialog).getByRole('button', { name: t('conflict.continue') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(fake.callsTo('GET', '/v1/history')).toHaveLength(2));
+    expect(screen.getAllByTestId('history-item')).toHaveLength(2);
+    expect(screen.queryByText(t('desktop.history.loading'))).toBeNull();
+    await act(async () =>
+      again.resolve({ key: saveKey(titleA), save_id: 'synthetic', versions: [{ ...older, head: true }, { ...current, head: false }] }),
+    );
+    await waitFor(() => {
+      const item = screen.getAllByTestId('history-item').find((i) => i.dataset.version === versionC);
+      expect(item).toHaveTextContent(t('desktop.history.current'));
+    });
+    expect(screen.getByRole('heading', { name: game })).toHaveFocus();
+  });
 });

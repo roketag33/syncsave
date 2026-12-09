@@ -31,16 +31,30 @@ function stopOf(stops: readonly HTMLElement[], active: Element | null): number {
   return stops.findIndex((s) => s instanceof HTMLInputElement && s.type === 'radio' && s.name === active.name);
 }
 
+/** Where the focus goes when the element that opened the dialog is gone: the title of the view. */
+function focusViewTitle(): void {
+  document.querySelector<HTMLElement>('[data-view-title]')?.focus();
+}
+
 export function Modal({
   labelledBy,
+  describedBy,
   onEscape,
   children,
   testId,
+  live,
 }: {
   labelledBy: string;
+  /** The id of the text that explains the dialog. */
+  describedBy?: string;
   onEscape: () => void;
   children: ReactNode;
   testId?: string;
+  /**
+   * What the window announces while the dialog is open (the toasts): the
+   * rest of the window is hidden from assistive technologies by aria-modal.
+   */
+  live?: string;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
   const escape = useRef(onEscape);
@@ -75,6 +89,7 @@ export function Modal({
     return () => {
       document.removeEventListener('keydown', onKey);
       if (origin?.isConnected) origin.focus();
+      else focusViewTitle();
     };
   }, []);
 
@@ -86,10 +101,14 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelledBy}
+        aria-describedby={describedBy}
         tabIndex={-1}
         data-testid={testId}
       >
         {children}
+        <div className="visually-hidden" role="status" aria-live="polite" data-testid="modal-live">
+          {live ?? ''}
+        </div>
       </div>
     </div>
   );

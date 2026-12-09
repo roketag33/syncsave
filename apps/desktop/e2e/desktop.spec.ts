@@ -84,7 +84,7 @@ test.describe.serial('desktop interface', () => {
 
     const banner = page.getByTestId('banner-problems');
     await expect(banner).toBeVisible(settle);
-    await banner.getByRole('button', { name: fr['desktop.action.view'] }).click();
+    await banner.getByRole('button', { name: fr['desktop.action.view_problems'] }).click();
     const entry = page.locator('[data-testid="problem"][data-cause="storage_error"]');
     await expect(entry).toBeVisible();
     await expect(entry).toContainText(fr['desktop.cause.storage_error'] ?? 'desktop.cause.storage_error');

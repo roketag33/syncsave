@@ -160,7 +160,7 @@ describe('Sync now', () => {
     expect(screen.getByTestId('banner-problems')).toHaveTextContent(t('desktop.problems_count', { n: 1 }));
     expect(screen.getByTestId('global-status')).toHaveTextContent(t('desktop.problems_count', { n: 1 }));
 
-    await user.click(within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view') }));
+    await user.click(within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view_problems') }));
     const entries = await screen.findAllByTestId('problem');
     for (const toastEl of screen.getAllByTestId('toast')) {
       expect(toastEl.dataset.problem).toBe('request');
@@ -217,7 +217,7 @@ describe('Sync now', () => {
     const banner = await screen.findByTestId('banner-problems');
     expect(screen.queryByTestId('daemon-stopped')).toBeNull();
     expect(screen.queryByTestId('toast')).toBeNull();
-    await user.click(within(banner).getByRole('button', { name: t('desktop.action.view') }));
+    await user.click(within(banner).getByRole('button', { name: t('desktop.action.view_problems') }));
     const [entry] = await screen.findAllByTestId('problem');
     expect(entry).toHaveTextContent(t('desktop.cause.daemon_timeout'));
   });
@@ -261,7 +261,7 @@ describe('Problems', () => {
     fake.status = statusOf([save(titleA, [binding('eden', 'failed', { cause: 'storage_error' })])]);
     start(fake);
     await rows();
-    await user.click(within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view') }));
+    await user.click(within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view_problems') }));
 
     const [entry] = await screen.findAllByTestId('problem');
     expect(entry).toHaveAttribute('data-cause', 'storage_error');
@@ -289,7 +289,7 @@ describe('Problems', () => {
     start(fake);
     await rows();
     expect(fake.callsTo('POST', '/v1/confirmations')).toHaveLength(0);
-    await user.click(within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view') }));
+    await user.click(within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view_problems') }));
     const [entry] = await screen.findAllByTestId('problem');
     expect(entry).toHaveTextContent(t('desktop.cause.shrink_unconfirmed'));
     expect(entry).toHaveTextContent(t('desktop.problems.consequence_not_sent'));
@@ -353,7 +353,7 @@ describe('keyboard', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => expect(fake.callsTo('POST', '/v1/sync')).toHaveLength(1));
 
-    await tabTo(user, within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view') }));
+    await tabTo(user, within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view_problems') }));
     await user.keyboard('{Enter}');
     const [entry] = await screen.findAllByTestId('problem');
 
@@ -366,7 +366,7 @@ describe('keyboard', () => {
     expect(await screen.findByTestId('game-row')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: t('desktop.tab.games') })).toHaveAttribute('aria-current', 'page');
 
-    await tabTo(user, within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view') }));
+    await tabTo(user, within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view_problems') }));
     await user.keyboard('{Enter}');
     await screen.findAllByTestId('problem');
     await tabTo(user, screen.getByRole('button', { name: t('desktop.action.back') }));
@@ -383,7 +383,7 @@ describe('keyboard', () => {
     start(fake);
     await rows();
 
-    await user.click(within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view') }));
+    await user.click(within(screen.getByTestId('banner-problems')).getByRole('button', { name: t('desktop.action.view_problems') }));
     await waitFor(() => expect(screen.getByRole('heading', { name: t('desktop.problems.title') })).toHaveFocus());
 
     // Retry: the busy button keeps the focus and does nothing more.
@@ -460,7 +460,7 @@ describe('Polling, status failures and Quit', () => {
     fake.statusFailure = new LocalApiError(500, 'internal_error');
     start(fake);
     const banner = await screen.findByTestId('banner-problems', undefined, slow);
-    await user.click(within(banner).getByRole('button', { name: t('desktop.action.view') }));
+    await user.click(within(banner).getByRole('button', { name: t('desktop.action.view_problems') }));
     const [entry] = await screen.findAllByTestId('problem');
     expect(entry).toHaveTextContent(t('desktop.cause.daemon_error'));
     expect(entry).toHaveTextContent(t('desktop.problems.consequence_kept'));

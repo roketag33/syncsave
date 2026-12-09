@@ -33,7 +33,7 @@ export function ProblemsView({
         <button type="button" className="button button--secondary" onClick={onBack}>
           {t('desktop.action.back')}
         </button>
-        <h2 id="problems-title" tabIndex={-1} ref={title}>
+        <h2 id="problems-title" tabIndex={-1} ref={title} data-view-title>
           {t('desktop.problems.title')}
         </h2>
       </div>
