@@ -59,13 +59,50 @@ func TestFormatAndNormalizePairingCode(t *testing.T) {
 	}
 }
 
-// E07-REQ-16: a Device name is 1 to 64 printable runes, trimmed.
+// E07-REQ-16: a Device name is 1 to 64 printable runes, trimmed. Follow-up
+// review: no invisible format character, no line separator, and at least
+// one visible character, so that no name shows empty or reorders the text.
 func TestCleanDeviceName(t *testing.T) {
+	// u writes code points, so that no invisible character hides in the
+	// source.
+	u := func(cps ...rune) string { return string(cps) }
+	const (
+		zeroWidthSpace = 0x200B
+		rtlOverride    = 0x202E
+		hangulFiller   = 0x3164
+		blankBraille   = 0x2800
+	)
 	cases := []struct {
 		name string
 		want string
 		ok   bool
 	}{
+		// Format characters (Cf), alone or inside a name.
+		{"P" + u(zeroWidthSpace) + "C", "", false},
+		{"Deck" + u(rtlOverride) + "gnp.exe", "", false},
+		{u(zeroWidthSpace), "", false},
+		{u(0x200D, 0x2060, 0xFEFF), "", false}, // joiner, word joiner, BOM
+		{"PC" + u(0x00AD), "", false},          // soft hyphen
+		{u(0x061C), "", false},                 // Arabic letter mark
+		// Line and paragraph separators.
+		{"PC" + u(0x2028) + "bis", "", false},
+		{"PC" + u(0x2029) + "bis", "", false},
+		// Nothing visible: marks alone, blank letters, alone or between
+		// spaces.
+		{u(0x0301, 0x0301), "", false}, // combining acute accents
+		{u(hangulFiller), "", false},
+		{u(0x115F, 0x1160), "", false}, // Hangul choseong and jungseong fillers
+		{u(0xFFA0), "", false},         // halfwidth Hangul filler
+		{u(blankBraille, blankBraille), "", false},
+		{" " + u(hangulFiller) + " " + u(blankBraille) + " ", "", false},
+		// One visible character is enough; spaces and marks inside stay.
+		{u(hangulFiller) + "A", u(hangulFiller) + "A", true},
+		{"e" + u(0x0301), "e" + u(0x0301), true},
+		{"PC" + u(0x00A0) + "bis", "PC" + u(0x00A0) + "bis", true}, // no-break space inside
+		{"7", "7", true},
+		{"#", "#", true},
+		{u(0x1F3AE), u(0x1F3AE), true}, // video game symbol
+		{"スチームデック", "スチームデック", true},
 		{"Portable", "Portable", true},
 		{"  Steam Deck  ", "Steam Deck", true},
 		{"Écran du salon", "Écran du salon", true},
@@ -76,7 +113,6 @@ func TestCleanDeviceName(t *testing.T) {
 		{"PC\nbis", "", false},
 		{"PC\x00", "", false},
 		{"P\u0085C", "", false},
-		{"P​C", "P​C", true}, // a format character, not a control one
 		{"\xff\xfe", "", false},
 	}
 	for _, c := range cases {

@@ -119,8 +119,9 @@ func runAccount(name string, args []string, d deps) int {
 }
 
 // join asks for a pairing code, shows it, then asks every 2 seconds whether
-// it was approved, showing each new code, until the Device is linked or the
-// player stops (the pairing is then forgotten).
+// it was approved, showing each new code, until the Device is linked, the
+// player stops or an error other than the Service out of reach ends the
+// wait; the pairing is then forgotten.
 func join(ctx context.Context, exec daemon.Executor, req daemon.AccountRequest, d deps) int {
 	const label = "account join"
 	st, err := exec.StartJoin(ctx, req)
@@ -153,6 +154,9 @@ func join(ctx context.Context, exec daemon.Executor, req daemon.AccountRequest, 
 			}
 			continue
 		case err != nil:
+			// The wait ends: it is forgotten, so that a later join does not
+			// take it back.
+			forgetJoin(exec)
 			return fail(d, label, err)
 		}
 		unreachable = false
@@ -179,11 +183,18 @@ func join(ctx context.Context, exec daemon.Executor, req daemon.AccountRequest, 
 
 // stopJoin forgets the pairing that the player stopped.
 func stopJoin(exec daemon.Executor, d deps) int {
+	forgetJoin(exec)
+	fmt.Fprintln(d.Stderr, "syncsave account join: pairing stopped")
+	return 1
+}
+
+// forgetJoin cancels the pairing in progress, within cancelTimeout and
+// whatever the context of the command: the code then expires at the
+// Service on its own.
+func forgetJoin(exec daemon.Executor) {
 	ctx, cancel := context.WithTimeout(context.Background(), cancelTimeout)
 	defer cancel()
 	_, _ = exec.CancelJoin(ctx)
-	fmt.Fprintln(d.Stderr, "syncsave account join: pairing stopped")
-	return 1
 }
 
 // validity writes the validity of a code: whole minutes, else seconds.

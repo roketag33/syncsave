@@ -66,7 +66,7 @@ type Store interface {
 	History(ctx context.Context, playerID, saveID string) (protocol.HistoryResponse, error)
 	CreateAccount(ctx context.Context, in store.NewAccount) (store.Account, error)
 	CreatePairing(ctx context.Context, in store.NewPairing) (store.Pairing, error)
-	ApprovePairing(ctx context.Context, codeSHA256 []byte, approver store.Device) (store.PairingInfo, error)
+	ApprovePairing(ctx context.Context, codeSHA256 []byte, approver store.Device, minLeft time.Duration) (store.PairingInfo, error)
 	CollectPairing(ctx context.Context, waitSHA256, tokenSHA256 []byte) (store.Collected, error)
 	Devices(ctx context.Context, playerID string) ([]store.DeviceDetails, error)
 	RenameDevice(ctx context.Context, playerID, deviceID, name string) (store.DeviceDetails, error)
@@ -147,6 +147,9 @@ type server struct {
 	uploads chan struct{}
 	// trusted are the proxies whose X-Forwarded-For is believed.
 	trusted []netip.Prefix
+	// forward warns once per process of an X-Forwarded-For from a peer
+	// that is not in trusted.
+	forward *web.ForwardWarning
 	// now is the clock of the limiters.
 	now func() time.Time
 	// codes counts wrong pairing codes, accounts successful account
@@ -174,6 +177,7 @@ func New(opts Options) (http.Handler, error) {
 	s := &server{store: opts.Store, blobs: opts.Blobs, max: opts.MaxVersionBytes, log: opts.Logger,
 		uploads: make(chan struct{}, maxConcurrentUploads),
 		trusted: slices.Clone(opts.TrustedProxies), now: opts.Now,
+		forward:  web.UntrustedForwardWarning(),
 		codes:    newLimiter(maxWrongCodesPerHour),
 		accounts: newLimiter(maxAccountsPerHour),
 		pairings: newLimiter(maxPairingsPerHour),

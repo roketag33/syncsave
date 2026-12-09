@@ -100,6 +100,8 @@ func TestAPICreateAccount(t *testing.T) {
 		"blank name":    `{"device_name":"   "}`,
 		"long name":     `{"device_name":"` + strings.Repeat("x", 65) + `"}`,
 		"control":       `{"device_name":"a\u0007b"}`,
+		"format":        `{"device_name":"Deck` + string(rune(0x202E)) + `gnp.exe"}`,
+		"invisible":     `{"device_name":"` + string([]rune{0x200B, 0x3164, 0x2800}) + `"}`,
 		"web type":      `{"device_name":"Browser","device_type":"web"}`,
 		"unknown type":  `{"device_name":"Box","device_type":"console"}`,
 		"malformed":     `{`,
@@ -225,17 +227,42 @@ func TestAPIPairingRefusals(t *testing.T) {
 	newCode := func(name string) protocol.PairingResponse {
 		return decode[protocol.PairingResponse](t, e.send(http.MethodPost, "/v1/pairings", "", protocol.PairingRequest{DeviceName: name}), http.StatusCreated)
 	}
-	age := func(wait string) {
+	expireIn := func(wait string, left time.Duration) {
 		digest := sha256.Sum256([]byte(wait))
-		tag, err := e.pool.Exec(ctx, `UPDATE pairing_codes SET expires_at = $2 WHERE wait_sha256 = $1`, digest[:], time.Now().Add(-time.Second))
+		tag, err := e.pool.Exec(ctx, `UPDATE pairing_codes SET expires_at = $2 WHERE wait_sha256 = $1`, digest[:], time.Now().Add(left))
 		if err != nil || tag.RowsAffected() != 1 {
 			t.Fatalf("age pairing: %v (%d rows)", err, tag.RowsAffected())
 		}
 	}
+	age := func(wait string) { expireIn(wait, -time.Second) }
+
+	// Follow-up review: an approval needs the collection interval and a
+	// margin of 10 s left on the code, so that the joining Device collects
+	// its token before the expiry; later, the code is refused as expired.
+	if api.MinApprovalLeft != api.PairingInterval+10*time.Second {
+		t.Errorf("MinApprovalLeft = %v, want the interval of %v and 10 s", api.MinApprovalLeft, api.PairingInterval)
+	}
+	closing := newCode("Closing")
+	expireIn(closing.WaitToken, api.MinApprovalLeft-time.Second)
+	r := approve(closing.PairingCode)
+	problem(t, r, http.StatusGone, protocol.CodePairingCodeExpired)
+	if !bytes.Contains(r.body, []byte("new code")) {
+		t.Errorf("the refusal of a closing code does not ask for the new code: %s", r.body)
+	}
+	noSecret(t, r, closing.PairingCode)
+	if res := decode[protocol.PairingTokenResponse](t, collect(closing.WaitToken), http.StatusOK); res.Status != protocol.PairingPending {
+		t.Errorf("collection of the closing code = %+v, want pending", res)
+	}
+	inTime := newCode("In time")
+	expireIn(inTime.WaitToken, api.MinApprovalLeft+5*time.Second)
+	decode[protocol.ApprovalResponse](t, approve(inTime.PairingCode), http.StatusOK)
+	if res := decode[protocol.PairingTokenResponse](t, collect(inTime.WaitToken), http.StatusOK); res.Status != protocol.PairingApproved {
+		t.Errorf("collection of the code approved in time = %+v", res)
+	}
 
 	used := newCode("Reused")
 	decode[protocol.ApprovalResponse](t, approve(used.PairingCode), http.StatusOK)
-	r := approve(used.PairingCode)
+	r = approve(used.PairingCode)
 	problem(t, r, http.StatusConflict, protocol.CodePairingCodeUsed)
 	noSecret(t, r, used.PairingCode, used.WaitToken, e.token)
 
@@ -334,6 +361,8 @@ func TestAPIDevicesListRenameRemove(t *testing.T) {
 		"blank":     `{"name":"   "}`,
 		"long":      `{"name":"` + strings.Repeat("é", 65) + `"}`,
 		"control":   `{"name":"a\tb"}`,
+		"format":    `{"name":"P` + string(rune(0x200B)) + `C"}`,
+		"invisible": `{"name":"` + string(rune(0x3164)) + `"}`,
 		"malformed": `{`,
 	} {
 		r := e.do(http.MethodPatch, "/v1/devices/"+device2, e.token, strings.NewReader(body))

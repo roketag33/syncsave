@@ -871,8 +871,7 @@ paths:
         '400':
           description: |
             `invalid_request`: the body is not a JSON account request,
-            `device_name` is not 1 to 64 characters without a control
-            character once the spaces at both ends are dropped, or
+            `device_name` breaks the rule of `AccountRequest`, or
             `device_type` is not `pc`, `steam_deck`, `handheld` or `android`
             (`web` is refused). Nothing is created.
           headers:
@@ -909,9 +908,9 @@ paths:
           description: |
             `too_many_accounts`: 5 accounts were created from this client
             address within an hour; `Retry-After` gives the seconds until the
-            block ends. Also answered, with the seconds until a place frees
-            up, when the Service already tracks 100000 addresses. Nothing is
-            created.
+            block ends. The Service tracks 100000 addresses at most: a new
+            address forgets the one used least recently, so a full table
+            refuses no one. Nothing is created.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -1011,8 +1010,7 @@ paths:
         '429':
           description: |
             `too_many_pairings`: 30 pairing codes were issued to this client
-            address within an hour (or the Service already tracks 100000
-            addresses); `Retry-After` gives the seconds to wait.
+            address within an hour; `Retry-After` gives the seconds to wait.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -1258,8 +1256,11 @@ paths:
                         const: pairing_code_used
         '410':
           description: |
-            `pairing_code_expired`: the code is past its 10 minutes. Counted
-            as a wrong code.
+            `pairing_code_expired`: the code is past its 10 minutes, or has
+            less than 12 seconds left (the collection interval of 2 s and a
+            margin of 10 s), too little for the joining Device to collect its
+            device token in time; the player approves the next code it shows.
+            Nothing changes; counted as a wrong code.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -1292,9 +1293,8 @@ paths:
         '429':
           description: |
             `too_many_code_attempts`: 10 wrong codes came from this client
-            address within an hour (or the Service already tracks 100000
-            addresses); `Retry-After` gives the seconds to wait. The code is
-            not looked at.
+            address within an hour; `Retry-After` gives the seconds to wait.
+            The code is not looked at.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -1374,8 +1374,8 @@ paths:
         '400':
           description: |
             `invalid_request`: the body is not a JSON rename request, or
-            `name` is not 1 to 64 characters without a control character once
-            the spaces at both ends are dropped. Nothing changes.
+            `name` breaks the rule of `device_name` in `AccountRequest`.
+            Nothing changes.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -2216,8 +2216,12 @@ components:
           maxLength: 64
           description: |
             Name of the Device, shown to the player. Spaces at both ends are
-            dropped; the rest must be 1 to 64 characters of valid UTF-8
-            without a control character.
+            dropped; the rest must be 1 to 64 characters of valid UTF-8,
+            without a control character (Cc), an invisible format character
+            (Cf, such as U+200B or U+202E) or a line or paragraph separator,
+            and with at least one visible character: a letter, a number, a
+            punctuation sign or a symbol, other than the Hangul fillers and
+            the blank Braille pattern.
           examples:
             - 'Living room PC'
         device_type:

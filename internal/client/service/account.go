@@ -16,17 +16,15 @@ import (
 // NewAnonymous returns a client without a device token, for the public
 // routes of the account (create an account, ask for a pairing code, collect
 // its device token): it sends no Authorization header. hc nil means
-// NewHTTPClient(). The wait token and the device token travel in the JSON
-// bodies only, never in a path nor a query.
+// NewHTTPClient(); as with New, no redirect is followed. The wait token and
+// the device token travel in the JSON bodies only, never in a path nor a
+// query.
 func NewAnonymous(serverURL string, hc *http.Client) (*Client, error) {
 	base, err := ValidateServerURL(serverURL)
 	if err != nil {
 		return nil, err
 	}
-	if hc == nil {
-		hc = defaultHTTPClient
-	}
-	return &Client{base: base, http: hc, header: buildinfo.Client(runtime.GOOS, runtime.GOARCH)}, nil
+	return &Client{base: base, http: withoutRedirects(hc), header: buildinfo.Client(runtime.GOOS, runtime.GOARCH)}, nil
 }
 
 // postJSON sends in as a JSON body and reads the answer into out, within

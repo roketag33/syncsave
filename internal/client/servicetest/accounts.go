@@ -185,7 +185,8 @@ func (s *Service) collectPairing(w http.ResponseWriter, r *http.Request) {
 }
 
 // approvePairing answers POST /v1/pairings/approval with the rules of
-// store.ApprovePairing: malformed or unknown 404, approved 409, expired 410.
+// store.ApprovePairing: malformed or unknown 404, approved 409, expired or
+// with less than minApprovalLeft left 410.
 func (s *Service) approvePairing(w http.ResponseWriter, r *http.Request, d device) {
 	var req protocol.ApprovalRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
@@ -206,7 +207,7 @@ func (s *Service) approvePairing(w http.ResponseWriter, r *http.Request, d devic
 		problem(w, http.StatusNotFound, protocol.CodePairingCodeInvalid)
 	case p.approved:
 		problem(w, http.StatusConflict, protocol.CodePairingCodeUsed)
-	case s.clock.After(p.expires):
+	case p.expires.Sub(s.clock) < minApprovalLeft:
 		problem(w, http.StatusGone, protocol.CodePairingCodeExpired)
 	default:
 		p.approved, p.player = true, d.player

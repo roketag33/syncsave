@@ -21,6 +21,10 @@ var accountsStart = time.Date(2031, 3, 4, 5, 6, 7, 123456000, time.UTC)
 // unknownDevice is a well-formed UUID that names no Device.
 const unknownDevice = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
 
+// approvalLeft is the validity a code must have left to be approved, as the
+// API asks it: the collection interval of 2 s and a margin of 10 s.
+const approvalLeft = 12 * time.Second
+
 // newAccount creates an account whose device token digest is
 // tokenDigest(token).
 func newAccount(t *testing.T, st *store.Store, name, typ, token string) store.Account {
@@ -130,7 +134,7 @@ func TestPairingApproveCollectOnce(t *testing.T) {
 		t.Fatalf("%d devices before approval, want 1", n)
 	}
 
-	info, err := st.ApprovePairing(ctx, tokenDigest("ABCD2345"), first.Device)
+	info, err := st.ApprovePairing(ctx, tokenDigest("ABCD2345"), first.Device, approvalLeft)
 	if err != nil || info != (store.PairingInfo{DeviceName: "Deck", DeviceType: "steam_deck"}) {
 		t.Fatalf("ApprovePairing = %+v, %v", info, err)
 	}
@@ -180,20 +184,20 @@ func TestPairingCodeUsedTwice(t *testing.T) {
 	other := newAccount(t, st, "Elsewhere", "pc", "ssd_other")
 	newPairing(t, st, "ABCD2345", "ssw_wait", "Deck")
 
-	if _, err := st.ApprovePairing(ctx, tokenDigest("ABCD2345"), first.Device); err != nil {
+	if _, err := st.ApprovePairing(ctx, tokenDigest("ABCD2345"), first.Device, approvalLeft); err != nil {
 		t.Fatalf("first approval: %v", err)
 	}
-	if _, err := st.ApprovePairing(ctx, tokenDigest("ABCD2345"), first.Device); !errors.Is(err, store.ErrPairingUsed) {
+	if _, err := st.ApprovePairing(ctx, tokenDigest("ABCD2345"), first.Device, approvalLeft); !errors.Is(err, store.ErrPairingUsed) {
 		t.Errorf("second approval: err = %v, want ErrPairingUsed", err)
 	}
-	if _, err := st.ApprovePairing(ctx, tokenDigest("ABCD2345"), other.Device); !errors.Is(err, store.ErrPairingUsed) {
+	if _, err := st.ApprovePairing(ctx, tokenDigest("ABCD2345"), other.Device, approvalLeft); !errors.Is(err, store.ErrPairingUsed) {
 		t.Errorf("approval by another Player: err = %v, want ErrPairingUsed", err)
 	}
 	if n := count(t, pool, `SELECT count(*) FROM pairing_codes WHERE player_id = $1 AND approved_by_device_id = $2`, first.Device.PlayerID, first.Device.ID); n != 1 {
 		t.Error("a second approval changed the Player of the pairing")
 	}
 
-	if _, err := st.ApprovePairing(ctx, tokenDigest("ZZZZ9999"), first.Device); !errors.Is(err, store.ErrPairingNotFound) {
+	if _, err := st.ApprovePairing(ctx, tokenDigest("ZZZZ9999"), first.Device, approvalLeft); !errors.Is(err, store.ErrPairingNotFound) {
 		t.Errorf("unknown code: err = %v, want ErrPairingNotFound", err)
 	}
 	if _, err := st.CollectPairing(ctx, tokenDigest("ssw_unknown"), tokenDigest("ssd_x")); !errors.Is(err, store.ErrPairingNotFound) {
@@ -211,9 +215,9 @@ func TestPairingCodeUsedTwice(t *testing.T) {
 	}
 }
 
-// E07-REQ-09, INV-16: a code is valid 10 minutes by the Service clock:
-// accepted at 9 min 59 s, refused at 10 min 1 s, at the approval and at the
-// collection, even when it was approved in time.
+// E07-REQ-09, INV-16: a code is valid 10 minutes by the Service clock: its
+// device token is collected at 9 min 59 s, refused at 10 min 1 s, at the
+// approval and at the collection, even when it was approved in time.
 func TestPairingExpiresAfterTenMinutes(t *testing.T) {
 	st, pool := setup(t)
 	ctx := context.Background()
@@ -223,20 +227,21 @@ func TestPairingExpiresAfterTenMinutes(t *testing.T) {
 	newPairing(t, st, "BBBB3333", "ssw_b", "Approved late")
 	newPairing(t, st, "CCCC4444", "ssw_c", "Collected late")
 
-	clock.Set(accountsStart.Add(9*time.Minute + 59*time.Second))
-	if _, err := st.ApprovePairing(ctx, tokenDigest("AAAA2222"), first.Device); err != nil {
-		t.Fatalf("approval at 9 min 59 s: %v", err)
+	clock.Set(accountsStart.Add(10*time.Minute - approvalLeft))
+	if _, err := st.ApprovePairing(ctx, tokenDigest("AAAA2222"), first.Device, approvalLeft); err != nil {
+		t.Fatalf("approval at 9 min 48 s: %v", err)
 	}
+	if _, err := st.ApprovePairing(ctx, tokenDigest("CCCC4444"), first.Device, approvalLeft); err != nil {
+		t.Fatalf("approval at 9 min 48 s: %v", err)
+	}
+	clock.Set(accountsStart.Add(9*time.Minute + 59*time.Second))
 	res, err := st.CollectPairing(ctx, tokenDigest("ssw_a"), tokenDigest("ssd_a"))
 	if err != nil || !res.Approved {
 		t.Fatalf("collection at 9 min 59 s = %+v, %v", res, err)
 	}
-	if _, err := st.ApprovePairing(ctx, tokenDigest("CCCC4444"), first.Device); err != nil {
-		t.Fatalf("approval at 9 min 59 s: %v", err)
-	}
 
 	clock.Set(accountsStart.Add(10*time.Minute + time.Second))
-	if _, err := st.ApprovePairing(ctx, tokenDigest("BBBB3333"), first.Device); !errors.Is(err, store.ErrPairingExpired) {
+	if _, err := st.ApprovePairing(ctx, tokenDigest("BBBB3333"), first.Device, approvalLeft); !errors.Is(err, store.ErrPairingExpired) {
 		t.Errorf("approval at 10 min 1 s: err = %v, want ErrPairingExpired", err)
 	}
 	if _, err := st.CollectPairing(ctx, tokenDigest("ssw_b"), tokenDigest("ssd_b")); !errors.Is(err, store.ErrPairingExpired) {
@@ -258,6 +263,50 @@ func TestPairingExpiresAfterTenMinutes(t *testing.T) {
 	}
 }
 
+// Follow-up review: a code is approved only while it has minLeft of
+// validity left, so that the joining Device collects its device token
+// before the expiry. Exactly 12 s left is accepted; a microsecond less is
+// refused as expired and writes nothing; the token of a code approved on
+// the edge is still collected at the expiry itself. Without a margin, the
+// approval holds until the expiry.
+func TestPairingApprovalNeedsTimeToCollect(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	clock := newTestClock(st, accountsStart)
+	first := newAccount(t, st, "Desk", "pc", "ssd_first")
+	newPairing(t, st, "FFFF7777", "ssw_f", "On the edge")
+	newPairing(t, st, "GGGG8888", "ssw_g", "Too late")
+	newPairing(t, st, "HHHH9999", "ssw_h", "No margin")
+	expiry := accountsStart.Add(10 * time.Minute)
+
+	clock.Set(expiry.Add(-approvalLeft))
+	if _, err := st.ApprovePairing(ctx, tokenDigest("FFFF7777"), first.Device, approvalLeft); err != nil {
+		t.Fatalf("approval with 12 s left: %v", err)
+	}
+	clock.Set(expiry.Add(-approvalLeft + time.Microsecond))
+	if _, err := st.ApprovePairing(ctx, tokenDigest("GGGG8888"), first.Device, approvalLeft); !errors.Is(err, store.ErrPairingExpired) {
+		t.Errorf("approval with 12 s minus 1 µs left: err = %v, want ErrPairingExpired", err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM pairing_codes WHERE code_sha256 = $1 AND approved_at IS NULL AND player_id IS NULL`, tokenDigest("GGGG8888")); n != 1 {
+		t.Error("an approval refused for lack of time wrote the pairing row")
+	}
+	if res, err := st.CollectPairing(ctx, tokenDigest("ssw_g"), tokenDigest("ssd_g")); err != nil || res.Approved {
+		t.Errorf("collection of the code refused for lack of time = %+v, %v; want pending", res, err)
+	}
+
+	clock.Set(expiry)
+	res, err := st.CollectPairing(ctx, tokenDigest("ssw_f"), tokenDigest("ssd_f"))
+	if err != nil || !res.Approved {
+		t.Fatalf("collection at the expiry of the code approved on the edge = %+v, %v", res, err)
+	}
+	if _, err := st.ApprovePairing(ctx, tokenDigest("HHHH9999"), first.Device, 0); err != nil {
+		t.Errorf("approval at the expiry without a margin: %v", err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM devices`); n != 2 {
+		t.Errorf("%d devices, want the first one and the one collected on the edge", n)
+	}
+}
+
 // Extra control of the plan: a code approved while the joining Daemon
 // stopped creates no Device; a late collection is refused; a day after its
 // expiry the row is deleted when a new code is asked (AD-18).
@@ -269,7 +318,7 @@ func TestPairingApprovedThenAbandonedCreatesNoDevice(t *testing.T) {
 	p := newPairing(t, st, "DDDD5555", "ssw_d", "Abandoned")
 
 	clock.Add(time.Minute)
-	if _, err := st.ApprovePairing(ctx, tokenDigest("DDDD5555"), first.Device); err != nil {
+	if _, err := st.ApprovePairing(ctx, tokenDigest("DDDD5555"), first.Device, approvalLeft); err != nil {
 		t.Fatalf("approval: %v", err)
 	}
 	// Nothing collects the token: the joining Daemon stopped.
@@ -311,7 +360,7 @@ func TestOnlyDigestsAreStored(t *testing.T) {
 	)
 	first := newAccount(t, st, "Desk", "pc", firstToken)
 	newPairing(t, st, code, wait, "Deck")
-	if _, err := st.ApprovePairing(ctx, tokenDigest(code), first.Device); err != nil {
+	if _, err := st.ApprovePairing(ctx, tokenDigest(code), first.Device, approvalLeft); err != nil {
 		t.Fatal(err)
 	}
 	if res, err := st.CollectPairing(ctx, tokenDigest(wait), tokenDigest(secondToken)); err != nil || !res.Approved {

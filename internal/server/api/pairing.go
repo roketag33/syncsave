@@ -17,6 +17,14 @@ const (
 	// PairingInterval is the delay the joining Device leaves between two
 	// collections of its device token.
 	PairingInterval = 2 * time.Second
+	// approvalMargin is the time, beyond one PairingInterval, that a code
+	// must have left to be approved: the joining Device must still collect
+	// its device token before the code expires, despite a slow network.
+	approvalMargin = 10 * time.Second
+	// MinApprovalLeft is the validity a code must have left, by the Service
+	// clock, to be approved; a later approval answers 410
+	// pairing_code_expired, as an expired code does.
+	MinApprovalLeft = PairingInterval + approvalMargin
 	// maxCodeDraws bounds the codes drawn for one pairing when the code
 	// drawn is already held by another pairing.
 	maxCodeDraws = 5

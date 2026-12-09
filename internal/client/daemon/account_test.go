@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -100,8 +101,9 @@ func TestCreateAccountStoresToken(t *testing.T) {
 	}
 }
 
-// The default name: control characters dropped, 64 runes at most, "SyncSave
-// device" when the host name is empty or unreadable; the type given is kept.
+// The default name: control and format characters dropped, 64 runes at
+// most, "SyncSave device" when the host name is empty, unreadable or shows
+// nothing; the type given is kept.
 func TestDefaultDeviceName(t *testing.T) {
 	svc := servicetest.New(t)
 	long := strings.Repeat("ü", 80)
@@ -113,6 +115,8 @@ func TestDefaultDeviceName(t *testing.T) {
 		{hostname("  deck\n"), "deck"},
 		{hostname(""), daemon.DefaultDeviceName},
 		{hostname("\x01\x02"), daemon.DefaultDeviceName},
+		{hostname("de" + string(rune(0x200B)) + "ck" + string(rune(0x202E))), "deck"},
+		{hostname(string([]rune{0x200B, 0x3164, 0x2028})), daemon.DefaultDeviceName},
 		{func() (string, error) { return "", errors.New("no host name") }, daemon.DefaultDeviceName},
 		{hostname(long), strings.Repeat("ü", 64)},
 	}
@@ -684,5 +688,163 @@ func TestNoTokenNorCodeInLogs(t *testing.T) {
 		if strings.Contains(out, s) {
 			t.Errorf("the logs hold %q:\n%s", s, out)
 		}
+	}
+}
+
+// Follow-up review: a code approved in its last 12 seconds by the clock of
+// the Service is refused as expired, since the joining Device could not
+// collect its token in time; the message asks to approve the new code. The
+// joining Device renews its code at the expiry, and the new one links it.
+func TestPairRefusesACodeAboutToExpire(t *testing.T) {
+	svc := servicetest.New(t)
+	ctx := context.Background()
+	a := newFixture(t)
+	a.enroll(svc)
+	b := newFixture(t)
+	first, err := b.ops.StartJoin(ctx, daemon.AccountRequest{ServerURL: svc.URL, DeviceName: "Deck"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.Advance(10*time.Minute - 11*time.Second)
+	_, err = a.ops.Pair(ctx, first.PairingCode)
+	if codeOf(err) != daemon.CodePairingCodeExpired {
+		t.Fatalf("approval with 11 s left: %v; want pairing_code_expired", err)
+	}
+	if msg := err.Error(); !strings.Contains(msg, "new code") || strings.Contains(msg, first.PairingCode) {
+		t.Errorf("message %q: want it to ask for the new code, without the code", msg)
+	}
+	if st, err := b.ops.JoinStatus(ctx); err != nil || st.State != daemon.JoinWaiting || st.PairingCode != first.PairingCode {
+		t.Fatalf("status before the expiry: %+v, %v; want the same code, still pending", st, err)
+	}
+	svc.Advance(12 * time.Second)
+	renewed, err := b.ops.JoinStatus(ctx)
+	if err != nil || renewed.State != daemon.JoinWaiting || renewed.PairingCode == first.PairingCode {
+		t.Fatalf("status after the expiry: %+v, %v; want a new code", renewed, err)
+	}
+	if _, err := a.ops.Pair(ctx, renewed.PairingCode); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := b.ops.JoinStatus(ctx); err != nil || st.State != daemon.JoinLinked {
+		t.Errorf("link with the new code: %+v, %v", st, err)
+	}
+}
+
+// Follow-up review: the wait of Retry-After goes into the message of a
+// refusal for too many attempts; without it, or given as a date, the
+// message gives no duration.
+func TestRefusalTellsTheWaitOfRetryAfter(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		header, want string
+	}{
+		{"45", "try again in 45 seconds"},
+		{"1", "try again in 1 second"},
+		{"120", "try again in 2 minutes"},
+		{"61", "try again in 2 minutes"},
+		{"3600", "try again in 1 hour"},
+		{"5400", "try again in 1 hour 30 minutes"},
+		{"7260", "try again in 2 hours 1 minute"},
+		{"", "try again later"},
+		{"Wed, 21 Oct 2026 07:28:00 GMT", "try again later"},
+		{"-5", "try again later"},
+	} {
+		svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			code := protocol.CodeTooManyAccounts
+			if r.URL.Path == "/v1/pairings" {
+				code = protocol.CodeTooManyPairings
+			}
+			if c.header != "" {
+				w.Header().Set("Retry-After", c.header)
+			}
+			w.Header().Set("Content-Type", protocol.MediaTypeProblem)
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(protocol.Problem{Type: "about:blank", Title: "Too Many Requests", Status: http.StatusTooManyRequests, Code: code})
+		}))
+		f := newFixture(t)
+		_, errCreate := f.ops.CreateAccount(ctx, daemon.AccountRequest{ServerURL: svc.URL})
+		_, errJoin := f.ops.StartJoin(ctx, daemon.AccountRequest{ServerURL: svc.URL})
+		svc.Close()
+		for _, r := range []struct {
+			err  error
+			code string
+		}{{errCreate, daemon.CodeTooManyAccounts}, {errJoin, daemon.CodeTooManyPairings}} {
+			if codeOf(r.err) != r.code {
+				t.Errorf("Retry-After %q: %v; want %s", c.header, r.err, r.code)
+				continue
+			}
+			msg := r.err.Error()
+			if !strings.Contains(msg, c.want) {
+				t.Errorf("Retry-After %q: message %q lacks %q", c.header, msg, c.want)
+			}
+			if strings.Contains(msg, "an hour") {
+				t.Errorf("Retry-After %q: message %q still gives a fixed hour", c.header, msg)
+			}
+		}
+	}
+}
+
+// Follow-up review: a StartJoin gives the wait in progress back only for
+// the same name and type; another name or type drops it and asks for a new
+// code, so that the approving Device sees the identity asked last.
+func TestStartJoinRestartsForAnotherNameOrType(t *testing.T) {
+	svc := servicetest.New(t)
+	ctx := context.Background()
+	a := newFixture(t)
+	a.enroll(svc)
+	b := newFixture(t)
+	deck := daemon.AccountRequest{ServerURL: svc.URL, DeviceName: "Deck", DeviceType: protocol.DeviceTypeSteamDeck}
+	first, err := b.ops.StartJoin(ctx, deck)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, err := b.ops.StartJoin(ctx, deck); err != nil || again.PairingCode != first.PairingCode || len(svc.PairingCodes()) != 1 {
+		t.Fatalf("same name and type: %+v, %v, codes %v; want the wait given back", again, err, svc.PairingCodes())
+	}
+
+	renamed := deck
+	renamed.DeviceName = "Deck du salon"
+	st, err := b.ops.StartJoin(ctx, renamed)
+	if err != nil || st.PairingCode == first.PairingCode || st.DeviceName != "Deck du salon" || len(svc.PairingCodes()) != 2 {
+		t.Fatalf("another name: %+v, %v, codes %v; want a new code", st, err, svc.PairingCodes())
+	}
+	retyped := renamed
+	retyped.DeviceType = protocol.DeviceTypeHandheld
+	last, err := b.ops.StartJoin(ctx, retyped)
+	if err != nil || last.PairingCode == st.PairingCode || len(svc.PairingCodes()) != 3 {
+		t.Fatalf("another type: %+v, %v, codes %v; want a new code", last, err, svc.PairingCodes())
+	}
+
+	res, err := a.ops.Pair(ctx, last.PairingCode)
+	if err != nil || res != (daemon.PairResult{DeviceName: "Deck du salon", DeviceType: protocol.DeviceTypeHandheld}) {
+		t.Fatalf("approval: %+v, %v", res, err)
+	}
+	if linked, err := b.ops.JoinStatus(ctx); err != nil || linked.State != daemon.JoinLinked {
+		t.Fatalf("link: %+v, %v", linked, err)
+	}
+	if d := lastDevice(t, svc); d.Name != "Deck du salon" || d.Type != protocol.DeviceTypeHandheld {
+		t.Errorf("new Device %+v, want the name and type asked last", d)
+	}
+}
+
+// Follow-up review: the client follows no redirect, so that no wait token
+// nor pairing code goes to another address; the redirect is said plainly.
+func TestJoinFollowsNoRedirect(t *testing.T) {
+	ctx := context.Background()
+	var elsewhere atomic.Int32
+	svc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/elsewhere" {
+			elsewhere.Add(1)
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusPermanentRedirect)
+	}))
+	t.Cleanup(svc.Close)
+	b := newFixture(t)
+	_, err := b.ops.StartJoin(ctx, daemon.AccountRequest{ServerURL: svc.URL})
+	if codeOf(err) != daemon.CodeServiceError || !strings.Contains(err.Error(), "redirect") {
+		t.Errorf("join behind a redirect: %v; want service_error naming the redirect", err)
+	}
+	if n := elsewhere.Load(); n != 0 {
+		t.Errorf("the redirect was followed %d times", n)
 	}
 }

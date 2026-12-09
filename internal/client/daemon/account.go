@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -147,7 +148,7 @@ func (o *Ops) deviceDefaults(req AccountRequest) (base, name, typ string, err er
 	}
 	name, ok := protocol.CleanDeviceName(name)
 	if !ok {
-		return "", "", "", opErr(CodeInvalidRequest, "a device name is 1 to %d printable characters", protocol.MaxDeviceNameRunes)
+		return "", "", "", opErr(CodeInvalidRequest, "a device name is 1 to %d characters, at least one visible, without control or invisible format characters", protocol.MaxDeviceNameRunes)
 	}
 	typ, ok = protocol.ValidDeviceType(req.DeviceType)
 	if !ok {
@@ -156,11 +157,12 @@ func (o *Ops) deviceDefaults(req AccountRequest) (base, name, typ string, err er
 	return base, name, typ, nil
 }
 
-// cleanHostname turns a host name into a Device name: control characters
-// dropped, 64 runes at most, DefaultDeviceName when nothing is left.
+// cleanHostname turns a host name into a Device name: control and format
+// characters and line separators dropped, 64 runes at most,
+// DefaultDeviceName when nothing visible is left.
 func cleanHostname(host string) string {
 	host = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == utf8.RuneError {
+		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) || r == utf8.RuneError {
 			return -1
 		}
 		return r
@@ -169,7 +171,7 @@ func cleanHostname(host string) string {
 	if utf8.RuneCountInString(host) > protocol.MaxDeviceNameRunes {
 		host = strings.TrimSpace(string([]rune(host)[:protocol.MaxDeviceNameRunes]))
 	}
-	if host == "" {
+	if _, ok := protocol.CleanDeviceName(host); !ok {
 		return DefaultDeviceName
 	}
 	return host
@@ -218,13 +220,17 @@ func accountError(err error, what string) error {
 	case service.IsCode(err, protocol.CodeInvalidDeviceToken):
 		return opErr(CodeInvalidDeviceToken, "the Service no longer knows the device token of this device: create an account or join one again")
 	case errors.As(err, &pe) && passedCodes[pe.Problem.Code]:
-		return opErr(pe.Problem.Code, "the Service refused to %s: %s", what, describeRefusal(pe.Problem.Code))
+		return opErr(pe.Problem.Code, "the Service refused to %s: %s", what, describeRefusal(pe.Problem.Code, pe.RetryAfter))
 	case errors.As(err, &pe) && pe.Problem.Code == protocol.CodeInvalidRequest:
 		return opErr(CodeInvalidRequest, "the Service refused to %s: invalid request", what)
 	case errors.As(err, &pe) && pe.Status >= http.StatusInternalServerError:
 		// A proxy or a Service that cannot answer now, as for checkUnlinked:
 		// a wait for an approval goes on.
 		return opErr(CodeServiceUnreachable, "the Service cannot answer now, so it cannot %s; try again when it is reachable", what)
+	case errors.As(err, &pe) && pe.Status >= http.StatusMultipleChoices && pe.Status < http.StatusBadRequest:
+		// The client follows no redirect: a body holds a wait token or a
+		// pairing code.
+		return opErr(CodeServiceError, "the Service answered with a redirect, which is not followed, so it cannot %s; give the final address of the Service", what)
 	case errors.As(err, &pe):
 		return opErr(CodeServiceError, "the Service refused to %s (%s)", what, pe.Problem.Code)
 	default:
@@ -232,27 +238,63 @@ func accountError(err error, what string) error {
 	}
 }
 
-// describeRefusal explains a code of the Service to the player.
-func describeRefusal(code string) string {
+// describeRefusal explains a code of the Service to the player; retry is
+// the wait of the Retry-After header of a 429, 0 when it gave none.
+func describeRefusal(code string, retry time.Duration) string {
 	switch code {
 	case CodePairingCodeInvalid:
 		return "no pairing code matches; check the code shown on the other device"
 	case CodePairingCodeExpired:
-		return "the pairing code expired; the other device shows a new one"
+		// Also the answer to a code approved in its last seconds, which the
+		// other device could not collect in time.
+		return "the pairing code expired or expires in a few seconds; wait until the other device shows a new code (run syncsave account join there again if it stopped), then approve the new code"
 	case CodePairingCodeUsed:
 		return "the pairing code was already used; the other device shows a new one"
 	case CodeTooManyCodeAttempts:
-		return "too many wrong pairing codes; try again in an hour"
+		return "too many wrong pairing codes; " + tryAgain(retry)
 	case CodeTooManyAccounts:
-		return "too many accounts created from this network; try again in an hour"
+		return "too many accounts created from this network; " + tryAgain(retry)
 	case CodeTooManyPairings:
-		return "too many pairing codes asked from this network; try again in an hour"
+		return "too many pairing codes asked from this network; " + tryAgain(retry)
 	case CodeCurrentDevice:
 		return "this device cannot remove itself; remove it from another device"
 	case CodeDeviceNotFound:
 		return "no such device in this account"
 	}
 	return code
+}
+
+// tryAgain tells when to try again: after the wait the Service gave, or
+// later when it gave none.
+func tryAgain(retry time.Duration) string {
+	if retry <= 0 {
+		return "try again later"
+	}
+	return "try again in " + waitText(retry)
+}
+
+// waitText writes a wait: whole seconds under a minute, else minutes
+// rounded up, with the hours apart from an hour on.
+func waitText(d time.Duration) string {
+	if d < time.Minute {
+		return plural(int64((d+time.Second-1)/time.Second), "second")
+	}
+	m := int64((d + time.Minute - 1) / time.Minute)
+	if m < 60 {
+		return plural(m, "minute")
+	}
+	if m%60 == 0 {
+		return plural(m/60, "hour")
+	}
+	return plural(m/60, "hour") + " " + plural(m%60, "minute")
+}
+
+// plural writes n and the unit, with an s when n is not 1.
+func plural(n int64, unit string) string {
+	if n == 1 {
+		return "1 " + unit
+	}
+	return strconv.FormatInt(n, 10) + " " + unit + "s"
 }
 
 // CreateAccount creates the account of a new Player on the Service, with
@@ -329,11 +371,13 @@ func (o *Ops) requestCode(ctx context.Context, j *joining) error {
 
 // StartJoin asks the Service for a pairing code that a linked Device
 // approves (E07-REQ-04), and keeps the wait in memory. A StartJoin towards
-// the same Service while a wait is in progress and its code still valid
-// gives that wait back; a wait whose code expired, left by a join that
-// stopped without cancelling, is dropped, so that its time does not count
-// in the pairing duration (E07-REQ-80). A Device still linked is refused
-// (already_linked).
+// the same Service, with the same name and type, while a wait is in
+// progress and its code still valid gives that wait back. Any other wait
+// is dropped and a new code asked: a wait whose code expired, left by a
+// join that stopped without cancelling, so that its time does not count in
+// the pairing duration (E07-REQ-80); a wait for another name or type,
+// which the approving Device would otherwise see under the old one. A
+// Device still linked is refused (already_linked).
 func (o *Ops) StartJoin(ctx context.Context, req AccountRequest) (JoinStatus, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -341,7 +385,7 @@ func (o *Ops) StartJoin(ctx context.Context, req AccountRequest) (JoinStatus, er
 	if err != nil {
 		return JoinStatus{}, err
 	}
-	if j := o.join; j != nil && j.linked == nil && j.server == base {
+	if j := o.join; j != nil && j.linked == nil && j.server == base && j.name == name && j.typ == typ {
 		if w := o.waiting(j); w.ExpiresInMS > 0 {
 			return w, nil
 		}
@@ -529,7 +573,7 @@ func (o *Ops) RenameDevice(ctx context.Context, ref, name string) (DeviceResult,
 	defer o.mu.Unlock()
 	clean, ok := protocol.CleanDeviceName(name)
 	if !ok {
-		return DeviceResult{}, opErr(CodeInvalidRequest, "a device name is 1 to %d printable characters", protocol.MaxDeviceNameRunes)
+		return DeviceResult{}, opErr(CodeInvalidRequest, "a device name is 1 to %d characters, at least one visible, without control or invisible format characters", protocol.MaxDeviceNameRunes)
 	}
 	c, items, err := o.listDevices(ctx)
 	if err != nil {

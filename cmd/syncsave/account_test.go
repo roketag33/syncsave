@@ -261,7 +261,8 @@ func TestAccountJoinOutput(t *testing.T) {
 }
 
 // Stopped by the player, account join forgets the pairing; an error other
-// than out of reach ends the wait.
+// than out of reach ends the wait and forgets the pairing too (follow-up
+// review), so that the next join asks for a new code.
 func TestAccountJoinStops(t *testing.T) {
 	dv := newDevice(t)
 	waiting := daemon.JoinStatus{State: daemon.JoinWaiting, PairingCode: "2345-6789", ExpiresInMS: 600000}
@@ -281,11 +282,20 @@ func TestAccountJoinStops(t *testing.T) {
 		t.Errorf("calls %q, want %q", got, want)
 	}
 
-	used := &daemon.OpError{Code: daemon.CodeTooManyPairings, Message: "too many pairing codes"}
-	f = &accountExec{start: waiting, statuses: []daemon.JoinStatus{waiting, {}}, errs: []error{nil, used}}
-	r = dv.runDeps(deps{Executor: f}, "account", "join", "--server", "https://sync.example.test")
-	if r.code != 1 || !strings.Contains(r.stderr, "too many pairing codes") {
-		t.Errorf("error: exit %d, stderr %q", r.code, r.stderr)
+	for _, err := range []error{
+		&daemon.OpError{Code: daemon.CodeTooManyPairings, Message: "too many pairing codes"},
+		&daemon.OpError{Code: daemon.CodeServiceError, Message: "the Service answered with a redirect"},
+		&daemon.OpError{Code: daemon.CodeInvalidDeviceToken, Message: "the Service no longer knows the device token"},
+	} {
+		f = &accountExec{start: waiting, statuses: []daemon.JoinStatus{waiting, {}}, errs: []error{nil, err}}
+		r = dv.runDeps(deps{Executor: f}, "account", "join", "--server", "https://sync.example.test")
+		msg := err.(*daemon.OpError).Message
+		if r.code != 1 || !strings.Contains(r.stderr, msg) || strings.Contains(r.stderr, "pairing stopped") {
+			t.Errorf("error %q: exit %d, stderr %q", msg, r.code, r.stderr)
+		}
+		if got, want := f.recorded(), []string{"join https://sync.example.test  ", "status", "status", "cancel"}; !slices.Equal(got, want) {
+			t.Errorf("error %q: calls %q, want %q: the wait must be cancelled", msg, got, want)
+		}
 	}
 
 	f = &accountExec{start: waiting, statuses: []daemon.JoinStatus{{State: daemon.JoinNone}}, errs: []error{nil}}

@@ -358,3 +358,99 @@ func TestCatalogNotModified(t *testing.T) {
 		t.Errorf("nothing published: %v, want catalog_not_found", err)
 	}
 }
+
+// Follow-up review: no call follows a redirect, whatever the HTTP client
+// given, so that no wait token, pairing code, device token nor Version goes
+// to another address; the 3xx comes back as a *ProblemError, and the
+// client given is left as it is.
+func TestClientFollowsNoRedirect(t *testing.T) {
+	var elsewhere atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/elsewhere" {
+			elsewhere.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		w.Header().Set("Location", "/elsewhere")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	ctx := context.Background()
+	following := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return nil }}
+	redirected := func(name string, err error) {
+		t.Helper()
+		var pe *ProblemError
+		if !errors.As(err, &pe) || pe.Status != http.StatusTemporaryRedirect || pe.Problem.Code != "http_307" {
+			t.Errorf("%s: err = %v; want the 307 as a problem", name, err)
+		}
+	}
+	for name, hc := range map[string]*http.Client{"default client": nil, "test client": srv.Client(), "client that follows": following} {
+		anon, err := NewAnonymous(srv.URL, hc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = anon.CreatePairing(ctx, protocol.PairingRequest{DeviceName: "Deck"})
+		redirected(name+", pairing", err)
+		_, err = anon.CollectPairing(ctx, "ssw_synthetic-wait-token")
+		redirected(name+", collection", err)
+		c, err := New(srv.URL, testToken, hc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = c.ApprovePairing(ctx, "ABCD-2345")
+		redirected(name+", approval", err)
+		_, err = c.Device(ctx)
+		redirected(name+", device", err)
+		_, err = c.GetBlob(ctx, "sha256:"+strings.Repeat("c", 64), 1<<20)
+		redirected(name+", blob", err)
+	}
+	if n := elsewhere.Load(); n != 0 {
+		t.Errorf("a redirect was followed %d times", n)
+	}
+	if following.CheckRedirect == nil || following.CheckRedirect(nil, nil) != nil {
+		t.Error("New changed the redirect policy of the client given")
+	}
+	if NewHTTPClient().CheckRedirect == nil {
+		t.Error("the default client follows redirects")
+	}
+}
+
+// Follow-up review: an error answer carries the wait of its Retry-After
+// header in whole seconds; a date or anything else gives 0.
+func TestProblemRetryAfter(t *testing.T) {
+	for header, want := range map[string]time.Duration{
+		"":                              0,
+		"120":                           2 * time.Minute,
+		" 7 ":                           7 * time.Second,
+		"0":                             0,
+		"-3":                            0,
+		"1.5":                           0,
+		"Wed, 21 Oct 2026 07:28:00 GMT": 0,
+		"99999999999":                   maxRetryAfter,
+	} {
+		if got := retryAfter(header); got != want {
+			t.Errorf("retryAfter(%q) = %v, want %v", header, got, want)
+		}
+	}
+	for header, want := range map[string]time.Duration{"3600": time.Hour, "": 0} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if header != "" {
+				w.Header().Set("Retry-After", header)
+			}
+			w.Header().Set("Content-Type", protocol.MediaTypeProblem)
+			w.WriteHeader(http.StatusTooManyRequests)
+			_ = json.NewEncoder(w).Encode(protocol.Problem{Type: "about:blank", Title: "Too Many Requests", Status: 429, Code: protocol.CodeTooManyAccounts})
+		}))
+		c, err := NewAnonymous(srv.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = c.CreateAccount(context.Background(), protocol.AccountRequest{DeviceName: "PC"})
+		srv.Close()
+		var pe *ProblemError
+		if !errors.As(err, &pe) || pe.Status != http.StatusTooManyRequests || pe.Problem.Code != protocol.CodeTooManyAccounts || pe.RetryAfter != want {
+			t.Errorf("Retry-After %q: err = %#v; want 429 too_many_accounts with a wait of %v", header, err, want)
+		}
+	}
+}
