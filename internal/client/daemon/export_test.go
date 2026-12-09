@@ -11,3 +11,13 @@ func SetCreateTemp(f func(dir, pattern string) (*os.File, error)) func() {
 
 // MaxSessionAge is maxSessionAge, for tests.
 const MaxSessionAge = maxSessionAge
+
+// Unlocked reports whether no operation holds the lock of o now, without
+// waiting for it.
+func Unlocked(o *Ops) bool {
+	if !o.mu.TryLock() {
+		return false
+	}
+	o.mu.Unlock()
+	return true
+}

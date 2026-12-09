@@ -96,8 +96,9 @@ type Options struct {
 }
 
 // CatalogStore is the part of the database that serves the signed
-// catalogue.
+// catalogue: the highest version alone answers a 304, the envelope a 200.
 type CatalogStore interface {
+	LatestCatalogVersion(ctx context.Context) (int, error)
 	LatestCatalog(ctx context.Context) (store.CatalogRecord, error)
 }
 

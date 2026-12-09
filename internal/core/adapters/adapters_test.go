@@ -228,6 +228,36 @@ func TestParseRejectsDeniedTargets(t *testing.T) {
 		"second adapter keys layout": func(m map[string]any) {
 			m["adapters"].([]any)[1].(map[string]any)["save_layout"] = "a/keys/{profile}/{title_id}"
 		},
+		// The root and the layout reach nand/system together.
+		"root ending with nand, layout starting with system": func(m map[string]any) {
+			first(m)["roots"] = map[string]any{"windows": []any{"{APPDATA}/eden/nand"}}
+			first(m)["save_layout"] = "system/save/0000000000000000/{profile}/{title_id}"
+		},
+		"linux root ending with nand, layout starting with System": func(m map[string]any) {
+			first(m)["roots"] = map[string]any{"windows": []any{"{APPDATA}/eden"}, "linux": []any{"{HOME}/.local/share/eden/NAND"}}
+			first(m)["save_layout"] = "System/save/{profile}/{title_id}"
+		},
+		// A pattern lets a profile or a game id take a name of the deny list.
+		"profile named system under nand": func(m map[string]any) {
+			first(m)["save_layout"] = "nand/{profile}/save/{title_id}"
+			first(m)["profile_pattern"] = "^(system|[0-9A-Fa-f]{32})$"
+		},
+		"profile named System in another case": func(m map[string]any) {
+			first(m)["save_layout"] = "nand/{profile}/save/{title_id}"
+			first(m)["profile_pattern"] = "^(SyStEm|[0-9A-Fa-f]{32})$"
+		},
+		"profile any word under nand": func(m map[string]any) {
+			first(m)["save_layout"] = "nand/{profile}/save/{title_id}"
+			first(m)["profile_pattern"] = "^[a-z]+$"
+		},
+		"game id named keys": func(m map[string]any) {
+			first(m)["save_layout"] = "nand/user/save/{profile}/{title_id}"
+			first(m)["title_pattern"] = "^(keys|[0-9A-Fa-f]{16})$"
+		},
+		"profile nand before a system folder": func(m map[string]any) {
+			first(m)["save_layout"] = "{profile}/system/{title_id}"
+			first(m)["profile_pattern"] = "^(nand|[0-9A-Fa-f]{32})$"
+		},
 	}
 	for name, change := range cases {
 		if _, err := Parse(mutate(t, change)); err == nil {
@@ -241,6 +271,14 @@ func TestParseRejectsDeniedTargets(t *testing.T) {
 			first(m)["roots"] = map[string]any{"linux": []any{"{XDG_DATA_HOME}/eden", "{HOME}/.local/share/eden"}}
 		},
 		"layout under user": func(m map[string]any) { first(m)["save_layout"] = "nand/user/save/{profile}/{title_id}/data" },
+		"root ending with nand, layout under user": func(m map[string]any) {
+			first(m)["roots"] = map[string]any{"windows": []any{"{APPDATA}/eden/nand"}}
+			first(m)["save_layout"] = "user/save/0000000000000000/{profile}/{title_id}"
+		},
+		"profile pattern that names no folder of the deny list": func(m map[string]any) {
+			first(m)["save_layout"] = "nand/{profile}/save/{title_id}"
+			first(m)["profile_pattern"] = "^user[0-9]?$"
+		},
 	}
 	for name, change := range allowed {
 		if _, err := Parse(mutate(t, change)); err != nil {
@@ -339,6 +377,30 @@ func TestKeepsKeysOf(t *testing.T) {
 		"save family": func(m map[string]any) {
 			m["compatible_format_families"] = []any{[]any{"switch-aaa-fs", "switch-save-fs"}}
 		},
+		// E02-REQ-32: the first Binding of a game in catalogue order gives
+		// its reference family; the profile pattern chooses the profile.
+		"order": func(m map[string]any) {
+			as := m["adapters"].([]any)
+			m["adapters"] = []any{as[1], as[0]}
+		},
+		"new adapter first": func(m map[string]any) {
+			fork := map[string]any{}
+			for k, v := range first(m) {
+				fork[k] = v
+			}
+			fork["id"], fork["display_name"] = "sample-fork", "Sample Fork"
+			m["adapters"] = append([]any{fork}, m["adapters"].([]any)...)
+		},
+		"new adapter between": func(m map[string]any) {
+			fork := map[string]any{}
+			for k, v := range first(m) {
+				fork[k] = v
+			}
+			fork["id"], fork["display_name"] = "sample-fork", "Sample Fork"
+			as := m["adapters"].([]any)
+			m["adapters"] = []any{as[0], fork, as[1]}
+		},
+		"profile pattern": func(m map[string]any) { first(m)["profile_pattern"] = "^[0-9A-Fa-f]{16,32}$" },
 	}
 	for name, change := range changed {
 		if err := parse(change).KeepsKeysOf(prev); err == nil {

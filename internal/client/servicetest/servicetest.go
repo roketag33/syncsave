@@ -169,6 +169,10 @@ type Service struct {
 	catalog         []byte
 	catalogVersion  int
 	failNextCatalog *failure
+	// holdNextCatalog, when set, makes the next GET /v1/catalog close
+	// heldArrived once received, then wait until it is closed.
+	holdNextCatalog chan struct{}
+	heldArrived     chan struct{}
 }
 
 type failure struct {
@@ -296,7 +300,34 @@ func (s *Service) FailNextCatalog(status int, code string) {
 	s.failNextCatalog = &failure{status: status, code: code}
 }
 
+// HoldNextCatalog makes the next GET /v1/catalog a slow answer: arrived is
+// closed once the request is received, then the answer waits until release
+// is called (or the client gives up, or the test ends), and serves what
+// SetCatalog set by then. No test waits for real.
+func (s *Service) HoldNextCatalog() (arrived <-chan struct{}, release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	hold, got := make(chan struct{}), make(chan struct{})
+	s.holdNextCatalog, s.heldArrived = hold, got
+	var once sync.Once
+	return got, func() { once.Do(func() { close(hold) }) }
+}
+
 func (s *Service) getCatalog(w http.ResponseWriter, r *http.Request, _ device) {
+	s.mu.Lock()
+	hold, got := s.holdNextCatalog, s.heldArrived
+	s.holdNextCatalog, s.heldArrived = nil, nil
+	s.mu.Unlock()
+	if hold != nil {
+		close(got)
+		select {
+		case <-hold:
+		case <-r.Context().Done():
+			return
+		case <-s.stop:
+			return
+		}
+	}
 	s.mu.Lock()
 	env, version, fail := s.catalog, s.catalogVersion, s.failNextCatalog
 	s.failNextCatalog = nil

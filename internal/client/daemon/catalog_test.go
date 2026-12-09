@@ -5,6 +5,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"log/slog"
 	"net/http"
 	"os"
@@ -172,6 +175,109 @@ func TestCatalogFetchedAtStartThenEvery24Hours(t *testing.T) {
 	if n := f.calls(); n != 3 {
 		t.Errorf("%d requests after a restart, want 3", n)
 	}
+}
+
+// E03-REQ-07, INV-16: the rhythm of the catalogue follows the clock
+// injected as Config.CatalogClock, not the clock of the other delays: 48 h
+// on Config.Clock ask nothing, 24 h on the catalogue clock ask again.
+func TestCatalogRhythmUsesTheCatalogClock(t *testing.T) {
+	f := newCatalogFixture(t)
+	f.catalogClock = &fakeClock{}
+	f.reopen()
+	f.catalogTick()
+	if n := f.calls(); n != 1 {
+		t.Fatalf("%d requests at start, want 1", n)
+	}
+	f.clock.advance(48 * time.Hour)
+	f.catalogTick()
+	if n := f.calls(); n != 1 {
+		t.Fatalf("%d requests after 48 h on Config.Clock, want 1", n)
+	}
+	f.catalogClock.advance(24 * time.Hour)
+	f.catalogTick()
+	if n := f.calls(); n != 2 {
+		t.Errorf("%d requests after 24 h on the catalogue clock, want 2", n)
+	}
+}
+
+// E03-REQ-07, INV-16: a wall clock set back a year changes nothing to the
+// rhythm, since catalog.go reads no wall clock: neither time.Now nor
+// time.Since, only Config.CatalogClock.
+func TestCatalogReadsNoWallClock(t *testing.T) {
+	src, err := os.ReadFile("catalog.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, word := range []string{"time.Now", "time.Since"} {
+		if bytes.Contains(src, []byte(word)) {
+			t.Errorf("catalog.go contains %s: the rhythm of the catalogue reads Config.CatalogClock only", word)
+		}
+	}
+	// The time package under another name, or a call to time.Until.
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "catalog.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := ""
+	for _, imp := range file.Imports {
+		if imp.Path.Value == `"time"` {
+			name = "time"
+			if imp.Name != nil {
+				name = imp.Name.Name
+			}
+		}
+	}
+	if name == "." {
+		t.Fatal("catalog.go imports time with a dot")
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if id, ok := sel.X.(*ast.Ident); ok && name != "" && id.Name == name {
+			switch sel.Sel.Name {
+			case "Now", "Since", "Until":
+				t.Errorf("%s: catalog.go calls time.%s", fset.Position(sel.Pos()), sel.Sel.Name)
+			}
+		}
+		return true
+	})
+}
+
+// A check of the catalogue does not hold the lock of the operations while
+// it waits for the Service: a prepare of the launcher and the status run
+// during a slow request, then the answer is applied.
+func TestSlowCatalogueDoesNotDelayOperations(t *testing.T) {
+	f := newCatalogFixture(t)
+	f.sync()
+	f.serve(2, catalogtest.AddSampleFork)
+	arrived, release := f.svc.HoldNextCatalog()
+	defer release()
+	done := make(chan error, 1)
+	go func() {
+		_, err := f.ops.CheckCatalog(context.Background())
+		done <- err
+	}()
+	<-arrived
+	// The request waits on the Service.
+	if !daemon.Unlocked(f.ops) {
+		release()
+		<-done
+		t.Fatal("the operations stay locked while the catalogue is requested")
+	}
+	f.prepare("eden")
+	if res := f.status(); res.Catalog.Version != 1 {
+		t.Errorf("catalogue in use during the request: %d, want 1", res.Catalog.Version)
+	}
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	f.wantCheck(state.CatalogAccepted, "", 2)
+	f.wantInUse(2, daemon.OriginReceived)
+	f.binding(catalogtest.SampleFork, synthtest.TitleA)
 }
 
 // E03-REQ-07: a Service that does not answer is asked again 1 h later on
@@ -512,6 +618,17 @@ func TestCatalogChangingKeysIsRefused(t *testing.T) {
 		"family group": func(m map[string]any) {
 			m["compatible_format_families"] = []any{[]any{"switch-save-new", "switch-save-fs"}}
 		},
+		// E02-REQ-32: the order of the catalogue gives the reference family
+		// of a game; the profile pattern chooses the profile.
+		"order": func(m map[string]any) {
+			as := m["adapters"].([]any)
+			as[0], as[1] = as[1], as[0]
+		},
+		"new adapter first": func(m map[string]any) {
+			as := m["adapters"].([]any)
+			m["adapters"] = append([]any{as[len(as)-1]}, as[:len(as)-1]...)
+		},
+		"profile_pattern": catalogtest.Edit("lichii", func(a map[string]any) { a["profile_pattern"] = "^[0-9A-Fa-f]{16,32}$" }),
 	}
 	for name, change := range changes {
 		f.serve(2, catalogtest.AddSampleFork, change)
@@ -540,6 +657,16 @@ func TestDeniedTargetIsRefusedByTheDaemon(t *testing.T) {
 		"layout under nand/system": catalogtest.Edit("eden", func(a map[string]any) { a["save_layout"] = "nand/system/save/{profile}/{title_id}" }),
 		"root ending with keys":    catalogtest.Edit("eden", func(a map[string]any) { a["roots"] = map[string]any{"windows": []any{"{APPDATA}/eden/keys"}} }),
 		"pattern of keys":          catalogtest.Edit("eden", func(a map[string]any) { a["save_patterns"] = []any{"**", "prod.keys"} }),
+		// The root and the layout reach nand/system together.
+		"root ending with nand, layout starting with system": catalogtest.Edit("eden", func(a map[string]any) {
+			a["roots"] = map[string]any{"windows": []any{"{APPDATA}/eden/nand"}}
+			a["save_layout"] = "system/save/0000000000000000/{profile}/{title_id}"
+		}),
+		// A profile pattern that accepts "system" under nand.
+		"profile named system under nand": catalogtest.Edit("eden", func(a map[string]any) {
+			a["save_layout"] = "nand/{profile}/save/{title_id}"
+			a["profile_pattern"] = "^(system|[0-9A-Fa-f]{32})$"
+		}),
 	} {
 		f.serve(2, catalogtest.AddSampleFork, edit)
 		f.check()

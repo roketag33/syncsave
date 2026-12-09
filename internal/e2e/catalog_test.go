@@ -36,7 +36,7 @@ func TestE2ESignedCatalogueReachesARunningDaemon(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "SyncSave")
 	clock := &fakeClock{}
 	dev, err := daemon.New(daemon.Config{
-		StateDir: dir, GOOS: "windows", Getenv: synthtest.Env(appdata), Clock: clock,
+		StateDir: dir, GOOS: "windows", Getenv: synthtest.Env(appdata), Clock: clock, CatalogClock: clock,
 		Processes:   func() (map[string]bool, error) { return map[string]bool{}, nil },
 		TrustedKeys: keys,
 	})

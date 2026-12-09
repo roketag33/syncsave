@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/roketag33/syncsave/internal/catalogtest"
@@ -24,13 +25,17 @@ func (f *fakeStore) PublishCatalog(_ context.Context, rec store.CatalogRecord) (
 	if f.err != nil {
 		return false, f.err
 	}
+	highest := 0
 	for _, r := range f.recs {
-		if r.Version == rec.Version && bytes.Equal(r.Envelope, rec.Envelope) {
+		highest = max(highest, r.Version)
+	}
+	for _, r := range f.recs {
+		if r.Version == rec.Version && bytes.Equal(r.Envelope, rec.Envelope) && r.Version == highest {
 			return false, nil
 		}
-		if r.Version >= rec.Version {
-			return false, store.ErrCatalogNotNewer
-		}
+	}
+	if highest >= rec.Version {
+		return false, &store.CatalogNotNewerError{Highest: highest}
 	}
 	f.recs = append(f.recs, rec)
 	return true, nil
@@ -79,6 +84,18 @@ func TestPublish(t *testing.T) {
 	newer := catalogtest.Sign(t, catalogtest.Catalog(t, 3, func(m map[string]any) { m["min_daemon_version"] = "99.0.0" }), priv)
 	if _, err := catalog.Publish(ctx, st, keys, newer); err != nil {
 		t.Errorf("catalogue for a newer Daemon: %v", err)
+	}
+	// E03-REQ-12: the envelope of version 2, published before, is no longer
+	// "already published" once version 3 is: its content must be signed
+	// again under a higher version.
+	_, err = catalog.Publish(ctx, st, keys, env)
+	wantRefusal(t, "older envelope published again", err, 409, protocol.CodeCatalogNotNewer)
+	var older *catalog.Refusal
+	if errors.As(err, &older) && (!strings.Contains(older.Detail, "sign its content again") || !strings.Contains(older.Detail, "above 3")) {
+		t.Errorf("detail %q does not say to sign the content again above 3", older.Detail)
+	}
+	if len(st.recs) != 2 {
+		t.Errorf("store = %+v, want v2 and v3 only", st.recs)
 	}
 
 	_, otherPriv := catalogtest.NewKey(t)

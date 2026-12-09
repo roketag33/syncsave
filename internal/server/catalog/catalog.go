@@ -29,7 +29,8 @@ type Published struct {
 	Version int
 	// KeyID is the key_id of the key that signed it.
 	KeyID string
-	// Stored is false when the same envelope was already published.
+	// Stored is false when the same envelope was already published and is
+	// still the highest one.
 	Stored bool
 }
 
@@ -84,11 +85,13 @@ func Publish(ctx context.Context, st Store, keys *catalogsign.KeySet, env []byte
 	}
 	stored, err := st.PublishCatalog(ctx, store.CatalogRecord{Version: version, KeyID: checked.KeyID, Envelope: env})
 	if errors.Is(err, store.ErrCatalogNotNewer) {
-		return Published{}, &Refusal{
-			Status: http.StatusConflict,
-			Code:   protocol.CodeCatalogNotNewer,
-			Detail: fmt.Sprintf("catalogue %d is not newer than the published one", version),
+		detail := fmt.Sprintf("catalogue %d is not newer than the published one: sign its content again under a higher catalog_version, then publish it", version)
+		var nn *store.CatalogNotNewerError
+		if errors.As(err, &nn) {
+			detail = fmt.Sprintf("catalogue %d is not newer than the published catalogue %d: sign its content again under a catalog_version above %d, then publish it",
+				version, nn.Highest, nn.Highest)
 		}
+		return Published{}, &Refusal{Status: http.StatusConflict, Code: protocol.CodeCatalogNotNewer, Detail: detail}
 	}
 	if err != nil {
 		return Published{}, err

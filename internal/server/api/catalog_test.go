@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/roketag33/syncsave/internal/catalogtest"
@@ -40,8 +41,20 @@ func getCatalog(t *testing.T, srv *httptest.Server, token, ifNoneMatch string) r
 	return response{status: resp.StatusCode, header: resp.Header, body: b}
 }
 
+// countingCatalogs counts the reads of a whole envelope.
+type countingCatalogs struct {
+	api.CatalogStore
+	envelopes atomic.Int32
+}
+
+func (c *countingCatalogs) LatestCatalog(ctx context.Context) (store.CatalogRecord, error) {
+	c.envelopes.Add(1)
+	return c.CatalogStore.LatestCatalog(ctx)
+}
+
 // E03-REQ-05: an enrolled Device gets the exact bytes of the published
-// envelope with the ETag of its version, and 304 when it already holds it.
+// envelope with the ETag of its version, and 304 when it already holds it,
+// answered without reading the envelope.
 func TestAPICatalog(t *testing.T) {
 	e := newEnv(t, 0)
 	ctx := context.Background()
@@ -49,7 +62,8 @@ func TestAPICatalog(t *testing.T) {
 	// Without a catalogue store: 404.
 	problem(t, e.do(http.MethodGet, "/v1/catalog", e.token, nil), http.StatusNotFound, protocol.CodeCatalogNotFound)
 
-	h, err := api.New(api.Options{Store: e.st, Blobs: e.blobs, Catalogs: e.st})
+	catalogs := &countingCatalogs{CatalogStore: e.st}
+	h, err := api.New(api.Options{Store: e.st, Blobs: e.blobs, Catalogs: catalogs})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,11 +97,15 @@ func TestAPICatalog(t *testing.T) {
 		t.Errorf("served envelope: %v", err)
 	}
 
+	full := catalogs.envelopes.Load()
 	for _, inm := range []string{`"2"`, `W/"2"`, `"1", "2"`, `*`} {
 		r := getCatalog(t, srv, e.token, inm)
 		if r.status != http.StatusNotModified || len(r.body) != 0 || r.header.Get("ETag") != `"2"` {
 			t.Errorf("If-None-Match %s: %d, %d bytes, ETag %q; want 304", inm, r.status, len(r.body), r.header.Get("ETag"))
 		}
+	}
+	if n := catalogs.envelopes.Load() - full; n != 0 {
+		t.Errorf("%d envelopes read for the 304 answers, want 0", n)
 	}
 	if r := getCatalog(t, srv, e.token, `"1"`); r.status != http.StatusOK || !bytes.Equal(r.body, env) {
 		t.Errorf("If-None-Match of an older version: %d", r.status)

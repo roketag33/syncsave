@@ -38,7 +38,10 @@ Le Service, le Démon et `catalog-tool verify` passent par le même Cœur (`inte
 6. Toutes les règles de l'embarqué (`adapters.Parse`) :
    - aucun champ inconnu ;
    - famille de clé et stratégie de traduction connues : un catalogue reçu ne livre que des données ;
-   - règles INV-2 : aucune racine, aucun `save_layout` et aucun motif de sauvegarde ne vise un dossier ou un fichier de la liste de refus (`keys`, `firmware`, `registered`, `nand/system` à toute profondeur, clés, ROM, BIOS).
+   - règles INV-2 : aucune racine, aucun `save_layout` et aucun motif de sauvegarde ne vise un dossier ou un fichier de la liste de refus (`keys`, `firmware`, `registered`, `nand/system` à toute profondeur, clés, ROM, BIOS) ;
+   - le chemin complet est jugé aussi. La fin de chaque racine (les dossiers après `{VARIABLE}`) est jointe au `save_layout`. `{profile}` et `{title_id}` y prennent des noms neutres, puis chaque nom de dossier refusé (`keys`, `firmware`, `registered`, `nand`, `system`) que leur motif accepte, casse ignorée. Une racine `{APPDATA}/eden/nand` avec un `save_layout` `system/save/…` est donc refusée, comme un `profile_pattern` qui accepte `system` sous `nand/`.
+
+Le Démon rejuge à l'exécution, à chaque détection, les noms réels qu'il trouve. Il écarte tout dossier de profil, de jeu ou de sauvegarde dont le chemin est refusé : fin de la racine (ou nom du dossier lié à la main) suivie du chemin réel sous la racine. Il le journalise avec l'identifiant de l'Adaptateur et le nombre de dossiers, jamais un chemin.
 
 `catalog-tool verify` contrôle en plus le schéma `adapter.schema.json` après la signature (`schema_violation`).
 
@@ -74,7 +77,7 @@ Retirer une clé révoque ses catalogues : un Démon dont le catalogue gardé é
 ## Outil du fondateur : `catalog-tool`
 
 - `catalog-tool keygen --out FICHIER` génère une paire Ed25519.
-  - La clé privée est écrite en PKCS#8 PEM, mode 0600.
+  - La clé privée est écrite en PKCS#8 PEM, lisible par son seul propriétaire : mode 0600, et sous Windows une liste d'accès (DACL) protégée, sans héritage, dont l'unique entrée donne l'accès à l'utilisateur courant, propriétaire du fichier. Le fichier est créé d'emblée avec cette liste. Si elle ne peut pas être posée, ou si l'écriture échoue, l'outil sort en code 1 et ne laisse aucun fichier.
   - L'outil refuse un fichier existant, un dossier absent, ou un dossier situé dans un dépôt ou un worktree Git, quel qu'il soit `[HYPOTHÈSE : tout dépôt Git, pas seulement SyncSave]`.
   - Il affiche la clé publique, le `key_id` et l'entrée à ajouter à `catalog/keys.json`.
 - `catalog-tool sign --key FICHIER --in CATALOGUE --out SORTIE|-` valide le catalogue (schéma puis règles du Cœur) et écrit l'enveloppe. Un catalogue invalide est refusé et rien n'est écrit.
@@ -92,7 +95,8 @@ docker exec -i syncsave-server syncsave-server admin publish-catalog --file - < 
 
 - La commande lit au plus 8 Mio, applique les migrations, contrôle l'enveloppe avec les clés embarquées dans le binaire du Service, puis la garde dans la table `catalogs`.
 - La table est créée par la migration `0006_catalog.sql`. Les catalogues y sont ordonnés par `catalog_version` seulement, jamais par une date (INV-16).
-- En cas de succès, la sortie standard porte `catalog_version`, `key_id`, puis `published`, ou `already published` quand la même enveloppe est republiée.
+- En cas de succès, la sortie standard porte `catalog_version`, `key_id`, puis `published`, ou `already published` quand la même enveloppe est republiée alors qu'elle est la plus haute publiée.
+- Une enveloppe publiée autrefois, puis dépassée par une version plus haute, est refusée (`catalog_not_newer`) : les Démons ne reçoivent que la plus haute. Le détail dit de signer son contenu de nouveau sous une `catalog_version` plus haute que la plus haute publiée, puis de le publier.
 - En cas de refus, la sortie d'erreur porte un problème RFC 9457 sur une ligne, le code de sortie vaut 1 et rien n'est gardé.
 
 | Code | Statut | Cause |
@@ -103,12 +107,12 @@ docker exec -i syncsave-server syncsave-server admin publish-catalog --file - < 
 | `invalid_signature` | 422 | signature fausse |
 | `unsupported_catalog_format` | 422 | `format_version` inconnu |
 | `invalid_catalog` | 422 | catalogue contraire aux règles du Cœur, dont INV-2 |
-| `catalog_not_newer` | 409 | une autre enveloppe porte cette version ou une version plus haute |
+| `catalog_not_newer` | 409 | une autre enveloppe porte cette version, ou une version plus haute est publiée, même pour une enveloppe publiée autrefois |
 
 `GET /v1/catalog`, réservé aux Appareils enrôlés, sert l'enveloppe de plus haute version, octet pour octet :
 
 - l'en-tête `ETag` vaut `"<catalog_version>"` ;
-- quand `If-None-Match` porte cette version, la réponse est 304 ;
+- quand `If-None-Match` porte cette version, la réponse est 304 ; le Service la donne d'après la seule version, sans lire l'enveloppe en base ;
 - tant que rien n'est publié, la réponse est 404 `catalog_not_found` (voir `contracts/openapi/syncsave-v1.yaml`).
 
 ## Règles du Démon
@@ -116,14 +120,19 @@ docker exec -i syncsave-server syncsave-server admin publish-catalog --file - < 
 **Catalogue en usage.** C'est le plus haut valide entre l'embarqué et le catalogue gardé dans `catalog.signed.json`, dans le dossier d'état, à part de `state.json` `[HYPOTHÈSE]`. Le fichier gardé est vérifié de nouveau à chaque démarrage. S'il est altéré, signé par une clé retirée, illisible ou pas plus récent que l'embarqué, il est écarté avec une ligne de journal, et l'embarqué reprend.
 
 **Rythme.**
-- Le Démon interroge le Service au démarrage, puis toutes les 24 h sur son horloge monotone (E03-REQ-07, INV-16).
+- Le Démon interroge le Service au démarrage, puis toutes les 24 h sur l'horloge du catalogue (E03-REQ-07, INV-16).
 - Après un échec (Service injoignable ou en erreur), il réessaie 1 h plus tard `[HYPOTHÈSE]`.
+- L'horloge du catalogue est monotone et ne lit jamais l'heure murale. Sous Linux (Steam Deck, consoles portables, puis Android), c'est `CLOCK_BOOTTIME`, qui compte aussi le temps de veille : un appareil endormi un jour interroge le Service à son réveil. Si le noyau ne la donne pas, le Démon reprend l'horloge monotone du processus. Ailleurs, c'est l'horloge monotone du processus `[DÉCISION DÉLÉGUÉE]`. Elle ne sert qu'au catalogue : les autres délais (stabilité, sessions) gardent l'horloge monotone du processus.
 - Il ne fait aucune requête avant l'enrôlement.
 - Il envoie la version en usage dans `If-None-Match`.
+- La requête part hors du verrou des opérations : un Service lent ne retarde ni un `prepare` du lanceur ni aucune autre opération. La réponse est jugée ensuite, sous le verrou, contre le catalogue en usage à ce moment.
 
 **Refus.** Un catalogue reçu est refusé, et le catalogue courant gardé, dans les cas suivants :
 - un contrôle du Cœur échoue : le code est celui du tableau, ou `daemon_too_old` ;
 - il change `system`, `format_family`, `key_family`, `slot` ou la stratégie d'un Adaptateur du catalogue en usage, ou la famille qui nomme les Sauvegardes d'une famille déjà connue (`catalog_changes_keys`) ;
+- il change ce qui choisit les Liaisons synchronisées, avec le même code `catalog_changes_keys` :
+  - l'ordre relatif des Adaptateurs du catalogue en usage, car la première Liaison d'un jeu dans l'ordre du catalogue donne sa famille de référence (E02-REQ-32) ; un nouvel Adaptateur doit venir après eux ;
+  - le `profile_pattern` d'un Adaptateur déjà présent, qui choisit le profil ;
 - sa version n'est pas plus haute que la version en usage : il est alors ignoré (`catalog_not_newer`), y compris le rejeu d'un ancien catalogue (E03-REQ-12).
 
 Un Adaptateur retiré par un catalogue plus récent est permis `[HYPOTHÈSE]` : ses Liaisons restent, avec leurs bases.
