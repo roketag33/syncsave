@@ -169,6 +169,9 @@ type Service struct {
 	catalog         []byte
 	catalogVersion  int
 	failNextCatalog *failure
+	// gameBindings are the confirmed game bindings per Player id, guarded
+	// by mu (story 3.3).
+	gameBindings map[string][]protocol.GameBindingRecord
 }
 
 type failure struct {
@@ -205,6 +208,8 @@ func New(t testing.TB) *Service {
 	mux.HandleFunc("PATCH /v1/devices/{device_id}", s.auth(s.renameDevice))
 	mux.HandleFunc("DELETE /v1/devices/{device_id}", s.auth(s.removeDevice))
 	mux.HandleFunc("GET /v1/catalog", s.auth(s.getCatalog))
+	mux.HandleFunc("GET /v1/game-bindings", s.auth(s.listGameBindings))
+	mux.HandleFunc("PUT /v1/game-bindings", s.auth(s.putGameBinding))
 	srv := httptest.NewServer(s.reachable(mux))
 	t.Cleanup(srv.Close)
 	// Cleanups run last in, first out: the waits of Hang end before Close

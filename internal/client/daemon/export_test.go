@@ -11,3 +11,7 @@ func SetCreateTemp(f func(dir, pattern string) (*os.File, error)) func() {
 
 // MaxSessionAge is maxSessionAge, for tests.
 const MaxSessionAge = maxSessionAge
+
+// SetProposeOnly makes the identity of the Saves for which f answers true
+// only proposed, as a key family without an internal id would (story 3.3).
+func SetProposeOnly(o *Ops, f func(adapter, ref string) bool) { o.proposeOnly = f }

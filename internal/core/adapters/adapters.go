@@ -66,6 +66,10 @@ type Catalog struct {
 	// same Save (E02-REQ-32); each family is in one group at most. Empty in
 	// the embedded catalogue.
 	CompatibleFormatFamilies [][]string `json:"compatible_format_families,omitempty"`
+	// GameNames gives the name of a Game: key family, then canonical id,
+	// then name (story 3.3, AD-09). Empty in the embedded catalogue; names
+	// arrive by a signed catalogue.
+	GameNames map[string]map[string]string `json:"game_names,omitempty"`
 }
 
 // Adapter describes one emulator.
@@ -147,6 +151,9 @@ func (c *Catalog) validate() error {
 		return errors.New("no adapter")
 	}
 	if err := validateFamilies(c.CompatibleFormatFamilies); err != nil {
+		return err
+	}
+	if err := validateGameNames(c.GameNames); err != nil {
 		return err
 	}
 	seen := map[string]bool{}

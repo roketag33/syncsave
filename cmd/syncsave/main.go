@@ -90,6 +90,12 @@ Usage:
   syncsave devices                              list the devices of the account
   syncsave devices rename <device> <name>       rename a device
   syncsave devices remove <device>              remove a device; its Versions stay
+  syncsave games                                list the games of the saves of this device
+  syncsave games confirm <title-id> [--name N] [--game-id G] [--system S]
+                                                confirm the game of a save and name it, on every device
+  syncsave games ignore <title-id> [--system S] leave a game to confirm aside on this device
+  syncsave games unignore <title-id> [--system S]
+                                                synchronise an ignored game again
   syncsave help                                 show this help
 
 A <version> is a Version id, or its first 8 hex characters or more, as
@@ -166,6 +172,8 @@ func run(args []string, d deps) int {
 		return runCommand(args[0], args[1:], d)
 	case "account", "pair", "devices":
 		return runAccount(args[0], args[1:], d)
+	case "games":
+		return runGames(args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
 		return 2
@@ -276,6 +284,7 @@ func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, logger *
 	}
 	// E03-REQ-07: the signed catalogue at start, then when it is due.
 	catalogTick(ctx, ops, logger)
+	gamesTick(ctx, ops, logger)
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -287,6 +296,7 @@ func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, logger *
 				logger.Warn("loop turn failed")
 			}
 			catalogTick(ctx, ops, logger)
+			gamesTick(ctx, ops, logger)
 		}
 	}
 }
@@ -530,7 +540,8 @@ func runCommand(name string, args []string, d deps) int {
 		if err != nil {
 			return fail(d, name, err)
 		}
-		printSaves(d.Stdout, res)
+		games, _ := exec.Games(ctx)
+		printSavesNamed(d.Stdout, res, gameNames(games))
 	case "prepare":
 		adapter := ""
 		if len(pos) == 1 {

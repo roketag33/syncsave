@@ -180,6 +180,7 @@ func serve(logOut io.Writer) int {
 		Logger:          web.NewLogger(logOut),
 		TrustedProxies:  cfg.TrustedProxies,
 		Catalogs:        st,
+		GameBindings:    st,
 	})
 	if err != nil {
 		log.Error("cannot build the API handler", "error", err.Error())

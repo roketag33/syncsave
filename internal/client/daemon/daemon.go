@@ -128,6 +128,19 @@ type Executor interface {
 	// last accepted catalogue made the Daemon find and the last check
 	// (E03-REQ-16, E03-REQ-17).
 	Catalog(ctx context.Context) (CatalogResult, error)
+
+	// Operations of story 3.3 (games.go).
+
+	// Games lists the Games of the Saves of this device, with their names
+	// and what the player should confirm (E03-REQ-29, E03-REQ-30).
+	Games(ctx context.Context) (GamesResult, error)
+	// ConfirmGame confirms, and may name, the Game of a Save; the binding
+	// is shared with the other Devices of the Player (E03-REQ-33).
+	ConfirmGame(ctx context.Context, req GameRequest) (GameResult, error)
+	// IgnoreGame ignores a Game to confirm on this device (E03-REQ-36).
+	IgnoreGame(ctx context.Context, ref GameRef) (GameResult, error)
+	// UnignoreGame undoes IgnoreGame.
+	UnignoreGame(ctx context.Context, ref GameRef) (GamesResult, error)
 }
 
 // ScanResult describes what a scan found and what it bound.
@@ -277,6 +290,18 @@ type Ops struct {
 	catChecked bool
 	catLast    time.Duration
 	catFailed  bool
+
+	// proposeOnly, set by tests only, makes the identity of a Save only
+	// proposed, the only source of one before story 3.5 (games.go).
+	// gamesChecked is true once GamesTick asked the Service in this process,
+	// gamesLast is the monotonic time of that try.
+	proposeOnly  func(adapter, ref string) bool
+	gamesChecked bool
+	gamesLast    time.Duration
+	// held holds the keys of the Bindings whose queued Versions must not
+	// leave: a Save held, ignored or bound to another Game since, as the
+	// last detection found them (identify, games.go).
+	held map[bindingKey]bool
 }
 
 var _ Executor = (*Ops)(nil)
@@ -336,6 +361,16 @@ func New(cfg Config) (*Ops, error) {
 }
 
 func (o *Ops) detect(st *state.State) (detect.Result, error) {
+	found, err := o.detectRaw(st)
+	if err != nil {
+		return found, err
+	}
+	return o.identify(st, found), nil
+}
+
+// detectRaw detects the emulators and their Saves before the identity of
+// the Saves applies (games.go): held and ignored Saves included.
+func (o *Ops) detectRaw(st *state.State) (detect.Result, error) {
 	return detect.Detect(o.cat, detect.Env{OS: o.cfg.GOOS, Getenv: o.cfg.Getenv, ManualRoots: st.ManualRoots})
 }
 
@@ -726,6 +761,9 @@ func adopt(st *state.State, base, token, deviceID, playerID string) {
 		// The queue and the Saves named Versions of the former Player.
 		st.Saves, st.Queue = nil, nil
 		st.ChangesCursor = ""
+		// The Games confirmed for the former Player are not sent to the
+		// new one; its own come with the next GamesTick (story 3.3).
+		st.GameBindings = nil
 	}
 	st.ServerURL, st.DeviceToken, st.DeviceID, st.PlayerID = base, token, deviceID, playerID
 }

@@ -1537,6 +1537,124 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/SyncDisabled'
+  /v1/game-bindings:
+    get:
+      operationId: listGameBindings
+      summary: List the confirmed game bindings of the Player
+      description: |
+        Returns every game binding of the Player of the token, ordered by
+        `system` then `ref` (byte order): the Game a player confirmed on one
+        of the Devices of the Player for a Save reference, and the name the
+        player gave it (story 3.3, AD-08). Each Daemon reads them when its
+        loop starts, then every 15 monotonic minutes, and applies them
+        without asking the player again (E03-REQ-35). There is no
+        pagination. "Ignore" stays on its Device and is never sent.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      responses:
+        '200':
+          description: The game bindings of the Player.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameBindingsResponse'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+    put:
+      operationId: putGameBinding
+      summary: Keep a confirmed game binding of the Player
+      description: |
+        Keeps the binding of a Save reference that a Device of the Player
+        confirmed, replacing the binding of the same (`system`, `ref`): the
+        last write wins, in the order of the Service; `updated_at` is the
+        Service clock and is informative only, no Device date is stored
+        (INV-6, INV-16). A Player keeps at most 5000 references.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: |
+          One JSON object, at most 64 KiB (65536 bytes). Unknown fields are
+          refused; data after the object is refused.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameBinding'
+      responses:
+        '200':
+          description: The binding as kept.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameBindingRecord'
+        '400':
+          description: |
+            `invalid_request`: the body is not a JSON game binding, holds an
+            unknown field, or a field breaks the rules of `GameBinding`.
+            Nothing changes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 400
+                      code:
+                        const: invalid_request
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '409':
+          description: |
+            `too_many_game_bindings`: the Player already keeps 5000 game
+            bindings and the request adds a new reference. Replacing an
+            existing reference stays possible. Nothing changes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 409
+                      code:
+                        const: too_many_game_bindings
+        '413':
+          description: |
+            `request_too_large`: the body is larger than 64 KiB.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 413
+                      code:
+                        const: request_too_large
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
 components:
   securitySchemes:
     deviceToken:
@@ -1830,7 +1948,7 @@ components:
             pairing_code_invalid, pairing_code_expired, pairing_code_used,
             pairing_not_found, too_many_code_attempts, too_many_accounts,
             too_many_pairings, device_not_found, current_device,
-            catalog_not_found.
+            catalog_not_found, too_many_game_bindings.
             `syncsave-server admin publish-catalog` writes the same problem on
             its standard error when it refuses an envelope: invalid_envelope
             (400); no_trusted_key, untrusted_key, invalid_signature,
@@ -2438,3 +2556,67 @@ components:
             character.
           examples:
             - 'Portable'
+    GameBinding:
+      type: object
+      description: |
+        A Game a player confirmed for a Save reference, shared by the Devices
+        of the Player (story 3.3, AD-08); body of `PUT /v1/game-bindings`,
+        where unknown fields are refused.
+      required: [system, ref, game_id, name]
+      properties:
+        system:
+          type: string
+          pattern: '^[a-z0-9]{1,32}$'
+          description: Lower-case code of the system of the Save.
+          examples:
+            - 'switch'
+        ref:
+          type: string
+          pattern: '^[0-9A-Za-z._-]{1,64}$'
+          description: |
+            Reference that names the Save the same way on every Device: for
+            a Switch Save, its TitleID in upper case.
+          examples:
+            - '0400000000CD2000'
+        game_id:
+          type: string
+          pattern: '^[0-9A-Za-z._-]{1,64}$'
+          description: |
+            Canonical id of the confirmed Game. For a Switch Save, its TitleID:
+            the Daemon never binds a Switch Save to another Game.
+          examples:
+            - '0400000000CD2000'
+        name:
+          type: string
+          maxLength: 128
+          description: |
+            Name the player gave to the Game, empty when none: valid UTF-8 of
+            at most 128 characters, without a control character nor spaces at
+            both ends.
+          examples:
+            - 'Synthetic Kart'
+    GameBindingRecord:
+      description: A game binding as the Service keeps it.
+      allOf:
+        - $ref: '#/components/schemas/GameBinding'
+        - type: object
+          required: [updated_at]
+          properties:
+            updated_at:
+              type: string
+              format: date-time
+              description: |
+                Service clock at the last write, in UTC (INV-16). Informative
+                only: the order of the bindings never reads a Device clock.
+    GameBindingsResponse:
+      type: object
+      description: Answer of `GET /v1/game-bindings`.
+      required: [bindings]
+      properties:
+        bindings:
+          type: array
+          description: |
+            Every game binding of the Player, ordered by `system` then `ref`;
+            never null.
+          items:
+            $ref: '#/components/schemas/GameBindingRecord'
