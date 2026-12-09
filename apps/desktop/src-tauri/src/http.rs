@@ -391,16 +391,28 @@ mod tests {
     #[test]
     fn a_response_over_the_limit_is_refused() {
         let mut long = Cursor::new(b"HTTP/1.0 200 OK\r\n\r\n0123456789abcdef".to_vec());
-        assert!(matches!(read_response(&mut long, 16), Err(HttpError::TooLarge)));
+        assert!(matches!(
+            read_response(&mut long, 16),
+            Err(HttpError::TooLarge)
+        ));
         let mut announced = Cursor::new(b"HTTP/1.0 200 OK\r\nContent-Length: 100\r\n\r\n".to_vec());
-        assert!(matches!(read_response(&mut announced, 64), Err(HttpError::TooLarge)));
+        assert!(matches!(
+            read_response(&mut announced, 64),
+            Err(HttpError::TooLarge)
+        ));
     }
 
     #[test]
     fn a_response_that_is_not_http_is_refused() {
         let mut garbage = Cursor::new(b"SSH-2.0-OpenSSH\r\n\r\n".to_vec());
-        assert!(matches!(read_response(&mut garbage, 1024), Err(HttpError::Malformed)));
+        assert!(matches!(
+            read_response(&mut garbage, 1024),
+            Err(HttpError::Malformed)
+        ));
         let mut no_head = Cursor::new(b"HTTP/1.0 200 OK\r\n".to_vec());
-        assert!(matches!(read_response(&mut no_head, 1024), Err(HttpError::Malformed)));
+        assert!(matches!(
+            read_response(&mut no_head, 1024),
+            Err(HttpError::Malformed)
+        ));
     }
 }

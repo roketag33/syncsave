@@ -175,9 +175,11 @@ mod tests {
             .is_err());
         let unknown_icon = model("busy", &[("quit", "quit", true)]);
         assert!(unknown_icon.validate().is_err());
-        assert!(model("ok", &[("open", "open", true), ("open", "again", true)])
-            .validate()
-            .is_err());
+        assert!(
+            model("ok", &[("open", "open", true), ("open", "again", true)])
+                .validate()
+                .is_err()
+        );
         assert!(model("ok", &[("open", "", true)]).validate().is_err());
         assert!(model("ok", &[("open", "line\nbreak", true)])
             .validate()

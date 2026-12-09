@@ -106,7 +106,10 @@ mod tests {
     fn contract_routes_are_allowed() {
         assert!(is_allowed("GET", "/v1/status"));
         assert!(is_allowed("POST", "/v1/sync"));
-        assert!(is_allowed("GET", "/v1/history?adapter=eden&title_id=0100000000010000"));
+        assert!(is_allowed(
+            "GET",
+            "/v1/history?adapter=eden&title_id=0100000000010000"
+        ));
         assert!(is_allowed("DELETE", "/v1/join"));
     }
 
