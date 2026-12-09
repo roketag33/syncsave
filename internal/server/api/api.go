@@ -12,6 +12,12 @@
 // routes list, rename and remove the Devices of the Player. Their limits
 // per client address live in memory only.
 //
+// The storage routes (E08) keep the storage a Player connected for all their
+// Devices: its application password is kept only sealed (Options.Sealer)
+// and given back only to the Devices of that Player (INV-20). A Player with
+// a storage of their own uploads no archive to the Service: a commit then
+// declares the archive written to that storage.
+//
 // The routes are described by contracts/openapi/syncsave-v1.yaml.
 package api
 
@@ -31,6 +37,7 @@ import (
 
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/blob"
+	"github.com/roketag33/syncsave/internal/server/credentials"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
 )
@@ -93,6 +100,15 @@ type Options struct {
 	// Catalogs serves the signed catalogue of Adapters (E03-REQ-05). Nil:
 	// GET /v1/catalog answers 404 catalog_not_found.
 	Catalogs CatalogStore
+	// Storage keeps the storage of the Players (E08). Nil: no Player has a
+	// storage of their own, and GET and PUT /v1/storage answer 503
+	// storage_encryption_unavailable.
+	Storage StorageStore
+	// Sealer seals the application passwords of the storages of the
+	// Players (E08-REQ-06). Nil (no key configured): GET and PUT
+	// /v1/storage answer 503 storage_encryption_unavailable; the rest of
+	// /v1 is unaffected.
+	Sealer *credentials.Sealer
 }
 
 // CatalogStore is the part of the database that serves the signed
@@ -124,6 +140,8 @@ var routes = []Route{
 	{http.MethodPatch, "/v1/devices/{device_id}"},
 	{http.MethodDelete, "/v1/devices/{device_id}"},
 	{http.MethodGet, "/v1/catalog"},
+	{http.MethodGet, "/v1/storage"},
+	{http.MethodPut, "/v1/storage"},
 }
 
 // publicRoutes need no device token: a Device without an account creates
@@ -154,6 +172,10 @@ type server struct {
 	codes, accounts, pairings *limiter
 	// catalogs serves GET /v1/catalog; nil when none is configured.
 	catalogs CatalogStore
+	// storage keeps the storages of the Players and sealer seals their
+	// passwords; either nil disables GET and PUT /v1/storage.
+	storage StorageStore
+	sealer  *credentials.Sealer
 }
 
 type deviceHandler func(w http.ResponseWriter, r *http.Request, dev store.Device)
@@ -178,6 +200,8 @@ func New(opts Options) (http.Handler, error) {
 		accounts: newLimiter(maxAccountsPerHour),
 		pairings: newLimiter(maxPairingsPerHour),
 		catalogs: opts.Catalogs,
+		storage:  opts.Storage,
+		sealer:   opts.Sealer,
 	}
 	if s.max == 0 {
 		s.max = DefaultMaxVersionBytes
@@ -207,6 +231,8 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodPatch, "/v1/devices/{device_id}"}:               s.handleRenameDevice,
 		{http.MethodDelete, "/v1/devices/{device_id}"}:              s.handleRemoveDevice,
 		{http.MethodGet, "/v1/catalog"}:                             s.handleCatalog,
+		{http.MethodGet, "/v1/storage"}:                             s.handleGetStorage,
+		{http.MethodPut, "/v1/storage"}:                             s.handlePutStorage,
 	}
 	if len(handlers) != len(routes) {
 		return nil, errors.New("api: the handlers do not match the routes")

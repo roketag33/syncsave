@@ -60,6 +60,18 @@ info:
     **Conflicts (INV-5).** No answer marks, preselects or recommends a
     Version of a Conflict: the Versions come in the order the Service
     received them, then the Versions this Device has not sent yet.
+
+    **Storage of the Player (story 8.1).** `/v1/storage*` connect a WebDAV
+    storage of the Player (Nextcloud included) where the archives go
+    instead of the Service. The app password travels only in the JSON body
+    of `POST /v1/storage/connect` and `POST /v1/storage/reconnect`, never in
+    a path, a query, an answer, a log or an error `detail` (E08-REQ-10,
+    INV-20). Codes since story 8.1: `storage_not_connected` (404),
+    `storage_auth_failed` and `storage_test_failed` (422),
+    `storage_unavailable` and `storage_encryption_unavailable` (503),
+    `storage_login_expired` (410), `storage_url_insecure` and
+    `storage_url_invalid` (400). An executor without these operations
+    answers 404 `not_found`.
 servers:
   - url: http://127.0.0.1:{port}
     description: Address of the local API, as written in `localapi.addr`.
@@ -1070,6 +1082,199 @@ paths:
           $ref: '#/components/responses/ForbiddenHost'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/storage/connect:
+    post:
+      operationId: connectStorage
+      summary: Connect the storage of the Player
+      description: |
+        With `url`, `username` and `password`: checks the address (https, or
+        http towards a loopback address), creates `syncsave/<player>/` in
+        the storage, writes, reads back and removes a test file
+        (E08-REQ-02), hands the credential to the Service (`PUT
+        /v1/storage`, which seals it for the other Devices of the Player),
+        then keeps it in `state.json` and answers `connected`. Any failure
+        keeps nothing, neither at the Service nor in `state.json`
+        (E08-REQ-03). With `nextcloud`: starts a Nextcloud Login Flow v2 and
+        answers `waiting_login` with the `login_url` to open; the wait stays
+        in the memory of the Daemon, and `GET /v1/storage` asks Nextcloud
+        whether it was approved (E08-REQ-04). A Device not linked to an
+        account answers `not_enrolled`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StorageRequest'
+      responses:
+        '200':
+          description: The storage, `connected` or `waiting_login`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageStatus'
+        '400':
+          description: '`invalid_request` (missing field, both ways given), `storage_url_insecure` (plain http towards another host) or `storage_url_invalid`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`not_found`: this executor does not manage a storage of the player.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          description: '`storage_auth_failed` (the storage refused the user name or the app password) or `storage_test_failed` (the test file did not come back as written).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          description: '`storage_unavailable` (the storage did not answer), `storage_encryption_unavailable` (the Service has no key to seal the credential) or `service_unreachable`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+  /v1/storage:
+    get:
+      operationId: storageStatus
+      summary: State of the storage of the Player
+      description: |
+        The storage kept in `state.json`: `connected`, or `error` with the
+        `code` that stops its use (`storage_auth_failed` until a
+        reconnection, `storage_unavailable` until a write succeeds). A
+        Device without it asks the Service (`GET /v1/storage`) and keeps
+        the credential of its Player: a Device paired by code is
+        `connected` without any input (E08-REQ-09, OKR-5). No storage at the
+        Service: `not_connected`; the Service out of reach: `not_connected`
+        with the code `service_unreachable`. While a Nextcloud login waits,
+        it asks Nextcloud once: still `waiting_login` (with the code
+        `storage_unavailable` when Nextcloud did not answer), or the
+        credential is tested and connected as by `POST
+        /v1/storage/connect`. A login not approved within 20 minutes on the
+        monotonic clock answers 410 `storage_login_expired`. The answer
+        never holds the password.
+      responses:
+        '200':
+          description: The state of the storage.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageStatus'
+        '400':
+          description: '`storage_url_insecure` or `storage_url_invalid`: the address given by the Login Flow was refused.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`not_found`: this executor does not manage a storage of the player.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '410':
+          description: '`storage_login_expired`: the Nextcloud login was not approved within 20 minutes; start it again.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '422':
+          description: '`storage_auth_failed` or `storage_test_failed`: the credential given by the Login Flow did not pass the test.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          description: '`storage_unavailable`, `storage_encryption_unavailable` or `service_unreachable`, after an approved login.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+  /v1/storage/reconnect:
+    post:
+      operationId: reconnectStorage
+      summary: Test the storage again and clear its error
+      description: |
+        Without a password (empty body allowed): reads the credential the
+        Service keeps, tests it as `POST /v1/storage/connect` does, keeps it
+        and clears the error of the storage (E08-REQ-23). With a password: a
+        new credential, connected as by `POST /v1/storage/connect`; a
+        missing `url` or `username` is the one already known. With
+        `nextcloud`: a new Nextcloud Login Flow. The queue leaves at the
+        next synchronisation.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StorageRequest'
+      responses:
+        '200':
+          description: The storage, `connected` or `waiting_login`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageStatus'
+        '400':
+          description: '`invalid_request`, `storage_url_insecure` or `storage_url_invalid`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`storage_not_connected` (the account has no storage) or `not_found` (this executor does not manage a storage of the player).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '422':
+          description: '`storage_auth_failed` or `storage_test_failed`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          description: '`storage_unavailable`, `storage_encryption_unavailable` or `service_unreachable`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
 components:
   securitySchemes:
     localToken:
@@ -1351,6 +1556,10 @@ components:
         `read_error`, `write_error`, `archive_missing`, `head_unknown`,
         `empty` (up to date, no file in scope); otherwise the code of the
         Service (`invalid_device_token`, `sync_disabled`, `version_mismatch`...).
+        Since story 8.1, with `failed`: `storage_unavailable` (the storage of
+        the Player did not answer; the Version stays queued and leaves at a
+        next tick) and `storage_auth_failed` (the storage refused its
+        credential; it is not contacted again until a reconnection).
     SyncResult:
       type: object
       required: [items]
@@ -1916,3 +2125,52 @@ components:
         catalog_version:
           type: integer
           description: The version received, when it could be read after the signature was verified.
+    StorageRequest:
+      type: object
+      additionalProperties: false
+      description: |
+        Either `url`, `username` and `password` (an app password of the
+        storage), or `nextcloud` alone. The password is never written to a
+        log nor echoed in an answer.
+      properties:
+        url:
+          type: string
+          description: WebDAV address of the folder that holds `syncsave/`, https (or http towards a loopback address), without credentials, query or fragment.
+          examples: ['https://cloud.example.org/remote.php/dav/files/alice/']
+        username:
+          type: string
+        password:
+          type: string
+          writeOnly: true
+          description: App password of the storage; it serves the storage only (INV-20).
+        nextcloud:
+          type: string
+          description: Address of a Nextcloud server, to connect through its Login Flow v2.
+          examples: ['https://cloud.example.org']
+    StorageStatus:
+      type: object
+      required: [state]
+      description: State of the storage of the Player on this Device; never its password.
+      properties:
+        state:
+          type: string
+          enum: [not_connected, waiting_login, connected, error]
+        code:
+          type: string
+          description: |
+            With `error`: `storage_auth_failed` or `storage_unavailable`.
+            With `not_connected`: `service_unreachable` or
+            `storage_encryption_unavailable` when the Service could not tell.
+            With `waiting_login`: `storage_unavailable` when Nextcloud did
+            not answer the last poll.
+        kind:
+          type: string
+          enum: [webdav]
+        url:
+          type: string
+          description: Normalized WebDAV address, with a final slash.
+        username:
+          type: string
+        login_url:
+          type: string
+          description: Address to open in a browser to approve SyncSave; only while `waiting_login`.

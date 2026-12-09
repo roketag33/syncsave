@@ -28,6 +28,10 @@ const (
 	// Waitlist protection (E01-REQ-54).
 	EnvSignupLimitPerHour = "SYNCSAVE_SIGNUP_LIMIT_PER_HOUR"
 	EnvTrustedProxies     = "SYNCSAVE_TRUSTED_PROXIES"
+	// File of the key that seals the storage credentials of the Players
+	// (E08-REQ-06, E08-REQ-07): standard base64 of 32 bytes, a Docker
+	// secret.
+	EnvStorageKeyFile = "SYNCSAVE_STORAGE_KEY_FILE"
 )
 
 // DefaultHTTPAddr is the listen address used when SYNCSAVE_HTTP_ADDR is unset.
@@ -72,6 +76,11 @@ type Config struct {
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
 	// believed. Empty: the client address is always the TCP peer.
 	TrustedProxies []netip.Prefix
+	// StorageKeyFile is the path of the key file that seals the storage
+	// credentials of the Players, trimmed. Optional: empty disables the
+	// storage of the Players (GET and PUT /v1/storage answer 503). Load
+	// does not read the file: an unreadable key must not stop the Service.
+	StorageKeyFile string
 }
 
 // Load reads the configuration. getenv and readFile are usually os.Getenv and
@@ -143,6 +152,8 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		}
 		cfg.TrustedProxies = proxies
 	}
+
+	cfg.StorageKeyFile = strings.TrimSpace(getenv(EnvStorageKeyFile))
 
 	return cfg, nil
 }

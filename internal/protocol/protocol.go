@@ -132,6 +132,9 @@ type CommitRequest struct {
 	BaseVersionID     *string `json:"base_version_id"`
 	SessionDurationMS *int64  `json:"session_duration_ms"`
 	ConflictID        *string `json:"conflict_id,omitempty"`
+	// Blob declares an archive written to the storage of the Player
+	// (E08-REQ-17); nil for an archive sent to the Service.
+	Blob *CommitBlob `json:"blob,omitempty"`
 }
 
 // CommitResponse answers a successful commit.
@@ -151,6 +154,9 @@ type VersionInfo struct {
 	SessionDurationMS *int64    `json:"session_duration_ms"`
 	ReceivedAt        time.Time `json:"received_at"`
 	SizeBytes         int64     `json:"size_bytes"`
+	// BlobLocation tells where the archive is kept: BlobLocationService or
+	// BlobLocationPlayer (E08-REQ-18).
+	BlobLocation string `json:"blob_location,omitempty"`
 }
 
 // ConflictInfo is an open Conflict: the Versions it opposes, ordered by

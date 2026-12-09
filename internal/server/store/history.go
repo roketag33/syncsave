@@ -197,8 +197,9 @@ func (s *Store) Changes(ctx context.Context, playerID string, since int64) (prot
 // History returns every Version the Service keeps for a Save of the Player
 // (AD-04), newest reception first, then by version id, each with the name
 // of its Device and whether it is the Head or in an open Conflict, which
-// pruning never removes (INV-8). A Save of another Player, unknown, or a
-// malformed id answers ErrSaveNotFound.
+// pruning never removes (INV-8), and where its archive is kept
+// (E08-REQ-18). A Save of another Player, unknown, or a malformed id
+// answers ErrSaveNotFound.
 func (s *Store) History(ctx context.Context, playerID, saveID string) (protocol.HistoryResponse, error) {
 	parsed, err := uuid.Parse(saveID)
 	if err != nil {
@@ -225,9 +226,11 @@ func (s *Store) History(ctx context.Context, playerID, saveID string) (protocol.
 			           SELECT 1 FROM conflicts c
 			           WHERE c.save_id = v.save_id AND c.player_id = $2 AND c.status = 'open'
 			             AND v.version_id IN (c.head_version_id, c.incoming_version_id)
-			       )
+			       ),
+			       COALESCE(b.location, 'service')
 			FROM versions v
 			JOIN devices d ON d.id = v.device_id AND d.player_id = $2
+			LEFT JOIN blobs b ON b.player_id = $2 AND b.version_id = v.version_id
 			WHERE v.save_id = $1 AND v.player_id = $2
 			ORDER BY v.received_at DESC, v.version_id DESC`,
 			out.SaveID, playerID)
@@ -237,7 +240,7 @@ func (s *Store) History(ctx context.Context, playerID, saveID string) (protocol.
 		versions, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (protocol.HistoryVersion, error) {
 			var v protocol.HistoryVersion
 			err := r.Scan(&v.VersionID, &v.ParentVersionID, &v.DeviceID, &v.DeviceName,
-				&v.SessionDurationMS, &v.ReceivedAt, &v.SizeBytes, &v.InOpenConflict)
+				&v.SessionDurationMS, &v.ReceivedAt, &v.SizeBytes, &v.InOpenConflict, &v.BlobLocation)
 			v.ReceivedAt = v.ReceivedAt.UTC()
 			v.Head = out.Head != nil && *out.Head == v.VersionID
 			return v, err
@@ -414,7 +417,10 @@ type SweptBlob struct {
 // again, and returns them. The caller then deletes their files (AD-20: the
 // file of an archive outlives the row of its last Version by at least the
 // grace period, so a database dump never names a missing archive). An
-// archive never committed, or named again by a Version row, is kept.
+// archive never committed, or named again by a Version row, is kept. Only
+// archives at the Service are swept: a record whose archive is in the
+// storage of the Player (location 'player') is never returned, since the
+// Service never deletes anything there (story 8.3 prunes it).
 //
 // Each archive is deleted by its own statement, a short transaction: a
 // commit that names an archive again while the pass runs makes only that
@@ -426,7 +432,7 @@ func (s *Store) SweepBlobs(ctx context.Context, grace time.Duration) ([]SweptBlo
 	cutoff := s.now().UTC().Add(-grace)
 	rows, err := s.pool.Query(ctx, `
 		SELECT b.player_id::text, b.version_id FROM blobs b
-		WHERE b.unreferenced_since < $1
+		WHERE b.unreferenced_since < $1 AND b.location = 'service'
 		  AND NOT EXISTS (
 		      SELECT 1 FROM versions v
 		      WHERE v.player_id = b.player_id AND v.version_id = b.version_id
@@ -452,6 +458,7 @@ func (s *Store) SweepBlobs(ctx context.Context, grace time.Duration) ([]SweptBlo
 		tag, err := s.pool.Exec(ctx, `
 			DELETE FROM blobs b
 			WHERE b.player_id = $1 AND b.version_id = $2 AND b.unreferenced_since < $3
+			  AND b.location = 'service'
 			  AND NOT EXISTS (
 			      SELECT 1 FROM versions v
 			      WHERE v.player_id = b.player_id AND v.version_id = b.version_id

@@ -192,3 +192,38 @@ func TestLoadRejectsBadPublicURL(t *testing.T) {
 		}
 	}
 }
+
+// E08-REQ-07: the key file of the storage credentials is optional and
+// trimmed; Load never reads it, so a missing or unreadable key never stops
+// the Service.
+func TestLoadStorageKeyFile(t *testing.T) {
+	if EnvStorageKeyFile != "SYNCSAVE_STORAGE_KEY_FILE" {
+		t.Errorf("EnvStorageKeyFile = %q", EnvStorageKeyFile)
+	}
+	cfg, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db"}), noFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.StorageKeyFile != "" {
+		t.Errorf("unset: StorageKeyFile = %q, want empty", cfg.StorageKeyFile)
+	}
+	for raw, want := range map[string]string{
+		"/run/secrets/syncsave_storage_key":       "/run/secrets/syncsave_storage_key",
+		"  /run/secrets/syncsave_storage_key \n":  "/run/secrets/syncsave_storage_key",
+		"\t/var/lib/syncsave/storage key.txt\r\n": "/var/lib/syncsave/storage key.txt",
+		"   ": "",
+		"C:/ProgramData/SyncSave/storage-key.txt   ": "C:/ProgramData/SyncSave/storage-key.txt",
+	} {
+		read := func(string) ([]byte, error) {
+			t.Errorf("%q: Load read a file", raw)
+			return nil, errors.New("no file")
+		}
+		cfg, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db", EnvStorageKeyFile: raw}), read)
+		if err != nil {
+			t.Fatalf("%q: Load: %v", raw, err)
+		}
+		if cfg.StorageKeyFile != want {
+			t.Errorf("%q: StorageKeyFile = %q, want %q", raw, cfg.StorageKeyFile, want)
+		}
+	}
+}

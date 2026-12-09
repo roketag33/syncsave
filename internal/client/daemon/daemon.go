@@ -231,6 +231,10 @@ type Config struct {
 	// Hostname gives the default name of this Device when an account is
 	// created or joined (story 7.1); it defaults to os.Hostname.
 	Hostname func() (string, error)
+	// StorageHTTPClient reaches the storage of the Player and the Nextcloud
+	// Login Flow (story 8.1); nil means the default client of the WebDAV
+	// package. Tests give the client of their test server.
+	StorageHTTPClient *http.Client
 }
 
 // Defaults of Config.
@@ -277,6 +281,10 @@ type Ops struct {
 	catChecked bool
 	catLast    time.Duration
 	catFailed  bool
+
+	// storageLogin is the Nextcloud login in progress (story 8.1), in
+	// memory only, as join.
+	storageLogin *storageLogin
 }
 
 var _ Executor = (*Ops)(nil)
@@ -726,6 +734,8 @@ func adopt(st *state.State, base, token, deviceID, playerID string) {
 		// The queue and the Saves named Versions of the former Player.
 		st.Saves, st.Queue = nil, nil
 		st.ChangesCursor = ""
+		// The storage credential belongs to the former Player.
+		st.Storage = nil
 	}
 	st.ServerURL, st.DeviceToken, st.DeviceID, st.PlayerID = base, token, deviceID, playerID
 }

@@ -141,16 +141,28 @@ type BlobRecord struct {
 	CompressedBytes int64
 	SizeBytes       int64
 	FileCount       int
+	// Location is where the archive is kept (E08-REQ-18):
+	// protocol.BlobLocationService, or protocol.BlobLocationPlayer for an
+	// archive in the storage of the Player. RecordBlob takes "" as
+	// BlobLocationService; Blob always fills it.
+	Location string
 }
 
 // RecordBlob records a checked archive. created is false when the Player
-// already had it; the first record is kept.
+// already had it; the first record is kept, its location included.
 func (s *Store) RecordBlob(ctx context.Context, playerID string, b BlobRecord) (created bool, err error) {
+	location := b.Location
+	if location == "" {
+		location = protocol.BlobLocationService
+	}
+	if location != protocol.BlobLocationService && location != protocol.BlobLocationPlayer {
+		return false, errors.New("store: unknown blob location")
+	}
 	tag, err := s.pool.Exec(ctx, `
-		INSERT INTO blobs (player_id, version_id, compressed_bytes, size_bytes, file_count, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO blobs (player_id, version_id, compressed_bytes, size_bytes, file_count, created_at, location)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (player_id, version_id) DO NOTHING`,
-		playerID, b.VersionID, b.CompressedBytes, b.SizeBytes, b.FileCount, s.now().UTC())
+		playerID, b.VersionID, b.CompressedBytes, b.SizeBytes, b.FileCount, s.now().UTC(), location)
 	if err != nil {
 		return false, fmt.Errorf("record blob: %w", err)
 	}
@@ -161,9 +173,9 @@ func (s *Store) RecordBlob(ctx context.Context, playerID string, b BlobRecord) (
 func (s *Store) Blob(ctx context.Context, playerID, versionID string) (BlobRecord, error) {
 	b := BlobRecord{VersionID: versionID}
 	err := s.pool.QueryRow(ctx, `
-		SELECT compressed_bytes, size_bytes, file_count FROM blobs
+		SELECT compressed_bytes, size_bytes, file_count, location FROM blobs
 		WHERE player_id = $1 AND version_id = $2`, playerID, versionID,
-	).Scan(&b.CompressedBytes, &b.SizeBytes, &b.FileCount)
+	).Scan(&b.CompressedBytes, &b.SizeBytes, &b.FileCount, &b.Location)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BlobRecord{}, ErrBlobMissing
 	}
@@ -496,7 +508,8 @@ const allSaves int64 = -1
 
 // readSaves returns the Saves of a Player whose change_seq is above after
 // (allSaves for every Save), ordered by key, with their Head and their open
-// Conflicts; each Version of a Conflict carries the name of its Device.
+// Conflicts; each Version of a Conflict carries the name of its Device and
+// the location of its archive (E08-REQ-18).
 // Every query filters on the Player (AD-14). Run it in a REPEATABLE READ
 // transaction for a consistent picture.
 func readSaves(ctx context.Context, q querier, playerID string, after int64) ([]protocol.SaveInfo, error) {
@@ -553,12 +566,14 @@ func readSaves(ctx context.Context, q querier, playerID string, after int64) ([]
 
 	rows, err = q.Query(ctx, `
 		SELECT c.id::text, v.version_id, v.parent_version_id, v.device_id::text, d.name,
-		       v.session_duration_ms, v.received_at, v.size_bytes
+		       v.session_duration_ms, v.received_at, v.size_bytes,
+		       COALESCE(b.location, 'service')
 		FROM conflicts c
 		JOIN saves s ON s.id = c.save_id AND s.player_id = $1
 		JOIN versions v ON v.save_id = c.save_id
 		                AND v.version_id IN (c.head_version_id, c.incoming_version_id)
 		JOIN devices d ON d.id = v.device_id AND d.player_id = $1
+		LEFT JOIN blobs b ON b.player_id = $1 AND b.version_id = v.version_id
 		WHERE c.player_id = $1 AND c.status = 'open' AND v.player_id = $1 AND s.change_seq > $2
 		ORDER BY v.received_at, v.version_id`, playerID, after)
 	if err != nil {
@@ -571,7 +586,7 @@ func readSaves(ctx context.Context, q querier, playerID string, after int64) ([]
 	versions, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (versionRow, error) {
 		var v versionRow
 		err := r.Scan(&v.conflictID, &v.info.VersionID, &v.info.ParentVersionID, &v.info.DeviceID, &v.info.DeviceName,
-			&v.info.SessionDurationMS, &v.info.ReceivedAt, &v.info.SizeBytes)
+			&v.info.SessionDurationMS, &v.info.ReceivedAt, &v.info.SizeBytes, &v.info.BlobLocation)
 		v.info.ReceivedAt = v.info.ReceivedAt.UTC()
 		return v, err
 	})

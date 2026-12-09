@@ -61,6 +61,11 @@ services:
       SYNCSAVE_TRUSTED_PROXIES: ${SYNCSAVE_TRUSTED_PROXIES:-}
       # Version archives (file driver of the BlobStore, AD-11); no MinIO (OQ-29).
       SYNCSAVE_BLOB_DIR: /var/lib/syncsave/blobs
+      # Key that seals the storage credentials of the players (story 8.1),
+      # read from a Docker secret, never from the image nor the environment.
+      SYNCSAVE_STORAGE_KEY_FILE: /run/secrets/syncsave_storage_key
+    secrets:
+      - syncsave_storage_key
     depends_on:
       postgres:
         condition: service_healthy
@@ -87,3 +92,10 @@ services:
 volumes:
   pgdata:
   blobs:
+
+secrets:
+  # Standard base64 of 32 random bytes (AES-256-GCM). The default file is a
+  # development key only, published in the repository: never use it
+  # elsewhere; point SYNCSAVE_STORAGE_KEY_SOURCE at your own file.
+  syncsave_storage_key:
+    file: ${SYNCSAVE_STORAGE_KEY_SOURCE:-./storage-key.dev.txt}

@@ -90,6 +90,11 @@ Usage:
   syncsave devices                              list the devices of the account
   syncsave devices rename <device> <name>       rename a device
   syncsave devices remove <device>              remove a device; its Versions stay
+  syncsave storage connect --url URL --user N   keep the saves in your WebDAV storage (app password on stdin)
+  syncsave storage connect --nextcloud URL      connect your Nextcloud by approving SyncSave in a browser
+  syncsave storage status                       state of the storage of the account
+  syncsave storage reconnect [--url URL --user N | --nextcloud URL]
+                                                test the storage again, or give a new app password on stdin
   syncsave help                                 show this help
 
 A <version> is a Version id, or its first 8 hex characters or more, as
@@ -166,6 +171,8 @@ func run(args []string, d deps) int {
 		return runCommand(args[0], args[1:], d)
 	case "account", "pair", "devices":
 		return runAccount(args[0], args[1:], d)
+	case "storage":
+		return runStorage(args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
 		return 2
