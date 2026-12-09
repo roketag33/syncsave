@@ -78,9 +78,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_list_holds_the_sixteen_contract_routes() {
+    fn the_list_holds_the_contract_routes() {
+        // The list is generated from the contract (scripts/generate-localapi.mjs)
+        // and the TypeScript tests compare it with localapi-v1.yaml: no fixed
+        // count here, which every new route of a story would break.
         let list = routes();
-        assert_eq!(list.len(), 16);
+        assert!(!list.is_empty());
+        let mut seen = std::collections::HashSet::new();
+        assert!(list.iter().all(|r| seen.insert(format!("{} {}", r.method, r.path))));
         assert!(list
             .iter()
             .any(|r| r.method == "GET" && r.path == "/v1/status" && !r.operation_id.is_empty()));
@@ -92,6 +97,7 @@ mod tests {
         assert!(is_allowed("GET", "/v1/status"));
         assert!(is_allowed("POST", "/v1/sync"));
         assert!(is_allowed("GET", "/v1/history?adapter=eden&title_id=0100000000010000"));
+        assert!(is_allowed("DELETE", "/v1/join"));
     }
 
     #[test]
