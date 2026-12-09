@@ -549,13 +549,16 @@ mod tests {
         }
     }
 
+    /// Environment, Windows or not, and the expected state folder.
+    type StateDirCase = (Vec<(&'static str, &'static str)>, bool, Option<PathBuf>);
+
     #[test]
     fn state_dir_rule() {
         let home = PathBuf::from("/h")
             .join(".local")
             .join("state")
             .join("syncsave");
-        let cases: [(Vec<(&str, &str)>, bool, Option<PathBuf>); 10] = [
+        let cases: [StateDirCase; 10] = [
             (
                 vec![("SYNCSAVE_STATE_DIR", "/custom"), ("HOME", "/h")],
                 false,
