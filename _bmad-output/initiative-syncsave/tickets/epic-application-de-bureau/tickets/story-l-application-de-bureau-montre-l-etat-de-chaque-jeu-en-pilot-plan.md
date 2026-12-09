@@ -3,7 +3,7 @@ title: "L'application de bureau montre l'état de chaque jeu en pilotant le Dém
 type: feature
 ticket: '4'
 created: '2026-12-08'
-status: in-review
+status: built
 baseline_revision: 'ec8d3db0c1603182b29ac35ddd9954d31d7c0aad'
 route: full
 route_source: auto
