@@ -3,14 +3,14 @@ title: "Le catalogue signé arrive sur un Démon installé sans nouvelle version
 type: feature
 ticket: '1'
 created: '2026-12-08'
-status: in-progress
+status: in-review
 baseline_revision: '03409172314776395f370d0d623e5f80cddee862'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -129,6 +129,17 @@ deferred: []
 ## Plan Change Log
 
 ## Review Triage Log
+
+Revue `quick` sur 7709073, 8 constats :
+
+1. `medium`, hors story : `TestEmbeddedMigrations` et `TestMigrateConcurrentlyFromScratch` exigent des versions contiguës ; la `0005` appartient à la 7.1. Traitement : fusionner la 7.1 avant la 3.1.
+2. `low`, corrigé : `keygen` juge aussi le dossier résolu par `filepath.EvalSymlinks` (liens et jonctions) ; sous-test « symbolic link » ajouté.
+3. `low`, rejeté, risque résiduel : la garde des clés stables se contourne si un Adaptateur est retiré puis remis avec d'autres clés, ou après une rotation ; le fermer demande un nouvel état.
+4. `low`, rejeté, risque résiduel : `catalog-tool` et `publish-catalog` ne contrôlent pas `KeepsKeysOf` contre l'embarqué ; un catalogue refusé par tous les Démons se rattrape par une version plus haute.
+5. `low`, corrigé : `TestCommandsGoThroughTheRunningDaemon` attend un `GET /v1/catalog` de la boucle du démon.
+6. `low`, corrigé : le commentaire de `bind` et le contrat disent que `detection_catalogs` porte la version en usage à la dernière détection.
+7. `low`, rejeté : un corps de plus de 8 Mio classé `unreachable` ne peut pas venir du Service, qui refuse une telle enveloppe à la publication.
+8. `low`, corrigé : « stored catalogue not newer » passe de Info à Debug.
 
 ## Design Notes
 

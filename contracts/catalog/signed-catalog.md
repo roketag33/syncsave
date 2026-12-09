@@ -137,5 +137,5 @@ Les Liaisons existantes, leurs bases et les dossiers de sauvegarde restent intac
 
 **Visibilité.**
 - `GET /v1/catalog` de l'API locale et `syncsave status` donnent la version en usage, son origine (`embedded` ou `received`) et le résultat du dernier contrôle (`last_check`), sans date (E03-REQ-16).
-- Chaque émulateur détecté porte sa méthode (`auto`, `manual`) et la version du catalogue qui l'a trouvé (`detection_catalogs`, OKR-6).
+- Chaque émulateur détecté porte sa méthode (`auto`, `manual`) et la version du catalogue en usage lors de sa dernière détection ou liaison, remise à jour à chaque détection (`detection_catalogs`, OKR-6, E03-REQ-18).
 - Les journaux nomment les codes et les identifiants d'Adaptateurs, jamais un chemin.

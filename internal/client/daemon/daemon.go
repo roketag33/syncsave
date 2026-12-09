@@ -429,7 +429,8 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 		id := emu.Adapter.ID
 		detected[id] = emu
 		st.Detections[id] = string(emu.Method)
-		// The catalogue that found it (OKR-6, E03-REQ-18).
+		// The version of the catalogue in use at this detection or link,
+		// refreshed at each detection (OKR-6, E03-REQ-18).
 		st.DetectionCatalogs[id] = o.cat.CatalogVersion
 		profile := chooseProfile(st, emu)
 		selected[id] = profile

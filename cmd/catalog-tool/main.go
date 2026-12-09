@@ -143,7 +143,13 @@ func keygen(args []string, stdout, stderr io.Writer) int {
 	}
 	// The private key never enters a repository, SyncSave's or another one.
 	// Assumption, to be confirmed by the user: any Git repository or worktree is refused.
-	if insideGitRepository(dir) {
+	// The folder is judged as written and once its symbolic links and junctions
+	// are resolved, so a link cannot lead the key into a repository.
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return fail("cannot resolve the folder of %s: nothing was written", *out)
+	}
+	if insideGitRepository(dir) || insideGitRepository(resolved) {
 		return fail("%s is inside a Git repository or worktree: keep the private key out of every repository; nothing was written", *out)
 	}
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)

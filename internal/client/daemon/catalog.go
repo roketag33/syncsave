@@ -95,7 +95,9 @@ func (o *Ops) loadCatalog() {
 	}
 	v := checked.Catalog.CatalogVersion
 	if v <= o.embedded.CatalogVersion {
-		o.cfg.Logger.Info("stored catalogue not newer than the embedded one", "catalog_version", v, "embedded_version", o.embedded.CatalogVersion)
+		// A normal state after an update of the binary: Debug, so that each
+		// CLI command running the operations in its own process stays quiet.
+		o.cfg.Logger.Debug("stored catalogue not newer than the embedded one", "catalog_version", v, "embedded_version", o.embedded.CatalogVersion)
 		return
 	}
 	if err := checked.Catalog.KeepsKeysOf(o.embedded); err != nil {

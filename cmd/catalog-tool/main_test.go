@@ -145,6 +145,30 @@ func TestKeygenRefusesARepositoryPath(t *testing.T) {
 			}
 		}
 	}
+
+	// A folder outside every repository, reached through a symbolic link that
+	// points into a repository, is refused too.
+	t.Run("symbolic link", func(t *testing.T) {
+		repo := keyDir(t)
+		if err := os.Mkdir(filepath.Join(repo, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(repo, "keys-here")
+		if err := os.Mkdir(target, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(keyDir(t), "link")
+		if err := os.Symlink(target, link); err != nil {
+			t.Skipf("cannot make a symbolic link here: %v", err)
+		}
+		r := runTool("", "keygen", "--out", filepath.Join(link, "k.pem"))
+		if r.code != 1 || !strings.Contains(r.stderr, "Git repository") {
+			t.Errorf("key through a link into a repository: code %d, stderr %s", r.code, r.stderr)
+		}
+		if _, err := os.Stat(filepath.Join(target, "k.pem")); !os.IsNotExist(err) {
+			t.Error("a key was written in the repository through the link")
+		}
+	})
 }
 
 func TestKeygenRefusesAnExistingFile(t *testing.T) {

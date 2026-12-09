@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -374,6 +375,16 @@ func TestCommandsGoThroughTheRunningDaemon(t *testing.T) {
 	}
 	if r := dv.run("", "enroll", "--server", svc.URL, "--token-file", tokenFile); r.code != 0 {
 		t.Errorf("enroll through the daemon (code %d): %s", r.code, r.stderr)
+	}
+	// E03-REQ-07: once enrolled, the loop of the running daemon asks the
+	// Service for the signed catalogue.
+	deadline = time.Now().Add(15 * time.Second)
+	for svc.Calls(http.MethodGet, "/v1/catalog") < 1 {
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatalf("the loop of the daemon did not ask for the catalogue: %s", daemonErr.String())
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	if r := dv.run("", "push"); r.code != 0 || !strings.Contains(r.stdout, "2 sent, 0 written; 4 up to date") {
 		t.Errorf("push through the daemon (code %d): %s %s", r.code, r.stdout, r.stderr)
