@@ -2,7 +2,7 @@
 // emulators that hold its save (E04-REQ-09), each in one of the seven states
 // (E04-REQ-10), sorted by displayed name, never by a date (E04-REQ-17,
 // INV-16).
-import type { StateCode, StatusBinding, StatusResult } from '../api/client';
+import type { SaveKey, StateCode, StatusBinding, StatusResult } from '../api/client';
 import type { Translate } from '../i18n';
 
 /** Row states by priority: the first one held by a Binding of the game wins. */
@@ -30,6 +30,13 @@ export interface GameRow {
   /** Bindings whose Adapter is no longer in the catalogue (no key). */
   keyless: boolean;
   bindings: StatusBinding[];
+  /** The Saves of the game, each with the emulator of its first Binding, to read its history (ECR-17). */
+  saves: RowSave[];
+}
+
+export interface RowSave {
+  key: SaveKey;
+  adapter: string;
 }
 
 export const unknownRowId = 'unknown';
@@ -52,7 +59,7 @@ export function rowState(bindings: readonly StatusBinding[], conflict: boolean):
 
 /** Builds the rows of the Games window from GET /v1/status. */
 export function buildRows(status: StatusResult, t: Translate, lang: string): GameRow[] {
-  const groups = new Map<string, { system: string; titleId: string; bindings: StatusBinding[]; conflict: boolean }>();
+  const groups = new Map<string, { system: string; titleId: string; bindings: StatusBinding[]; conflict: boolean; saves: RowSave[] }>();
   const keyless: StatusBinding[] = [];
   for (const save of status.saves) {
     if (!save.key) {
@@ -64,10 +71,12 @@ export function buildRows(status: StatusResult, t: Translate, lang: string): Gam
     const id = `${save.key.system}/${save.key.title_id.toUpperCase()}`;
     let g = groups.get(id);
     if (!g) {
-      g = { system: save.key.system, titleId: save.key.title_id, bindings: [], conflict: false };
+      g = { system: save.key.system, titleId: save.key.title_id, bindings: [], conflict: false, saves: [] };
       groups.set(id, g);
     }
     g.bindings.push(...save.bindings);
+    const first = save.bindings[0];
+    if (first) g.saves.push({ key: save.key, adapter: first.adapter });
     if (save.conflict) g.conflict = true;
   }
   const rows: GameRow[] = [];
@@ -88,6 +97,7 @@ export function buildRows(status: StatusResult, t: Translate, lang: string): Gam
       emulatorRunning: running ? emulatorName(running) : undefined,
       keyless: false,
       bindings: g.bindings,
+      saves: g.saves,
     });
   }
   const collator = new Intl.Collator(lang);
@@ -104,6 +114,7 @@ export function buildRows(status: StatusResult, t: Translate, lang: string): Gam
       state: 'failed',
       keyless: true,
       bindings: keyless,
+      saves: [],
     });
   }
   return rows;

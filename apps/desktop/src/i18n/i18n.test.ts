@@ -7,7 +7,18 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { knownCauses } from '../model/problems';
 import { pills } from '../model/games';
-import { catalog, chooseLanguage, createTranslator, desktopMessages, initialLanguage, languages, storageKey } from '.';
+import { resolveErrorCodes, resolveErrorKey, restoreErrorCodes, restoreErrorKey, rowLabelKeys } from '../model/conflicts';
+import {
+  catalog,
+  chooseLanguage,
+  createTranslator,
+  desktopMessages,
+  initialLanguage,
+  languages,
+  pageConflictMessages,
+  sharedPagePrefix,
+  storageKey,
+} from '.';
 
 const srcDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -85,6 +96,21 @@ describe('catalogue', () => {
     expect(problems).toEqual([]);
   });
 
+  it('takes the conflict messages of the page as they are, in the three languages, with the same arguments', () => {
+    const keys = Object.keys(pageConflictMessages.en);
+    expect(keys).toEqual(expect.arrayContaining(['conflict.title', 'conflict.reassure', 'conflict.this_device', 'conflict.from_device']));
+    for (const lang of languages) {
+      expect(Object.keys(pageConflictMessages[lang]).sort()).toEqual([...keys].sort());
+      for (const key of keys) {
+        expect(key.startsWith(sharedPagePrefix)).toBe(true);
+        expect(placeholders(pageConflictMessages[lang][key] ?? '')).toEqual(placeholders(pageConflictMessages.en[key] ?? ''));
+        // One file defines a key: desktop.json does not define it again.
+        expect(desktopMessages[lang][key]).toBeUndefined();
+        expect(catalog[lang][key]).toBe(pageConflictMessages[lang][key]);
+      }
+    }
+  });
+
   it('has the product name in common.json of each language', () => {
     for (const lang of languages) expect(catalog[lang]['product.name']?.trim()).toBeTruthy();
   });
@@ -101,13 +127,16 @@ describe('catalogue', () => {
     walk(srcDir);
     const used = new Set<string>();
     for (const file of files) {
-      for (const m of readFileSync(file, 'utf8').matchAll(/['"]((?:desktop|state|product)\.[a-z0-9_.]*[a-z0-9_])['"]/g)) {
+      for (const m of readFileSync(file, 'utf8').matchAll(/['"]((?:desktop|state|product|conflict|restore)\.[a-z0-9_.]*[a-z0-9_])['"]/g)) {
         if (m[1]) used.add(m[1]);
       }
     }
     // Keys built at run time.
     for (const cause of knownCauses) used.add(`desktop.cause.${cause}`);
     for (const pill of Object.values(pills)) used.add(pill.labelKey);
+    for (const code of [...resolveErrorCodes, 'other']) used.add(resolveErrorKey(code));
+    for (const code of [...restoreErrorCodes, 'other']) used.add(restoreErrorKey(code));
+    for (const key of Object.values(rowLabelKeys)) used.add(key);
     expect(used.size).toBeGreaterThan(20);
     const missing: string[] = [];
     for (const key of used) {

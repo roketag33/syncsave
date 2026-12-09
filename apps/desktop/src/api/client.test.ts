@@ -200,8 +200,12 @@ describe('typed client', () => {
     },
     {
       name: 'restore',
-      run: (a) => a.restore({ version: versionA } as never),
-      want: { method: 'POST', path: '/v1/restorations', options: { body: { version: versionA } } },
+      run: (a) => a.restore({ adapter: 'eden', title_id: titleA, version: versionA }),
+      want: {
+        method: 'POST',
+        path: '/v1/restorations',
+        options: { body: { adapter: 'eden', title_id: titleA, version: versionA } },
+      },
     },
   ];
 
@@ -219,6 +223,12 @@ describe('typed client', () => {
       expect(isAllowedRoute(c.want.method, c.want.path)).toBe(true);
     });
   }
+
+  it('postpones one Conflict by its reference', async () => {
+    const t = recorder();
+    await createLocalApi(t).later({ ref: versionA });
+    expect(t.calls).toEqual([{ method: 'POST', path: '/v1/postponements', options: { body: { ref: versionA } } }]);
+  });
 
   it('is bound to a transport by createClient', async () => {
     const t = { ...recorder(), kind: 'browser' as const } as unknown as Parameters<typeof createClient>[0];
@@ -311,6 +321,28 @@ describe('browserTransport', () => {
     expect(init.headers).toEqual({ 'Content-Type': 'application/json' });
     expect(JSON.parse(init.body as string)).toEqual({ adapter: 'eden', title_id: titleA });
     expect(fetchMock.mock.calls[1]?.[0]).toBe(`http://127.0.0.1:5173/localapi/v1/history?adapter=eden&title_id=${titleA}`);
+  });
+
+  it('sends the decisions of a Conflict and a restoration with their bodies, and encodes the history query', async () => {
+    fetchMock.mockImplementation(async () => answer(200, '{}'));
+    const api = createClient(browserTransport());
+    await api.conflicts();
+    await api.resolve({ version: versionA });
+    await api.later({ ref: versionA });
+    await api.history({ adapter: 'eden', title_id: '0100 ü&' });
+    await api.restore({ adapter: 'eden', title_id: titleA, version: versionA });
+    const sent = (fetchMock.mock.calls as [string, RequestInit][]).map(([url, init]) => [
+      init.method,
+      url,
+      init.body === undefined ? undefined : JSON.parse(init.body as string),
+    ]);
+    expect(sent).toEqual([
+      ['GET', '/localapi/v1/conflicts', undefined],
+      ['POST', '/localapi/v1/resolutions', { version: versionA }],
+      ['POST', '/localapi/v1/postponements', { ref: versionA }],
+      ['GET', '/localapi/v1/history?adapter=eden&title_id=0100%20%C3%BC%26', undefined],
+      ['POST', '/localapi/v1/restorations', { adapter: 'eden', title_id: titleA, version: versionA }],
+    ]);
   });
 
   it('refuses a route outside the contract without any request', async () => {

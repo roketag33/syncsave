@@ -1001,6 +1001,35 @@ export interface components {
             received_at: string | null;
             /** @description Size of the archive of the Version; null when unknown. */
             size_bytes: number | null;
+            /**
+             * Format: date-time
+             * @description Date the Device gave for the Version, as information only: it
+             *     never orders nor recommends a Version (INV-16, AD-16). Added
+             *     after story 2.3 for the version card (E04-REQ-41/43); absent
+             *     until the Service and the Daemon carry it: a client shows it as
+             *     unknown.
+             */
+            device_saved_at?: string | null;
+            /**
+             * @description True when the clock of the Device that gave `device_saved_at`
+             *     may be wrong (CONF-4). Added after story 2.3 for the version
+             *     card (E04-REQ-41/43); absent until the Service and the Daemon
+             *     carry it: a client shows it as unknown.
+             */
+            clock_doubtful?: boolean;
+            /**
+             * @description Number of files of the Version that differ from its parent.
+             *     Added after story 2.3 for the version card (E04-REQ-41/43);
+             *     absent until the Service and the Daemon carry it: a client
+             *     shows it as unknown.
+             */
+            files_changed?: number | null;
+            /**
+             * @description Number of files of the Version. Added after story 2.3 for the
+             *     version card (E04-REQ-41/43); absent until the Service and the
+             *     Daemon carry it: a client shows it as unknown.
+             */
+            files_total?: number | null;
         };
         ResolveResult: {
             key: components["schemas"]["SaveKey"];
