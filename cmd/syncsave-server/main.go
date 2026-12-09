@@ -159,6 +159,7 @@ func serve(logOut io.Writer) int {
 		Blobs:           blobs,
 		MaxVersionBytes: cfg.MaxVersionBytes,
 		Logger:          web.NewLogger(logOut),
+		TrustedProxies:  cfg.TrustedProxies,
 	})
 	if err != nil {
 		log.Error("cannot build the API handler", "error", err.Error())

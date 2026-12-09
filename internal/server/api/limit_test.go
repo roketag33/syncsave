@@ -56,6 +56,34 @@ func (memoryStore) History(context.Context, string, string) (protocol.HistoryRes
 	return protocol.HistoryResponse{}, errors.New("not used")
 }
 
+func (memoryStore) CreateAccount(context.Context, store.NewAccount) (store.Account, error) {
+	return store.Account{}, errors.New("not used")
+}
+
+func (memoryStore) CreatePairing(context.Context, store.NewPairing) (store.Pairing, error) {
+	return store.Pairing{}, errors.New("not used")
+}
+
+func (memoryStore) ApprovePairing(context.Context, []byte, store.Device) (store.PairingInfo, error) {
+	return store.PairingInfo{}, errors.New("not used")
+}
+
+func (memoryStore) CollectPairing(context.Context, []byte, []byte) (store.Collected, error) {
+	return store.Collected{}, errors.New("not used")
+}
+
+func (memoryStore) Devices(context.Context, string) ([]store.DeviceDetails, error) {
+	return nil, errors.New("not used")
+}
+
+func (memoryStore) RenameDevice(context.Context, string, string, string) (store.DeviceDetails, error) {
+	return store.DeviceDetails{}, errors.New("not used")
+}
+
+func (memoryStore) RemoveDevice(context.Context, string, string, string) (store.DeviceDetails, error) {
+	return store.DeviceDetails{}, errors.New("not used")
+}
+
 // startedReader signals once that the upload route reads the body, which
 // happens only after it took an upload slot.
 type startedReader struct {

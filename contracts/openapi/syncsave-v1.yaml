@@ -16,11 +16,24 @@ info:
     Device as a bearer token. A request only ever sees the data of the Player
     of that Device.
 
+    **Accounts and Devices (E07).** Three public operations need no token
+    (`security: []`): `POST /v1/accounts`, by which the first Device of a
+    player creates the account, and `POST /v1/pairings` then
+    `POST /v1/pairings/token`, by which a next Device joins it with a pairing
+    code that a linked Device approves (`POST /v1/pairings/approval`). No
+    route asks for a password or an email address (INV-20); tokens, pairing
+    codes and wait tokens travel in request and response bodies only, never
+    in a path or a query, and the Service stores only their SHA-256 digests.
+    `GET /v1/devices`, `PATCH /v1/devices/{device_id}` and
+    `DELETE /v1/devices/{device_id}` list, rename and remove the Devices of
+    the Player. The account and pairing operations are limited per client
+    address (429, with `Retry-After`).
+
     **Order of checks.** On a known path the Service checks, in this order:
     the method (405 `method_not_allowed`, with an `Allow` header), then that
     synchronisation is configured (503 `sync_disabled`, answered before the
-    token is checked), then the device token (401 `invalid_device_token`),
-    then the operation itself.
+    token is checked), then the device token (401 `invalid_device_token`;
+    skipped by the public operations), then the operation itself.
 
     **Errors.** Every error is an RFC 9457 problem
     (`application/problem+json`, schema `Problem`) whose `type` is
@@ -811,6 +824,643 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/SyncDisabled'
+  /v1/accounts:
+    post:
+      operationId: createAccount
+      summary: Create the account of a new Player with its first Device
+      description: |
+        Public operation: no device token. The first Device of a player
+        creates the account without any other question than its name: no
+        password, no email address (INV-20). In one transaction the Service
+        records a new Player, in trial from now by the Service clock
+        (INV-16), and its first Device, whose last activity is now. The
+        device token is returned once, in this answer; the Service stores
+        only its SHA-256 digest (E07-REQ-13). The trial lasts 14 days.
+
+        At most 5 accounts are created per client address in a sliding
+        hour: the 5th blocks the address for one hour from it, during which
+        the Service answers 429 `too_many_accounts` before reading the body.
+        A refused creation does not count. The client address is the TCP
+        peer, or, when the peer is a trusted proxy (SYNCSAVE_TRUSTED_PROXIES),
+        the last address of `X-Forwarded-For` that is not a trusted proxy;
+        an IPv6 address counts by its /64 network. The counters live in
+        memory only: no address is written to the database or to a log.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: |
+          One JSON object, at most 64 KiB (65536 bytes). The Service does not
+          check `Content-Type` and parses the body as JSON. Unknown fields are
+          ignored; data after the object is refused.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountRequest'
+      responses:
+        '201':
+          description: The account is created; `device_token` is shown only in this answer.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountResponse'
+        '400':
+          description: |
+            `invalid_request`: the body is not a JSON account request,
+            `device_name` is not 1 to 64 characters without a control
+            character once the spaces at both ends are dropped, or
+            `device_type` is not `pc`, `steam_deck`, `handheld` or `android`
+            (`web` is refused). Nothing is created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 400
+                      code:
+                        const: invalid_request
+        '413':
+          description: |
+            `request_too_large`: the body is larger than 64 KiB. Nothing is
+            created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 413
+                      code:
+                        const: request_too_large
+        '429':
+          description: |
+            `too_many_accounts`: 5 accounts were created from this client
+            address within an hour; `Retry-After` gives the seconds until the
+            block ends. Also answered, with the seconds until a place frees
+            up, when the Service already tracks 100000 addresses. Nothing is
+            created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Retry-After:
+              $ref: '#/components/headers/Retry-After'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 429
+                      code:
+                        const: too_many_accounts
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/pairings:
+    post:
+      operationId: createPairing
+      summary: Ask for a pairing code to join an account
+      description: |
+        Public operation: no device token. The Device that wants to join an
+        account (RFC 8628 style) receives a pairing code, which it shows to
+        the player, and a wait token, which it keeps in memory. The player
+        types the code on a linked Device (`POST /v1/pairings/approval`);
+        meanwhile the joining Device asks `POST /v1/pairings/token` every
+        `interval_ms` with its wait token. The code is valid 10 minutes by
+        the Service clock (INV-16) and approves once. The Service stores only
+        the SHA-256 digests of the code (of its 8 signs, without the dash)
+        and of the wait token (E07-REQ-13); pairings expired for more than a
+        day are deleted.
+
+        At most 30 codes are issued per client address in a sliding hour:
+        the 30th blocks the address for one hour from it, during which the
+        Service answers 429 `too_many_pairings` before reading the body. The
+        client address is read as for `POST /v1/accounts`.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: |
+          One JSON object, at most 64 KiB (65536 bytes): the name and type
+          of the Device that will join. Unknown fields are ignored; data after
+          the object is refused.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairingRequest'
+      responses:
+        '201':
+          description: A new pairing code and its wait token.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairingResponse'
+        '400':
+          description: |
+            `invalid_request`: the body is not a JSON pairing request, or
+            `device_name` or `device_type` is invalid (as for
+            `POST /v1/accounts`). Nothing is recorded.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 400
+                      code:
+                        const: invalid_request
+        '413':
+          description: |
+            `request_too_large`: the body is larger than 64 KiB.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 413
+                      code:
+                        const: request_too_large
+        '429':
+          description: |
+            `too_many_pairings`: 30 pairing codes were issued to this client
+            address within an hour (or the Service already tracks 100000
+            addresses); `Retry-After` gives the seconds to wait.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Retry-After:
+              $ref: '#/components/headers/Retry-After'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 429
+                      code:
+                        const: too_many_pairings
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/pairings/token:
+    post:
+      operationId: collectPairingToken
+      summary: Collect the device token of a joining Device
+      description: |
+        Public operation: no device token. The joining Device sends its wait
+        token. While no linked Device approved its code, the answer is
+        `pending`. Once the code is approved, the first collection creates
+        the Device, for the Player of the approving Device, with the name and
+        type of the pairing request, and returns its device token: it is
+        shown only in this answer, and the Service stores only its SHA-256
+        digest. The Device is created only here, never at the approval: a
+        code approved but never collected creates no Device.
+
+        A code past its 10 minutes answers 410 `pairing_code_expired`, even
+        when it was approved: no Device is created, and the joining Device
+        asks for a new code. A second collection answers 409
+        `pairing_code_used`.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: |
+          One JSON object, at most 64 KiB (65536 bytes). Unknown fields are
+          ignored; data after the object is refused.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PairingTokenRequest'
+      responses:
+        '200':
+          description: |
+            `pending`, without the fields of the Device; or, once,
+            `approved` with the new Device and its token.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PairingTokenResponse'
+        '400':
+          description: |
+            `invalid_request`: the body is not a JSON pairing token request.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 400
+                      code:
+                        const: invalid_request
+        '404':
+          description: |
+            `pairing_not_found`: `wait_token` is not a well-formed wait token,
+            or names no pairing.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        const: pairing_not_found
+        '409':
+          description: |
+            `pairing_code_used`: the device token of this pairing was already
+            collected. Nothing changes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 409
+                      code:
+                        const: pairing_code_used
+        '410':
+          description: |
+            `pairing_code_expired`: the code is past its 10 minutes, approved
+            or not. No Device is created; ask for a new code.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 410
+                      code:
+                        const: pairing_code_expired
+        '413':
+          description: |
+            `request_too_large`: the body is larger than 64 KiB.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 413
+                      code:
+                        const: request_too_large
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/pairings/approval:
+    post:
+      operationId: approvePairing
+      summary: Approve a pairing code from a linked Device
+      description: |
+        The player types, on a linked Device, the code the joining Device
+        shows. The code is read in upper case, without spaces nor dashes; it
+        must then be 8 signs of `23456789ABCDEFGHJKMNPQRSTUVWXYZ`. The
+        Service checks, in this order: the device token (401), the limit of
+        wrong codes of the client address (429 `too_many_code_attempts`), the
+        body (400, 413), then the code: unknown or malformed (404
+        `pairing_code_invalid`), already approved (409 `pairing_code_used`),
+        past its 10 minutes by the Service clock (410
+        `pairing_code_expired`). An approved code is linked to the Player of
+        the token; the joining Device is created when it collects its token
+        (`POST /v1/pairings/token`).
+
+        Every approval refused with 404, 409 or 410 counts as a wrong code
+        for the client address (read as for `POST /v1/accounts`): the 10th
+        within a sliding hour blocks the address for one hour from it, even
+        for a valid code.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: |
+          One JSON object, at most 64 KiB (65536 bytes). Unknown fields are
+          ignored; data after the object is refused.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequest'
+      responses:
+        '200':
+          description: The code is approved; the answer names the Device that will join.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalResponse'
+        '400':
+          description: |
+            `invalid_request`: the body is not a JSON approval request. Not
+            counted as a wrong code.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 400
+                      code:
+                        const: invalid_request
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '404':
+          description: |
+            `pairing_code_invalid`: the code is malformed or names no pairing.
+            Counted as a wrong code.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        const: pairing_code_invalid
+        '409':
+          description: |
+            `pairing_code_used`: the code was already approved. Nothing
+            changes; counted as a wrong code.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 409
+                      code:
+                        const: pairing_code_used
+        '410':
+          description: |
+            `pairing_code_expired`: the code is past its 10 minutes. Counted
+            as a wrong code.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 410
+                      code:
+                        const: pairing_code_expired
+        '413':
+          description: |
+            `request_too_large`: the body is larger than 64 KiB.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 413
+                      code:
+                        const: request_too_large
+        '429':
+          description: |
+            `too_many_code_attempts`: 10 wrong codes came from this client
+            address within an hour (or the Service already tracks 100000
+            addresses); `Retry-After` gives the seconds to wait. The code is
+            not looked at.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Retry-After:
+              $ref: '#/components/headers/Retry-After'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 429
+                      code:
+                        const: too_many_code_attempts
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/devices:
+    get:
+      operationId: listDevices
+      summary: List the Devices of the Player
+      description: |
+        Returns every Device of the Player of the token, removed ones
+        included, ordered by `created_at` then `device_id`. `current` marks
+        the Device of the token. There is no pagination.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      responses:
+        '200':
+          description: The Devices of the Player.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DevicesResponse'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/devices/{device_id}:
+    patch:
+      operationId: renameDevice
+      summary: Rename a Device of the Player
+      description: |
+        Gives a Device of the Player of the token a new name, removed or not.
+        The Versions of the Device carry the new name in `device_name` from
+        then on, in the Saves, the changes feed and the history. A
+        `device_id` that is not a UUID answers 404 before the body is read.
+      parameters:
+        - $ref: '#/components/parameters/DeviceIdPath'
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: |
+          One JSON object, at most 64 KiB (65536 bytes). Unknown fields are
+          ignored; data after the object is refused.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenameDeviceRequest'
+      responses:
+        '200':
+          description: The renamed Device.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceRecord'
+        '400':
+          description: |
+            `invalid_request`: the body is not a JSON rename request, or
+            `name` is not 1 to 64 characters without a control character once
+            the spaces at both ends are dropped. Nothing changes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 400
+                      code:
+                        const: invalid_request
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '404':
+          $ref: '#/components/responses/DeviceNotFound'
+        '413':
+          description: |
+            `request_too_large`: the body is larger than 64 KiB.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 413
+                      code:
+                        const: request_too_large
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+    delete:
+      operationId: removeDevice
+      summary: Remove a Device of the Player
+      description: |
+        Removes a Device of the Player of the token: its device token answers
+        401 `invalid_device_token` from then on. Its Saves and Versions stay,
+        with the Device and its name as their origin; it stays listed by
+        `GET /v1/devices` with the state `removed`. Removing a removed Device
+        changes nothing and answers it again. The Device of the token cannot
+        remove itself (409 `current_device`).
+      parameters:
+        - $ref: '#/components/parameters/DeviceIdPath'
+        - $ref: '#/components/parameters/SyncSaveClient'
+      responses:
+        '200':
+          description: The removed Device, with the state `removed`.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceRecord'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '404':
+          $ref: '#/components/responses/DeviceNotFound'
+        '409':
+          description: |
+            `current_device`: `device_id` is the Device of the token; remove
+            it from another Device. Nothing changes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 409
+                      code:
+                        const: current_device
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
 components:
   securitySchemes:
     deviceToken:
@@ -824,7 +1474,9 @@ components:
         unpadded). It is printed once by `syncsave-server admin enroll`; the
         Service stores only its SHA-256 digest and never logs it. A missing,
         malformed or unknown token answers 401 `invalid_device_token` with
-        `WWW-Authenticate: Bearer realm="syncsave"`.
+        `WWW-Authenticate: Bearer realm="syncsave"`. A token is also returned
+        once by `POST /v1/accounts` and by `POST /v1/pairings/token`; the
+        token of a removed Device is unknown.
   parameters:
     SyncSaveClient:
       name: SyncSave-Client
@@ -874,6 +1526,17 @@ components:
         type: string
         pattern: '^[0-9]+$'
       example: '42'
+    DeviceIdPath:
+      name: device_id
+      in: path
+      required: true
+      description: |
+        Id of a Device of the Player, as `device_id` of `DeviceRecord`: a UUID
+        in its 36-character form. Any other value answers 404
+        `device_not_found`.
+      schema:
+        type: string
+        format: uuid
   headers:
     X-Request-Id:
       description: Random id of the request (16 lower-case hex digits), also written in the Service logs.
@@ -890,6 +1553,14 @@ components:
       schema:
         type: string
       example: 'GET'
+    Retry-After:
+      description: |
+        Seconds to wait before trying again, rounded up, at least 1 (429
+        answers of the account and pairing operations).
+      schema:
+        type: integer
+        minimum: 1
+      example: 3600
   responses:
     InvalidDeviceToken:
       description: |
@@ -1015,6 +1686,24 @@ components:
             status: 405
             code: 'method_not_allowed'
             detail: 'allowed: GET'
+    DeviceNotFound:
+      description: |
+        `device_not_found`: `device_id` is not a UUID in its 36-character
+        form, or names no Device of the Player of the token (a Device of
+        another Player answers the same). Nothing changes.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status:
+                    const: 404
+                  code:
+                    const: device_not_found
   schemas:
     VersionId:
       type: string
@@ -1061,7 +1750,10 @@ components:
             version_too_large,
             request_too_large, blob_missing, head_changed, sync_disabled,
             too_many_uploads, internal_error, conflict_not_found,
-            conflict_closed, invalid_choice.
+            conflict_closed, invalid_choice,
+            pairing_code_invalid, pairing_code_expired, pairing_code_used,
+            pairing_not_found, too_many_code_attempts, too_many_accounts,
+            too_many_pairings, device_not_found, current_device.
         detail:
           type: string
           description: |
@@ -1137,7 +1829,7 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-          description: Name given to the Device at enrolment.
+          description: Name given to the Device at enrolment, or its new name (`PATCH /v1/devices/{device_id}`).
     BlobInfo:
       type: object
       description: Answer of `PUT /v1/blobs/{version_id}`.
@@ -1232,7 +1924,8 @@ components:
           description: |
             Name given at enrolment to that Device, for the player to
             recognise where the Version comes from. Never a recommendation:
-            no Version of a Conflict is marked as preferred (INV-5).
+            no Version of a Conflict is marked as preferred (INV-5). A
+            renamed Device shows its current name, removed or not.
         session_duration_ms:
           type: [integer, 'null']
           format: int64
@@ -1402,3 +2095,238 @@ components:
             by `version_id` in descending order; never null.
           items:
             $ref: '#/components/schemas/HistoryVersion'
+    AccountRequest:
+      type: object
+      description: |
+        Body of `POST /v1/accounts`: the first Device of a new Player. No
+        password and no email address (INV-20).
+      required: [device_name]
+      properties:
+        device_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: |
+            Name of the Device, shown to the player. Spaces at both ends are
+            dropped; the rest must be 1 to 64 characters of valid UTF-8
+            without a control character.
+          examples:
+            - 'Living room PC'
+        device_type:
+          type: string
+          enum: ['', pc, steam_deck, handheld, android]
+          description: Type of the Device; absent or empty means `pc`. `web` is refused.
+    AccountResponse:
+      type: object
+      description: |
+        Answer of `POST /v1/accounts`. `device_token` is shown only here; the
+        Service stores only its SHA-256 digest. Dates are the Service clock,
+        in UTC (INV-16).
+      required: [player_id, device_id, device_name, device_type, device_token, trial_started_at, trial_ends_at]
+      properties:
+        player_id:
+          type: string
+          format: uuid
+          description: Id of the new Player.
+        device_id:
+          type: string
+          format: uuid
+          description: Id of its first Device.
+        device_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Name recorded for the Device, without the spaces at both ends.
+        device_type:
+          type: string
+          enum: [pc, steam_deck, handheld, android]
+        device_token:
+          type: string
+          pattern: '^ssd_[A-Za-z0-9_-]{43}$'
+          description: Device token of the new Device, sent as a bearer token.
+        trial_started_at:
+          type: string
+          format: date-time
+          description: Start of the trial of the Player, by the Service clock.
+        trial_ends_at:
+          type: string
+          format: date-time
+          description: End of the trial, 14 days after its start.
+    PairingRequest:
+      type: object
+      description: |
+        Body of `POST /v1/pairings`: the Device that wants to join an
+        account. No password and no email address (INV-20).
+      required: [device_name]
+      properties:
+        device_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Name of the joining Device, checked as in `AccountRequest`.
+          examples:
+            - 'Steam Deck'
+        device_type:
+          type: string
+          enum: ['', pc, steam_deck, handheld, android]
+          description: Type of the joining Device; absent or empty means `pc`. `web` is refused.
+    PairingResponse:
+      type: object
+      description: |
+        Answer of `POST /v1/pairings`. Show `pairing_code` to the player;
+        keep `wait_token` in memory, never in a log, and send it to
+        `POST /v1/pairings/token` every `interval_ms`.
+      required: [pairing_code, wait_token, expires_at, expires_in_ms, interval_ms]
+      properties:
+        pairing_code:
+          type: string
+          pattern: '^[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}$'
+          description: |
+            8 signs of `23456789ABCDEFGHJKMNPQRSTUVWXYZ` (no 0, O, 1, I nor
+            L), drawn at random, as two groups of four.
+          examples:
+            - 'K7QM-3XRP'
+        wait_token:
+          type: string
+          pattern: '^ssw_[A-Za-z0-9_-]{43}$'
+          description: |
+            Wait token of the joining Device: `ssw_` followed by 43 base64url
+            characters (32 random bytes, unpadded).
+        expires_at:
+          type: string
+          format: date-time
+          description: End of validity of the code, by the Service clock, in UTC.
+        expires_in_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Validity left when the Service answered, in milliseconds (600000).
+        interval_ms:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Delay between two collections of the token, in milliseconds (2000).
+    PairingTokenRequest:
+      type: object
+      description: Body of `POST /v1/pairings/token`.
+      required: [wait_token]
+      properties:
+        wait_token:
+          type: string
+          description: The `wait_token` of `PairingResponse`.
+    PairingTokenResponse:
+      type: object
+      description: |
+        Answer of `POST /v1/pairings/token`: `pending` alone while the code
+        is not approved; once, `approved` with every other field.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [pending, approved]
+        player_id:
+          type: string
+          format: uuid
+          description: Only when `approved`; the Player of the approving Device.
+        device_id:
+          type: string
+          format: uuid
+          description: Only when `approved`; the new Device.
+        device_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Only when `approved`; the name of the pairing request.
+        device_type:
+          type: string
+          enum: [pc, steam_deck, handheld, android]
+          description: Only when `approved`; the type of the pairing request.
+        device_token:
+          type: string
+          pattern: '^ssd_[A-Za-z0-9_-]{43}$'
+          description: Only when `approved`; the device token, shown only in this answer.
+    ApprovalRequest:
+      type: object
+      description: Body of `POST /v1/pairings/approval`.
+      required: [pairing_code]
+      properties:
+        pairing_code:
+          type: string
+          description: |
+            The code the joining Device shows, as typed: letter case, spaces
+            and dashes do not matter.
+          examples:
+            - 'k7qm 3xrp'
+    ApprovalResponse:
+      type: object
+      description: Answer of a successful approval; the Device that will join.
+      required: [device_name, device_type]
+      properties:
+        device_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        device_type:
+          type: string
+          enum: [pc, steam_deck, handheld, android]
+    DeviceRecord:
+      type: object
+      description: A Device of the Player. Dates are the Service clock, in UTC, to the second (INV-16).
+      required: [device_id, name, type, state, last_seen_at, created_at, current]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Current name of the Device, the origin of its Versions.
+        type:
+          type: string
+          enum: [pc, steam_deck, handheld, android]
+        state:
+          type: string
+          enum: [active, removed]
+          description: '`removed`: the token of the Device is refused; its Versions stay.'
+        last_seen_at:
+          type: [string, 'null']
+          format: date-time
+          description: |
+            Last authenticated request of the Device, by the Service clock,
+            written at most once a minute; null when it never called the
+            Service.
+        created_at:
+          type: string
+          format: date-time
+          description: When the Device was created.
+        current:
+          type: boolean
+          description: True for the Device of the token.
+    DevicesResponse:
+      type: object
+      description: Answer of `GET /v1/devices`.
+      required: [devices]
+      properties:
+        devices:
+          type: array
+          description: |
+            Every Device of the Player, removed ones included, ordered by
+            `created_at` then `device_id`; never null.
+          items:
+            $ref: '#/components/schemas/DeviceRecord'
+    RenameDeviceRequest:
+      type: object
+      description: Body of `PATCH /v1/devices/{device_id}`.
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: |
+            New name of the Device. Spaces at both ends are dropped; the rest
+            must be 1 to 64 characters of valid UTF-8 without a control
+            character.
+          examples:
+            - 'Portable'

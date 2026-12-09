@@ -4,6 +4,13 @@
 // downloads, applies the conditional commit of AD-06, closes Conflicts and
 // keeps a changes cursor and a history as the store does; internal/e2e runs
 // the real Service.
+//
+// Since story 7.1 it also creates accounts, pairs Devices by code (10
+// minutes on its own clock, one approval, one collection) and lists,
+// renames and removes Devices with the rules of the store. It has no
+// anti-abuse limits: the real API covers them. Its Saves stay common to
+// every Player it knows: a test that needs Saves kept apart per Player
+// runs the real Service (internal/e2e).
 package servicetest
 
 import (
@@ -46,18 +53,48 @@ const (
 )
 
 // receivedBase is the reception time of the first Version; each next one
-// is received one second later (the Service clock, INV-16).
+// is received one second later (the Service clock, INV-16). It is also
+// where the clock of the accounts and pairing codes starts (Now, Advance).
 var receivedBase = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
-type device struct{ id, name string }
+// Rules of the store for the pairing codes and the trial (story 7.1).
+const (
+	pairingTTL      = 10 * time.Minute
+	pairingInterval = 2 * time.Second
+	trialDays       = 14
+)
 
-var devices = map[string]device{
-	Token:  {DeviceID, DeviceName},
-	Token2: {DeviceID2, DeviceName2},
+// device is a Device of the fake Service: its id, Player, name and type,
+// its token, and whether it was removed.
+type device struct {
+	id, player, name, typ, token string
+	created                      time.Time
+	lastSeen                     *time.Time
+	removed                      bool
 }
 
-func nameOf(id string) string {
-	for _, d := range devices {
+// pairing is a pairing code of the fake Service: its 8 signs, its wait
+// token, the joining Device, its expiry on the fake clock, the Player of
+// its approval and whether its token was collected.
+type pairing struct {
+	code, wait, name, typ string
+	expires               time.Time
+	player                string
+	approved, delivered   bool
+}
+
+// Device describes a Device of the fake Service, for tests.
+type Device struct {
+	ID, PlayerID, Name, Type, Token string
+	Removed                         bool
+}
+
+// nameOf returns the name of a Device. It takes devMu: call it with s.mu
+// held or not, never with devMu held.
+func (s *Service) nameOf(id string) string {
+	s.devMu.Lock()
+	defer s.devMu.Unlock()
+	for _, d := range s.devs {
 		if d.id == id {
 			return d.name
 		}
@@ -118,6 +155,14 @@ type Service struct {
 	failNext     *failure
 	failNextList *failure
 	corruptNext  bool
+
+	// devMu guards the Devices, the pairing codes and the clock of the
+	// accounts. When both locks are held, devMu is taken after mu.
+	devMu    sync.Mutex
+	devs     []*device
+	pairings []*pairing
+	clock    time.Time
+	idSeq    int
 }
 
 type failure struct {
@@ -129,11 +174,15 @@ type failure struct {
 func New(t testing.TB) *Service {
 	s := &Service{
 		blobs: map[string]blob{}, saves: map[protocol.SaveKey]*save{}, closed: map[string]bool{},
-		calls: map[string]int{}, stop: make(chan struct{}),
+		calls: map[string]int{}, stop: make(chan struct{}), clock: receivedBase,
+		devs: []*device{
+			{id: DeviceID, player: PlayerID, name: DeviceName, typ: protocol.DeviceTypePC, token: Token, created: receivedBase},
+			{id: DeviceID2, player: PlayerID, name: DeviceName2, typ: protocol.DeviceTypePC, token: Token2, created: receivedBase},
+		},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/device", s.auth(func(w http.ResponseWriter, _ *http.Request, d device) {
-		writeJSON(w, http.StatusOK, protocol.DeviceInfo{DeviceID: d.id, PlayerID: PlayerID, Name: d.name})
+		writeJSON(w, http.StatusOK, protocol.DeviceInfo{DeviceID: d.id, PlayerID: d.player, Name: d.name})
 	}))
 	mux.HandleFunc("PUT /v1/blobs/{version_id}", s.auth(s.putBlob))
 	mux.HandleFunc("GET /v1/blobs/{version_id}", s.auth(s.getBlob))
@@ -142,6 +191,13 @@ func New(t testing.TB) *Service {
 	mux.HandleFunc("GET /v1/changes", s.auth(s.changes))
 	mux.HandleFunc("POST /v1/conflicts/{conflict_id}/resolution", s.auth(s.resolve))
 	mux.HandleFunc("GET /v1/saves/{save_id}/versions", s.auth(s.history))
+	mux.HandleFunc("POST /v1/accounts", s.createAccount)
+	mux.HandleFunc("POST /v1/pairings", s.createPairing)
+	mux.HandleFunc("POST /v1/pairings/token", s.collectPairing)
+	mux.HandleFunc("POST /v1/pairings/approval", s.auth(s.approvePairing))
+	mux.HandleFunc("GET /v1/devices", s.auth(s.listDevices))
+	mux.HandleFunc("PATCH /v1/devices/{device_id}", s.auth(s.renameDevice))
+	mux.HandleFunc("DELETE /v1/devices/{device_id}", s.auth(s.removeDevice))
 	srv := httptest.NewServer(s.reachable(mux))
 	t.Cleanup(srv.Close)
 	// Cleanups run last in, first out: the waits of Hang end before Close
@@ -284,7 +340,7 @@ func (s *Service) Version(id string) (protocol.VersionInfo, bool) {
 	for _, sv := range s.saves {
 		for _, v := range sv.versions {
 			if v.id == id {
-				return v.info(), true
+				return v.info(s.nameOf), true
 			}
 		}
 	}
@@ -394,11 +450,25 @@ func (s *Service) bump(sv *save) {
 	sv.change = s.change
 }
 
+// auth resolves the device token of an active Device and stamps its last
+// activity with the fake Service clock; a removed Device is refused as an
+// unknown token.
 func (s *Service) auth(next func(http.ResponseWriter, *http.Request, device)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		h := r.Header.Get("Authorization")
-		d, ok := devices[strings.TrimPrefix(h, "Bearer ")]
-		if !ok || !strings.HasPrefix(h, "Bearer ") {
+		token, bearer := strings.CutPrefix(h, "Bearer ")
+		var d device
+		ok := false
+		s.devMu.Lock()
+		for _, dv := range s.devs {
+			if bearer && token != "" && dv.token == token && !dv.removed {
+				now := s.clock
+				dv.lastSeen = &now
+				d, ok = *dv, true
+			}
+		}
+		s.devMu.Unlock()
+		if !ok {
 			problem(w, http.StatusUnauthorized, protocol.CodeInvalidDeviceToken)
 			return
 		}
@@ -583,7 +653,9 @@ func headChanged(w http.ResponseWriter, sv *save, conflictID string) {
 	})
 }
 
-func (v ver) info() protocol.VersionInfo {
+// info describes v; nameOf gives the current name of its Device, so that a
+// renamed Device is the origin under its new name (E07-REQ-16).
+func (v ver) info(nameOf func(string) string) protocol.VersionInfo {
 	return protocol.VersionInfo{
 		VersionID: v.id, ParentVersionID: copyStr(v.parent), DeviceID: v.device, DeviceName: nameOf(v.device),
 		SessionDurationMS: copyInt(v.duration), ReceivedAt: v.received, SizeBytes: v.size,
@@ -591,10 +663,10 @@ func (v ver) info() protocol.VersionInfo {
 }
 
 // versionInfo describes a Version of sv; one set by SetHead has no row.
-func (sv *save) versionInfo(id string) protocol.VersionInfo {
+func (sv *save) versionInfo(id string, nameOf func(string) string) protocol.VersionInfo {
 	for _, v := range sv.versions {
 		if v.id == id {
-			return v.info()
+			return v.info(nameOf)
 		}
 	}
 	return protocol.VersionInfo{VersionID: id}
@@ -602,10 +674,10 @@ func (sv *save) versionInfo(id string) protocol.VersionInfo {
 
 // info is the Save as GET /v1/saves and GET /v1/changes give it: the
 // Versions of a Conflict ordered by reception at the Service.
-func (sv *save) info() protocol.SaveInfo {
+func (sv *save) info(nameOf func(string) string) protocol.SaveInfo {
 	out := protocol.SaveInfo{SaveID: sv.id, Key: sv.key, Head: copyStr(sv.head), OpenConflicts: []protocol.ConflictInfo{}}
 	for _, c := range sv.conflicts {
-		vs := []protocol.VersionInfo{sv.versionInfo(c.head), sv.versionInfo(c.incoming)}
+		vs := []protocol.VersionInfo{sv.versionInfo(c.head, nameOf), sv.versionInfo(c.incoming, nameOf)}
 		sort.SliceStable(vs, func(i, j int) bool {
 			if !vs[i].ReceivedAt.Equal(vs[j].ReceivedAt) {
 				return vs[i].ReceivedAt.Before(vs[j].ReceivedAt)
@@ -623,7 +695,7 @@ func (s *Service) sortedSaves(keep func(*save) bool) []protocol.SaveInfo {
 	out := []protocol.SaveInfo{}
 	for _, sv := range s.saves {
 		if keep(sv) {
-			out = append(out, sv.info())
+			out = append(out, sv.info(s.nameOf))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return strings.Compare(out[i].Key.TitleID, out[j].Key.TitleID) < 0 })
@@ -737,7 +809,7 @@ func (s *Service) history(w http.ResponseWriter, r *http.Request, _ device) {
 		out := protocol.HistoryResponse{SaveID: sv.id, Key: sv.key, Head: copyStr(sv.head), Versions: []protocol.HistoryVersion{}}
 		for _, v := range sv.versions {
 			out.Versions = append(out.Versions, protocol.HistoryVersion{
-				VersionInfo: v.info(), Head: sv.head != nil && *sv.head == v.id, InOpenConflict: open[v.id],
+				VersionInfo: v.info(s.nameOf), Head: sv.head != nil && *sv.head == v.id, InOpenConflict: open[v.id],
 			})
 		}
 		sort.SliceStable(out.Versions, func(i, j int) bool {

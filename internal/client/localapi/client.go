@@ -181,3 +181,51 @@ func (c *Client) Restore(ctx context.Context, adapter, titleID, ref string) (dae
 	var out daemon.RestoreResult
 	return out, c.call(ctx, http.MethodPost, "/v1/restorations", RestoreRequest{Adapter: adapter, TitleID: titleID, Version: ref}, &out)
 }
+
+// CreateAccount runs Ops.CreateAccount in the Daemon.
+func (c *Client) CreateAccount(ctx context.Context, req daemon.AccountRequest) (daemon.AccountResult, error) {
+	var out daemon.AccountResult
+	return out, c.call(ctx, http.MethodPost, "/v1/account", req, &out)
+}
+
+// StartJoin runs Ops.StartJoin in the Daemon.
+func (c *Client) StartJoin(ctx context.Context, req daemon.AccountRequest) (daemon.JoinStatus, error) {
+	var out daemon.JoinStatus
+	return out, c.call(ctx, http.MethodPost, "/v1/join", req, &out)
+}
+
+// JoinStatus runs Ops.JoinStatus in the Daemon.
+func (c *Client) JoinStatus(ctx context.Context) (daemon.JoinStatus, error) {
+	var out daemon.JoinStatus
+	return out, c.call(ctx, http.MethodGet, "/v1/join", nil, &out)
+}
+
+// CancelJoin runs Ops.CancelJoin in the Daemon.
+func (c *Client) CancelJoin(ctx context.Context) (daemon.JoinStatus, error) {
+	var out daemon.JoinStatus
+	return out, c.call(ctx, http.MethodDelete, "/v1/join", nil, &out)
+}
+
+// Pair runs Ops.Pair in the Daemon.
+func (c *Client) Pair(ctx context.Context, code string) (daemon.PairResult, error) {
+	var out daemon.PairResult
+	return out, c.call(ctx, http.MethodPost, "/v1/approvals", ApprovalRequest{PairingCode: code}, &out)
+}
+
+// Devices runs Ops.Devices in the Daemon.
+func (c *Client) Devices(ctx context.Context) (daemon.DevicesResult, error) {
+	var out daemon.DevicesResult
+	return out, c.call(ctx, http.MethodGet, "/v1/devices", nil, &out)
+}
+
+// RenameDevice runs Ops.RenameDevice in the Daemon.
+func (c *Client) RenameDevice(ctx context.Context, ref, name string) (daemon.DeviceResult, error) {
+	var out daemon.DeviceResult
+	return out, c.call(ctx, http.MethodPost, "/v1/devices/rename", RenameRequest{Device: ref, Name: name}, &out)
+}
+
+// RemoveDevice runs Ops.RemoveDevice in the Daemon.
+func (c *Client) RemoveDevice(ctx context.Context, ref string) (daemon.DeviceResult, error) {
+	var out daemon.DeviceResult
+	return out, c.call(ctx, http.MethodPost, "/v1/devices/remove", RemoveRequest{Device: ref}, &out)
+}
