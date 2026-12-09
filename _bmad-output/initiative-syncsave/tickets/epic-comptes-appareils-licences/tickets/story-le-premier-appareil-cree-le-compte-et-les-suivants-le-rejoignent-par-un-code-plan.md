@@ -3,7 +3,7 @@ title: "Le premier appareil crée le compte et les suivants le rejoignent par un
 type: feature
 ticket: '1'
 created: '2026-12-08'
-status: in-review
+status: built
 baseline_revision: '03409172314776395f370d0d623e5f80cddee862'
 route: full
 route_source: auto
@@ -260,7 +260,9 @@ Hypothèses prises pendant la revue (à valider par l'utilisateur) :
 
 ## Auto Run Result
 
-Status: in-review
+Status: built
+
+Passée à `built` le 2026-12-09, après sa revue de suivi et la CI verte sur `main` (0d74c1a : jobs Go, Windows, Compose et Desktop).
 
 Le statut reste `in-review` et non `built`, sur consigne de l'orchestrateur : aucun test n'a pu tourner sur ce PC (règle Defender). Le passage à `built` se fera après une CI verte.
 

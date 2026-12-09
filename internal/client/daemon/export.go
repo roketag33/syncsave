@@ -55,15 +55,22 @@ func (o *Ops) Export(ctx context.Context, out string) (ExportResult, error) {
 	}
 	// The messages never hold a path (the local API passes them on).
 	out = filepath.Clean(out)
-	switch entries, err := os.ReadDir(out); {
+	// Stat first: on Windows, reading a file as a folder reports "not
+	// found", which would let the export go on and fail later.
+	switch info, err := os.Stat(out); {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
-		if info, serr := os.Stat(out); serr == nil && !info.IsDir() {
-			return ExportResult{}, opErr(CodeExportTargetNotEmpty, "the export target is a file: choose an empty or new folder")
-		}
 		return ExportResult{}, opErr(CodeInvalidPath, "the export folder cannot be read")
-	case len(entries) > 0:
-		return ExportResult{}, opErr(CodeExportTargetNotEmpty, "the export folder is not empty: choose an empty or new folder")
+	case !info.IsDir():
+		return ExportResult{}, opErr(CodeExportTargetNotEmpty, "the export target is a file: choose an empty or new folder")
+	default:
+		entries, err := os.ReadDir(out)
+		if err != nil {
+			return ExportResult{}, opErr(CodeInvalidPath, "the export folder cannot be read")
+		}
+		if len(entries) > 0 {
+			return ExportResult{}, opErr(CodeExportTargetNotEmpty, "the export folder is not empty: choose an empty or new folder")
+		}
 	}
 	list, err := c.Saves(ctx)
 	if err != nil {

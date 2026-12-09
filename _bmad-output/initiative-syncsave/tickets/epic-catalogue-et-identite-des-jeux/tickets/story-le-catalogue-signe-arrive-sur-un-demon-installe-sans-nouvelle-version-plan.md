@@ -3,7 +3,7 @@ title: "Le catalogue signé arrive sur un Démon installé sans nouvelle version
 type: feature
 ticket: '1'
 created: '2026-12-08'
-status: in-review
+status: built
 baseline_revision: '03409172314776395f370d0d623e5f80cddee862'
 route: full
 route_source: auto
@@ -202,7 +202,9 @@ Revue sur f9bab81, 8 constats, 8 corrigés :
 
 ## Auto Run Result
 
-Status: in-review
+Status: built
+
+Passée à `built` le 2026-12-09, après sa revue de suivi et la CI verte sur `main` (0d74c1a : jobs Go, Windows, Compose et Desktop).
 
 Le statut reste `in-review` jusqu'à une CI verte sur `main` : aucun test n'a pu tourner sur ce PC (règle Defender). Il passe à `built` par `tickets.py mark` après cette CI.
 
