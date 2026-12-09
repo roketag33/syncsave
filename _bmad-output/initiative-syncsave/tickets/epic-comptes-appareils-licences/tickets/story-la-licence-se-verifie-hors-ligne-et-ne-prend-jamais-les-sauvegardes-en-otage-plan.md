@@ -3,7 +3,7 @@ title: "La licence se vérifie hors ligne et ne prend jamais les sauvegardes en 
 type: feature
 ticket: '2'
 created: '2026-12-09'
-status: in-review
+status: built
 baseline_revision: '6502309695c286cac60c7b5910cbdf55e2ffaa05'
 route: full
 route_source: auto
