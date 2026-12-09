@@ -154,7 +154,8 @@ func printGames(w io.Writer, res daemon.GamesResult) {
 		if g.ConfirmationRefused != nil {
 			fmt.Fprintln(w, "  "+messageText(*g.ConfirmationRefused))
 		}
-		if g.Status == daemon.GameToConfirm {
+		// Confirming never releases a Save of an unknown core.
+		if g.Status == daemon.GameToConfirm && !unknownCore(g) {
 			toConfirm = true
 		}
 	}
@@ -165,10 +166,15 @@ func printGames(w io.Writer, res daemon.GamesResult) {
 
 // describeGame names a Game (its name; without one, its id when it is
 // identified, else the question of the catalogue in English), then its state, its system, its reference and the emulators
-// that hold its Save. No path is printed.
+// that hold its Save. A Save of an unknown core shows its message, after
+// the name when there is one. No path is printed.
 func describeGame(g daemon.GameResult) string {
 	label := strconv.Quote(g.Name)
 	switch {
+	case unknownCore(g) && g.Name != "":
+		label += ": " + gameMessage(g)
+	case unknownCore(g):
+		label = gameMessage(g)
 	case g.Name != "":
 	case g.Status == daemon.GameIdentified:
 		// Identified without a name: its id, not the question.
@@ -177,7 +183,7 @@ func describeGame(g daemon.GameResult) string {
 			label = g.Ref
 		}
 	default:
-		label = unknownTitle(g)
+		label = gameMessage(g)
 	}
 	where := g.System + " " + g.Ref
 	if g.GameID != "" && !strings.EqualFold(g.GameID, g.Ref) {
@@ -199,6 +205,8 @@ func gameState(g daemon.GameResult) string {
 	switch {
 	case g.Status == daemon.GameIgnored:
 		s = "ignored"
+	case unknownCore(g):
+		s = "held: core unknown, not synchronised"
 	case g.Held:
 		s = "held: not synchronised until you confirm"
 	case g.Status == daemon.GameToConfirm:
@@ -220,15 +228,25 @@ var (
 	messages     *i18n.Catalog
 )
 
-// unknownTitle is the English text of catalog.unknown_title for a Game
-// without a name (AD-22).
-func unknownTitle(g daemon.GameResult) string {
+// unknownCore reports whether a Game is a RetroArch Save of a core no
+// Adapter names, held even confirmed (story 3.5).
+func unknownCore(g daemon.GameResult) bool {
+	return g.Message != nil && g.Message.Key == daemon.MessageUnknownCore
+}
+
+// gameMessage is the English text of the message of a Game (AD-22):
+// catalog.unknown_title for a Game without a name, catalog.unknown_core for
+// a Save of an unknown core.
+func gameMessage(g daemon.GameResult) string {
 	m := daemon.Message{Key: daemon.MessageUnknownTitle, Args: map[string]string{"titleid": g.Ref}}
 	if g.Message != nil {
 		m = *g.Message
 	}
 	messagesOnce.Do(func() { messages, _ = i18n.Load() })
 	if messages == nil {
+		if m.Key == daemon.MessageUnknownCore {
+			return "The save " + m.Args["ref"] + " comes from a core that is not supported yet: it stays on this device."
+		}
 		return "Unrecognized game (ID " + m.Args["titleid"] + ")."
 	}
 	return messageText(m)

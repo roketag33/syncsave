@@ -285,6 +285,7 @@ type work struct {
 	a      *adapters.Adapter // nil when the adapter left the catalogue
 	key    protocol.SaveKey
 	dir    string
+	file   string // the file in dir of a Save of one file (RetroArch); "" for a folder
 	m      version.Manifest
 	local  *string
 	size   int64
@@ -336,6 +337,12 @@ func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration)
 	found, err := o.detectRecovered(st)
 	if err != nil {
 		return SyncResult{}, err
+	}
+	// The same for the Saves of one file (RetroArch), which have no Parents.
+	if o.recoverFiles(st, found) {
+		if found, err = o.detect(st); err != nil {
+			return SyncResult{}, err
+		}
 	}
 	o.bind(st, found)
 	ws := o.collect(st, found, only)
@@ -441,12 +448,12 @@ func (o *Ops) collect(st *state.State, found detect.Result, only string) []*work
 			w.fail(CauseFamilyIncompatible, "the save format of this emulator is not compatible with the other emulators of this game")
 			continue
 		}
-		dir, ok := saveDir(found, *w.b)
+		sp, ok := spotOf(found, *w.b)
 		if !ok {
 			w.fail(CauseSaveAbsent, "the save folder is not on this device; nothing is sent nor written for it")
 			continue
 		}
-		w.dir = dir
+		w.dir, w.file = sp.dir, sp.file
 		o.measure(w)
 	}
 	return ws
@@ -455,7 +462,7 @@ func (o *Ops) collect(st *state.State, found detect.Result, only string) []*work
 // measure builds the manifest of the folder of w; it reports false when w
 // failed.
 func (o *Ops) measure(w *work) bool {
-	m, err := version.Build(w.dir, w.a.SavePatterns)
+	m, err := manifestOf(spot{dir: w.dir, file: w.file}, w.a)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		w.fail(CauseSaveAbsent, "the save folder is not on this device; nothing is sent nor written for it")
@@ -1013,11 +1020,23 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 				continue
 			}
 		}
-		res, err := fsx.Apply(fsx.Params{
-			Dir: w.dir, ArchivePath: archive, TargetID: *head, ExpectID: b.BaseVersionID,
-			Patterns: w.a.SavePatterns, VaultDir: filepath.Join(o.cfg.StateDir, vaultDir, b.Adapter, b.ProfileID, b.TitleID),
-			MaxSize: maxVersionBytes, IsRunning: o.isRunning(w.a),
-		})
+		vault := filepath.Join(o.cfg.StateDir, vaultDir, b.Adapter, b.ProfileID, b.TitleID)
+		var res fsx.Result
+		var err error
+		if w.file != "" {
+			// A Save of one file (RetroArch): the file is replaced, behind the
+			// link its folder may be (E03-REQ-47).
+			res, err = fsx.ApplyFile(fsx.FileParams{
+				Dir: w.dir, File: w.file, Name: version.FileName, ArchivePath: archive, TargetID: *head,
+				ExpectID: b.BaseVersionID, VaultDir: vault, MaxSize: maxVersionBytes, IsRunning: o.isRunning(w.a),
+			})
+		} else {
+			res, err = fsx.Apply(fsx.Params{
+				Dir: w.dir, ArchivePath: archive, TargetID: *head, ExpectID: b.BaseVersionID,
+				Patterns: w.a.SavePatterns, VaultDir: vault,
+				MaxSize: maxVersionBytes, IsRunning: o.isRunning(w.a),
+			})
+		}
 		switch {
 		case err == nil:
 			o.recordVault(b, res.Vaulted)
@@ -1042,6 +1061,9 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 		case errors.Is(err, version.ErrNotPortable):
 			b.PendingWrite = nil
 			w.fail(CauseNonPortablePath, "a file name of the received save cannot be written on this system")
+		case errors.Is(err, fsx.ErrNotFileVersion):
+			b.PendingWrite = nil
+			w.fail(CauseWriteError, "the received save is not a save of one file; the save file is unchanged")
 		default:
 			b.PendingWrite = nil
 			w.fail(CauseWriteError, "the received save could not be written; the folder is unchanged")
@@ -1588,12 +1610,12 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 // waits in the queue is upload_pending, as in settle.
 func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, found detect.Result, st *state.State, key protocol.SaveKey) {
 	sv := saveState(st, key)
-	dir, ok := saveDir(found, b)
+	sp, ok := spotOf(found, b)
 	if !ok {
 		sb.State, sb.Cause = StateFailed, CauseSaveAbsent
 		return
 	}
-	m, err := version.Build(dir, a.SavePatterns)
+	m, err := manifestOf(sp, a)
 	if err != nil {
 		if sb.State == "" {
 			sb.State, sb.Cause = StateFailed, CauseReadError
@@ -1652,11 +1674,11 @@ func (o *Ops) ConfirmShrink(_ context.Context, adapter, titleID string) (Confirm
 		if b.Adapter != a.ID || b.TitleID != title {
 			continue
 		}
-		dir, ok := saveDir(found, *b)
+		sp, ok := spotOf(found, *b)
 		if !ok {
 			return ConfirmResult{}, opErr(CodeUnknownSave, "the save %s of %s is not on this device", title, a.DisplayName)
 		}
-		m, err := version.Build(dir, a.SavePatterns)
+		m, err := manifestOf(sp, a)
 		if err != nil {
 			return ConfirmResult{}, err
 		}

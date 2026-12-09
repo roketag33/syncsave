@@ -43,6 +43,26 @@ func TestDenied(t *testing.T) {
 	}
 }
 
+// INV-2, story 3.5: the ROMs of the RetroArch cores are refused, the saves
+// and the playlists next to them are not.
+func TestDeniedRetroArchROMs(t *testing.T) {
+	for _, ext := range []string{".md", ".gen", ".smd", ".sms", ".gg", ".fds", ".pce", ".32x", ".a26", ".a78", ".lnx", ".ngp", ".ws", ".wsc", ".vb"} {
+		for _, rel := range []string{"Invented Game (USA)" + ext, "roms/x" + ext, "X" + ext + "."} {
+			if !Denied(rel) {
+				t.Errorf("Denied(%q) = false, want true", rel)
+			}
+		}
+	}
+	for _, rel := range []string{"Invented Game (USA).srm", "saves/Snes9x/x.srm", "x.state.auto", "system/bios.bin"} {
+		if want := rel != "Invented Game (USA).srm" && rel != "saves/Snes9x/x.srm"; Denied(rel) != want {
+			t.Errorf("Denied(%q) = %v, want %v", rel, !want, want)
+		}
+	}
+	if Denied("Snes9x.lpl") || Denied("readme.txt") {
+		t.Error("a playlist or a text is not on the deny list")
+	}
+}
+
 func TestValidPattern(t *testing.T) {
 	for _, p := range []string{"**", "*.bin", "**/*.bin", "save/**", "a/*/b", "file?.dat", "[ab].bin"} {
 		if err := ValidPattern(p); err != nil {

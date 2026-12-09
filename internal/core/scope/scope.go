@@ -51,6 +51,11 @@ var deniedExtensions = map[string]bool{
 	// Cartridge ROMs.
 	".3ds": true, ".cia": true, ".nds": true, ".gba": true, ".gbc": true, ".gb": true,
 	".sfc": true, ".smc": true, ".nes": true, ".n64": true, ".z64": true, ".v64": true,
+	// Cartridge ROMs of the RetroArch cores (story 3.5): every extension an
+	// Adapter declares in rom_extensions must be here (adapters.Parse).
+	".md": true, ".gen": true, ".smd": true, ".sms": true, ".gg": true, ".fds": true,
+	".pce": true, ".32x": true, ".a26": true, ".a78": true, ".lnx": true, ".ngp": true,
+	".ws": true, ".wsc": true, ".vb": true,
 }
 
 // saveStatePattern matches save state extensions: .state, .state1, .ss0 to

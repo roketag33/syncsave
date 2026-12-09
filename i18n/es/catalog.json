@@ -1,5 +1,6 @@
 {
   "catalog.unknown_title": "Juego no reconocido (identificador {titleid}). ¿Qué juego es?",
   "catalog.confirmation_refused": "El servidor rechazó esta confirmación (código {code}): solo vale en este dispositivo, tus otros dispositivos no la reciben.",
-  "catalog.confirmation_refused_limit": "Tu cuenta ya guarda el número máximo de juegos confirmados que permite el servidor: esta confirmación solo vale en este dispositivo, tus otros dispositivos no la reciben."
+  "catalog.confirmation_refused_limit": "Tu cuenta ya guarda el número máximo de juegos confirmados que permite el servidor: esta confirmación solo vale en este dispositivo, tus otros dispositivos no la reciben.",
+  "catalog.unknown_core": "La partida guardada {ref} viene de un núcleo que aún no es compatible: se queda en este dispositivo. Ordena tus partidas por núcleo o inicia el juego desde una lista de reproducción."
 }

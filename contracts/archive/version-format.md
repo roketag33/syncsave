@@ -20,6 +20,8 @@ Forme canonique : JSON sans espace ni retour à la ligne final, sans échappemen
 
 Un manifeste sans fichier a pour forme `{"format":"syncsave-manifest-v1","files":[]}`. Le Démon n'envoie pas de Version vide, et le Service la refuse (`empty_version`).
 
+Une Sauvegarde d'un seul fichier (un `.srm` de RetroArch) tient dans une Version d'un seul fichier nommé `save.srm`, quel que soit son nom local. Le Démon la réécrit sous le nom local du fichier sur chaque Appareil.
+
 ### Portabilité des chemins
 
 Une Version doit pouvoir s'écrire telle quelle sous Windows comme sous Linux. Un chemin est portable si aucun de ses segments :

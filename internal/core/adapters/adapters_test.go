@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -151,17 +152,28 @@ func TestParseRejectsInvalidCatalogues(t *testing.T) {
 }
 
 // E02-REQ-32: compatible format families name one Save; the embedded
-// catalogue declares none, and a family outside every group is its own.
+// catalogue groups the RetroArch cores of one system whose saves are the
+// same (story 3.5), and a family outside every group is its own.
 func TestSaveFamily(t *testing.T) {
 	c, err := Embedded()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.CompatibleFormatFamilies) != 0 {
-		t.Errorf("embedded catalogue declares compatible families: %v", c.CompatibleFormatFamilies)
+	wantGroups := [][]string{{"retroarch-snes9x", "retroarch-bsnes"}, {"retroarch-fceumm", "retroarch-nestopia"}}
+	if !reflect.DeepEqual(c.CompatibleFormatFamilies, wantGroups) {
+		t.Errorf("embedded compatible families = %v, want %v", c.CompatibleFormatFamilies, wantGroups)
 	}
-	if got := c.SaveFamily("switch-save-fs"); got != "switch-save-fs" {
-		t.Errorf("SaveFamily without group = %q", got)
+	for f, want := range map[string]string{
+		"switch-save-fs":            "switch-save-fs",
+		"retroarch-bsnes":           "retroarch-snes9x",
+		"retroarch-nestopia":        "retroarch-fceumm",
+		"retroarch-mgba":            "retroarch-mgba",
+		"retroarch-genesis-plus-gx": "retroarch-genesis-plus-gx",
+		"retroarch-unknown":         "retroarch-unknown",
+	} {
+		if got := c.SaveFamily(f); got != want {
+			t.Errorf("embedded SaveFamily(%q) = %q, want %q", f, got, want)
+		}
 	}
 	grouped := mutate(t, func(m map[string]any) {
 		m["compatible_format_families"] = []any{[]any{"switch-save-fs", "switch-raw-fs"}, []any{"psp-x", "psp-a"}}
@@ -361,7 +373,7 @@ func TestKeepsKeysOf(t *testing.T) {
 		fork["id"], fork["display_name"] = "sample-fork", "Sample Fork"
 		fork["format_family"] = "switch-fork-fs"
 		m["adapters"] = append(m["adapters"].([]any), fork)
-		m["compatible_format_families"] = []any{[]any{"switch-save-fs", "switch-fork-fs"}}
+		m["compatible_format_families"] = append(m["compatible_format_families"].([]any), []any{"switch-save-fs", "switch-fork-fs"})
 	})
 	if err := added.KeepsKeysOf(prev); err != nil {
 		t.Errorf("a new Adapter and a family added at the end of a group: %v", err)

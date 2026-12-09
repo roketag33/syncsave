@@ -42,6 +42,208 @@
         "windows": ["lichii.exe"]
       },
       "stability_seconds": 10
+    },
+    {
+      "id": "retroarch-snes9x",
+      "display_name": "RetroArch (Snes9x)",
+      "system": "snes",
+      "format_family": "retroarch-snes9x",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Snes9x"],
+      "rom_extensions": [".sfc", ".smc"],
+      "rom_hash": "snes"
+    },
+    {
+      "id": "retroarch-bsnes",
+      "display_name": "RetroArch (bsnes)",
+      "system": "snes",
+      "format_family": "retroarch-bsnes",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["bsnes"],
+      "rom_extensions": [".sfc", ".smc"],
+      "rom_hash": "snes"
+    },
+    {
+      "id": "retroarch-fceumm",
+      "display_name": "RetroArch (FCEUmm)",
+      "system": "nes",
+      "format_family": "retroarch-fceumm",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["FCEUmm"],
+      "rom_extensions": [".nes", ".fds"],
+      "rom_hash": "nes"
+    },
+    {
+      "id": "retroarch-nestopia",
+      "display_name": "RetroArch (Nestopia)",
+      "system": "nes",
+      "format_family": "retroarch-nestopia",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Nestopia"],
+      "rom_extensions": [".nes", ".fds"],
+      "rom_hash": "nes"
+    },
+    {
+      "id": "retroarch-mgba",
+      "display_name": "RetroArch (mGBA)",
+      "system": "gba",
+      "format_family": "retroarch-mgba",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["mGBA"],
+      "rom_extensions": [".gba"],
+      "rom_hash": "plain"
+    },
+    {
+      "id": "retroarch-gambatte",
+      "display_name": "RetroArch (Gambatte)",
+      "system": "gb",
+      "format_family": "retroarch-gambatte",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Gambatte"],
+      "rom_extensions": [".gb", ".gbc"],
+      "rom_hash": "plain"
+    },
+    {
+      "id": "retroarch-genesis-plus-gx",
+      "display_name": "RetroArch (Genesis Plus GX)",
+      "system": "md",
+      "format_family": "retroarch-genesis-plus-gx",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Genesis Plus GX"],
+      "rom_extensions": [".md", ".gen", ".smd", ".sms", ".gg"],
+      "rom_hash": "plain"
+    },
+    {
+      "id": "retroarch",
+      "display_name": "RetroArch (unknown core)",
+      "system": "retroarch",
+      "format_family": "retroarch-unknown",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "rom_hash": "plain"
     }
+  ],
+  "compatible_format_families": [
+    ["retroarch-snes9x", "retroarch-bsnes"],
+    ["retroarch-fceumm", "retroarch-nestopia"]
   ]
 }

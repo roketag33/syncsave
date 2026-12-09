@@ -1,5 +1,6 @@
 {
   "catalog.unknown_title": "Unrecognized game (ID {titleid}). Which game is this?",
   "catalog.confirmation_refused": "The server refused this confirmation (code {code}): it applies on this device only, your other devices do not get it.",
-  "catalog.confirmation_refused_limit": "Your account already keeps the most confirmed games the server allows: this confirmation applies on this device only, your other devices do not get it."
+  "catalog.confirmation_refused_limit": "Your account already keeps the most confirmed games the server allows: this confirmation applies on this device only, your other devices do not get it.",
+  "catalog.unknown_core": "The save {ref} comes from a core that is not supported yet: it stays on this device. Sort your saves by core, or start the game from a playlist."
 }

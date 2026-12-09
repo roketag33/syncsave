@@ -34,6 +34,7 @@ func (c *Catalog) CheckGameNamesDaemon() error {
 // gameIDPatterns gives the canonical form of a Game id per key family.
 var gameIDPatterns = map[string]*regexp.Regexp{
 	KeyFamilySwitchTitleID: regexp.MustCompile(`^[0-9A-F]{16}$`),
+	KeyFamilyROMHash:       regexp.MustCompile(`^[0-9a-f]{32}$`),
 }
 
 // Name returns the name the catalogue gives to the Game of a canonical id in
