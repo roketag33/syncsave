@@ -1197,3 +1197,84 @@ func TestCommitRecordsTheSaveID(t *testing.T) {
 		}
 	}
 }
+
+// E04-REQ-09: status names each emulator by its display name in the
+// catalogue, so that an interface never shows an Adapter id; a Binding
+// whose Adapter left the catalogue has no name.
+func TestStatusNamesTheEmulator(t *testing.T) {
+	f, _ := synced(t)
+	names := map[string]string{"eden": "Eden", "lichii": "Lichii"}
+	seen := 0
+	for _, s := range f.status().Saves {
+		for _, b := range s.Bindings {
+			seen++
+			if want := names[b.Adapter]; b.DisplayName != want {
+				t.Errorf("%s/%s: display name %q, want %q", b.Adapter, s.Key.TitleID, b.DisplayName, want)
+			}
+			raw, err := json.Marshal(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(raw), `"display_name":"`+names[b.Adapter]+`"`) {
+				t.Errorf("binding JSON %s has no display_name", raw)
+			}
+		}
+	}
+	if seen != 4 {
+		t.Fatalf("%d bindings, want 4", seen)
+	}
+
+	c, err := adapters.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Adapters = slices.DeleteFunc(c.Adapters, func(a adapters.Adapter) bool { return a.ID == "lichii" })
+	f.cat = c
+	f.reopen()
+	for _, s := range f.status().Saves {
+		for _, b := range s.Bindings {
+			if b.Adapter == "lichii" && b.DisplayName != "" {
+				t.Errorf("lichii out of the catalogue: display name %q, want none", b.DisplayName)
+			}
+			if b.Adapter == "eden" && b.DisplayName != "Eden" {
+				t.Errorf("eden: display name %q", b.DisplayName)
+			}
+		}
+	}
+}
+
+// E04-REQ-16: status says whether the last synchronisation reached the
+// Service: false before any, true after a run that could not reach it,
+// false again once a run reaches it.
+func TestStatusReportsOffline(t *testing.T) {
+	f, svc := synced(t)
+	if f.status().Offline {
+		t.Error("offline after a synchronisation that reached the Service")
+	}
+	svc.Down()
+	f.sync()
+	st := f.status()
+	if !st.Offline {
+		t.Error("not offline after a synchronisation that could not reach the Service")
+	}
+	raw, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"offline":true`) {
+		t.Errorf("status JSON %s has no offline:true", raw)
+	}
+	svc.Up()
+	f.sync()
+	if f.status().Offline {
+		t.Error("still offline after a synchronisation that reached the Service")
+	}
+
+	// A new process has not tried to reach the Service yet: not offline.
+	svc.Down()
+	f.sync()
+	f.reopen()
+	if f.status().Offline {
+		t.Error("offline before any synchronisation of this process")
+	}
+}

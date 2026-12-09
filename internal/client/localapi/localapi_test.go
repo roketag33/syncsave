@@ -133,6 +133,37 @@ func TestLocalAPIToken(t *testing.T) {
 	if !reflect.DeepEqual(statusAPI, statusDirect) || len(statusAPI.Saves) != 2 {
 		t.Errorf("local API status differs:\n%+v\n%+v", statusAPI, statusDirect)
 	}
+	// E04-REQ-09, E04-REQ-16: the desktop application reads the name of
+	// each emulator and the offline flag in the JSON of status.
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/v1/status", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw struct {
+		Saves []struct {
+			Bindings []map[string]any `json:"bindings"`
+		} `json:"saves"`
+		Offline *bool `json:"offline"`
+	}
+	err = json.NewDecoder(resp.Body).Decode(&raw)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw.Offline == nil || *raw.Offline {
+		t.Errorf("status offline = %v, want false before any synchronisation", raw.Offline)
+	}
+	for _, s := range raw.Saves {
+		for _, b := range s.Bindings {
+			adapter, _ := b["adapter"].(string)
+			want := map[string]string{"eden": "Eden", "lichii": "Lichii"}[adapter]
+			if b["display_name"] != want {
+				t.Errorf("binding %v: display_name %v, want %q", b, b["display_name"], want)
+			}
+		}
+	}
 	confirmed, err := c.ConfirmShrink(context.Background(), "eden", synthtest.TitleA)
 	if err != nil || confirmed.Adapter != "eden" || confirmed.TitleID != synthtest.TitleA || confirmed.VersionID == "" {
 		t.Errorf("confirm through the API: %+v, %v", confirmed, err)

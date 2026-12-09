@@ -1,0 +1,163 @@
+// The Games window model (ECR-16): one row per game, whatever the number of
+// emulators that hold its save (E04-REQ-09), each in one of the seven states
+// (E04-REQ-10), sorted by displayed name, never by a date (E04-REQ-17,
+// INV-16).
+import type { StateCode, StatusBinding, StatusResult } from '../api/client';
+import type { Translate } from '../i18n';
+
+/** Row states by priority: the first one held by a Binding of the game wins. */
+export const statePriority: readonly StateCode[] = [
+  'failed',
+  'conflict',
+  'local_changes',
+  'behind',
+  'upload_pending',
+  'unverified',
+  'up_to_date',
+];
+
+export interface GameRow {
+  /** Stable id of the row: system and title id, or "unknown" for Bindings without a key. */
+  id: string;
+  system: string;
+  titleId: string;
+  name: string;
+  /** Display names of the emulators, without duplicates, in the order of the status. */
+  emulators: string[];
+  state: StateCode;
+  /** Emulator whose open process delays the writing of a received version. */
+  emulatorRunning?: string;
+  /** Bindings whose Adapter is no longer in the catalogue (no key). */
+  keyless: boolean;
+  bindings: StatusBinding[];
+}
+
+export const unknownRowId = 'unknown';
+
+function emulatorName(b: StatusBinding): string {
+  return b.display_name && b.display_name.trim() !== '' ? b.display_name : b.adapter;
+}
+
+export function rowState(bindings: readonly StatusBinding[], conflict: boolean): StateCode {
+  let best = statePriority.length - 1;
+  for (const b of bindings) {
+    const i = statePriority.indexOf(b.state);
+    if (i >= 0 && i < best) best = i;
+  }
+  const state = statePriority[best] ?? 'up_to_date';
+  // An open Conflict of the Save is a conflict even before its Bindings say so.
+  if (conflict && statePriority.indexOf(state) > statePriority.indexOf('conflict')) return 'conflict';
+  return state;
+}
+
+/** Builds the rows of the Games window from GET /v1/status. */
+export function buildRows(status: StatusResult, t: Translate, lang: string): GameRow[] {
+  const groups = new Map<string, { system: string; titleId: string; bindings: StatusBinding[]; conflict: boolean }>();
+  const keyless: StatusBinding[] = [];
+  for (const save of status.saves) {
+    if (!save.key) {
+      keyless.push(...save.bindings);
+      continue;
+    }
+    // A game is (system, title id): two format families or slots of one
+    // game stay on one row.
+    const id = `${save.key.system}/${save.key.title_id.toUpperCase()}`;
+    let g = groups.get(id);
+    if (!g) {
+      g = { system: save.key.system, titleId: save.key.title_id, bindings: [], conflict: false };
+      groups.set(id, g);
+    }
+    g.bindings.push(...save.bindings);
+    if (save.conflict) g.conflict = true;
+  }
+  const rows: GameRow[] = [];
+  for (const [id, g] of groups) {
+    const emulators: string[] = [];
+    for (const b of g.bindings) {
+      const name = emulatorName(b);
+      if (!emulators.includes(name)) emulators.push(name);
+    }
+    const running = g.bindings.find((b) => b.state === 'behind' && b.cause === 'emulator_running');
+    rows.push({
+      id,
+      system: g.system,
+      titleId: g.titleId,
+      name: t('desktop.games.unnamed', { title_id: g.titleId }),
+      emulators,
+      state: rowState(g.bindings, g.conflict),
+      emulatorRunning: running ? emulatorName(running) : undefined,
+      keyless: false,
+      bindings: g.bindings,
+    });
+  }
+  const collator = new Intl.Collator(lang);
+  rows.sort((a, b) => collator.compare(a.name, b.name) || (a.titleId < b.titleId ? -1 : a.titleId > b.titleId ? 1 : 0));
+  if (keyless.length > 0) {
+    const emulators: string[] = [];
+    for (const b of keyless) if (!emulators.includes(b.adapter)) emulators.push(b.adapter);
+    rows.push({
+      id: unknownRowId,
+      system: '',
+      titleId: '',
+      name: t('desktop.games.unknown_emulator'),
+      emulators,
+      state: 'failed',
+      keyless: true,
+      bindings: keyless,
+    });
+  }
+  return rows;
+}
+
+/** What changes the "last activity" of a row: states, bases, pending writes. */
+export function rowSignature(row: GameRow): string {
+  return JSON.stringify(row.bindings.map((b) => [b.adapter, b.profile_id, b.state, b.cause ?? '', b.base_version_id, b.pending_write]));
+}
+
+/** Last activity of each row, on the monotonic clock of the page (INV-16). */
+export interface Activity {
+  signatures: ReadonlyMap<string, string>;
+  changedAt: ReadonlyMap<string, number>;
+  /** False until the first status was seen: nothing has changed yet. */
+  primed: boolean;
+}
+
+export const emptyActivity: Activity = { signatures: new Map(), changedAt: new Map(), primed: false };
+
+/** Records the rows whose signature changed since the previous status, at now (performance.now()). */
+export function updateActivity(prev: Activity, rows: readonly GameRow[], now: number): Activity {
+  const signatures = new Map<string, string>();
+  const changedAt = new Map<string, number>();
+  for (const row of rows) {
+    const sig = rowSignature(row);
+    signatures.set(row.id, sig);
+    const before = prev.changedAt.get(row.id);
+    if (prev.primed && prev.signatures.get(row.id) !== sig) changedAt.set(row.id, now);
+    else if (before !== undefined) changedAt.set(row.id, before);
+  }
+  return { signatures, changedAt, primed: true };
+}
+
+/** The relative last activity, measured on the monotonic clock only. */
+export function formatActivity(changedAt: number | undefined, now: number, t: Translate): string {
+  if (changedAt === undefined) return t('desktop.activity.none');
+  const minutes = Math.floor(Math.max(0, now - changedAt) / 60_000);
+  if (minutes < 1) return t('desktop.activity.now');
+  if (minutes < 60) return t('desktop.activity.minutes', { minutes });
+  return t('desktop.activity.hours', { hours: Math.floor(minutes / 60) });
+}
+
+export type PillTone = 'ok' | 'sync' | 'attention' | 'error' | 'neutral';
+export type PillIcon = 'check' | 'arrow-up' | 'arrow-down' | 'pages' | 'cloud-off' | 'clock' | 'triangle' | 'spinner';
+
+/** The status pill of each state (EXPERIENCE, state vocabulary; DESIGN.md). */
+export const pills: Readonly<Record<StateCode | 'syncing', { labelKey: string; icon: PillIcon; tone: PillTone }>> = {
+  up_to_date: { labelKey: 'state.ok', icon: 'check', tone: 'ok' },
+  local_changes: { labelKey: 'state.to_upload', icon: 'arrow-up', tone: 'sync' },
+  behind: { labelKey: 'state.to_download', icon: 'arrow-down', tone: 'sync' },
+  conflict: { labelKey: 'state.conflict', icon: 'pages', tone: 'attention' },
+  unverified: { labelKey: 'state.unverified', icon: 'cloud-off', tone: 'neutral' },
+  upload_pending: { labelKey: 'state.pending_offline', icon: 'clock', tone: 'neutral' },
+  failed: { labelKey: 'state.failed', icon: 'triangle', tone: 'error' },
+  syncing: { labelKey: 'state.syncing', icon: 'spinner', tone: 'sync' },
+};

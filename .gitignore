@@ -26,3 +26,10 @@ Thumbs.db
 
 # Copie des skills écrite par « npx skills » pour d'autres outils ; la source est .claude/skills/
 /.agents/
+
+# Application de bureau (apps/desktop) : dépendances npm, sorties de build et de tests
+node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/
+apps/desktop/test-results/
+apps/desktop/playwright-report/

@@ -259,6 +259,9 @@ type Ops struct {
 	// fresh is true during a run once the Heads of the Service were read
 	// in that run (see knownHead).
 	fresh bool
+	// offline is true when the last run of this process could not reach
+	// the Service; Status reports it (E04-REQ-16).
+	offline bool
 	// sessionStarts holds, by adapter, the monotonic time of the prepare
 	// that opened its session, in this process (OKR-3).
 	sessionStarts map[string]time.Duration
