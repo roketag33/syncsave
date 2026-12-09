@@ -196,15 +196,35 @@ func NormalizePairingCode(typed string) (string, bool) {
 }
 
 // CleanDeviceName checks a Device name: spaces at both ends are dropped;
-// the rest must be valid UTF-8 of 1 to 64 runes without a control
-// character.
+// the rest must be valid UTF-8 of 1 to 64 runes, without a control
+// character (Cc), an invisible format character (Cf: U+200B, U+202E…) or a
+// line or paragraph separator, and with at least one visible character, so
+// that no name shows empty or reorders the text around it.
 func CleanDeviceName(name string) (string, bool) {
 	name = strings.TrimSpace(name)
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > MaxDeviceNameRunes ||
-		strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		strings.IndexFunc(name, forbiddenInName) >= 0 || strings.IndexFunc(name, visibleInName) < 0 {
 		return "", false
 	}
 	return name, true
+}
+
+// forbiddenInName reports a rune a Device name never holds: a control or
+// format character, or a line or paragraph separator.
+func forbiddenInName(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp)
+}
+
+// blankLetters are runes that Unicode files as letters or symbols but that
+// show nothing: the Hangul fillers (U+115F, U+1160, U+3164, U+FFA0) and
+// the blank Braille pattern (U+2800).
+var blankLetters = map[rune]bool{0x115F: true, 0x1160: true, 0x3164: true, 0xFFA0: true, 0x2800: true}
+
+// visibleInName reports a rune that shows: a letter, a number, a
+// punctuation sign or a symbol, apart from blankLetters. Spaces and marks
+// alone show nothing.
+func visibleInName(r rune) bool {
+	return unicode.In(r, unicode.L, unicode.N, unicode.P, unicode.S) && !blankLetters[r]
 }
 
 // ValidDeviceType checks the type a client declares and returns the type

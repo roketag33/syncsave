@@ -146,9 +146,11 @@ func (s *server) handleCollectPairing(w http.ResponseWriter, r *http.Request, _ 
 
 // handleApprovePairing answers POST /v1/pairings/approval: a linked Device
 // approves the code the joining Device shows, for its own Player
-// (E07-REQ-06). Every approval refused with 404, 409 or 410 counts as a
-// wrong code for the client address; after maxWrongCodesPerHour, the
-// address is refused for an hour (E07-REQ-11).
+// (E07-REQ-06). A code with less than MinApprovalLeft of validity left is
+// refused as expired: the joining Device could not collect its token in
+// time. Every approval refused with 404, 409 or 410 counts as a wrong code
+// for the client address; after maxWrongCodesPerHour, the address is
+// refused for an hour (E07-REQ-11).
 func (s *server) handleApprovePairing(w http.ResponseWriter, r *http.Request, dev store.Device) {
 	key := s.clientKey(r)
 	if ok, retry := s.codes.admit(key, s.now()); !ok {
@@ -170,7 +172,7 @@ func (s *server) handleApprovePairing(w http.ResponseWriter, r *http.Request, de
 		wrong(http.StatusNotFound, protocol.CodePairingCodeInvalid, "no such pairing code")
 		return
 	}
-	info, err := s.store.ApprovePairing(r.Context(), codeDigest[:], dev)
+	info, err := s.store.ApprovePairing(r.Context(), codeDigest[:], dev, MinApprovalLeft)
 	switch {
 	case errors.Is(err, store.ErrPairingNotFound):
 		wrong(http.StatusNotFound, protocol.CodePairingCodeInvalid, "no such pairing code")
@@ -179,7 +181,7 @@ func (s *server) handleApprovePairing(w http.ResponseWriter, r *http.Request, de
 		wrong(http.StatusConflict, protocol.CodePairingCodeUsed, "this pairing code was already used")
 		return
 	case errors.Is(err, store.ErrPairingExpired):
-		wrong(http.StatusGone, protocol.CodePairingCodeExpired, "this pairing code expired")
+		wrong(http.StatusGone, protocol.CodePairingCodeExpired, "this pairing code expired or expires in a few seconds; approve the new code the other device shows")
 		return
 	case err != nil:
 		s.internalError(w, r, err)
@@ -218,7 +220,7 @@ func (s *server) handleRenameDevice(w http.ResponseWriter, r *http.Request, dev 
 	}
 	name, ok := protocol.CleanDeviceName(req.Name)
 	if !ok {
-		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "name must be 1 to 64 characters, without control characters")
+		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "name must be 1 to 64 characters, at least one visible, without control or invisible format characters")
 		return
 	}
 	d, err := s.store.RenameDevice(r.Context(), dev.PlayerID, id, name)
@@ -263,7 +265,7 @@ func (s *server) handleRemoveDevice(w http.ResponseWriter, r *http.Request, dev 
 func (s *server) deviceIdentity(w http.ResponseWriter, r *http.Request, name, typ string) (string, string, bool) {
 	clean, ok := protocol.CleanDeviceName(name)
 	if !ok {
-		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "device_name must be 1 to 64 characters, without control characters")
+		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "device_name must be 1 to 64 characters, at least one visible, without control or invisible format characters")
 		return "", "", false
 	}
 	recorded, ok := protocol.ValidDeviceType(typ)

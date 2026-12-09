@@ -48,7 +48,7 @@ const (
 
 // NewHTTPClient returns the HTTP client the Daemon uses when none is given:
 // 5 s to connect, 10 s for the TLS handshake, 30 s for the answer headers,
-// 30 s for a write that makes no progress.
+// 30 s for a write that makes no progress; no redirect is followed.
 func NewHTTPClient() *http.Client {
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	d := &net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}
@@ -61,7 +61,25 @@ func NewHTTPClient() *http.Client {
 	}
 	t.TLSHandshakeTimeout = tlsTimeout
 	t.ResponseHeaderTimeout = responseHeaderTimeout
-	return &http.Client{Transport: t}
+	return &http.Client{Transport: t, CheckRedirect: noRedirect}
+}
+
+// noRedirect stops a client at the first redirect, whose answer comes back
+// as it is: a 307 or 308 would send the body again to the new address, and
+// a body holds a wait token, a pairing code or a Version; the Service of
+// the API never redirects.
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+// withoutRedirects returns the client the API calls go through: hc, or a
+// copy of it that follows no redirect, whatever hc says; nil means the
+// shared default client.
+func withoutRedirects(hc *http.Client) *http.Client {
+	if hc == nil {
+		return defaultHTTPClient
+	}
+	c := *hc
+	c.CheckRedirect = noRedirect
+	return &c
 }
 
 // stallConn gives every write writeStallTimeout to complete.
@@ -111,10 +129,14 @@ func isLoopbackHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// ProblemError is an error answer of the Service.
+// ProblemError is an error answer of the Service. RetryAfter is the wait
+// its Retry-After header gives in whole seconds (a 429), 0 when the header
+// is absent or is not a number of seconds; a date is not read, so that no
+// device clock is involved.
 type ProblemError struct {
-	Status  int
-	Problem protocol.Problem
+	Status     int
+	Problem    protocol.Problem
+	RetryAfter time.Duration
 }
 
 func (e *ProblemError) Error() string {
@@ -143,7 +165,8 @@ type Client struct {
 	header string
 }
 
-// New returns a client. hc nil means NewHTTPClient().
+// New returns a client. hc nil means NewHTTPClient(); whatever hc, the
+// client follows no redirect: a 3xx answer is a *ProblemError.
 func New(serverURL, token string, hc *http.Client) (*Client, error) {
 	base, err := ValidateServerURL(serverURL)
 	if err != nil {
@@ -152,10 +175,7 @@ func New(serverURL, token string, hc *http.Client) (*Client, error) {
 	if !ValidToken(token) {
 		return nil, errors.New("the device token does not have the form ssd_<43 characters>")
 	}
-	if hc == nil {
-		hc = defaultHTTPClient
-	}
-	return &Client{base: base, token: token, http: hc, header: buildinfo.Client(runtime.GOOS, runtime.GOARCH)}, nil
+	return &Client{base: base, token: token, http: withoutRedirects(hc), header: buildinfo.Client(runtime.GOOS, runtime.GOARCH)}, nil
 }
 
 // defaultHTTPClient is shared by the clients, so that they share their
@@ -267,7 +287,7 @@ func (c *Client) GetBlob(ctx context.Context, versionID string, limit int64) (io
 		if err != nil {
 			return nil, fmt.Errorf("GET %s: read answer: %w", path, err)
 		}
-		return nil, problemOf(resp.StatusCode, raw)
+		return nil, problemOf(resp, raw)
 	}
 	if resp.ContentLength > limit {
 		resp.Body.Close()
@@ -359,7 +379,7 @@ func (c *Client) Catalog(ctx context.Context, ifNoneMatch string) (env []byte, n
 		return nil, false, fmt.Errorf("GET %s: read answer: %w", path, err)
 	}
 	if resp.StatusCode >= 300 {
-		return nil, false, problemOf(resp.StatusCode, raw)
+		return nil, false, problemOf(resp, raw)
 	}
 	if len(raw) > maxResponseBytes {
 		return nil, false, fmt.Errorf("GET %s: answer larger than %d bytes", path, maxResponseBytes)
@@ -381,7 +401,7 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader, si
 		return fmt.Errorf("%s %s: answer larger than %d bytes", method, path, maxResponseBytes)
 	}
 	if resp.StatusCode >= 300 {
-		return problemOf(resp.StatusCode, raw)
+		return problemOf(resp, raw)
 	}
 	if err := json.Unmarshal(raw, out); err != nil {
 		return fmt.Errorf("%s %s: invalid answer: %w", method, path, err)
@@ -425,14 +445,37 @@ func (c *Client) sendWith(ctx context.Context, method, path string, body io.Read
 	return resp, nil
 }
 
-// problemOf reads an error answer: a problem with its code, or, for a body
-// that is not one (a proxy), the code http_<status>.
-func problemOf(status int, raw []byte) *ProblemError {
-	pe := &ProblemError{Status: status}
+// problemOf reads an error answer whose body is raw: a problem with its
+// code, or, for a body that is not one (a proxy, a redirect), the code
+// http_<status>; and the wait of its Retry-After header.
+func problemOf(resp *http.Response, raw []byte) *ProblemError {
+	status := resp.StatusCode
+	pe := &ProblemError{Status: status, RetryAfter: retryAfter(resp.Header.Get("Retry-After"))}
 	if json.Unmarshal(raw, &pe.Problem) != nil || pe.Problem.Code == "" {
 		pe.Problem = protocol.Problem{Status: status, Code: "http_" + strconv.Itoa(status), Title: http.StatusText(status)}
 	}
 	return pe
+}
+
+// maxRetryAfter caps the wait read from Retry-After: longer is not a wait
+// the Service gives (its blocks last an hour).
+const maxRetryAfter = 7 * 24 * time.Hour
+
+// retryAfter reads a Retry-After header given in whole seconds; 0 when it
+// is absent, is an HTTP date, or is not a positive number.
+func retryAfter(v string) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" || !digits(v) {
+		return 0
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n <= 0 {
+		return 0
+	}
+	if n > int64(maxRetryAfter/time.Second) {
+		return maxRetryAfter
+	}
+	return time.Duration(n) * time.Second
 }
 
 func trimQuery(path string) string {

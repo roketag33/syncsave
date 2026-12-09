@@ -61,6 +61,9 @@ var receivedBase = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 const (
 	pairingTTL      = 10 * time.Minute
 	pairingInterval = 2 * time.Second
+	// minApprovalLeft is the validity a code must have left to be approved
+	// (api.MinApprovalLeft): the interval and a margin of 10 s.
+	minApprovalLeft = pairingInterval + 10*time.Second
 	trialDays       = 14
 )
 

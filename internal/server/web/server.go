@@ -59,6 +59,10 @@ type Options struct {
 	// limiterMaxKeys overrides the bound of the signup limiter table; tests
 	// only, zero keeps maxTrackedKeys.
 	limiterMaxKeys int
+	// forwardWarning replaces the warning of the process about an
+	// X-Forwarded-For from an untrusted peer; for tests only, nil keeps
+	// UntrustedForwardWarning().
+	forwardWarning *ForwardWarning
 }
 
 type server struct {
@@ -73,6 +77,7 @@ type server struct {
 	consentVersion  string
 	limiter         *signupLimiter
 	trustedProxies  []netip.Prefix
+	forwardWarning  *ForwardWarning
 	secureCookie    bool
 	pages           map[string]*template.Template
 	stylesheetURL   string
@@ -119,11 +124,15 @@ func New(opts Options) (http.Handler, error) {
 		consentVersion:  ConsentTextVersion(opts.Catalog),
 		limiter:         newSignupLimiter(opts.SignupLimitPerHour, time.Now),
 		trustedProxies:  opts.TrustedProxies,
+		forwardWarning:  UntrustedForwardWarning(),
 		secureCookie:    strings.HasPrefix(opts.PublicURL, "https://"),
 		pages:           pages,
 	}
 	if opts.limiterMaxKeys > 0 {
 		s.limiter.maxKeys = opts.limiterMaxKeys
+	}
+	if opts.forwardWarning != nil {
+		s.forwardWarning = opts.forwardWarning
 	}
 
 	mux := http.NewServeMux()

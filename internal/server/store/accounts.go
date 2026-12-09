@@ -178,9 +178,11 @@ type PairingInfo struct {
 // ApprovePairing approves the pairing code of this digest for the Player of
 // approver (E07-REQ-06). An unknown code answers ErrPairingNotFound, a code
 // already approved ErrPairingUsed (E07-REQ-08), a code past its expiry by the
-// Service clock ErrPairingExpired (E07-REQ-09). No Device is created here:
-// only CollectPairing creates it.
-func (s *Store) ApprovePairing(ctx context.Context, codeSHA256 []byte, approver Device) (PairingInfo, error) {
+// Service clock ErrPairingExpired (E07-REQ-09). A code with less than
+// minLeft of validity left answers ErrPairingExpired too: an approval the
+// joining Device could not collect before the expiry would never be
+// handed over. No Device is created here: only CollectPairing creates it.
+func (s *Store) ApprovePairing(ctx context.Context, codeSHA256 []byte, approver Device, minLeft time.Duration) (PairingInfo, error) {
 	now := s.now().UTC()
 	var info PairingInfo
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -199,7 +201,7 @@ func (s *Store) ApprovePairing(ctx context.Context, codeSHA256 []byte, approver 
 			return fmt.Errorf("find pairing: %w", err)
 		case approved != nil:
 			return ErrPairingUsed
-		case now.After(expires):
+		case expires.Sub(now) < minLeft, now.After(expires):
 			return ErrPairingExpired
 		}
 		tag, err := tx.Exec(ctx, `

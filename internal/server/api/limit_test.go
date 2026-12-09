@@ -64,7 +64,7 @@ func (memoryStore) CreatePairing(context.Context, store.NewPairing) (store.Pairi
 	return store.Pairing{}, errors.New("not used")
 }
 
-func (memoryStore) ApprovePairing(context.Context, []byte, store.Device) (store.PairingInfo, error) {
+func (memoryStore) ApprovePairing(context.Context, []byte, store.Device, time.Duration) (store.PairingInfo, error) {
 	return store.PairingInfo{}, errors.New("not used")
 }
 

@@ -114,6 +114,7 @@ func (s *server) handleSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.forwardWarning.Check(r, s.trustedProxies, s.log)
 	if ok, retryAfter, full := s.limiter.allow(clientKey(clientIP(r, s.trustedProxies))); !ok {
 		msg := "waitlist signup limit reached"
 		if full {
