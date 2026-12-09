@@ -2,7 +2,7 @@
 // order (INV-8, INV-16); the Versions the player did not take when deciding
 // a Conflict here come first, marked "Not taken" (E04-REQ-50); and the toast
 // of a restoration (E04-REQ-52, E04-REQ-53).
-import type { HistoryEntry, RestoreResult, SaveKey } from '../api/client';
+import type { HistoryEntry, RestoreResult, SaveKey, StateCode, StatusBinding } from '../api/client';
 import { emulatorName, sameKey, saveKeyId } from './conflicts';
 
 /**
@@ -60,6 +60,36 @@ export function rememberNotTaken(key: SaveKey, versionIds: readonly string[]): v
   }
 }
 
+/**
+ * Forgets a Version restored here: it is the player's choice now, so it is
+ * no longer "Not taken" when a later Version becomes the Head [HYPOTHÈSE :
+ * the mark stays as long as the Version is kept and not restored, even
+ * after later Versions became the Head].
+ */
+export function forgetNotTaken(key: SaveKey, versionId: string): void {
+  const all = loadNotTaken();
+  const id = saveKeyId(key);
+  const ids = all[id];
+  if (!ids || !ids.includes(versionId)) return;
+  all[id] = ids.filter((v) => v !== versionId);
+  try {
+    storage()?.setItem(notTakenStorageKey, JSON.stringify(all));
+  } catch {
+    // Not recorded: the mark stays.
+  }
+}
+
+/** States of a Binding whose Version of this Device waits to be sent. */
+const waitingStates: readonly StateCode[] = ['local_changes', 'upload_pending'];
+
+/**
+ * A Version of this Device not sent yet: a restoration ends in a Conflict
+ * when it differs (INV-3), so the dialog says so beforehand.
+ */
+export function waitingUpload(bindings: readonly StatusBinding[]): boolean {
+  return bindings.some((b) => waitingStates.includes(b.state));
+}
+
 export interface HistoryItem {
   entry: HistoryEntry;
   notTaken: boolean;
@@ -86,19 +116,31 @@ export interface ToastMessage {
 }
 
 /**
- * The toast of a restoration: written when the emulator closes when it is
- * open (E04-REQ-53), kept in a Conflict when another Version arrived, else
- * done.
+ * The restoration ended in a Conflict: the Service kept the Version beside
+ * another Head, or the synchronisation that followed met a Version of this
+ * Device not sent yet (INV-3: both are kept).
+ */
+export function restoreKeptInConflict(result: RestoreResult): boolean {
+  if (result.head !== result.version_id) return true;
+  return (result.sync?.items ?? []).some(
+    (item) => (!item.key || sameKey(item.key, result.key)) && (item.action === 'conflict' || item.state === 'conflict'),
+  );
+}
+
+/**
+ * The toast of a restoration: kept in a Conflict when another Version was
+ * there, else written when the emulator closes when it is open
+ * (E04-REQ-53), else done.
  */
 export function restoreToast(
   result: RestoreResult,
   names: ReadonlyMap<string, string>,
   dateLabel: string,
 ): ToastMessage {
+  if (restoreKeptInConflict(result)) return { messageKey: 'desktop.restore.kept_in_conflict' };
   const running = (result.sync?.items ?? []).find(
     (item) => item.cause === 'emulator_running' && (!item.key || sameKey(item.key, result.key)),
   );
   if (running) return { messageKey: 'desktop.restore.on_close', args: { emulator: emulatorName(running.adapter, names) ?? running.adapter } };
-  if (result.head !== result.version_id) return { messageKey: 'desktop.restore.kept_in_conflict' };
   return { messageKey: 'desktop.restore.done', args: { date: dateLabel } };
 }

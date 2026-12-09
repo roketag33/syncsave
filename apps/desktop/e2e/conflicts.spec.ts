@@ -78,9 +78,9 @@ test.describe.serial('Conflicts, history and restoration', () => {
     await h.addDevice(deviceName);
     await h.syncDevice();
 
-    // The second Device plays and sends its Version, once its save is stable.
+    // The second Device plays and sends its Version: the sync of the
+    // command waits for the stability window itself before it measures.
     h.editDeviceSave();
-    await page.waitForTimeout(11_000);
     await h.syncDevice();
 
     // This PC plays too, then syncs: the Service opens a Conflict. A toast
@@ -96,7 +96,7 @@ test.describe.serial('Conflicts, history and restoration', () => {
     await expect(dialog).toHaveCount(0);
 
     // The list: one entry, and no other action than "Decide" (E04-REQ-39).
-    await banner.getByRole('button', { name: msg('desktop.action.view') }).click();
+    await banner.getByRole('button', { name: msg('desktop.action.view_conflicts') }).click();
     const entry = page.getByTestId('conflict-entry');
     await expect(entry).toHaveCount(1, settle);
     await expect(entry).toContainText(game);
@@ -112,10 +112,17 @@ test.describe.serial('Conflicts, history and restoration', () => {
     for (const radio of await radios.all()) await expect(radio).not.toBeChecked();
     const keep = dialog.getByRole('button', { name: msg('conflict.continue') });
     await expect(keep).toBeDisabled();
+    // Enter on a checked card decides nothing: only the button decides.
+    const first = radios.first();
+    await first.check();
+    await expect(first).toBeFocused();
+    await expect(first).toBeChecked();
+    await expect(keep).toBeEnabled();
     await page.keyboard.press('Enter');
     await page.waitForTimeout(500);
     expect(resolutions).toBe(0);
     await expect(dialog).toHaveCount(1);
+    await expect(first).toBeChecked();
 
     // "Later": one postponement, the Conflict stays listed (INV-18).
     const postponed = page.waitForRequest(post('/v1/postponements'));

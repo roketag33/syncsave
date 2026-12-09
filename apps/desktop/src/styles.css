@@ -554,8 +554,15 @@ body {
   margin: 0;
 }
 
+.version-card__row {
+  display: block;
+}
+
 .version-card__row dd {
   margin: 0;
+}
+
+.version-card__value {
   color: var(--ink-secondary);
 }
 

@@ -1,6 +1,7 @@
 // The saves to decide (ECR-19, E04-REQ-38, E04-REQ-39): one entry per
 // Conflict, each with its single action "Decide"; no control decides or
 // postpones several Conflicts at once.
+import { useEffect, useRef } from 'react';
 import type { ConflictsResult, ConflictEntry } from '../api/client';
 import type { Translate } from '../i18n';
 import { saveKeyId } from '../model/conflicts';
@@ -26,6 +27,13 @@ export function ConflictList({
   onRetry: () => void;
   onDecide: (entry: ConflictEntry) => void;
 }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  // An entry decided or closed leaves the list with its button: the focus,
+  // fallen on the page, goes to the title of the view.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) title.current?.focus();
+  }, [conflicts]);
   const entries = conflicts?.conflicts ?? [];
   let content;
   if (conflicts === null && error !== null) {
@@ -70,7 +78,7 @@ export function ConflictList({
         <button type="button" className="button button--secondary" onClick={onBack}>
           {t('desktop.action.back')}
         </button>
-        <h2 id="conflicts-title">{t('desktop.conflicts.title')}</h2>
+        <h2 id="conflicts-title" tabIndex={-1} ref={title} data-view-title>{t('desktop.conflicts.title')}</h2>
       </div>
       <p className="conflicts__reassure">{t('conflict.reassure')}</p>
       {content}

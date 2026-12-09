@@ -15,19 +15,29 @@ import { GameList } from './components/GameList';
 import { Header } from './components/Header';
 import { ProblemsView } from './components/ProblemsView';
 import { RestoreDialog } from './components/RestoreDialog';
-import { Toasts } from './components/Toast';
+import { Toasts, toastText } from './components/Toast';
 import { useDaemon, type ToastArg } from './hooks/useDaemon';
 import { createTranslator, type Lang } from './i18n';
-import { emulatorNames, formatDate } from './model/conflicts';
+import { emulatorNames, findEntry, formatDate, sameKey } from './model/conflicts';
 import { buildRows, type RowSave } from './model/games';
 import { conflictCount, globalState } from './model/global';
-import { restoreToast } from './model/history';
+import { forgetNotTaken, restoreToast, waitingUpload } from './model/history';
 import { allProblems, withActiveProblem } from './model/problems';
 import { trayModel } from './model/tray';
 
 type Screen = 'games' | 'problems' | 'conflicts' | 'game';
 
-type ModalState = { kind: 'conflict'; entry: ConflictEntry } | { kind: 'restore'; save: RowSave; entry: HistoryEntry } | null;
+/**
+ * The open dialog, with the id of the last toast shown when it opened: the
+ * dialog announces the toasts that come after (aria-modal hides the rest).
+ */
+type ModalState =
+  | { kind: 'conflict'; entry: ConflictEntry; toastFloor: number }
+  | { kind: 'restore'; save: RowSave; entry: HistoryEntry; toastFloor: number }
+  | null;
+type ModalRequest =
+  | { kind: 'conflict'; entry: ConflictEntry }
+  | { kind: 'restore'; save: RowSave; entry: HistoryEntry };
 
 /** Who the toast of a choice names: the Device that sent the Version kept. */
 function chosenDevice(entry: ConflictEntry, versionId: string): ToastArg {
@@ -43,6 +53,9 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
   const [screen, setScreen] = useState<Screen>('games');
   const [gameId, setGameId] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalState>(null);
+  // A stopped Daemon closes the dialog: it would come back stale, without
+  // its focus, when the Daemon restarts.
+  if (view.unreachable && modal !== null) setModal(null);
   const [historyReload, setHistoryReload] = useState(0);
   // Without a reliable tray, closing only minimizes: the window offers Quit.
   const [canQuit, setCanQuit] = useState(false);
@@ -123,7 +136,15 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
   );
 
   /** Opens a dialog only when none is open. */
-  const openModal = (next: NonNullable<ModalState>) => setModal((current) => current ?? next);
+  const lastToast = view.toasts.at(-1)?.id ?? 0;
+  const openModal = (next: ModalRequest) => setModal((current) => current ?? { ...next, toastFloor: lastToast });
+  // The toasts that came while the dialog is open, announced inside it.
+  const live = modal
+    ? toasts
+        .filter((toast) => toast.id > modal.toastFloor)
+        .map((toast) => toastText(toast, t))
+        .join(' ')
+    : '';
 
   const game = screen === 'game' ? rows.find((r) => r.id === gameId) : undefined;
 
@@ -149,7 +170,12 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
         gameNames={view.names}
         onBack={() => setScreen('games')}
         onRetry={() => void loadConflicts()}
-        onDecide={(entry) => openModal({ kind: 'conflict', entry })}
+        onDecide={(entry) => {
+          // The cards may be stale: read the list again (one read at a
+          // time, never beside a status); the dialog follows the new read.
+          openModal({ kind: 'conflict', entry });
+          void loadConflicts();
+        }}
       />
     );
   } else if (game) {
@@ -183,7 +209,9 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
 
   let dialog = null;
   if (modal?.kind === 'conflict') {
-    const { entry } = modal;
+    // The Conflict as last read: a Version that joined it since the dialog
+    // opened shows as a new card.
+    const entry = findEntry(view.conflicts?.conflicts, modal.entry.key) ?? modal.entry;
     dialog = (
       <ConflictDialog
         entry={entry}
@@ -192,10 +220,15 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
         lang={lang}
         names={names}
         gameNames={view.names}
+        live={live}
         onLater={() => {
           // "Later" and Escape keep the Conflict open (INV-18).
           setModal(null);
           void later(entry);
+        }}
+        onClose={() => {
+          setModal(null);
+          void loadConflicts();
         }}
         onResolve={async (versionId) => {
           const outcome = await resolve(entry, versionId);
@@ -209,16 +242,20 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
     );
   } else if (modal?.kind === 'restore') {
     const { save, entry } = modal;
+    const bindings = view.status?.saves.find((s) => s.key && sameKey(s.key, save.key))?.bindings ?? [];
     dialog = (
       <RestoreDialog
         entry={entry}
         t={t}
         lang={lang}
         names={names}
+        waiting={waitingUpload(bindings)}
+        live={live}
         onCancel={() => setModal(null)}
         onConfirm={async () => {
           const outcome = await restore({ adapter: save.adapter, title_id: save.key.title_id, version: entry.version_id });
           if (outcome.ok) {
+            forgetNotTaken(save.key, entry.version_id);
             setModal(null);
             setHistoryReload((n) => n + 1);
             const date = formatDate(entry.received_at, lang) ?? t('desktop.card.date_unknown');
@@ -252,6 +289,7 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
               type="button"
               className="tab"
               ref={gamesTab}
+              data-view-title={screen === 'games' ? '' : undefined}
               aria-current={screen === 'games' || screen === 'game' ? 'page' : undefined}
               onClick={() => setScreen('games')}
             >

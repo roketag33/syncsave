@@ -12,6 +12,11 @@ function resolveArgs(args: Readonly<Record<string, ToastArg>> | undefined, t: Tr
   return out;
 }
 
+/** The text of a toast in the language of the window. */
+export function toastText(toast: Toast, t: Translate): string {
+  return t(toast.messageKey, resolveArgs(toast.args, t));
+}
+
 function toneClass(toast: Toast): string {
   if (toast.problemId) return 'toast toast--error';
   return toast.tone === 'attention' ? 'toast toast--attention' : 'toast toast--info';
@@ -28,7 +33,7 @@ export function Toasts({ toasts, t, onDismiss }: { toasts: readonly Toast[]; t: 
           data-message={toast.messageKey}
           data-problem={toast.problemId}
         >
-          <span>{t(toast.messageKey, resolveArgs(toast.args, t))}</span>
+          <span>{toastText(toast, t)}</span>
           <button type="button" className="button button--ghost" onClick={() => onDismiss(toast.id)}>
             {t('desktop.action.dismiss')}
           </button>

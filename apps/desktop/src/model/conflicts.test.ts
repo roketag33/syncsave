@@ -13,6 +13,7 @@ import {
   statusOf,
   titleA,
   titleB,
+  titleC,
   versionA,
   versionB,
   versionC,
@@ -21,17 +22,21 @@ import {
   buildCards,
   conflictRows,
   emulatorNames,
+  findEntry,
   formatDate,
   formatDuration,
   formatSize,
   historyRows,
+  isClosedRefusal,
   laterRef,
   newConflictKeys,
   orderCards,
+  resolvable,
   resolveErrorKey,
   restoreErrorKey,
   saveKeyId,
   statusConflictKeys,
+  versionsSignature,
 } from './conflicts';
 
 const t = createTranslator('fr');
@@ -208,6 +213,31 @@ describe('status and postponement', () => {
     expect(resolveErrorKey('internal_error')).toBe('desktop.conflict.error.generic');
     expect(restoreErrorKey('version_gone')).toBe('desktop.restore.error.version_gone');
     expect(restoreErrorKey('http_500')).toBe('desktop.restore.error.generic');
+  });
+
+  it('reads unknown_version as a Conflict decided elsewhere, like conflict_closed', () => {
+    expect(resolveErrorKey('unknown_version')).toBe('desktop.conflict.error.conflict_closed');
+    expect(resolveErrorKey('conflict_closed')).toBe('desktop.conflict.error.conflict_closed');
+    expect(isClosedRefusal('unknown_version')).toBe(true);
+    expect(isClosedRefusal('unsent_version')).toBe(false);
+    expect(isClosedRefusal(null)).toBe(false);
+  });
+
+  it('decides from the window only a Conflict the Service knows [HYPOTHÈSE]', () => {
+    expect(resolvable(conflictEntry(titleA, []))).toBe(true);
+    expect(resolvable(conflictEntry(titleA, [], { conflict_id: '' }))).toBe(false);
+  });
+
+  it('tells when the Versions of a Conflict change, whatever their order, and finds the entry of a Save', () => {
+    const a = conflictVersion({ version_id: versionA });
+    const b = conflictVersion({ version_id: versionB });
+    const c = conflictVersion({ version_id: versionC });
+    expect(versionsSignature(conflictEntry(titleA, [a, b]))).toBe(versionsSignature(conflictEntry(titleA, [b, a])));
+    expect(versionsSignature(conflictEntry(titleA, [a, b]))).not.toBe(versionsSignature(conflictEntry(titleA, [a, b, c])));
+    const list = [conflictEntry(titleA, [a]), conflictEntry(titleB, [b])];
+    expect(findEntry(list, { ...saveKey(titleB), title_id: titleB.toLowerCase() })?.versions).toEqual([b]);
+    expect(findEntry(list, saveKey(titleC))).toBeUndefined();
+    expect(findEntry(null, saveKey(titleA))).toBeUndefined();
   });
 
   it('takes the display names of the emulators from the status', () => {

@@ -2,7 +2,7 @@
 // history of each of its Saves as the local API gives it (INV-8, INV-16):
 // the Head is marked "Current version", the Versions not taken in a
 // Conflict decided here come first, and any other Version can be restored.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HistoryEntry, HistoryResult } from '../api/client';
 import { errorCode } from '../hooks/useDaemon';
 import type { Translate } from '../i18n';
@@ -114,15 +114,26 @@ export function GameDetail({
   onBack: () => void;
   onRestore: (save: RowSave, entry: HistoryEntry) => void;
 }) {
+  // The last answer of each Save stays shown until the next one arrives: a
+  // read after a restoration never replaces the list by "Loading", so the
+  // focus does not fall out of the page.
   const [loaded, setLoaded] = useState<Readonly<Record<string, Loaded>>>({});
   const savesKey = JSON.stringify(row.saves);
+  const title = useRef<HTMLHeadingElement>(null);
+
+  // A Version restored becomes the Head and loses its button: the focus,
+  // fallen on the page, goes to the title of the view.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) title.current?.focus();
+  }, [loaded]);
 
   // One GET /v1/history per Save, when the detail opens and after a restoration.
   useEffect(() => {
     let live = true;
     const saves = JSON.parse(savesKey) as RowSave[];
     for (const save of saves) {
-      const id = `${saveKeyId(save.key)}#${reload}`;
+      const id = saveKeyId(save.key);
       history(save.adapter, save.key.title_id).then(
         (value) => {
           if (live) setLoaded((l) => ({ ...l, [id]: { ok: true, value } }));
@@ -145,7 +156,9 @@ export function GameDetail({
         <button type="button" className="button button--secondary" onClick={onBack}>
           {t('desktop.action.back')}
         </button>
-        <h2 id="game-detail-title">{row.name}</h2>
+        <h2 id="game-detail-title" tabIndex={-1} ref={title} data-view-title>
+          {row.name}
+        </h2>
       </div>
       <p className="game-detail__meta">
         <span className="games__emulators">{row.emulators.join(', ')}</span>
@@ -156,7 +169,7 @@ export function GameDetail({
         <div key={saveKeyId(save.key)} className="history" data-testid="history">
           <SaveHistory
             save={save}
-            loaded={loaded[`${saveKeyId(save.key)}#${reload}`]}
+            loaded={loaded[saveKeyId(save.key)]}
             t={t}
             lang={lang}
             names={names}

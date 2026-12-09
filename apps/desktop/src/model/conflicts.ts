@@ -46,9 +46,43 @@ export const resolveErrorCodes = ['unsent_version', 'conflict_closed', 'service_
 /** Codes of a refused restoration that have their own message. */
 export const restoreErrorCodes = ['conflict_open', 'version_gone', 'service_unreachable'] as const;
 
+/**
+ * Refusals that say the Conflict is no longer open: `conflict_closed`, and
+ * `unknown_version`, which the Daemon answers for a Conflict decided on
+ * another Device (its Versions left the open Conflicts it knows).
+ */
+export const closedResolveCodes = ['conflict_closed', 'unknown_version'] as const;
+
+export function isClosedRefusal(code: string | null): boolean {
+  return code !== null && (closedResolveCodes as readonly string[]).includes(code);
+}
+
 export function resolveErrorKey(code: string): string {
+  if (isClosedRefusal(code)) return 'desktop.conflict.error.conflict_closed';
   const known = (resolveErrorCodes as readonly string[]).includes(code);
   return `desktop.conflict.error.${known ? code : 'generic'}`;
+}
+
+/**
+ * A Conflict found here and not sent yet has no id at the Service: it is
+ * decided once a synchronisation sent it [HYPOTHÈSE : a Conflict not sent
+ * yet is not decided from the window].
+ */
+export function resolvable(entry: ConflictEntry): boolean {
+  return entry.conflict_id !== '';
+}
+
+/** The set of Versions of a Conflict, to tell when it changed. */
+export function versionsSignature(entry: ConflictEntry): string {
+  return entry.versions
+    .map((v) => v.version_id)
+    .sort()
+    .join('|');
+}
+
+/** The entry of the same Save in a list of Conflicts, if it is still there. */
+export function findEntry(entries: readonly ConflictEntry[] | null | undefined, key: SaveKey): ConflictEntry | undefined {
+  return (entries ?? []).find((e) => sameKey(e.key, key));
 }
 
 export function restoreErrorKey(code: string): string {
