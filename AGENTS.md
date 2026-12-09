@@ -49,5 +49,7 @@ Contrats d'API et de format : `contracts/` ; déploiement roketlab (Compose, Doc
 - Dans un test qui simule un autre `GOOS`, ne pas juger un chemin avec `filepath.IsAbs`, qui suit l'hôte ; utiliser la règle du système simulé (`path.IsAbs` pour POSIX).
 - Écrire les `pattern` des schémas JSON (compilés par `santhosh-tekuri/jsonschema`) en regex Go RE2 : pas de lookahead ni de backreference.
 - Ne pas écrire de texte qui contient des `\` (chemins Windows, JSON, regex) par un heredoc du shell, qui peut les avaler : une fixture JSON de la story 2.2 a ainsi perdu ses échappements ; passer par un outil d'édition de fichier.
+- Ne pas taper dans du code Go l'échappement Unicode d'un caractère invisible (barre oblique inverse, `u`, quatre chiffres hexadécimaux) par l'outil Edit ou Write : il peut arriver dans le fichier comme le vrai caractère, invisible ou refusé par gofmt (BOM), comme dans un test de la revue 7.1 ; construire ces caractères par `string(rune(0x200B))`.
+- Quand un contrat change, régénérer aussi le client de bureau (`npm run generate` dans `apps/desktop`) : son schéma résout `localapi-v1.yaml` et les références vers `syncsave-v1.yaml`, et le job `desktop` de la CI échoue si le client commité diffère.
 
 <!-- /bmad:context -->
