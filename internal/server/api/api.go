@@ -90,6 +90,15 @@ type Options struct {
 	// Now is the clock of the limits per client address; nil means
 	// time.Now. Every other date comes from the store clock.
 	Now func() time.Time
+	// Catalogs serves the signed catalogue of Adapters (E03-REQ-05). Nil:
+	// GET /v1/catalog answers 404 catalog_not_found.
+	Catalogs CatalogStore
+}
+
+// CatalogStore is the part of the database that serves the signed
+// catalogue.
+type CatalogStore interface {
+	LatestCatalog(ctx context.Context) (store.CatalogRecord, error)
 }
 
 // Route is a method and an OpenAPI path.
@@ -114,6 +123,7 @@ var routes = []Route{
 	{http.MethodGet, "/v1/devices"},
 	{http.MethodPatch, "/v1/devices/{device_id}"},
 	{http.MethodDelete, "/v1/devices/{device_id}"},
+	{http.MethodGet, "/v1/catalog"},
 }
 
 // publicRoutes need no device token: a Device without an account creates
@@ -142,6 +152,8 @@ type server struct {
 	// codes counts wrong pairing codes, accounts successful account
 	// creations and pairings issued codes, per client address.
 	codes, accounts, pairings *limiter
+	// catalogs serves GET /v1/catalog; nil when none is configured.
+	catalogs CatalogStore
 }
 
 type deviceHandler func(w http.ResponseWriter, r *http.Request, dev store.Device)
@@ -165,6 +177,7 @@ func New(opts Options) (http.Handler, error) {
 		codes:    newLimiter(maxWrongCodesPerHour),
 		accounts: newLimiter(maxAccountsPerHour),
 		pairings: newLimiter(maxPairingsPerHour),
+		catalogs: opts.Catalogs,
 	}
 	if s.max == 0 {
 		s.max = DefaultMaxVersionBytes
@@ -193,6 +206,7 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodGet, "/v1/devices"}:                             s.handleDevices,
 		{http.MethodPatch, "/v1/devices/{device_id}"}:               s.handleRenameDevice,
 		{http.MethodDelete, "/v1/devices/{device_id}"}:              s.handleRemoveDevice,
+		{http.MethodGet, "/v1/catalog"}:                             s.handleCatalog,
 	}
 	if len(handlers) != len(routes) {
 		return nil, errors.New("api: the handlers do not match the routes")

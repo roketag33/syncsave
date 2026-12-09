@@ -332,6 +332,41 @@ func (c *Client) History(ctx context.Context, saveID string) (protocol.HistoryRe
 	return out, err
 }
 
+// Catalog downloads the signed catalogue of Adapters (E03-REQ-07).
+// ifNoneMatch is the entity tag of the catalogue the Daemon uses, such as
+// `"2"`; notModified is true when the Service has nothing newer (304). The
+// envelope is returned as received: the caller verifies its signature
+// before it reads anything of it. An error answer is a *ProblemError (404
+// catalog_not_found when nothing was published).
+func (c *Client) Catalog(ctx context.Context, ifNoneMatch string) (env []byte, notModified bool, err error) {
+	ctx, cancel := c.metadata(ctx)
+	defer cancel()
+	const path = "/v1/catalog"
+	var extra http.Header
+	if ifNoneMatch != "" {
+		extra = http.Header{"If-None-Match": {ifNoneMatch}}
+	}
+	resp, err := c.sendWith(ctx, http.MethodGet, path, nil, -1, "", "application/json, "+protocol.MediaTypeProblem, extra)
+	if err != nil {
+		return nil, false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified {
+		return nil, true, nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil {
+		return nil, false, fmt.Errorf("GET %s: read answer: %w", path, err)
+	}
+	if resp.StatusCode >= 300 {
+		return nil, false, problemOf(resp.StatusCode, raw)
+	}
+	if len(raw) > maxResponseBytes {
+		return nil, false, fmt.Errorf("GET %s: answer larger than %d bytes", path, maxResponseBytes)
+	}
+	return raw, false, nil
+}
+
 func (c *Client) do(ctx context.Context, method, path string, body io.Reader, size int64, contentType string, out any) error {
 	resp, err := c.send(ctx, method, path, body, size, contentType, "application/json, "+protocol.MediaTypeProblem)
 	if err != nil {
@@ -357,12 +392,22 @@ func (c *Client) do(ctx context.Context, method, path string, body io.Reader, si
 // send sends one request with the token and the client header; the caller
 // closes the body of the answer.
 func (c *Client) send(ctx context.Context, method, path string, body io.Reader, size int64, contentType, accept string) (*http.Response, error) {
+	return c.sendWith(ctx, method, path, body, size, contentType, accept, nil)
+}
+
+// sendWith is send with extra request headers.
+func (c *Client) sendWith(ctx context.Context, method, path string, body io.Reader, size int64, contentType, accept string, extra http.Header) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
 		return nil, err
 	}
 	if size >= 0 {
 		req.ContentLength = size
+	}
+	for name, values := range extra {
+		for _, v := range values {
+			req.Header.Add(name, v)
+		}
 	}
 	// An anonymous client (NewAnonymous) sends no Authorization header.
 	if c.token != "" {

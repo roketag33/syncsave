@@ -43,6 +43,11 @@ const (
 	CodeConflictClosed = "conflict_closed"
 	// CodeInvalidChoice: the chosen Version is not one of the Conflict.
 	CodeInvalidChoice = "invalid_choice"
+	// CodeCatalogNotFound: no signed catalogue of Adapters was published.
+	CodeCatalogNotFound = "catalog_not_found"
+	// CodeCatalogNotNewer: the catalogue is not newer than the one already
+	// published, or in use on the Daemon (E03-REQ-12).
+	CodeCatalogNotNewer = "catalog_not_newer"
 )
 
 // Problem is an RFC 9457 problem detail. Code is stable and never

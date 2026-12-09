@@ -199,6 +199,56 @@ type State struct {
 	// monotonic clock (OKR-5, INV-16); absent when the device did not join
 	// an account by a code. It is never sent anywhere (INV-19).
 	PairingDurationMS *int64 `json:"pairing_duration_ms,omitempty"`
+	// DetectionCatalogs and Catalog come with story 3.1.
+	// DetectionCatalogs maps an adapter id to the catalog_version of the
+	// catalogue in use when its emulator was detected or linked (OKR-6,
+	// E03-REQ-18), next to its method in Detections.
+	DetectionCatalogs map[string]int `json:"detection_catalogs,omitempty"`
+	// Catalog records the last check of the signed catalogue and the
+	// emulators the last accepted catalogue made the Daemon find. The
+	// catalogue itself is kept apart, in catalog.signed.json.
+	Catalog *CatalogState `json:"catalog,omitempty"`
+}
+
+// Outcomes of a check of the signed catalogue (CatalogCheck.Outcome).
+const (
+	// CatalogAccepted: a newer catalogue was verified and is now in use.
+	CatalogAccepted = "accepted"
+	// CatalogRefused: the catalogue received was refused; Code says why.
+	CatalogRefused = "refused"
+	// CatalogIgnored: the Service has no newer catalogue (catalog_not_newer).
+	CatalogIgnored = "ignored"
+	// CatalogNonePublished: the Service has no catalogue.
+	CatalogNonePublished = "none_published"
+	// CatalogUnreachable: the Service did not answer.
+	CatalogUnreachable = "unreachable"
+	// CatalogServiceError: the Service answered with an error; Code is its
+	// problem code.
+	CatalogServiceError = "service_error"
+)
+
+// CatalogState is what the Daemon remembers of the signed catalogue, with
+// no date (INV-16).
+type CatalogState struct {
+	LastCheck    *CatalogCheck `json:"last_check,omitempty"`
+	NewEmulators []NewEmulator `json:"new_emulators,omitempty"`
+}
+
+// CatalogCheck is the outcome of the last check of the signed catalogue.
+type CatalogCheck struct {
+	Outcome string `json:"outcome"`
+	// Code is the stable code of a refusal or of an error.
+	Code string `json:"code,omitempty"`
+	// CatalogVersion is the version received, when it could be read after
+	// the signature was verified.
+	CatalogVersion int `json:"catalog_version,omitempty"`
+}
+
+// NewEmulator is an emulator that an accepted catalogue made the Daemon
+// find, which the catalogue in use before did not (E03-REQ-17).
+type NewEmulator struct {
+	Adapter        string `json:"adapter"`
+	CatalogVersion int    `json:"catalog_version"`
 }
 
 // SaveOf returns the entry of the Save of key, added when missing.
@@ -224,6 +274,9 @@ func (s *State) normalize() {
 	}
 	if s.Detections == nil {
 		s.Detections = map[string]string{}
+	}
+	if s.DetectionCatalogs == nil {
+		s.DetectionCatalogs = map[string]int{}
 	}
 	if s.Bindings == nil {
 		s.Bindings = []Binding{}

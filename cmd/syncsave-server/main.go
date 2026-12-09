@@ -6,11 +6,14 @@
 //	syncsave-server admin migrate  apply the database migrations and exit
 //	syncsave-server admin enroll --device-name NAME [--player UUID]
 //	                               issue a device token (shown once)
+//	syncsave-server admin publish-catalog --file FILE|-
+//	                               check and publish a signed catalogue
 //	syncsave-server healthcheck    GET the local /healthz (Compose healthcheck)
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -29,9 +32,11 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/roketag33/syncsave/i18n"
+	"github.com/roketag33/syncsave/internal/core/catalogsign"
 	"github.com/roketag33/syncsave/internal/server/api"
 	"github.com/roketag33/syncsave/internal/server/blob"
 	"github.com/roketag33/syncsave/internal/server/blob/fsblob"
+	servercatalog "github.com/roketag33/syncsave/internal/server/catalog"
 	"github.com/roketag33/syncsave/internal/server/config"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
@@ -42,6 +47,8 @@ const usage = `Usage:
   syncsave-server admin migrate  apply the database migrations and exit
   syncsave-server admin enroll --device-name NAME [--player UUID]
                                  issue a device token for a Player (shown once)
+  syncsave-server admin publish-catalog --file FILE|-
+                                 check a signed catalogue of Adapters and publish it
   syncsave-server healthcheck    check that the local server answers /healthz
 
 Configuration (environment):
@@ -63,7 +70,19 @@ const adminUsage = `Usage:
   syncsave-server admin enroll --device-name NAME [--player UUID]
       create a Device (and a new Player unless --player names one) and print
       its token once; only the SHA-256 digest of the token is stored
+  syncsave-server admin publish-catalog --file FILE|-
+      check a signed catalogue (made by catalog-tool sign) with the public
+      keys embedded in this binary, then publish it on GET /v1/catalog; a
+      refusal is an RFC 9457 problem on stderr and nothing is kept
 `
+
+// catalogKeys returns the public keys that publish-catalog trusts: the keys
+// embedded in the binary (catalog/keys.json). Tests replace it. The Service
+// never reads a private key.
+var catalogKeys = catalogsign.EmbeddedKeys
+
+// stdin is read by publish-catalog --file -; tests replace it.
+var stdin io.Reader = os.Stdin
 
 // dbWait bounds how long startup waits for Postgres.
 const dbWait = 60 * time.Second
@@ -160,6 +179,7 @@ func serve(logOut io.Writer) int {
 		MaxVersionBytes: cfg.MaxVersionBytes,
 		Logger:          web.NewLogger(logOut),
 		TrustedProxies:  cfg.TrustedProxies,
+		Catalogs:        st,
 	})
 	if err != nil {
 		log.Error("cannot build the API handler", "error", err.Error())
@@ -263,6 +283,8 @@ func admin(args []string, stdout, stderr io.Writer) int {
 		return adminMigrate(stdout)
 	case "enroll":
 		return adminEnroll(args[1:], stdout, stderr)
+	case "publish-catalog":
+		return adminPublishCatalog(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, adminUsage)
 		return 0
@@ -356,6 +378,90 @@ func adminEnroll(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "player_id: %s\ndevice_id: %s\ndevice_name: %s\ndevice_token: %s\n", dev.PlayerID, dev.ID, dev.Name, token)
 	fmt.Fprintln(stdout, "The token is shown only once. On the device, run: syncsave enroll --server <URL> --token-file -")
+	return 0
+}
+
+// adminPublishCatalog checks a signed catalogue with the embedded public
+// keys and keeps it (E03-REQ-05, E03-REQ-06). A refusal is written as an
+// RFC 9457 problem on one line of stderr, with exit code 1, and nothing is
+// kept. Logs go to stderr so that stdout holds the answer only.
+func adminPublishCatalog(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("admin publish-catalog", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	file := flags.String("file", "", "signed catalogue made by catalog-tool sign; - reads standard input (required)")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() > 0 {
+		fmt.Fprintf(stderr, "unexpected argument %q\n\n%s", flags.Arg(0), adminUsage)
+		return 2
+	}
+	if *file == "" {
+		fmt.Fprintf(stderr, "--file is required\n\n%s", adminUsage)
+		return 2
+	}
+	var in io.Reader = stdin
+	if *file != "-" {
+		f, err := os.Open(*file)
+		if err != nil {
+			fmt.Fprintf(stderr, "cannot read %s\n", *file)
+			return 1
+		}
+		defer f.Close()
+		in = f
+	}
+	// One byte more than the limit, so that an oversized envelope is refused
+	// by the check rather than cut.
+	env, err := io.ReadAll(io.LimitReader(in, catalogsign.MaxEnvelopeBytes+1))
+	if err != nil {
+		fmt.Fprintf(stderr, "cannot read %s\n", *file)
+		return 1
+	}
+
+	log := newLogger(stderr).With("command", "admin publish-catalog")
+	keys, err := catalogKeys()
+	if err != nil {
+		log.Error("invalid embedded catalogue keys", "error", err.Error())
+		return 1
+	}
+	cfg, err := config.Load(os.Getenv, os.ReadFile)
+	if err != nil {
+		log.Error("invalid configuration", "error", err.Error())
+		return 1
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	st, err := openStore(ctx, cfg.DatabaseURL, log)
+	if err != nil {
+		log.Error("database unavailable", "error", err.Error())
+		return 1
+	}
+	defer st.Close()
+	if err := st.Migrate(ctx); err != nil {
+		log.Error("migrations failed", "error", err.Error())
+		return 1
+	}
+
+	pub, err := servercatalog.Publish(ctx, st, keys, env)
+	var refusal *servercatalog.Refusal
+	if errors.As(err, &refusal) {
+		line, merr := json.Marshal(refusal.Problem())
+		if merr != nil {
+			log.Error("publication refused", "code", refusal.Code)
+			return 1
+		}
+		fmt.Fprintf(stderr, "%s\n", line)
+		return 1
+	}
+	if err != nil {
+		log.Error("publication failed", "error", err.Error())
+		return 1
+	}
+	outcome := "published"
+	if !pub.Stored {
+		outcome = "already published"
+	}
+	fmt.Fprintf(stdout, "catalog_version: %d\nkey_id: %s\n%s\n", pub.Version, pub.KeyID, outcome)
 	return 0
 }
 

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -374,6 +375,16 @@ func TestCommandsGoThroughTheRunningDaemon(t *testing.T) {
 	}
 	if r := dv.run("", "enroll", "--server", svc.URL, "--token-file", tokenFile); r.code != 0 {
 		t.Errorf("enroll through the daemon (code %d): %s", r.code, r.stderr)
+	}
+	// E03-REQ-07: once enrolled, the loop of the running daemon asks the
+	// Service for the signed catalogue.
+	deadline = time.Now().Add(15 * time.Second)
+	for svc.Calls(http.MethodGet, "/v1/catalog") < 1 {
+		if time.Now().After(deadline) {
+			cancel()
+			t.Fatalf("the loop of the daemon did not ask for the catalogue: %s", daemonErr.String())
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	if r := dv.run("", "push"); r.code != 0 || !strings.Contains(r.stdout, "2 sent, 0 written; 4 up to date") {
 		t.Errorf("push through the daemon (code %d): %s %s", r.code, r.stdout, r.stderr)
@@ -947,6 +958,25 @@ func TestStatusCountsSessions(t *testing.T) {
 		if !strings.HasSuffix(out.String(), c.want) {
 			t.Errorf("status of %d sessions:\n%s", len(c.sessions), out.String())
 		}
+	}
+}
+
+// E03-REQ-16, E03-REQ-17: syncsave status prints the catalogue in use, its
+// origin and the emulators it made the Daemon find.
+func TestStatusShowsTheCatalogue(t *testing.T) {
+	dv := newDevice(t)
+	f := &fakeExec{status: daemon.StatusResult{Catalog: daemon.CatalogResult{
+		Version: 2, Origin: daemon.OriginReceived, EmbeddedVersion: 1,
+		NewEmulators: []daemon.NewEmulator{{Adapter: "sample-fork", DisplayName: "Sample Fork", CatalogVersion: 2}},
+	}}}
+	r := dv.runWith(f, "status")
+	if r.code != 0 || !strings.Contains(r.stdout, "\nCatalogue version 2 (received).\nNew: Sample Fork is now supported.\n") {
+		t.Errorf("status (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	var out bytes.Buffer
+	printStatus(&out, daemon.StatusResult{Catalog: daemon.CatalogResult{Version: 1, Origin: daemon.OriginEmbedded, EmbeddedVersion: 1, NewEmulators: []daemon.NewEmulator{}}})
+	if s := out.String(); !strings.HasSuffix(s, "\nCatalogue version 1 (embedded).\n") || strings.Contains(s, "New:") {
+		t.Errorf("status with the embedded catalogue:\n%s", s)
 	}
 }
 

@@ -31,7 +31,7 @@ func (o *Ops) Prepare(ctx context.Context, adapter string) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if adapter != "" {
-		a, ok := o.cfg.Catalog.Lookup(adapter)
+		a, ok := o.cat.Lookup(adapter)
 		if !ok {
 			return SyncResult{}, o.unknownAdapter(adapter)
 		}

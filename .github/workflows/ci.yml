@@ -93,7 +93,7 @@ jobs:
 
       - name: go test
         shell: bash
-        run: go test -count=1 ./catalog/... ./internal/core/... ./internal/protocol/... ./internal/client/... ./cmd/syncsave/...
+        run: go test -count=1 ./catalog/... ./internal/core/... ./internal/protocol/... ./internal/client/... ./cmd/syncsave/... ./cmd/catalog-tool/...
 
       # INV-3, CM-1: the no-overwrite tests pass on Windows too, and at least
       # 9 of them ran.

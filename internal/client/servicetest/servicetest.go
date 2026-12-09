@@ -163,6 +163,12 @@ type Service struct {
 	pairings []*pairing
 	clock    time.Time
 	idSeq    int
+	// catalog is the envelope served by GET /v1/catalog, with its version
+	// for the ETag; nil answers 404 catalog_not_found. failNextCatalog is
+	// the answer of the next GET /v1/catalog, when set.
+	catalog         []byte
+	catalogVersion  int
+	failNextCatalog *failure
 }
 
 type failure struct {
@@ -198,6 +204,7 @@ func New(t testing.TB) *Service {
 	mux.HandleFunc("GET /v1/devices", s.auth(s.listDevices))
 	mux.HandleFunc("PATCH /v1/devices/{device_id}", s.auth(s.renameDevice))
 	mux.HandleFunc("DELETE /v1/devices/{device_id}", s.auth(s.removeDevice))
+	mux.HandleFunc("GET /v1/catalog", s.auth(s.getCatalog))
 	srv := httptest.NewServer(s.reachable(mux))
 	t.Cleanup(srv.Close)
 	// Cleanups run last in, first out: the waits of Hang end before Close
@@ -268,6 +275,49 @@ func (s *Service) FailNextList(status int, code string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failNextList = &failure{status: status, code: code}
+}
+
+// SetCatalog makes GET /v1/catalog serve env, byte for byte, with the ETag
+// of version, as the Service does after admin publish-catalog; the fake
+// Service checks nothing, so a test can serve a tampered envelope. A nil
+// env answers 404 catalog_not_found.
+func (s *Service) SetCatalog(env []byte, version int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.catalog = bytes.Clone(env)
+	s.catalogVersion = version
+}
+
+// FailNextCatalog makes the next GET /v1/catalog answer status with a
+// problem of code.
+func (s *Service) FailNextCatalog(status int, code string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failNextCatalog = &failure{status: status, code: code}
+}
+
+func (s *Service) getCatalog(w http.ResponseWriter, r *http.Request, _ device) {
+	s.mu.Lock()
+	env, version, fail := s.catalog, s.catalogVersion, s.failNextCatalog
+	s.failNextCatalog = nil
+	s.mu.Unlock()
+	if fail != nil {
+		problem(w, fail.status, fail.code)
+		return
+	}
+	if env == nil {
+		problem(w, http.StatusNotFound, protocol.CodeCatalogNotFound)
+		return
+	}
+	etag := `"` + strconv.Itoa(version) + `"`
+	w.Header().Set("ETag", etag)
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(env)
 }
 
 // CorruptNextBlob makes the next download answer the archive with its

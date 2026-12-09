@@ -381,3 +381,58 @@ func TestLoadReadsAStateOfStory23(t *testing.T) {
 		t.Errorf("round trip: pairing duration %v, cursor %q", again.PairingDurationMS, again.ChangesCursor)
 	}
 }
+
+// A state.json written by the Daemon of story 2.3 reads without error: the
+// fields of story 3.1 are optional, and they survive a round trip.
+func TestLoadReadsAStateOfStory23WithTheCatalog(t *testing.T) {
+	dir := t.TempDir()
+	const v23 = `{
+  "server_url": "http://127.0.0.1:8080",
+  "device_token": "ssd_FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfake123",
+  "profiles": {"eden": "6A0F3C2E9B1D4E7F8A5C3B2D1E0F9A8B"},
+  "manual_roots": {},
+  "bindings": [],
+  "kept_bases": [],
+  "detections": {"eden": "auto", "lichii": "manual"},
+  "changes_cursor": "7",
+  "sessions": [{"adapter": "eden", "fetch": "none", "upload": "nothing"}]
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(v23), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load of a 2.3 state: %v", err)
+	}
+	if s.Catalog != nil || s.DetectionCatalogs == nil || len(s.DetectionCatalogs) != 0 || s.Detections["lichii"] != "manual" {
+		t.Fatalf("fields of story 3.1 not empty: catalog %+v, detection catalogs %v", s.Catalog, s.DetectionCatalogs)
+	}
+
+	s.DetectionCatalogs["eden"] = 2
+	s.Catalog = &CatalogState{
+		LastCheck:    &CatalogCheck{Outcome: CatalogRefused, Code: "invalid_signature", CatalogVersion: 3},
+		NewEmulators: []NewEmulator{{Adapter: "sample-fork", CatalogVersion: 2}},
+	}
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"detection_catalogs"`, `"last_check"`, `"new_emulators"`, `"outcome": "refused"`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("state.json lacks %s:\n%s", want, raw)
+		}
+	}
+	again, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := again.Catalog
+	if again.DetectionCatalogs["eden"] != 2 || c == nil || c.LastCheck == nil || *c.LastCheck != *s.Catalog.LastCheck ||
+		len(c.NewEmulators) != 1 || c.NewEmulators[0] != s.Catalog.NewEmulators[0] {
+		t.Errorf("round trip lost the fields of story 3.1: %+v %+v", again.DetectionCatalogs, c)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -306,5 +307,54 @@ func TestClientCallsOfStory23(t *testing.T) {
 	}
 	if h, err := c.History(ctx, "s-1"); err != nil || len(h.Versions) != 1 || !h.Versions[0].Head || h.Versions[0].DeviceName != "PC" {
 		t.Errorf("History = %+v, %v", h, err)
+	}
+}
+
+// E03-REQ-07: the catalogue comes back byte for byte; the version the
+// Daemon holds is sent in If-None-Match and a 304 is not an error.
+func TestCatalogNotModified(t *testing.T) {
+	env := []byte("{\n  \"format\": \"syncsave-signed-catalog-v1\"\n}\n")
+	var published atomic.Bool
+	published.Store(true)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/catalog" || r.Header.Get("Authorization") != "Bearer "+testToken {
+			w.WriteHeader(http.StatusTeapot)
+			return
+		}
+		if !published.Load() {
+			w.Header().Set("Content-Type", protocol.MediaTypeProblem)
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(protocol.Problem{Type: "about:blank", Title: "Not Found", Status: 404, Code: protocol.CodeCatalogNotFound})
+			return
+		}
+		w.Header().Set("ETag", `"2"`)
+		if r.Header.Get("If-None-Match") == `"2"` {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(env)
+	}))
+	defer srv.Close()
+	c, err := New(srv.URL, testToken, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+
+	got, notModified, err := c.Catalog(ctx, `"1"`)
+	if err != nil || notModified || string(got) != string(env) {
+		t.Errorf("Catalog(\"1\") = %q, %v, %v; want the exact envelope", got, notModified, err)
+	}
+	if got, _, err := c.Catalog(ctx, ""); err != nil || string(got) != string(env) {
+		t.Errorf("Catalog without a version = %q, %v", got, err)
+	}
+	got, notModified, err = c.Catalog(ctx, `"2"`)
+	if err != nil || !notModified || got != nil {
+		t.Errorf("Catalog(\"2\") = %q, %v, %v; want not modified", got, notModified, err)
+	}
+	published.Store(false)
+	if _, _, err := c.Catalog(ctx, `"2"`); !IsCode(err, protocol.CodeCatalogNotFound) {
+		t.Errorf("nothing published: %v, want catalog_not_found", err)
 	}
 }

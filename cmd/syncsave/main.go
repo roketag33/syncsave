@@ -274,6 +274,8 @@ func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, logger *
 		logger.Info("catch-up sync done", "saves", len(res.Items), "failed", counts[daemon.StateFailed],
 			"upload_pending", counts[daemon.StateUploadPending], "conflict", counts[daemon.StateConflict])
 	}
+	// E03-REQ-07: the signed catalogue at start, then when it is due.
+	catalogTick(ctx, ops, logger)
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -284,7 +286,16 @@ func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, logger *
 			if err := ops.Tick(ctx); err != nil && ctx.Err() == nil {
 				logger.Warn("loop turn failed")
 			}
+			catalogTick(ctx, ops, logger)
 		}
+	}
+}
+
+// catalogTick runs the catalogue check when it is due; its log names no
+// path.
+func catalogTick(ctx context.Context, ops *daemon.Ops, logger *slog.Logger) {
+	if err := ops.CatalogTick(ctx); err != nil && ctx.Err() == nil {
+		logger.Warn("catalogue check failed")
 	}
 }
 
@@ -910,6 +921,13 @@ func printStatus(w io.Writer, res daemon.StatusResult) bool {
 		}
 	}
 	fmt.Fprintf(w, "%s, %d without intervention.\n", sessionCount(len(res.Sessions)), unattended)
+	// E03-REQ-16, E03-REQ-17: the catalogue of Adapters in use.
+	if res.Catalog.Version > 0 {
+		fmt.Fprintf(w, "Catalogue version %d (%s).\n", res.Catalog.Version, res.Catalog.Origin)
+		for _, e := range res.Catalog.NewEmulators {
+			fmt.Fprintf(w, "New: %s is now supported.\n", e.DisplayName)
+		}
+	}
 	return failed
 }
 
