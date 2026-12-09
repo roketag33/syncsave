@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -219,7 +220,13 @@ func TestSignThenVerify(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("verify: code %d, stderr %s", r.code, r.stderr)
 	}
-	for _, want := range []string{"catalog_version: 2", "format_version: 0", "key_id: " + catalogsign.KeyID(pub), "adapters: 3"} {
+	embedded, err := adapters.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The embedded Adapters and the sample fork.
+	count := "adapters: " + strconv.Itoa(len(embedded.Adapters)+1)
+	for _, want := range []string{"catalog_version: 2", "format_version: 0", "key_id: " + catalogsign.KeyID(pub), count} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("verify output lacks %q:\n%s", want, r.stdout)
 		}
