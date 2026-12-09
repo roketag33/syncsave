@@ -212,24 +212,27 @@ jobs:
           restore-keys: cargo-${{ runner.os }}-
 
       # E04-REQ-02 to E04-REQ-08: routes, HTTP client, redaction, tray, and the
-      # supervisor against the real Daemon.
+      # supervisor against the real Daemon. Run from src-tauri so that rustup
+      # reads its rust-toolchain.toml, as the shell build does.
       - name: shell tests
+        working-directory: apps/desktop/src-tauri
         env:
           SYNCSAVE_DAEMON_BIN: ${{ runner.temp }}/bin/syncsave
           SYNCSAVE_E2E_REQUIRED: "1"
-        run: cargo test --manifest-path src-tauri/Cargo.toml
+        run: cargo test
 
-      - name: shell build
-        run: npx tauri build --debug
-
-      # The Cargo.lock cannot be produced on the PC of the founder: the first
-      # green run publishes it, to be committed.
+      # The Cargo.lock cannot be produced on the PC of the founder: every run
+      # that resolved the crates publishes it, to be committed.
       - name: upload Cargo.lock
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: cargo-lock
           path: apps/desktop/src-tauri/Cargo.lock
-          if-no-files-found: error
+          if-no-files-found: warn
+
+      - name: shell build
+        run: npx tauri build --debug
 
       - name: Playwright browser
         run: npx playwright install --with-deps chromium

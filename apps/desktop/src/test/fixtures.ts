@@ -88,6 +88,11 @@ export class FakeTransport implements Transport {
   trays: TrayModel[] = [];
   titles: string[] = [];
   restarts = 0;
+  /** What quitInWindow answers, and how many times quit was called. */
+  quitAvailable = false;
+  quits = 0;
+  /** When set, GET /v1/status fails with it. */
+  statusFailure: unknown = null;
   onSync: () => Promise<unknown> = async () => ({ items: [] });
   onConfirm: (body: unknown) => Promise<unknown> = async (body) => body;
   onRestart: () => Promise<DaemonStatus> = async () => {
@@ -103,6 +108,7 @@ export class FakeTransport implements Transport {
     if (this.unreachable) throw new DaemonUnreachableError();
     switch (`${method} ${path}`) {
       case 'GET /v1/status':
+        if (this.statusFailure) throw this.statusFailure;
         return structuredClone(this.status) as T;
       case 'POST /v1/sync':
         return (await this.onSync()) as T;
@@ -128,6 +134,14 @@ export class FakeTransport implements Transport {
 
   async updateTray(model: TrayModel): Promise<void> {
     this.trays.push(model);
+  }
+
+  async quitInWindow(): Promise<boolean> {
+    return this.quitAvailable;
+  }
+
+  async quit(): Promise<void> {
+    this.quits++;
   }
 
   onTrayAction(handler: (action: TrayAction) => void): () => void {

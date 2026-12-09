@@ -297,3 +297,49 @@ describe('keyboard', () => {
     expect(await screen.findByTestId('game-row')).toBeInTheDocument();
   });
 });
+
+describe('Polling, status failures and Quit', () => {
+  it('polls the status at its pace, not after every answer', async () => {
+    const fake = new FakeTransport();
+    fake.status = statusOf([save(titleA, [binding('eden', 'up_to_date')])]);
+    start(fake);
+    await rows();
+    const first = fake.callsTo('GET', '/v1/status').length;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+    });
+    // The next poll is 2 s after the first answer.
+    expect(fake.callsTo('GET', '/v1/status').length - first).toBe(0);
+  });
+
+  it('lists a failure of status in Problems until status answers again (E04-REQ-12)', async () => {
+    const user = userEvent.setup();
+    const fake = new FakeTransport();
+    fake.statusFailure = new LocalApiError(500, 'internal_error');
+    start(fake);
+    const banner = await screen.findByTestId('banner-problems', undefined, slow);
+    await user.click(within(banner).getByRole('button', { name: t('desktop.action.view') }));
+    const [entry] = await screen.findAllByTestId('problem');
+    expect(entry).toHaveTextContent(t('desktop.cause.daemon_error'));
+    expect(entry).toHaveTextContent(t('desktop.problems.consequence_kept'));
+
+    fake.statusFailure = null;
+    await repoll();
+    expect(await screen.findByTestId('problems-empty', undefined, slow)).toBeInTheDocument();
+  });
+
+  it('offers Quit in the window only when closing it only minimizes (E04-REQ-08)', async () => {
+    const user = userEvent.setup();
+    const withTray = new FakeTransport();
+    const { unmount } = start(withTray);
+    await screen.findByTestId('games-empty');
+    expect(screen.queryByRole('button', { name: t('desktop.action.quit') })).toBeNull();
+    unmount();
+
+    const noTray = new FakeTransport();
+    noTray.quitAvailable = true;
+    start(noTray);
+    await user.click(await screen.findByRole('button', { name: t('desktop.action.quit') }));
+    expect(noTray.quits).toBe(1);
+  });
+});

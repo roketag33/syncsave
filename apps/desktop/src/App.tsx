@@ -24,9 +24,25 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
   const t = useMemo(() => createTranslator(lang), [lang]);
   const [view, actions] = useDaemon(api, transport);
   const [screen, setScreen] = useState<Screen>('games');
+  // Without a reliable tray, closing only minimizes: the window offers Quit.
+  const [canQuit, setCanQuit] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void transport
+      .quitInWindow()
+      .then((value) => {
+        if (live) setCanQuit(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [transport]);
+  const onQuit = canQuit ? () => void transport.quit().catch(() => undefined) : undefined;
 
   const rows = useMemo(() => (view.status ? buildRows(view.status, t, lang) : []), [view.status, t, lang]);
-  const problems = useMemo(() => allProblems(rows, view.requestError), [rows, view.requestError]);
+  const requestError = view.requestError ?? view.statusError;
+  const problems = useMemo(() => allProblems(rows, requestError), [rows, requestError]);
   const global = globalState({
     unreachable: view.unreachable,
     status: view.status,
@@ -63,11 +79,11 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
     <div className="app">
       {view.unreachable ? (
         <main className="app__main">
-          <DaemonStopped t={t} restart={view.restart} onRestart={() => void actions.restartDaemon()} />
+          <DaemonStopped t={t} restart={view.restart} onRestart={() => void actions.restartDaemon()} onQuit={onQuit} />
         </main>
       ) : (
         <>
-          <Header global={global} t={t} onSyncNow={() => void actions.syncNow()} syncDisabled={view.syncInFlight} />
+          <Header global={global} t={t} onSyncNow={() => void actions.syncNow()} syncDisabled={view.syncInFlight} onQuit={onQuit} />
           <Banners conflicts={conflicts} problems={problems.length} t={t} onViewProblems={() => setScreen('problems')} />
           <nav className="tabs" aria-label={t('desktop.tab.games')}>
             <button

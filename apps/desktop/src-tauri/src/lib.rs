@@ -120,6 +120,21 @@ fn update_tray(
     Ok(())
 }
 
+/// Whether the window offers Quit itself: when closing only minimizes it,
+/// there may be no tray menu to quit from (E04-REQ-08).
+#[tauri::command]
+fn quit_in_window(app: AppHandle) -> bool {
+    app.try_state::<ModeState>()
+        .map(|mode| mode.0 == WindowMode::Minimize)
+        .unwrap_or(false)
+}
+
+/// Quits from the window, as the tray's `quit` entry does.
+#[tauri::command]
+fn quit(app: AppHandle) {
+    quit_app(&app);
+}
+
 /// Rebuilds the menu (entries in the model's order, a separator after the
 /// state line), then sets the icon and the tooltip.
 fn apply_tray<R: Runtime>(
@@ -201,7 +216,8 @@ fn handle_tray_event<R: Runtime>(icon: &TrayIcon<R>, event: TrayIconEvent) {
 }
 
 /// Closing the main window hides or minimizes it; the app and the Daemon
-/// keep running. Quitting goes through the tray's `quit` entry.
+/// keep running. Quitting goes through the tray's `quit` entry or, when
+/// closing only minimizes, the window's own Quit button (`quit` command).
 fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
         if window.label() != MAIN_WINDOW {
@@ -267,7 +283,9 @@ pub fn run() {
             local_api,
             daemon_state,
             restart_daemon,
-            update_tray
+            update_tray,
+            quit_in_window,
+            quit
         ])
         .on_window_event(handle_window_event)
         .setup(move |app| {

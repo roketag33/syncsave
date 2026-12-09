@@ -19,6 +19,10 @@ export const pollHiddenMs = 10_000;
 export const startupGraceMs = 10_000;
 export const toastMs = 8_000;
 
+/** The monotonic clock (INV-16). One function for every render, so that the
+ * polling callbacks keep their identity and polling keeps its pace. */
+const monotonic = () => performance.now();
+
 export interface Toast {
   id: number;
   messageKey: string;
@@ -35,6 +39,8 @@ export interface DaemonView {
   syncInFlight: boolean;
   /** Code of the last failed synchronisation request, until one succeeds. */
   requestError: string | null;
+  /** Code of the last failed GET /v1/status other than unreachable, until one succeeds. */
+  statusError: string | null;
   toasts: Toast[];
   restart: RestartState;
   /** performance.now() of the last status received. */
@@ -56,12 +62,13 @@ function errorCode(err: unknown): string {
   return 'daemon_error';
 }
 
-export function useDaemon(api: LocalApi, transport: Transport, now: () => number = () => performance.now()): [DaemonView, DaemonActions] {
+export function useDaemon(api: LocalApi, transport: Transport, now: () => number = monotonic): [DaemonView, DaemonActions] {
   const [view, setView] = useState<DaemonView>({
     status: null,
     unreachable: false,
     syncInFlight: false,
     requestError: null,
+    statusError: null,
     toasts: [],
     restart: 'idle',
     statusAt: 0,
@@ -96,6 +103,7 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
           ...v,
           status,
           unreachable: false,
+          statusError: null,
           restart: 'idle',
           statusAt: at,
           activity: updateActivity(v.activity, buildRows(status, keyOnly, 'en'), at),
@@ -105,8 +113,12 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
       if (err instanceof DaemonUnreachableError) {
         const graceOver = now() - (startedAt.current ?? now()) >= startupGraceMs;
         if (mounted.current && (everConnected.current || graceOver)) setView((v) => ({ ...v, unreachable: true }));
+      } else if (mounted.current) {
+        // Any other failure of status is listed in Problems until status
+        // answers again (E04-REQ-12, INV-9); polling goes on.
+        const code = errorCode(err);
+        setView((v) => ({ ...v, statusError: code }));
       }
-      // Another error of status is shown by the next answer; keep polling.
     } finally {
       inFlight.current = false;
       if (mounted.current) schedule();

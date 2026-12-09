@@ -48,9 +48,15 @@ describe('globalState', () => {
     expect(g).toMatchObject({ icon: 'error', textKey: 'desktop.status.stopped', animated: false });
   });
 
-  it('counts the problems, above a synchronisation in flight', () => {
-    const g = globalState(input(upToDate, { problems: 2, syncInFlight: true }));
+  it('counts the problems when no synchronisation is in flight', () => {
+    const g = globalState(input(upToDate, { problems: 2 }));
     expect(g).toMatchObject({ icon: 'error', textKey: 'desktop.problems_count', textArgs: { n: 2 }, animated: false });
+  });
+
+  // E04-REQ-11: a retry from Problems shows "Syncing…" until it answers.
+  it('says a synchronisation runs, above the problems', () => {
+    const g = globalState(input(upToDate, { problems: 2, syncInFlight: true }));
+    expect(g).toMatchObject({ icon: 'syncing', textKey: 'state.syncing', animated: true });
   });
 
   it('moves only while a synchronisation asked by the player runs', () => {

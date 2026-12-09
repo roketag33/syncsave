@@ -2,6 +2,10 @@ module github.com/roketag33/syncsave
 
 go 1.27.4
 
+// npm dependencies of the desktop application may ship .go files: ./...
+// must not match them.
+ignore ./apps/desktop/node_modules
+
 require (
 	github.com/fergusstrange/embedded-postgres v1.34.0
 	github.com/google/uuid v1.6.0

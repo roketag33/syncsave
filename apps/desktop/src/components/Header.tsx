@@ -18,11 +18,14 @@ export function Header({
   t,
   onSyncNow,
   syncDisabled,
+  onQuit,
 }: {
   global: GlobalState;
   t: Translate;
   onSyncNow: () => void;
   syncDisabled: boolean;
+  /** Set when there may be no tray menu to quit from (E04-REQ-08). */
+  onQuit?: () => void;
 }) {
   const pill = global.animated ? { icon: 'spinner' as const, tone: 'sync' as const } : globalPill[global.icon];
   return (
@@ -36,6 +39,11 @@ export function Header({
       <button type="button" className="button button--primary" onClick={onSyncNow} disabled={syncDisabled}>
         {t('desktop.action.sync_now')}
       </button>
+      {onQuit ? (
+        <button type="button" className="button button--secondary" onClick={onQuit}>
+          {t('desktop.action.quit')}
+        </button>
+      ) : null}
       {global.offline ? <p className="header__hint">{t('desktop.offline.hint')}</p> : null}
     </header>
   );

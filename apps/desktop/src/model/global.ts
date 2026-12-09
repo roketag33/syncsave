@@ -42,11 +42,13 @@ export function globalState(input: GlobalInput): GlobalState {
   if (input.unreachable) {
     return { icon: 'error', textKey: 'desktop.status.stopped', animated: false, offline: false };
   }
-  if (input.problems > 0) {
-    return { icon: 'error', textKey: 'desktop.problems_count', textArgs: { n: input.problems }, animated: false, offline };
-  }
+  // E04-REQ-11: "Syncing…" shows until the request answers, even over
+  // active problems (a retry from Problems is a synchronisation too).
   if (input.syncInFlight) {
     return { icon: 'syncing', textKey: 'state.syncing', animated: true, offline };
+  }
+  if (input.problems > 0) {
+    return { icon: 'error', textKey: 'desktop.problems_count', textArgs: { n: input.problems }, animated: false, offline };
   }
   const conflicts = conflictCount(input.rows);
   if (conflicts > 0) {

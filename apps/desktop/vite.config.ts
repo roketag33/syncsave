@@ -16,7 +16,10 @@ export default defineConfig(({ command }) => ({
     port: 5173,
     strictPort: true,
     fs: { allow: [repoRoot] },
+    // The Rust build output is no source of the page.
+    watch: { ignored: ['**/src-tauri/**'] },
   },
+  optimizeDeps: { entries: ['index.html'] },
   build: {
     outDir: 'dist',
     target: 'es2022',

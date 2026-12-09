@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer, request, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -263,6 +263,33 @@ describe('relay', () => {
   it('leaves other URLs to the next middleware', async () => {
     const { base } = await serve();
     expect((await fetch(`${base}/index.html`)).status).toBe(418);
+  });
+
+  it('refuses a request sent by another site of the browser, without calling the Daemon', async () => {
+    const daemon = await startDaemon((_req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      res.end('{"items":[]}');
+    });
+    const { base } = await serve();
+    const host = new URL(base).host;
+    // Raw requests: fetch would not let the test choose these headers.
+    const send = (target: string, headers: Record<string, string>) =>
+      new Promise<number>((resolve, reject) => {
+        const req = request(`${base}${target}`, { method: 'POST', headers }, (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        });
+        req.on('error', reject);
+        req.end('{}');
+      });
+    expect(await send('/localapi/v1/sync', { Origin: 'https://evil.example', 'Content-Type': 'text/plain' })).toBe(403);
+    expect(await send('/localapi/v1/sync', { 'Sec-Fetch-Site': 'cross-site' })).toBe(403);
+    expect(await send('/localapi/v1/sync', { Origin: 'null' })).toBe(403);
+    expect(await send('/native/daemon/restart', { Origin: 'http://localhost:1' })).toBe(403);
+    expect(daemon.seen).toHaveLength(0);
+    // The page of the dev server itself.
+    expect(await send('/localapi/v1/sync', { Origin: `http://${host}`, 'Sec-Fetch-Site': 'same-origin' })).toBe(200);
+    expect(daemon.seen.map((s) => `${s.method} ${s.url}`)).toEqual(['POST /v1/sync']);
   });
 });
 

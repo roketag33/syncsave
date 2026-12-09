@@ -56,6 +56,10 @@ export interface Transport extends CallTransport {
   daemonState(): Promise<DaemonStatus>;
   restartDaemon(): Promise<DaemonStatus>;
   updateTray(model: TrayModel): Promise<void>;
+  /** Whether the window must offer Quit: closing only minimizes it, there may be no tray (E04-REQ-08). */
+  quitInWindow(): Promise<boolean>;
+  /** Quits the application (a Daemon it launched stops with it). */
+  quit(): Promise<void>;
   /** Subscribes to the actions of the notification menu; returns the unsubscribe function. */
   onTrayAction(handler: (action: TrayAction) => void): () => void;
   setTitle(title: string): void;
@@ -142,6 +146,10 @@ export function tauriTransport(): Transport {
     async updateTray(model: TrayModel) {
       await invoke('update_tray', { model });
     },
+    quitInWindow: () => invoke<boolean>('quit_in_window').catch(() => false),
+    async quit() {
+      await invoke('quit');
+    },
     onTrayAction(handler) {
       let unlisten: (() => void) | undefined;
       let stopped = false;
@@ -198,6 +206,13 @@ export function browserTransport(base = ''): Transport {
     restartDaemon: () => native('POST', '/native/daemon/restart'),
     async updateTray() {
       // No notification area in a browser.
+    },
+    async quitInWindow() {
+      // The browser closes its own tabs.
+      return false;
+    },
+    async quit() {
+      // Nothing to quit in a browser.
     },
     onTrayAction() {
       return () => undefined;

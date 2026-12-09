@@ -107,6 +107,25 @@ export function parseLoopbackAddr(addr: string): { host: string; port: number } 
   return isIP(v6) === 6 && /^(0{0,4}:){2,7}0{0,3}1$/.test(v6) ? { host: '::1', port } : null;
 }
 
+/**
+ * Whether a request comes from the page of this dev server, not from
+ * another site open in the same browser (a cross-site form or fetch would
+ * otherwise reach the local API with the token the proxy adds). Browsers
+ * mark cross-site requests with Sec-Fetch-Site and send Origin with every
+ * POST; a request without either (a test client, curl) is local.
+ */
+export function fromOwnPage(req: IncomingMessage): boolean {
+  const site = req.headers['sec-fetch-site'];
+  if (site !== undefined && site !== 'same-origin' && site !== 'none') return false;
+  const origin = req.headers.origin;
+  if (origin === undefined) return true;
+  try {
+    return new URL(origin).host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
+
 interface Connection {
   host: string;
   port: number;
@@ -180,6 +199,12 @@ export class LocalApiProxy {
   /** Handles /localapi/* and /native/daemon*; calls next for anything else. */
   handle = (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
     const url = req.url ?? '';
+    const ours = url.startsWith('/localapi/') || url === '/native/daemon' || url === '/native/daemon/restart';
+    if (ours && !fromOwnPage(req)) {
+      req.resume();
+      problem(res, 403, 'forbidden_origin');
+      return;
+    }
     if (url.startsWith('/localapi/')) {
       void this.relay(req, res, url.slice('/localapi'.length));
       return;

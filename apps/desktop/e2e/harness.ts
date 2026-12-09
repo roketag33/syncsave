@@ -268,6 +268,7 @@ export class Harness {
     await stop(this.service);
     this.gateway?.closeAllConnections();
     await new Promise<void>((resolve) => (this.gateway ? this.gateway.close(() => resolve()) : resolve()));
-    rmSync(this.dir, { recursive: true, force: true });
+    // A Daemon stopped a moment ago may still be writing its state.
+    rmSync(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
