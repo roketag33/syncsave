@@ -33,8 +33,11 @@ pub struct Response {
 pub enum HttpError {
     /// The address is invalid, or nothing accepts connections there.
     Connect,
-    /// The connection failed or timed out after it opened.
+    /// The connection failed after it opened.
     Io,
+    /// No answer came within the read timeout: the server may be busy
+    /// (a long synchronisation) rather than gone.
+    Timeout,
     /// The request could not be written safely, or the response is not
     /// HTTP/1.x (chunked bodies included).
     Malformed,
@@ -47,6 +50,7 @@ impl fmt::Display for HttpError {
         f.write_str(match self {
             HttpError::Connect => "cannot connect to the local API",
             HttpError::Io => "the connection to the local API failed",
+            HttpError::Timeout => "the local API did not answer in time",
             HttpError::Malformed => "malformed HTTP message",
             HttpError::TooLarge => "the local API response is too large",
         })
@@ -105,9 +109,13 @@ pub fn request_with_timeout(
         None => {}
     }
     head.push_str("\r\n");
-    stream.write_all(head.as_bytes()).map_err(|_| HttpError::Io)?;
+    stream
+        .write_all(head.as_bytes())
+        .map_err(|_| HttpError::Io)?;
     if let Some(text) = body {
-        stream.write_all(text.as_bytes()).map_err(|_| HttpError::Io)?;
+        stream
+            .write_all(text.as_bytes())
+            .map_err(|_| HttpError::Io)?;
     }
     stream.flush().map_err(|_| HttpError::Io)?;
     read_response(&mut stream, MAX_RESPONSE)
@@ -128,15 +136,16 @@ fn read_response<R: Read>(reader: &mut R, max: usize) -> Result<Response, HttpEr
     let mut head: Option<Head> = None;
     let mut scanned: usize = 0;
     loop {
-        if let Some(Head { content_length: Some(len), body_start, .. }) = head {
-            if buf.len() - body_start >= len {
+        if let Some(head) = &head {
+            let received = buf.len() - head.body_start;
+            if head.content_length.is_some_and(|len| received >= len) {
                 break;
             }
         }
         let n = match reader.read(&mut chunk) {
             Ok(n) => n,
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(_) => return Err(HttpError::Io),
+            Err(e) => return Err(read_error(e.kind())),
         };
         if n == 0 {
             break;
@@ -148,7 +157,8 @@ fn read_response<R: Read>(reader: &mut R, max: usize) -> Result<Response, HttpEr
         if head.is_none() {
             // Search only the new bytes (and the 3 before them).
             let from = scanned.saturating_sub(HEAD_END.len() - 1);
-            if let Some(pos) = buf[from..].windows(HEAD_END.len()).position(|w| w == HEAD_END) {
+            let mut windows = buf[from..].windows(HEAD_END.len());
+            if let Some(pos) = windows.position(|w| w == HEAD_END) {
                 let end = from + pos;
                 head = Some(parse_head(&buf[..end], end + HEAD_END.len(), max)?);
             }
@@ -167,6 +177,15 @@ fn read_response<R: Read>(reader: &mut R, max: usize) -> Result<Response, HttpEr
         status: head.status,
         body: String::from_utf8_lossy(body).into_owned(),
     })
+}
+
+/// A read that waited past the read timeout is a timeout (`WouldBlock` on
+/// Unix, `TimedOut` on Windows); any other failure is an I/O error.
+fn read_error(kind: ErrorKind) -> HttpError {
+    match kind {
+        ErrorKind::WouldBlock | ErrorKind::TimedOut => HttpError::Timeout,
+        _ => HttpError::Io,
+    }
 }
 
 /// Parses `HTTP/1.x NNN reason` and the headers (names without regard to
@@ -204,7 +223,11 @@ fn parse_head(raw: &[u8], body_start: usize, max: usize) -> Result<Head, HttpErr
             return Err(HttpError::Malformed);
         }
     }
-    Ok(Head { status, content_length, body_start })
+    Ok(Head {
+        status,
+        content_length,
+        body_start,
+    })
 }
 
 #[cfg(test)]
@@ -271,14 +294,16 @@ mod tests {
 
     #[test]
     fn respects_the_content_length() {
-        let (addr, _rx) = serve_once(b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhelloEXTRA BYTES");
+        let (addr, _rx) =
+            serve_once(b"HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nhelloEXTRA BYTES");
         let response = request(&addr, TOKEN, "GET", "/v1/status", None).expect("response");
         assert_eq!(response.body, "hello");
     }
 
     #[test]
     fn reads_until_eof_without_a_content_length() {
-        let (addr, _rx) = serve_once(b"HTTP/1.0 405 Method Not Allowed\r\nAllow: GET\r\n\r\n{\"code\":\"x\"}");
+        let (addr, _rx) =
+            serve_once(b"HTTP/1.0 405 Method Not Allowed\r\nAllow: GET\r\n\r\n{\"code\":\"x\"}");
         let response = request(&addr, TOKEN, "OPTIONS", "/v1/status", None).expect("response");
         assert_eq!(response.status, 405);
         assert_eq!(response.body, "{\"code\":\"x\"}");
@@ -308,8 +333,9 @@ mod tests {
 
     #[test]
     fn a_chunked_response_is_refused() {
-        let (addr, _rx) =
-            serve_once(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n");
+        let (addr, _rx) = serve_once(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n",
+        );
         let result = request(&addr, TOKEN, "GET", "/v1/status", None);
         assert_eq!(result, Err(HttpError::Malformed));
     }
@@ -331,6 +357,27 @@ mod tests {
         let message = format!("{err} {err:?}");
         assert!(!message.contains(TOKEN));
         assert!(!message.contains("/v1/status"));
+    }
+
+    #[test]
+    fn a_silent_server_is_a_timeout() {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("local addr").to_string();
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let server = thread::spawn(move || {
+            // Reads the request, then answers nothing until the client gave up.
+            if let Ok((mut stream, _)) = listener.accept() {
+                read_request(&mut stream);
+                let _ = done_rx.recv();
+            }
+        });
+        let timeout = Duration::from_millis(200);
+        let result = request_with_timeout(&addr, TOKEN, "GET", "/v1/status", None, timeout);
+        let _ = done_tx.send(());
+        server.join().expect("fake server");
+        assert_eq!(result, Err(HttpError::Timeout));
+        assert_eq!(read_error(ErrorKind::TimedOut), HttpError::Timeout);
+        assert_eq!(read_error(ErrorKind::ConnectionReset), HttpError::Io);
     }
 
     #[test]

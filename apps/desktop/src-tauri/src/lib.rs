@@ -33,8 +33,10 @@ const TRAY_ACTION_EVENT: &str = "tray-action";
 /// `1` disables the tray icon.
 const ENV_NO_TRAY: &str = "SYNCSAVE_NO_TRAY";
 
-/// Rejection of a command, as the web view receives it:
-/// `{ "code": "daemon_unreachable" | "route_not_allowed" | "invalid_tray_model" | "internal_error" }`.
+/// Rejection of a command, as the web view receives it: `{ "code": "..." }`,
+/// one of `daemon_unreachable`, `daemon_timeout` (a call outlasted its wait
+/// while the Daemon still answers), `route_not_allowed`,
+/// `invalid_tray_model` or `internal_error`.
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 struct CommandError {
     code: String,
@@ -42,7 +44,9 @@ struct CommandError {
 
 impl CommandError {
     fn new(code: &str) -> Self {
-        Self { code: code.to_owned() }
+        Self {
+            code: code.to_owned(),
+        }
     }
 }
 
@@ -85,13 +89,15 @@ async fn daemon_state(supervisor: State<'_, Arc<Supervisor>>) -> Result<DaemonSt
     run_blocking(move || supervisor.state()).await
 }
 
-/// Launches the Daemon unless one answers, then waits for it (up to 10 s).
+/// Launches the Daemon unless one answers, then waits for it (up to 10 s);
+/// a Daemon the app launched that still does not answer is killed and
+/// launched again, once.
 #[tauri::command]
 async fn restart_daemon(
     supervisor: State<'_, Arc<Supervisor>>,
 ) -> Result<DaemonState, CommandError> {
     let supervisor = Arc::clone(supervisor.inner());
-    run_blocking(move || supervisor.ensure()).await
+    run_blocking(move || supervisor.restart()).await
 }
 
 /// Applies the tray model of the web view. A synchronous command: it runs on
@@ -125,8 +131,7 @@ fn update_tray(
 #[tauri::command]
 fn quit_in_window(app: AppHandle) -> bool {
     app.try_state::<ModeState>()
-        .map(|mode| mode.0 == WindowMode::Minimize)
-        .unwrap_or(false)
+        .is_some_and(|mode| mode.0 == WindowMode::Minimize)
 }
 
 /// Quits from the window, as the tray's `quit` entry does.
@@ -160,7 +165,11 @@ fn apply_tray<R: Runtime>(
     if let Some(bytes) = icon_bytes(&model.icon) {
         icon.set_icon(Some(Image::from_bytes(bytes)?))?;
     }
-    let tooltip = if model.tooltip.is_empty() { None } else { Some(model.tooltip.as_str()) };
+    let tooltip = if model.tooltip.is_empty() {
+        None
+    } else {
+        Some(model.tooltip.as_str())
+    };
     icon.set_tooltip(tooltip)?;
     Ok(())
 }
@@ -210,8 +219,10 @@ fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
 }
 
 fn handle_tray_event<R: Runtime>(icon: &TrayIcon<R>, event: TrayIconEvent) {
-    if let TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } = event {
-        open_main(icon.app_handle());
+    if let TrayIconEvent::DoubleClick { button, .. } = event {
+        if matches!(button, MouseButton::Left) {
+            open_main(icon.app_handle());
+        }
     }
 }
 
@@ -276,7 +287,13 @@ pub fn run() {
     let supervisor = Arc::new(Supervisor::from_env());
     let at_setup = Arc::clone(&supervisor);
     let at_exit = Arc::clone(&supervisor);
+    // The single-instance plugin comes first: a second launch of the app
+    // shows and focuses the running window, then exits (two shells would
+    // fight over the tray and the Daemon).
     let built = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app);
+        }))
         .manage(supervisor)
         .manage(TrayState(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![

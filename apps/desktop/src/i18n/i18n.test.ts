@@ -30,7 +30,9 @@ describe('chooseLanguage', () => {
 
   it('takes the first supported system language and stores it', () => {
     expect(chooseLanguage(null, ['es-ES'])).toEqual({ lang: 'es', store: true });
-    expect(chooseLanguage(null, ['ja-JP', 'fr-CA', 'en-US'])).toEqual({ lang: 'fr', store: true });
+    expect(chooseLanguage(null, ['fr-CA', 'en-US'])).toEqual({ lang: 'fr', store: true });
+    // Only the first system language counts (E04-REQ-19).
+    expect(chooseLanguage(null, ['ja-JP', 'fr-CA', 'en-US'])).toEqual({ lang: 'en', store: false });
     expect(chooseLanguage('de', ['EN-gb'])).toEqual({ lang: 'en', store: true });
   });
 

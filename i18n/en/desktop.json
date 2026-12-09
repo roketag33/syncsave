@@ -62,6 +62,7 @@
   "desktop.cause.sync_disabled": "Syncing is paused for your account for now.",
   "desktop.cause.not_enrolled": "This device isn't linked to an account yet.",
   "desktop.cause.daemon_error": "Syncing couldn't run.",
+  "desktop.cause.daemon_timeout": "Syncing is taking longer than usual. It keeps going in the background.",
   "desktop.cause.generic": "Syncing this save failed.",
   "desktop.toast.sync_failed": "Syncing failed. See Problems for details.",
   "desktop.offline.hint": "Offline: your games still work. Saves will upload when you're back online."

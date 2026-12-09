@@ -1278,3 +1278,26 @@ func TestStatusReportsOffline(t *testing.T) {
 		t.Error("offline before any synchronisation of this process")
 	}
 }
+
+// E04-REQ-16: a Service that answers, even busy (503 too_many_uploads), is
+// online; only a Service out of reach makes status offline.
+func TestStatusBusyServiceIsNotOffline(t *testing.T) {
+	f, svc := synced(t)
+	svc.FailNextList(http.StatusServiceUnavailable, protocol.CodeTooManyUploads)
+	f.sync()
+	if f.status().Offline {
+		t.Error("offline after a synchronisation that the Service answered with 503 too_many_uploads")
+	}
+	// A gateway that answers for a stopped Service (502) is no transport
+	// error either.
+	svc.FailNextList(http.StatusBadGateway, "")
+	f.sync()
+	if f.status().Offline {
+		t.Error("offline after a synchronisation that a gateway answered with 502")
+	}
+	svc.Down()
+	f.sync()
+	if !f.status().Offline {
+		t.Error("not offline after a synchronisation that could not reach the Service")
+	}
+}

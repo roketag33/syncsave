@@ -201,15 +201,23 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential
 
+      # rustup installs the pinned toolchain of rust-toolchain.toml (minimal
+      # profile, rustfmt and clippy) at the first cargo call: this one.
+      - name: shell format
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --check
+
+      # Registry and dependency builds only (the crate itself is rebuilt),
+      # saved from main only so that branches do not crowd out the Go caches.
       - name: Cache cargo
-        uses: actions/cache@v6
+        uses: Swatinem/rust-cache@v2
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            apps/desktop/src-tauri/target
-          key: cargo-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock', 'apps/desktop/src-tauri/rust-toolchain.toml') }}
-          restore-keys: cargo-${{ runner.os }}-
+          workspaces: apps/desktop/src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: shell lints
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
 
       # E04-REQ-02 to E04-REQ-08: routes, HTTP client, redaction, tray, and the
       # supervisor against the real Daemon. Run from src-tauri so that rustup

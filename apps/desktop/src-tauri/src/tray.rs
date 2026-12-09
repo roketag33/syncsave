@@ -149,8 +149,14 @@ mod tests {
         assert_eq!(window_mode(true, None, None), WindowMode::Hide);
         assert_eq!(window_mode(false, Some("KDE"), None), WindowMode::Minimize);
         assert_eq!(window_mode(true, Some("GNOME"), None), WindowMode::Minimize);
-        assert_eq!(window_mode(true, Some("ubuntu:GNOME"), None), WindowMode::Hide);
-        assert_eq!(window_mode(true, Some("KDE"), Some("1")), WindowMode::Minimize);
+        assert_eq!(
+            window_mode(true, Some("ubuntu:GNOME"), None),
+            WindowMode::Hide
+        );
+        assert_eq!(
+            window_mode(true, Some("KDE"), Some("1")),
+            WindowMode::Minimize
+        );
         assert_eq!(window_mode(true, Some("KDE"), Some("0")), WindowMode::Hide);
     }
 
@@ -164,15 +170,22 @@ mod tests {
 
     #[test]
     fn invalid_models_are_refused() {
-        assert!(model("ok", &[("settings", "settings", true)]).validate().is_err());
-        assert!(model("busy", &[("quit", "quit", true)]).validate().is_err());
+        assert!(model("ok", &[("settings", "settings", true)])
+            .validate()
+            .is_err());
+        let unknown_icon = model("busy", &[("quit", "quit", true)]);
+        assert!(unknown_icon.validate().is_err());
         assert!(model("ok", &[("open", "open", true), ("open", "again", true)])
             .validate()
             .is_err());
         assert!(model("ok", &[("open", "", true)]).validate().is_err());
-        assert!(model("ok", &[("open", "line\nbreak", true)]).validate().is_err());
+        assert!(model("ok", &[("open", "line\nbreak", true)])
+            .validate()
+            .is_err());
         let long_label = "x".repeat(MAX_LABEL_CHARS + 1);
-        assert!(model("ok", &[("open", long_label.as_str(), true)]).validate().is_err());
+        assert!(model("ok", &[("open", long_label.as_str(), true)])
+            .validate()
+            .is_err());
         assert!(model("ok", &[]).validate().is_err());
         let mut six = full();
         six.items.push(six.items[0].clone());

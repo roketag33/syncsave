@@ -2,6 +2,7 @@
 // Bindings, kept while GET /v1/status reports them (E04-REQ-12,
 // E04-REQ-13), plus the failure of a synchronisation request, kept until the
 // next one succeeds. Each entry has a cause, a consequence and an action.
+import type { StateCode, StatusResult } from '../api/client';
 import type { GameRow } from './games';
 
 export type ProblemAction =
@@ -32,6 +33,8 @@ export const knownCauses: readonly string[] = [
   'invalid_device_token',
   'sync_disabled',
   'not_enrolled',
+  // A request that outlasted its wait while the Daemon still answers.
+  'daemon_timeout',
 ];
 
 export function causeKey(cause: string): string {
@@ -81,4 +84,20 @@ export function requestProblem(code: string): Problem {
 /** Every active problem: the failed request first, then the Bindings. */
 export function allProblems(rows: readonly GameRow[], requestError: string | null): Problem[] {
   return [...(requestError ? [requestProblem(requestError)] : []), ...bindingProblems(rows)];
+}
+
+/**
+ * Whether a status leaves nothing for a failed request to stand for: no
+ * failed Binding and no work waiting (nothing queued, nothing to send or to
+ * receive). The entry of the failed request then leaves (E04-REQ-13, ECR-24).
+ */
+export function isSettled(status: StatusResult): boolean {
+  if ((status.queue_length ?? 0) > 0) return false;
+  const waiting: readonly StateCode[] = ['failed', 'local_changes', 'behind', 'upload_pending'];
+  return status.saves.every((s) => s.bindings.every((b) => !waiting.includes(b.state)));
+}
+
+/** The toasts whose entry is still in Problems: a toast never outlives it (E04-REQ-14). */
+export function withActiveProblem<T extends { problemId: string }>(toasts: readonly T[], problems: readonly Problem[]): T[] {
+  return toasts.filter((toast) => problems.some((p) => p.id === toast.problemId));
 }

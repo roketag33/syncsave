@@ -82,19 +82,36 @@ fn supervisor_launches_reuses_and_stops_the_daemon() {
     let a = Supervisor::new(Some(dir.path().to_path_buf()), Some(bin.clone()));
     let _stop_a = StopOnDrop(&a);
     let state = a.ensure();
-    assert_eq!(state.state, ConnState::Connected, "A: the launched daemon did not answer");
-    assert!(state.launched_by_app, "A: the daemon should be marked as launched by the app");
-    assert!(probe(dir.path()), "the probe does not see the daemon A launched");
+    assert_eq!(
+        state.state,
+        ConnState::Connected,
+        "A: the launched daemon did not answer"
+    );
+    assert!(
+        state.launched_by_app,
+        "A: the daemon should be marked as launched by the app"
+    );
+    assert!(
+        probe(dir.path()),
+        "the probe does not see the daemon A launched"
+    );
 
     // REQ-03: a Daemon already answers, so B connects and launches nothing.
     let b = Supervisor::new(Some(dir.path().to_path_buf()), Some(bin.clone()));
     let state = b.ensure();
-    assert_eq!(state.state, ConnState::Connected, "B: the running daemon was not found");
-    assert!(!state.launched_by_app, "B: it launched a daemon although one was running");
+    assert_eq!(
+        state.state,
+        ConnState::Connected,
+        "B: the running daemon was not found"
+    );
+    assert!(
+        !state.launched_by_app,
+        "B: it launched a daemon although one was running"
+    );
 
     // The lock of A's Daemon is intact: a second Daemon on the same state
     // folder refuses to start.
-    let mut second = Command::new(&bin)
+    let mut second = Command::new(bin)
         .arg("daemon")
         .env("SYNCSAVE_STATE_DIR", dir.path())
         .stdin(Stdio::null())
@@ -113,7 +130,10 @@ fn supervisor_launches_reuses_and_stops_the_daemon() {
         panic!("a second daemon on the same state folder still runs after 10 s");
     }
     let status = status.expect("exit status of the second daemon");
-    assert!(!status.success(), "the second daemon should exit with a non-zero code: {status}");
+    assert!(
+        !status.success(),
+        "the second daemon should exit with a non-zero code: {status}"
+    );
     assert!(probe(dir.path()), "the first daemon stopped answering");
 
     // Quitting the app stops the Daemon it launched.

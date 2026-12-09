@@ -43,7 +43,11 @@ const WINDOWS_DIR_NAME: &str = concat!("Sync", "Save");
 const UNIX_DIR_NAME: &str = "syncsave";
 /// File name of the Daemon next to the shell's executable. Provisional: a
 /// later story ships the Daemon as a Tauri `externalBin`.
-const DAEMON_FILE_NAME: &str = if cfg!(windows) { "syncsave.exe" } else { "syncsave" };
+const DAEMON_FILE_NAME: &str = if cfg!(windows) {
+    "syncsave.exe"
+} else {
+    "syncsave"
+};
 
 /// How long `ensure` waits for a Daemon to answer.
 const ENSURE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -81,7 +85,8 @@ pub fn state_dir_from(getenv: &dyn Fn(&str) -> Option<String>, windows: bool) ->
             return Some(PathBuf::from(xdg).join(UNIX_DIR_NAME));
         }
     }
-    get("HOME").map(|home| PathBuf::from(home).join(".local").join("state").join(UNIX_DIR_NAME))
+    let home = PathBuf::from(get("HOME")?);
+    Some(home.join(".local").join("state").join(UNIX_DIR_NAME))
 }
 
 /// The state folder of this process's environment, made absolute like the
@@ -115,7 +120,8 @@ pub fn read_addr(dir: &Path) -> Option<String> {
 pub fn read_token(dir: &Path) -> Option<String> {
     let text = read_small(&dir.join(TOKEN_FILE))?;
     let token = text.trim();
-    let valid = token.len() == 64 && token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    let lower_hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+    let valid = token.len() == 64 && token.bytes().all(lower_hex);
     valid.then(|| token.to_owned())
 }
 
@@ -126,10 +132,9 @@ pub fn probe(dir: &Path) -> bool {
     let (Some(addr), Some(token)) = (read_addr(dir), read_token(dir)) else {
         return false;
     };
-    matches!(
-        http::request_with_timeout(&addr, &token, "OPTIONS", "/v1/status", None, PROBE_READ_TIMEOUT),
-        Ok(response) if response.status == 405
-    )
+    let timeout = PROBE_READ_TIMEOUT;
+    let answer = http::request_with_timeout(&addr, &token, "OPTIONS", "/v1/status", None, timeout);
+    answer.is_ok_and(|response| response.status == 405)
 }
 
 /// Whether the Daemon answers.
@@ -166,6 +171,9 @@ pub enum RelayError {
     DaemonUnreachable,
     /// The Daemon answered something that is not a usable HTTP response.
     InvalidResponse,
+    /// The call outlasted its wait while the Daemon still answers the
+    /// probe: a long synchronisation, not a stopped Daemon.
+    Timeout,
 }
 
 impl RelayError {
@@ -175,6 +183,7 @@ impl RelayError {
             RelayError::RouteNotAllowed => "route_not_allowed",
             RelayError::DaemonUnreachable => "daemon_unreachable",
             RelayError::InvalidResponse => "internal_error",
+            RelayError::Timeout => "daemon_timeout",
         }
     }
 }
@@ -192,6 +201,10 @@ pub struct Supervisor {
     shutting_down: AtomicBool,
     /// One `ensure` at a time.
     ensure_lock: Mutex<()>,
+    /// How long `ensure` and `restart` wait for a Daemon to answer.
+    ensure_timeout: Duration,
+    /// How long a relayed call may wait for its answer.
+    call_timeout: Duration,
 }
 
 impl Supervisor {
@@ -203,7 +216,18 @@ impl Supervisor {
             launched_by_app: AtomicBool::new(false),
             shutting_down: AtomicBool::new(false),
             ensure_lock: Mutex::new(()),
+            ensure_timeout: ENSURE_TIMEOUT,
+            call_timeout: http::READ_TIMEOUT,
         }
+    }
+
+    /// The same supervisor with other waits: for a Daemon to answer
+    /// (`ensure`, `restart`) and for the answer of a relayed call. Tests
+    /// shorten them.
+    pub fn with_timeouts(mut self, ensure: Duration, call: Duration) -> Self {
+        self.ensure_timeout = ensure;
+        self.call_timeout = call;
+        self
     }
 
     /// The state folder of the environment, and the Daemon binary from
@@ -240,7 +264,20 @@ impl Supervisor {
     /// ours still runs, launches `<daemon_bin> daemon`, then probes for up
     /// to 10 s. A child that exits early is not a failure by itself: another
     /// Daemon may have taken the lock, so probing goes on until the deadline.
+    /// A child of ours that runs without answering is left alone: its
+    /// startup scan may be long.
     pub fn ensure(&self) -> DaemonState {
+        self.reach(false)
+    }
+
+    /// An explicit restart ("Restart sync" in the web view): as `ensure`,
+    /// but a child of ours that still runs without answering once the wait
+    /// is over is killed and launched again, once.
+    pub fn restart(&self) -> DaemonState {
+        self.reach(true)
+    }
+
+    fn reach(&self, replace_mute_child: bool) -> DaemonState {
         let _one_at_a_time = lock(&self.ensure_lock);
         let Some(dir) = self.state_dir.as_deref() else {
             log_line("no state folder: the daemon cannot be reached", "");
@@ -252,21 +289,42 @@ impl Supervisor {
         if !self.child_alive() {
             self.launch(dir);
         }
-        let deadline = Instant::now() + ENSURE_TIMEOUT;
-        while Instant::now() < deadline {
-            thread::sleep(POLL_INTERVAL);
-            if probe(dir) {
+        if self.wait_for_answer(dir) {
+            return self.snapshot(true);
+        }
+        if replace_mute_child && self.child_alive() {
+            log_line("the daemon the app launched is mute: relaunching", "");
+            self.kill_child();
+            self.launch(dir);
+            if self.wait_for_answer(dir) {
                 return self.snapshot(true);
             }
         }
-        log_line("the daemon did not answer within 10 s", "");
+        log_line("the daemon did not answer in time", "");
         self.snapshot(false)
+    }
+
+    /// Probes `dir` until a Daemon answers or the wait is over.
+    fn wait_for_answer(&self, dir: &Path) -> bool {
+        let deadline = Instant::now() + self.ensure_timeout;
+        while Instant::now() < deadline {
+            thread::sleep(POLL_INTERVAL);
+            if probe(dir) {
+                return true;
+            }
+        }
+        false
     }
 
     /// Stops the Daemon this supervisor launched, if any, and waits for it.
     /// Idempotent. After it, the supervisor launches nothing more.
     pub fn kill_if_launched(&self) {
         self.shutting_down.store(true, Ordering::SeqCst);
+        self.kill_child();
+    }
+
+    /// Kills the Daemon this supervisor launched, if any, and waits for it.
+    fn kill_child(&self) {
         let child = lock(&self.child).take();
         if let Some(mut child) = child {
             let _ = child.kill();
@@ -296,15 +354,23 @@ impl Supervisor {
             log_line("the daemon is not serving: no valid address or token", "");
             return Err(RelayError::DaemonUnreachable);
         };
-        match http::request(&addr, &token, method, path, body) {
+        match http::request_with_timeout(&addr, &token, method, path, body, self.call_timeout) {
             Ok(response) => Ok(RelayResponse {
                 status: response.status,
                 body: redact(&response.body, &token),
             }),
+            // A call that outlasts its wait (a sync of over 10 min) is not a
+            // stopped Daemon when the Daemon still answers the probe.
+            Err(HttpError::Timeout) if probe(dir) => {
+                log_line("a local API call timed out; the daemon answers", "");
+                Err(RelayError::Timeout)
+            }
             Err(err) => {
                 log_line(&format!("local API request failed: {err}"), &token);
                 Err(match err {
-                    HttpError::Connect | HttpError::Io => RelayError::DaemonUnreachable,
+                    HttpError::Connect | HttpError::Io | HttpError::Timeout => {
+                        RelayError::DaemonUnreachable
+                    }
                     HttpError::Malformed | HttpError::TooLarge => RelayError::InvalidResponse,
                 })
             }
@@ -312,8 +378,13 @@ impl Supervisor {
     }
 
     fn snapshot(&self, connected: bool) -> DaemonState {
+        let state = if connected {
+            ConnState::Connected
+        } else {
+            ConnState::Unreachable
+        };
         DaemonState {
-            state: if connected { ConnState::Connected } else { ConnState::Unreachable },
+            state,
             launched_by_app: self.child_alive(),
         }
     }
@@ -340,13 +411,19 @@ impl Supervisor {
             return;
         };
         if let Err(err) = create_state_dir(dir) {
-            log_line(&format!("cannot create the state folder ({:?})", err.kind()), "");
+            log_line(
+                &format!("cannot create the state folder ({:?})", err.kind()),
+                "",
+            );
             return;
         }
         let (stdout, stderr) = match open_log(dir) {
             Ok(files) => files,
             Err(err) => {
-                log_line(&format!("cannot open the daemon log ({:?})", err.kind()), "");
+                log_line(
+                    &format!("cannot open the daemon log ({:?})", err.kind()),
+                    "",
+                );
                 return;
             }
         };
@@ -413,6 +490,7 @@ mod tests {
     use std::io::{ErrorKind, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::atomic::AtomicU64;
+    use std::sync::mpsc;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -460,28 +538,68 @@ mod tests {
     }
 
     fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
-        let vars: Vec<(String, String)> =
-            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
-        move |key: &str| vars.iter().find(|(k, _)| k.as_str() == key).map(|(_, v)| v.clone())
+        let vars: Vec<(String, String)> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        move |key: &str| {
+            vars.iter()
+                .find(|(k, _)| k.as_str() == key)
+                .map(|(_, v)| v.clone())
+        }
     }
 
     #[test]
     fn state_dir_rule() {
-        let home = PathBuf::from("/h").join(".local").join("state").join("syncsave");
-        let cases: Vec<(Vec<(&str, &str)>, bool, Option<PathBuf>)> = vec![
-            (vec![("SYNCSAVE_STATE_DIR", "/custom"), ("HOME", "/h")], false, Some(PathBuf::from("/custom"))),
-            (vec![("SYNCSAVE_STATE_DIR", "/custom"), ("LOCALAPPDATA", "/u/local")], true, Some(PathBuf::from("/custom"))),
-            (vec![("SYNCSAVE_STATE_DIR", ""), ("HOME", "/h")], false, Some(home.clone())),
-            (vec![("LOCALAPPDATA", "/u/local"), ("HOME", "/h")], true, Some(PathBuf::from("/u/local").join(WINDOWS_DIR_NAME))),
+        let home = PathBuf::from("/h")
+            .join(".local")
+            .join("state")
+            .join("syncsave");
+        let cases: [(Vec<(&str, &str)>, bool, Option<PathBuf>); 10] = [
+            (
+                vec![("SYNCSAVE_STATE_DIR", "/custom"), ("HOME", "/h")],
+                false,
+                Some(PathBuf::from("/custom")),
+            ),
+            (
+                vec![
+                    ("SYNCSAVE_STATE_DIR", "/custom"),
+                    ("LOCALAPPDATA", "/u/local"),
+                ],
+                true,
+                Some(PathBuf::from("/custom")),
+            ),
+            (
+                vec![("SYNCSAVE_STATE_DIR", ""), ("HOME", "/h")],
+                false,
+                Some(home.clone()),
+            ),
+            (
+                vec![("LOCALAPPDATA", "/u/local"), ("HOME", "/h")],
+                true,
+                Some(PathBuf::from("/u/local").join(WINDOWS_DIR_NAME)),
+            ),
             (vec![("HOME", "/h")], true, None),
-            (vec![("XDG_STATE_HOME", "/x/state"), ("HOME", "/h")], false, Some(PathBuf::from("/x/state").join("syncsave"))),
-            (vec![("XDG_STATE_HOME", "relative"), ("HOME", "/h")], false, Some(home.clone())),
+            (
+                vec![("XDG_STATE_HOME", "/x/state"), ("HOME", "/h")],
+                false,
+                Some(PathBuf::from("/x/state").join("syncsave")),
+            ),
+            (
+                vec![("XDG_STATE_HOME", "relative"), ("HOME", "/h")],
+                false,
+                Some(home.clone()),
+            ),
             (vec![("HOME", "/h")], false, Some(home)),
             (vec![], false, None),
             (vec![("XDG_STATE_HOME", "relative")], false, None),
         ];
         for (vars, windows, want) in cases {
-            assert_eq!(state_dir_from(&env(&vars), windows), want, "{vars:?} windows={windows}");
+            assert_eq!(
+                state_dir_from(&env(&vars), windows),
+                want,
+                "{vars:?} windows={windows}"
+            );
         }
         // Same name as the Daemon's Windows folder, capitalised.
         assert_eq!(WINDOWS_DIR_NAME.to_ascii_lowercase(), "syncsave");
@@ -496,7 +614,13 @@ mod tests {
         write_endpoint(&dir.0, "127.0.0.1:47820");
         assert_eq!(read_addr(&dir.0).as_deref(), Some("127.0.0.1:47820"));
         assert_eq!(read_token(&dir.0).as_deref(), Some(TOKEN));
-        for bad in ["192.168.1.2:47820", "127.0.0.1:0", "localhost:47820", "127.0.0.1", ""] {
+        for bad in [
+            "192.168.1.2:47820",
+            "127.0.0.1:0",
+            "localhost:47820",
+            "127.0.0.1",
+            "",
+        ] {
             fs::write(dir.0.join(ADDR_FILE), bad).expect("write");
             assert_eq!(read_addr(&dir.0), None, "{bad}");
         }
@@ -511,7 +635,10 @@ mod tests {
 
     #[test]
     fn daemon_state_serializes_for_the_web_view() {
-        let state = DaemonState { state: ConnState::Connected, launched_by_app: true };
+        let state = DaemonState {
+            state: ConnState::Connected,
+            launched_by_app: true,
+        };
         let json = serde_json::to_string(&state).expect("json");
         assert_eq!(json, r#"{"state":"connected","launched_by_app":true}"#);
         let json = serde_json::to_string(&ConnState::Unreachable).expect("json");
@@ -559,7 +686,10 @@ mod tests {
             ("GET", "http://127.0.0.1:1/v1/status"),
             ("GET", "/v1/../v1/status"),
         ] {
-            assert_eq!(supervisor.relay(method, path, None), Err(RelayError::RouteNotAllowed));
+            assert_eq!(
+                supervisor.relay(method, path, None),
+                Err(RelayError::RouteNotAllowed)
+            );
         }
         listener.set_nonblocking(true).expect("non-blocking");
         assert!(
@@ -572,7 +702,10 @@ mod tests {
     fn relay_without_a_serving_daemon_is_unreachable() {
         let dir = TempDir::new();
         let supervisor = Supervisor::new(Some(dir.0.clone()), None);
-        assert_eq!(supervisor.relay("GET", "/v1/status", None), Err(RelayError::DaemonUnreachable));
+        assert_eq!(
+            supervisor.relay("GET", "/v1/status", None),
+            Err(RelayError::DaemonUnreachable)
+        );
         assert!(!probe(&dir.0));
         let state = supervisor.state();
         assert_eq!(state.state, ConnState::Unreachable);
@@ -583,10 +716,16 @@ mod tests {
         let addr = listener.local_addr().expect("addr").to_string();
         drop(listener);
         write_endpoint(&dir.0, &addr);
-        assert_eq!(supervisor.relay("GET", "/v1/status", None), Err(RelayError::DaemonUnreachable));
+        assert_eq!(
+            supervisor.relay("GET", "/v1/status", None),
+            Err(RelayError::DaemonUnreachable)
+        );
 
         let nowhere = Supervisor::new(None, None);
-        assert_eq!(nowhere.relay("GET", "/v1/status", None), Err(RelayError::DaemonUnreachable));
+        assert_eq!(
+            nowhere.relay("GET", "/v1/status", None),
+            Err(RelayError::DaemonUnreachable)
+        );
         assert_eq!(nowhere.ensure().state, ConnState::Unreachable);
     }
 
@@ -610,7 +749,9 @@ mod tests {
         assert!(probe(&dir.0));
         assert!(!probe(&dir.0));
         let heads = server.join().expect("fake daemon");
-        assert!(heads.iter().all(|h| h.starts_with("OPTIONS /v1/status HTTP/1.0\r\n")));
+        assert!(heads
+            .iter()
+            .all(|h| h.starts_with("OPTIONS /v1/status HTTP/1.0\r\n")));
     }
 
     #[test]
@@ -618,5 +759,101 @@ mod tests {
         assert_eq!(RelayError::RouteNotAllowed.code(), "route_not_allowed");
         assert_eq!(RelayError::DaemonUnreachable.code(), "daemon_unreachable");
         assert_eq!(RelayError::InvalidResponse.code(), "internal_error");
+        assert_eq!(RelayError::Timeout.code(), "daemon_timeout");
+    }
+
+    // A call that outlasts its wait while the Daemon still answers the
+    // probe is a long call (a sync of over 10 min), not a stopped Daemon.
+    #[test]
+    fn a_timed_out_call_to_a_live_daemon_is_not_unreachable() {
+        let dir = TempDir::new();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        write_endpoint(&dir.0, &listener.local_addr().expect("addr").to_string());
+        let (done_tx, done_rx) = mpsc::channel::<()>();
+        let server = thread::spawn(move || {
+            // The call gets no answer; the probe gets its 405 at once. The
+            // listener gives up after 5 s, so a broken relay fails the test
+            // instead of hanging it.
+            listener.set_nonblocking(true).expect("non-blocking");
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut held = Vec::new();
+            while held.len() < 2 && Instant::now() < deadline {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    thread::sleep(Duration::from_millis(10));
+                    continue;
+                };
+                stream.set_nonblocking(false).expect("blocking");
+                if read_head(&mut stream).starts_with("OPTIONS ") {
+                    let reply = "HTTP/1.0 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n";
+                    let _ = stream.write_all(reply.as_bytes());
+                }
+                held.push(stream);
+            }
+            let _ = done_rx.recv();
+        });
+        let short = Duration::from_millis(300);
+        let supervisor = Supervisor::new(Some(dir.0.clone()), None);
+        let supervisor = supervisor.with_timeouts(short, short);
+        let result = supervisor.relay("GET", "/v1/status", None);
+        let _ = done_tx.send(());
+        server.join().expect("fake daemon");
+        assert_eq!(result, Err(RelayError::Timeout));
+    }
+
+    /// One line per launch of the mute daemon script.
+    #[cfg(unix)]
+    fn launch_count(dir: &Path) -> usize {
+        fs::read_to_string(dir.join("launches"))
+            .map(|text| text.lines().count())
+            .unwrap_or(0)
+    }
+
+    /// Kills the child of a supervisor even when an assertion fails.
+    #[cfg(unix)]
+    struct KillOnDrop<'a>(&'a Supervisor);
+
+    #[cfg(unix)]
+    impl Drop for KillOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.kill_if_launched();
+        }
+    }
+
+    // A child of ours that runs without ever answering: `ensure` leaves it
+    // alone (its startup scan may be long), an explicit `restart` kills it
+    // and launches it again, once.
+    #[cfg(unix)]
+    #[test]
+    fn restart_replaces_a_mute_child_once() {
+        use std::os::unix::fs::PermissionsExt;
+
+        const MUTE_DAEMON: &str =
+            "#!/bin/sh\necho launched >> \"$SYNCSAVE_STATE_DIR/launches\"\nexec sleep 30\n";
+        let dir = TempDir::new();
+        let script = dir.0.join("mute-daemon.sh");
+        fs::write(&script, MUTE_DAEMON).expect("write the script");
+        let executable = fs::Permissions::from_mode(0o755);
+        fs::set_permissions(&script, executable).expect("chmod");
+        let state = dir.0.join("state");
+        let wait = Duration::from_millis(500);
+        let supervisor = Supervisor::new(Some(state.clone()), Some(script));
+        let supervisor = supervisor.with_timeouts(wait, wait);
+        let _kill = KillOnDrop(&supervisor);
+
+        assert_eq!(supervisor.ensure().state, ConnState::Unreachable);
+        assert!(supervisor.launched_by_app());
+        // A second ensure waits for the running child, launches nothing.
+        assert_eq!(supervisor.ensure().state, ConnState::Unreachable);
+        assert_eq!(launch_count(&state), 1);
+
+        // The restart kills the mute child and launches it again, once.
+        let restarted = supervisor.restart();
+        assert_eq!(restarted.state, ConnState::Unreachable);
+        assert!(restarted.launched_by_app);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while launch_count(&state) < 2 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(launch_count(&state), 2);
     }
 }

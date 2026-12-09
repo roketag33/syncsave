@@ -1,6 +1,7 @@
 // Synthetic statuses of the local API and an in-memory transport, for the
 // unit and component tests. No real save, device or token.
 import type { StateCode, StatusBinding, StatusResult, StatusSave } from '../api/client';
+import type { GameInfo } from '../model/games';
 import type { CallOptions, HttpMethod } from '../api/generated/operations';
 import { DaemonUnreachableError, routePath, type DaemonStatus, type Transport, type TrayAction, type TrayModel } from '../api/transport';
 
@@ -53,6 +54,23 @@ export function statusOf(saves: StatusSave[], extra: Partial<StatusResult> = {})
   return { saves, queue_length: 0, upload_delays: [], sessions: null, ...extra };
 }
 
+/** A Game of GET /v1/games for a Switch title id, named or not. */
+export function game(titleId: string, name?: string, extra: Partial<GameInfo> = {}): GameInfo {
+  return {
+    system: 'switch',
+    ref: titleId.toUpperCase(),
+    game_id: titleId,
+    level: 'internal_id',
+    status: name ? 'identified' : 'to_confirm',
+    held: false,
+    key: { system: 'switch', title_id: titleId, format_family: 'switch-save-fs', slot: 'account' },
+    adapters: ['eden'],
+    confirmation_pending: false,
+    ...(name ? { name, name_source: 'catalog' as const } : {}),
+    ...extra,
+  };
+}
+
 export interface RecordedCall {
   method: HttpMethod;
   path: string;
@@ -93,6 +111,8 @@ export class FakeTransport implements Transport {
   quits = 0;
   /** When set, GET /v1/status fails with it. */
   statusFailure: unknown = null;
+  /** What GET /v1/games answers. */
+  games: GameInfo[] = [];
   onSync: () => Promise<unknown> = async () => ({ items: [] });
   onConfirm: (body: unknown) => Promise<unknown> = async (body) => body;
   onRestart: () => Promise<DaemonStatus> = async () => {
@@ -110,6 +130,8 @@ export class FakeTransport implements Transport {
       case 'GET /v1/status':
         if (this.statusFailure) throw this.statusFailure;
         return structuredClone(this.status) as T;
+      case 'GET /v1/games':
+        return { games: structuredClone(this.games) } as T;
       case 'POST /v1/sync':
         return (await this.onSync()) as T;
       case 'POST /v1/confirmations':

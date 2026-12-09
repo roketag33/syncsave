@@ -291,6 +291,56 @@ describe('relay', () => {
     expect(await send('/localapi/v1/sync', { Origin: `http://${host}`, 'Sec-Fetch-Site': 'same-origin' })).toBe(200);
     expect(daemon.seen.map((s) => `${s.method} ${s.url}`)).toEqual(['POST /v1/sync']);
   });
+
+  it('refuses any Host but a loopback name with its own port (DNS rebinding), without calling the Daemon', async () => {
+    const daemon = await startDaemon((_req, res) => {
+      res.setHeader('Content-Type', 'application/json');
+      res.end('{"items":[]}');
+    });
+    const { base } = await serve();
+    const port = new URL(base).port;
+    const send = (target: string, host: string) =>
+      new Promise<{ status: number; body: string }>((resolve, reject) => {
+        // A rebound page sends its own name as Host and a matching Origin.
+        const headers = { Host: host, Origin: `http://${host}` };
+        const req = request(`${base}${target}`, { method: 'POST', headers }, (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+        });
+        req.on('error', reject);
+        req.end('{}');
+      });
+    for (const host of [`evil.example:${port}`, 'evil.example', `127.0.0.1.evil.example:${port}`, `localhost:${Number(port) + 1}`, `[::2]:${port}`]) {
+      const answer = await send('/localapi/v1/sync', host);
+      expect(answer.status, host).toBe(403);
+      expect(JSON.parse(answer.body)).toMatchObject({ code: 'forbidden_host' });
+    }
+    expect((await send('/native/daemon/restart', `evil.example:${port}`)).status).toBe(403);
+    expect(daemon.seen).toHaveLength(0);
+    for (const host of [`localhost:${port}`, `127.0.0.1:${port}`, `LOCALHOST:${port}`]) {
+      expect((await send('/localapi/v1/sync', host)).status, host).toBe(200);
+    }
+    expect(daemon.seen).toHaveLength(3);
+  });
+
+  it('tells a call that outlasts its wait from a stopped Daemon', async () => {
+    let held: ServerResponse | undefined;
+    await startDaemon((_req, res) => {
+      held = res; // never answered
+    });
+    const { base } = await serve({ callTimeoutMs: 200 });
+    const slowCall = await fetch(`${base}/localapi/v1/sync`, { method: 'POST' });
+    expect(slowCall.status).toBe(504);
+    expect(await slowCall.json()).toMatchObject({ code: 'daemon_timeout' });
+    held?.end('{}');
+
+    // The same silence from a Daemon that no longer answers the probe.
+    writeConnection('127.0.0.1:1');
+    const gone = await fetch(`${base}/localapi/v1/sync`, { method: 'POST' });
+    expect(gone.status).toBe(503);
+    expect(await gone.json()).toMatchObject({ code: 'daemon_unreachable' });
+  });
 });
 
 describe('native', () => {
@@ -364,5 +414,26 @@ describe('native', () => {
     const { base } = await serve({ daemonBin: '/opt/syncsave/syncsave', spawn, startTimeoutMs: 600 });
     const res = await fetch(`${base}/native/daemon/restart`, { method: 'POST' });
     expect(await res.json()).toEqual({ state: 'unreachable', launched_by_app: false });
+  });
+
+  it('launches again after a launch that failed (a missing executable)', async () => {
+    let spawned = 0;
+    const spawn: SpawnFn = () => {
+      spawned++;
+      // Like node:child_process for a missing file: no exit code yet, then
+      // an "error" event.
+      const child = new EventEmitter() as EventEmitter & { exitCode: number | null; signalCode: string | null; kill: () => boolean };
+      child.exitCode = null;
+      child.signalCode = null;
+      child.kill = () => true;
+      setTimeout(() => child.emit('error', new Error('spawn ENOENT')), 10);
+      return child as unknown as ChildProcess;
+    };
+    const { base } = await serve({ daemonBin: '/missing/syncsave', spawn, startTimeoutMs: 300 });
+    for (let i = 0; i < 2; i++) {
+      const res = await fetch(`${base}/native/daemon/restart`, { method: 'POST' });
+      expect(await res.json()).toEqual({ state: 'unreachable', launched_by_app: false });
+    }
+    expect(spawned).toBe(2);
   });
 });
