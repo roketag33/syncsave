@@ -116,6 +116,11 @@ type QueueEntry struct {
 	// finish of the session that made this Version, on a monotonic clock
 	// (OKR-3); nil when unknown. It goes with the commit.
 	SessionDurationMS *int64 `json:"session_duration_ms,omitempty"`
+	// Ref is the reference of the Save whose folder made the Version (for
+	// Switch, the TitleID of its folder): it differs from TitleID when the
+	// player bound the Save to another Game (story 3.3). Empty in a
+	// state.json written before it existed.
+	Ref string `json:"ref,omitempty"`
 }
 
 // UploadDelay is the time between an emulator closing and the Service

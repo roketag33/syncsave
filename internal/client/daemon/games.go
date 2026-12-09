@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/roketag33/syncsave/internal/client/service"
@@ -40,6 +41,16 @@ const (
 // catalogue does not name (AD-22); its argument is titleid.
 const MessageUnknownTitle = "catalog.unknown_title"
 
+// i18n keys of a confirmation the Service refused for good (AD-22): it then
+// applies on this device only. MessageConfirmationRefusedLimit when the
+// Player keeps the largest number of confirmed games already;
+// MessageConfirmationRefused otherwise, with the argument code, the problem
+// code of the Service.
+const (
+	MessageConfirmationRefused      = "catalog.confirmation_refused"
+	MessageConfirmationRefusedLimit = "catalog.confirmation_refused_limit"
+)
+
 // GamesResult lists the Games of the Saves of this device.
 type GamesResult struct {
 	Games []GameResult `json:"games"`
@@ -73,6 +84,10 @@ type GameResult struct {
 	// ConfirmationPending is true while the confirmation of the player is
 	// not kept by the Service yet.
 	ConfirmationPending bool `json:"confirmation_pending"`
+	// ConfirmationRefused is set when the Service refused the confirmation
+	// of the player for good: it applies on this device only, and the other
+	// Devices of the Player do not get it. Its i18n key tells why.
+	ConfirmationRefused *Message `json:"confirmation_refused,omitempty"`
 }
 
 // Message is a text for the player, as an i18n key and its arguments.
@@ -138,7 +153,9 @@ func confirmedOf(st *state.State, ref identity.Ref) *identity.Binding {
 
 // identities resolves the identity of every Save of an emulator. A Save
 // whose resolved Game is the Game of another Save of the same profile is
-// marked in collision: it stays held.
+// marked in collision: it stays held. A Save whose Game is its own
+// reference takes its Game first, also while it is held or ignored, so that
+// another Save never takes its key in the meantime.
 func (o *Ops) identities(st *state.State, emu detect.Emulator) []identified {
 	a := emu.Adapter
 	out := make([]identified, 0, len(emu.Saves))
@@ -148,7 +165,7 @@ func (o *Ops) identities(st *state.State, emu detect.Emulator) []identified {
 		ev := o.evidence(a, s)
 		x := identified{a: a, s: s, ev: ev, id: identity.Resolve(ev, o.cat, confirmedOf(st, ev.Ref))}
 		x.ignored = st.Ignored(a.System, s.TitleID)
-		if x.id.GameID == s.TitleID && !x.withheld() {
+		if x.id.GameID == s.TitleID {
 			taken[slot{s.ProfileID, s.TitleID}] = true
 		}
 		out = append(out, x)
@@ -176,18 +193,24 @@ func (o *Ops) identities(st *state.State, emu detect.Emulator) []identified {
 // written (INV-1), and the base of its former Bindings is kept in
 // KeptBases, so that confirming or unignoring it binds it again with its
 // base. A Save confirmed as another Game takes the id of that Game in its
-// key. Parents and profiles do not change. It returns a new Result and
+// key; the Binding under its own reference then leaves, its base kept in
+// KeptBases. Parents and profiles do not change. It returns a new Result and
 // leaves found as it was.
 func (o *Ops) identify(st *state.State, found detect.Result) detect.Result {
 	out := detect.Result{Emulators: make([]detect.Emulator, len(found.Emulators))}
 	// held: the keys whose queued Versions must not leave (flush); active:
-	// the keys a bound Save uses now, which stay sendable.
+	// the keys a bound Save uses now, which stay sendable; idents: what each
+	// Save resolves to, by its own reference (queueHeld); renamed: the own
+	// keys of the Saves bound to another Game.
 	held, active := map[bindingKey]bool{}, map[bindingKey]bool{}
+	idents := map[bindingKey]resolved{}
+	var renamed []bindingKey
 	for i, emu := range found.Emulators {
 		saves := make([]detect.Save, 0, len(emu.Saves))
 		for _, x := range o.identities(st, emu) {
 			s := x.s
 			own := bindingKey{emu.Adapter.ID, s.ProfileID, s.TitleID}
+			idents[own] = resolved{game: x.id.GameID, withheld: x.withheld()}
 			if x.withheld() {
 				keepBase(st, own)
 				held[own] = true
@@ -202,6 +225,7 @@ func (o *Ops) identify(st *state.State, found detect.Result) detect.Result {
 				// A Version queued under the reference before the player
 				// bound it to another Game does not leave under that key.
 				held[own] = true
+				renamed = append(renamed, own)
 				s.TitleID, s.Key.TitleID = x.id.GameID, x.id.GameID
 			}
 			active[bindingKey{emu.Adapter.ID, s.ProfileID, s.TitleID}] = true
@@ -213,15 +237,117 @@ func (o *Ops) identify(st *state.State, found detect.Result) detect.Result {
 	for k := range active {
 		delete(held, k)
 	}
-	o.held = held
+	// The Binding of a renamed Save under its own reference holds no folder
+	// any more: it leaves, its base kept aside, instead of staying reported
+	// absent; unless another Save uses that key now (bind keeps it), or it
+	// holds what only it knows of this folder (retire).
+	for _, k := range renamed {
+		if !active[k] {
+			retire(st, k)
+		}
+	}
+	o.held, o.idents = held, idents
 	return out
+}
+
+// resolved is what a Save resolves to: its Game, and whether it is withheld
+// (held, ignored or in collision).
+type resolved struct {
+	game     string
+	withheld bool
+}
+
+// retire moves the Binding of k to KeptBases, as keepBase does, unless it
+// has no base and holds a vault, a pending write or a Conflict: such a
+// Binding stays, so that nothing this device knows of a local Version is
+// lost (INV-3, INV-7).
+func retire(st *state.State, k bindingKey) {
+	i := slices.IndexFunc(st.Bindings, func(b state.Binding) bool { return keyOf(b) == k })
+	if i < 0 {
+		return
+	}
+	if b := st.Bindings[i]; b.BaseVersionID == nil && (len(b.Vault) > 0 || b.PendingWrite != nil || b.ConflictID != "") {
+		return
+	}
+	keepBase(st, k)
 }
 
 // queueHeld reports whether a queued Version waits without being sent: its
 // Save is ignored on this device, or held, or bound to another Game since it
-// was queued (INV-1). It stays in the queue (INV-3).
+// was queued (INV-1). It stays in the queue (INV-3). An entry that names the
+// reference of its folder (Ref) leaves only while that Save, as the last
+// detection found it, still resolves to the Game of the entry and is not
+// withheld; an older entry, or one whose Save is not found, is judged by its
+// key.
 func (o *Ops) queueHeld(st *state.State, e state.QueueEntry) bool {
-	return st.Ignored(e.Key.System, e.TitleID) || o.held[bindingKey{e.Adapter, e.ProfileID, e.TitleID}]
+	if st.Ignored(e.Key.System, e.TitleID) {
+		return true
+	}
+	if e.Ref != "" {
+		if r, ok := o.idents[bindingKey{e.Adapter, e.ProfileID, e.Ref}]; ok {
+			return r.withheld || r.game != e.TitleID
+		}
+	}
+	return o.held[bindingKey{e.Adapter, e.ProfileID, e.TitleID}]
+}
+
+// refOf returns the reference of the folder of the Save that a Binding
+// binds now: the title of the Binding, unless the player bound that Save to
+// another Game (enqueue records it in QueueEntry.Ref).
+func (o *Ops) refOf(b state.Binding) string {
+	ref := ""
+	for k, r := range o.idents {
+		if k.adapter != b.Adapter || k.profile != b.ProfileID || r.withheld || r.game != b.TitleID {
+			continue
+		}
+		if k.title == b.TitleID {
+			return k.title
+		}
+		if ref == "" || k.title < ref {
+			ref = k.title
+		}
+	}
+	if ref == "" {
+		return b.TitleID
+	}
+	return ref
+}
+
+// unsentVersion is the refusal of a choice of the player while a Version of
+// this device for the Save of key waits in the queue (Resolve). When every
+// such Version is held by the identity of its Game, syncsave sync would not
+// send it: the message says what the player must do instead (INV-1, INV-3).
+// It detects again to judge with what the folders hold now; st is not
+// saved.
+func (o *Ops) unsentVersion(st *state.State, key protocol.SaveKey) *OpError {
+	generic := opErr(CodeUnsentVersion, "a version of this device for this save is not sent yet; run syncsave sync, then syncsave conflicts")
+	if _, err := o.detect(st); err != nil {
+		return generic
+	}
+	var first *state.QueueEntry
+	for i := range st.Queue {
+		e := &st.Queue[i]
+		if e.Key != key {
+			continue
+		}
+		if !o.queueHeld(st, *e) {
+			return generic
+		}
+		if first == nil {
+			first = e
+		}
+	}
+	if first == nil {
+		return generic
+	}
+	ref := first.Ref
+	if ref == "" {
+		ref = first.TitleID
+	}
+	if st.Ignored(key.System, first.TitleID) || st.Ignored(key.System, ref) {
+		return opErr(CodeUnsentVersion, "a version of this device for this save waits because its game is ignored on this device; run syncsave games unignore %s, then syncsave sync and syncsave conflicts", ref)
+	}
+	return opErr(CodeUnsentVersion, "a version of this device for this save waits until its game is confirmed; see syncsave games, confirm it with syncsave games confirm %s, then run syncsave sync and syncsave conflicts", ref)
 }
 
 // keepBase moves the Binding of k, if any, from the Bindings to KeptBases
@@ -317,6 +443,9 @@ func (o *Ops) gameOf(st *state.State, x identified) game {
 	}
 	if b := st.GameBindingOf(a.System, r.Ref); b != nil {
 		r.ConfirmationPending = b.Pending
+		if b.Refused != "" {
+			r.ConfirmationRefused = refusalOf(b.Refused)
+		}
 	}
 	switch {
 	case x.ignored:
@@ -488,27 +617,95 @@ func (o *Ops) ConfirmGame(ctx context.Context, req GameRequest) (GameResult, err
 	return o.gameAfter(st, binding.System, binding.Ref)
 }
 
-// sendBinding sends a pending binding to the Service and reports whether
-// the Service answered: kept, it is no longer pending; refused (a 4xx other
-// than 401, 408 and 429), it is no longer pending either, stays on this
-// device and the refusal is logged; an unreachable Service, a 5xx, a 401, a
-// 408 or a 429 leaves it pending.
-func (o *Ops) sendBinding(ctx context.Context, c *service.Client, st *state.State, b protocol.GameBinding) bool {
+// sendBinding sends a pending binding to the Service and applies the answer
+// to st (applySent).
+func (o *Ops) sendBinding(ctx context.Context, c *service.Client, st *state.State, b protocol.GameBinding) {
 	_, err := c.PutGameBinding(ctx, b)
+	o.applySent(st, sentOf(b, err))
+}
+
+// bindingOutcome is what became of a confirmation sent to the Service.
+type bindingOutcome int
+
+const (
+	// bindingKept: the Service keeps it; it is no longer pending.
+	bindingKept bindingOutcome = iota
+	// bindingRefused: the Service refused it for good (400, 409
+	// too_many_game_bindings, 413, 422); it is no longer pending, applies on
+	// this device only, and the player is told why (Refused).
+	bindingRefused
+	// bindingRetry: the Service answered without keeping it for now (5xx,
+	// 401, 403, 408, 429, another 409...); it stays pending.
+	bindingRetry
+	// bindingOld: the Service does not know the route (404, 405, 501), as a
+	// Service older than this Daemon answers; it stays pending, sent again
+	// at the PollEvery rhythm (gamesOld).
+	bindingOld
+	// bindingUnreachable: no answer; it stays pending and the next
+	// confirmations wait for the next try.
+	bindingUnreachable
+)
+
+// sentBinding is a confirmation sent to the Service, what became of it, and
+// the problem code of a refusal.
+type sentBinding struct {
+	b       protocol.GameBinding
+	outcome bindingOutcome
+	code    string
+}
+
+// sentOf classifies the answer of the Service to a confirmation.
+func sentOf(b protocol.GameBinding, err error) sentBinding {
+	s := sentBinding{b: b}
 	var pe *service.ProblemError
 	switch {
 	case err == nil:
+		s.outcome = bindingKept
 	case !errors.As(err, &pe):
-		return false
-	case pe.Status >= 500 || pe.Status == 401 || pe.Status == 408 || pe.Status == 429:
-		return true
+		s.outcome = bindingUnreachable
+	case pe.Status == 404 || pe.Status == 405 || pe.Status == 501:
+		s.outcome = bindingOld
+	case pe.Status == 400 || pe.Status == 413 || pe.Status == 422 ||
+		pe.Status == 409 && pe.Problem.Code == protocol.CodeTooManyGameBindings:
+		s.outcome, s.code = bindingRefused, pe.Problem.Code
+		if s.code == "" {
+			s.code = "http_" + strconv.Itoa(pe.Status)
+		}
 	default:
-		o.cfg.Logger.Warn("the Service refused a confirmed game", "code", pe.Problem.Code, "system", b.System, "title_id", b.Ref)
+		s.outcome = bindingRetry
 	}
-	if kept := st.GameBindingOf(b.System, b.Ref); kept != nil && kept.GameID == b.GameID && kept.Name == b.Name {
-		kept.Pending = false
+	return s
+}
+
+// applySent applies to st what the Service answered to a confirmation: kept
+// or refused, the binding of its reference is no longer pending, when it is
+// still the one that was sent; a refusal is kept in Refused and logged. It
+// also records whether the Service is older than the game bindings.
+func (o *Ops) applySent(st *state.State, s sentBinding) {
+	switch s.outcome {
+	case bindingKept:
+		o.gamesOld = false
+	case bindingOld:
+		o.gamesOld = true
+		return
+	case bindingRefused:
+		o.cfg.Logger.Warn("the Service refused a confirmed game: it applies on this device only", "code", s.code, "system", s.b.System, "title_id", s.b.Ref)
+	default:
+		return
 	}
-	return true
+	kept := st.GameBindingOf(s.b.System, s.b.Ref)
+	if kept == nil || !kept.Pending || kept.GameID != s.b.GameID || kept.Name != s.b.Name {
+		return
+	}
+	kept.Pending, kept.Refused = false, s.code
+}
+
+// refusalOf is the message of a confirmation the Service refused with code.
+func refusalOf(code string) *Message {
+	if code == protocol.CodeTooManyGameBindings {
+		return &Message{Key: MessageConfirmationRefusedLimit}
+	}
+	return &Message{Key: MessageConfirmationRefused, Args: map[string]string{"code": code}}
 }
 
 func unignore(st *state.State, system, ref string) {
@@ -591,53 +788,142 @@ func (o *Ops) UnignoreGame(_ context.Context, ref GameRef) (GamesResult, error) 
 }
 
 // GamesTick shares the confirmed games with the Service when it is due: at
-// the first call of the process, then PollEvery after the last try on the
-// monotonic clock, or retryEvery while a confirmation waits to be sent
-// (E03-REQ-35, INV-16). It sends the pending confirmations in order, then
-// reads the bindings of the Player: they replace the bindings that are not
-// pending, which keep the place of their reference, and apply without a
-// question. It asks nothing before enrolment; a Service that does not
-// answer is not an error.
+// the first call of the process or for another Player, then PollEvery
+// after the last try on the monotonic clock, or retryEvery while a
+// confirmation waits to be sent, unless the Service is older than the game
+// bindings (E03-REQ-35, INV-16). It sends the pending confirmations in
+// order, then reads the bindings of the Player: they replace the bindings
+// that are not pending, which keep the place of their reference, and apply
+// without a question. It asks nothing before enrolment; a Service that does
+// not answer is not an error. The requests run without o.mu, as the check
+// of the catalogue does (beginGamesCheck, endGamesCheck), so that a slow
+// Service never delays a prepare of the launcher nor any other operation.
 func (o *Ops) GamesTick(ctx context.Context) error {
+	req, err := o.beginGamesCheck()
+	if err != nil || req == nil {
+		return err
+	}
+	return o.endGamesCheck(req, req.exchange(ctx))
+}
+
+// gamesRequest is a check of the confirmed games begun under o.mu: the
+// client of the Service, the Player and the device token it speaks for, the
+// bindings when it began and the pending confirmations to send.
+type gamesRequest struct {
+	client        *service.Client
+	player, token string
+	before        []state.GameBinding
+	pending       []protocol.GameBinding
+}
+
+// gamesAnswer is what the Service answered to a gamesRequest: one outcome
+// per confirmation tried, in order, and the bindings of the Player, nil
+// when they were not read.
+type gamesAnswer struct {
+	sent []sentBinding
+	list *protocol.GameBindingsResponse
+}
+
+// exchange sends the pending confirmations in order, then reads the
+// bindings of the Player, without o.mu. An unreachable Service stops it:
+// the rest waits for the next try.
+func (r *gamesRequest) exchange(ctx context.Context) gamesAnswer {
+	var ans gamesAnswer
+	for _, b := range r.pending {
+		_, err := r.client.PutGameBinding(ctx, b)
+		s := sentOf(b, err)
+		ans.sent = append(ans.sent, s)
+		if s.outcome == bindingUnreachable {
+			return ans
+		}
+	}
+	if resp, err := r.client.GameBindings(ctx); err == nil {
+		ans.list = &resp
+	}
+	return ans
+}
+
+// beginGamesCheck, under o.mu, decides whether GamesTick asks the Service:
+// when the Device is enrolled and the check is due. It then records the
+// moment and the Player of the request and returns it; otherwise req is
+// nil.
+func (o *Ops) beginGamesCheck() (*gamesRequest, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Enrolled() {
+		return nil, nil
+	}
+	now := o.cfg.Clock.Now()
+	// The rhythm runs per Player: after a move to another Player (adopt),
+	// its bindings are read at once.
+	if o.gamesChecked && o.gamesPlayer == st.PlayerID {
+		every := o.cfg.PollEvery
+		pending := slices.ContainsFunc(st.GameBindings, func(b state.GameBinding) bool { return b.Pending })
+		if pending && !o.gamesOld && every > retryEvery {
+			every = retryEvery
+		}
+		if now-o.gamesLast < every {
+			return nil, nil
+		}
+	}
+	o.gamesChecked, o.gamesLast, o.gamesPlayer = true, now, st.PlayerID
+	c, err := o.client(st)
+	if err != nil {
+		return nil, nil
+	}
+	req := &gamesRequest{client: c, player: st.PlayerID, token: st.DeviceToken, before: slices.Clone(st.GameBindings)}
+	for _, b := range st.GameBindings {
+		if b.Pending {
+			req.pending = append(req.pending, protocol.GameBinding{System: b.System, Ref: b.Ref, GameID: b.GameID, Name: b.Name})
+		}
+	}
+	return req, nil
+}
+
+// endGamesCheck, under o.mu again, reads the state anew (another operation
+// may have saved it during the requests) and applies the answer: nothing
+// when the Device left the Player of the request meanwhile; else the
+// outcome of each confirmation, then the bindings of the Player, unless a
+// confirmation changed the bindings during the requests: the list may be
+// older than it, and the next GamesTick reads it again.
+func (o *Ops) endGamesCheck(req *gamesRequest, ans gamesAnswer) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	st, err := state.Load(o.cfg.StateDir)
 	if err != nil {
 		return err
 	}
-	if !st.Enrolled() {
-		return nil
-	}
-	now := o.cfg.Clock.Now()
-	if o.gamesChecked {
-		every := o.cfg.PollEvery
-		if slices.ContainsFunc(st.GameBindings, func(b state.GameBinding) bool { return b.Pending }) && every > retryEvery {
-			every = retryEvery
-		}
-		if now-o.gamesLast < every {
-			return nil
-		}
-	}
-	o.gamesChecked, o.gamesLast = true, now
-	c, err := o.client(st)
-	if err != nil {
+	if !st.Enrolled() || st.PlayerID != req.player || st.DeviceToken != req.token {
+		// What the Service answered belongs to the former account.
 		return nil
 	}
 	before := slices.Clone(st.GameBindings)
-	for _, b := range before {
-		if !b.Pending {
+	changed := !slices.Equal(before, req.before)
+	for _, s := range ans.sent {
+		o.applySent(st, s)
+		if s.outcome != bindingKept {
 			continue
 		}
-		if !o.sendBinding(ctx, c, st, protocol.GameBinding{System: b.System, Ref: b.Ref, GameID: b.GameID, Name: b.Name}) {
-			// Unreachable: the rest waits for the next try.
-			return o.saveIfChanged(st, before)
+		// A confirmation of the same reference, kept meanwhile by
+		// ConfirmGame, may have reached the Service before this one: it is
+		// sent again, so that the last choice of the player wins.
+		if kept := st.GameBindingOf(s.b.System, s.b.Ref); kept != nil && !kept.Pending && kept.Refused == "" &&
+			(kept.GameID != s.b.GameID || kept.Name != s.b.Name) {
+			kept.Pending = true
 		}
 	}
-	resp, err := c.GameBindings(ctx)
-	if err != nil {
+	if ans.list == nil {
 		return o.saveIfChanged(st, before)
 	}
-	merged := mergeBindings(st.GameBindings, resp.Bindings)
+	if changed {
+		o.gamesChecked = false
+		return o.saveIfChanged(st, before)
+	}
+	merged := mergeBindings(st.GameBindings, ans.list.Bindings)
 	if sameBindings(merged, st.GameBindings) {
 		return o.saveIfChanged(st, before)
 	}

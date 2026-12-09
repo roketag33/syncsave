@@ -637,8 +637,10 @@ export interface paths {
          *     (`PUT /v1/game-bindings`) so that the other Devices of the Player
          *     apply it without a question; while the Service cannot keep it,
          *     `confirmation_pending` stays true and the Daemon sends it again
-         *     every 30 s. A Save identified by its path keeps its Game: only its
-         *     name changes.
+         *     every 30 s, or every 15 min while the Service is older than the game
+         *     bindings. When the Service refuses it for good, it applies on this
+         *     device only and `confirmation_refused` tells why. A Save identified
+         *     by its path keeps its Game: only its name changes.
          */
         post: operations["confirmGame"];
         delete?: never;
@@ -1242,11 +1244,26 @@ export interface components {
             message?: components["schemas"]["Message"];
             /** @description True while the confirmation of the player is not kept by the Service yet. */
             confirmation_pending: boolean;
+            /**
+             * @description Present when the Service refused the confirmation of the player for
+             *     good (400, 409 `too_many_game_bindings`, 413 or 422): it applies on
+             *     this device only and the other Devices of the Player do not get
+             *     it; `confirmation_pending` is then false. The message tells why:
+             *     `catalog.confirmation_refused_limit` when the account keeps the
+             *     largest number of confirmed games already, else
+             *     `catalog.confirmation_refused` with the argument `code`, the
+             *     problem code of the Service. A Service older than the game bindings
+             *     (404, 405, 501) refuses nothing: the confirmation stays pending.
+             *     Confirming again clears it.
+             */
+            confirmation_refused?: components["schemas"]["Message"];
         };
         /**
          * @description A text for the player as an i18n key and its arguments; the interface
          *     translates it. `catalog.unknown_title` (argument `titleid`) asks which
-         *     Game an unknown id is.
+         *     Game an unknown id is; `catalog.confirmation_refused` (argument
+         *     `code`) and `catalog.confirmation_refused_limit` tell why the Service
+         *     refused a confirmation.
          */
         Message: {
             /** @example catalog.unknown_title */
@@ -1266,8 +1283,9 @@ export interface components {
              */
             game_id?: string;
             /**
-             * @description Name of the Game, 1 to 128 characters without a control character
-             *     once trimmed; absent or empty gives no name.
+             * @description Name of the Game, 1 to 128 characters once trimmed, holding a
+             *     visible character, without a control, format, line separator or
+             *     paragraph separator character; absent or empty gives no name.
              */
             name?: string;
         };
@@ -2604,9 +2622,10 @@ export interface operations {
             };
             /**
              * @description `invalid_request`: no body, an unknown field, no `ref`, a `name`
-             *     made of spaces only, longer than 128 characters or holding a
-             *     control character, or a `game_id` that is not an id of a Game of
-             *     the emulator. Nothing is written.
+             *     made of spaces only, longer than 128 characters, without a visible
+             *     character or holding a control, format, line separator or
+             *     paragraph separator character, or a `game_id` that is not an id of
+             *     a Game of the emulator. Nothing is written.
              */
             400: {
                 headers: {

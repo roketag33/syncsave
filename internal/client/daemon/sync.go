@@ -903,7 +903,7 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 	b := w.b
 	entry := state.QueueEntry{
 		Key: w.key, Adapter: b.Adapter, ProfileID: b.ProfileID, TitleID: b.TitleID,
-		VersionID: id, SizeBytes: w.size, FromFinish: finish,
+		VersionID: id, SizeBytes: w.size, FromFinish: finish, Ref: o.refOf(*b),
 	}
 	// OKR-3: the session of a finish lasted from its prepare to the mark,
 	// when that prepare ran in this process less than maxSessionAge before;
@@ -911,8 +911,12 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 	if start, ok := o.sessionStarts[b.Adapter]; ok && finish && mark >= start && mark-start <= maxSessionAge {
 		entry.SessionDurationMS = ptrInt((mark - start).Milliseconds())
 	}
+	// An entry made by the folder of another Save (story 3.3: the player
+	// bound that Save to this Game, then to another one) is not replaced:
+	// it waits apart (INV-3).
 	if i := slices.IndexFunc(st.Queue, func(e state.QueueEntry) bool {
-		return e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID
+		return e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID &&
+			(e.Ref == "" || e.Ref == entry.Ref)
 	}); i >= 0 {
 		old := st.Queue[i]
 		entry.BaseVersionID, entry.BaseSizeBytes, entry.ConflictID = old.BaseVersionID, old.BaseSizeBytes, old.ConflictID

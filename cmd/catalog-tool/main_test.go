@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/roketag33/syncsave/internal/catalogtest"
+	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/catalogsign"
 )
 
@@ -346,5 +347,59 @@ func TestCatalogueOfTheTestsIsValid(t *testing.T) {
 	var m map[string]any
 	if err := json.Unmarshal(catalogtest.Catalog(t, 4), &m); err != nil || m["catalog_version"].(float64) != 4 {
 		t.Errorf("catalogtest.Catalog: %v %v", m["catalog_version"], err)
+	}
+}
+
+// withGameNames adds a name of an invented TitleID and sets
+// min_daemon_version.
+func withGameNames(minDaemon string) func(map[string]any) {
+	return func(m map[string]any) {
+		m["min_daemon_version"] = minDaemon
+		m["game_names"] = map[string]any{adapters.KeyFamilySwitchTitleID: map[string]any{"0400000000CD2000": "Synthetic Kart"}}
+	}
+}
+
+// A catalogue that carries game_names with a min_daemon_version older than
+// the Daemons that read them is refused by sign and by verify: those older
+// Daemons would refuse it as invalid, not as too old. At that version or
+// later, it is signed and verified.
+func TestGameNamesNeedANewerDaemon(t *testing.T) {
+	dir := keyDir(t)
+	keyFile := filepath.Join(dir, "k.pem")
+	pub := keygenAt(t, keyFile)
+	b64 := base64.StdEncoding.EncodeToString(pub)
+
+	old := writeCatalog(t, dir, "old.json", catalogtest.Catalog(t, 2, withGameNames("0.0.9")))
+	out := filepath.Join(dir, "old-signed.json")
+	r := runTool("", "sign", "--key", keyFile, "--in", old, "--out", out)
+	if r.code != 1 || !strings.Contains(r.stderr, codeGameNamesNeedNewerDaemon) || !strings.Contains(r.stderr, adapters.GameNamesMinDaemon) {
+		t.Errorf("sign: code %d, stderr %s", r.code, r.stderr)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Error("sign wrote an envelope")
+	}
+	// The same catalogue signed by another tool.
+	otherPub, priv := catalogtest.NewKey(t)
+	signed := writeCatalog(t, dir, "signed-old.json", catalogtest.Sign(t, catalogtest.Catalog(t, 2, withGameNames("0.0.9")), priv))
+	r = runTool("", "verify", "--in", signed, "--public-key", base64.StdEncoding.EncodeToString(otherPub))
+	if r.code != 1 || !strings.HasPrefix(r.stderr, "catalog-tool verify: "+codeGameNamesNeedNewerDaemon+": ") {
+		t.Errorf("verify: code %d, stderr %s", r.code, r.stderr)
+	}
+
+	fresh := writeCatalog(t, dir, "fresh.json", catalogtest.Catalog(t, 2, withGameNames(adapters.GameNamesMinDaemon)))
+	env := filepath.Join(dir, "fresh-signed.json")
+	if r := runTool("", "sign", "--key", keyFile, "--in", fresh, "--out", env); r.code != 0 {
+		t.Fatalf("sign at %s: code %d, stderr %s", adapters.GameNamesMinDaemon, r.code, r.stderr)
+	}
+	if r := runTool("", "verify", "--in", env, "--public-key", b64); r.code != 0 {
+		t.Errorf("verify at %s: code %d, stderr %s", adapters.GameNamesMinDaemon, r.code, r.stderr)
+	}
+	// Without game_names, an older min_daemon_version stays allowed.
+	plain := writeCatalog(t, dir, "plain.json", catalogtest.Catalog(t, 2, func(m map[string]any) { m["min_daemon_version"] = "0.0.9" }))
+	if r := runTool("", "sign", "--key", keyFile, "--in", plain, "--out", "-"); r.code != 0 {
+		t.Errorf("sign without game_names: code %d, stderr %s", r.code, r.stderr)
+	}
+	if help := runTool("", "help").stdout; !strings.Contains(help, "game_names") {
+		t.Errorf("help does not tell about game_names:\n%s", help)
 	}
 }

@@ -123,3 +123,35 @@ func TestAPIGameBindingsLimit(t *testing.T) {
 		System: "switch", Ref: "0400000000CD2000", GameID: "0400000000CD2000",
 	}), http.StatusConflict, protocol.CodeTooManyGameBindings)
 }
+
+// A name that holds an invisible character (zero width space, right-to-left
+// override, byte order mark, line separator inside) is refused with 400 and
+// nothing is kept; a body without a name keeps a binding without a name.
+func TestAPIGameBindingsInvisibleName(t *testing.T) {
+	g := withGameBindings(t, newEnv(t, 0))
+	for label, name := range map[string]string{
+		"zero width space": "Synthetic" + string(rune(0x200B)) + "Kart",
+		"right-to-left":    "Synthetic " + string(rune(0x202E)) + "traK",
+		"byte order mark":  string(rune(0xFEFF)) + "Synthetic Kart",
+		"line separator":   "Synthetic" + string(rune(0x2028)) + "Kart",
+	} {
+		r := g.send(http.MethodPut, "/v1/game-bindings", g.token, protocol.GameBinding{
+			System: "switch", Ref: "0400000000CD2000", GameID: "0400000000CD2000", Name: name,
+		})
+		if r.status != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400", label, r.status)
+			continue
+		}
+		problem(t, r, http.StatusBadRequest, protocol.CodeInvalidRequest)
+	}
+	empty := decode[protocol.GameBindingsResponse](t, g.do(http.MethodGet, "/v1/game-bindings", g.token, nil), http.StatusOK)
+	if len(empty.Bindings) != 0 {
+		t.Fatalf("a refused name was kept: %+v", empty.Bindings)
+	}
+
+	body := `{"system":"switch","ref":"0400000000CD2000","game_id":"0400000000CD2000"}`
+	rec := decode[protocol.GameBindingRecord](t, g.do(http.MethodPut, "/v1/game-bindings", g.token, strings.NewReader(body)), http.StatusOK)
+	if rec.Name != "" || rec.GameID != "0400000000CD2000" {
+		t.Errorf("binding without a name = %+v", rec)
+	}
+}

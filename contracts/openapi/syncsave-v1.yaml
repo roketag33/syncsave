@@ -2565,8 +2565,9 @@ components:
       description: |
         A Game a player confirmed for a Save reference, shared by the Devices
         of the Player (story 3.3, AD-08); body of `PUT /v1/game-bindings`,
-        where unknown fields are refused.
-      required: [system, ref, game_id, name]
+        where unknown fields are refused. `name` may be left out: it then
+        reads as empty, no name.
+      required: [system, ref, game_id]
       properties:
         system:
           type: string
@@ -2593,18 +2594,20 @@ components:
         name:
           type: string
           maxLength: 128
+          default: ''
           description: |
-            Name the player gave to the Game, empty when none: valid UTF-8 of
-            at most 128 characters, without a control character nor spaces at
-            both ends.
+            Name the player gave to the Game, empty or absent when none: valid
+            UTF-8 of at most 128 characters, without spaces at both ends nor a
+            control, format, line separator or paragraph separator character,
+            and holding a visible character when it is not empty.
           examples:
             - 'Synthetic Kart'
     GameBindingRecord:
-      description: A game binding as the Service keeps it.
+      description: A game binding as the Service keeps it; `name` is always present, empty when none.
       allOf:
         - $ref: '#/components/schemas/GameBinding'
         - type: object
-          required: [updated_at]
+          required: [name, updated_at]
           properties:
             updated_at:
               type: string

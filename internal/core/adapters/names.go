@@ -11,6 +11,26 @@ import (
 // MaxGameNameRunes is the longest name of a Game, in characters.
 const MaxGameNameRunes = 128
 
+// GameNamesMinDaemon is the oldest Daemon that reads game_names. An older
+// Daemon refuses a catalogue that carries them as a whole, with
+// invalid_catalog (Parse refuses an unknown field), not with
+// daemon_too_old: such a catalogue must ask at least this version in
+// min_daemon_version (CheckGameNamesDaemon). Assumption, to be confirmed
+// by the user: no Daemon was published before story 3.3, so the first
+// published version, 0.1.0, reads them.
+const GameNamesMinDaemon = "0.1.0"
+
+// CheckGameNamesDaemon refuses a catalogue that carries game_names while
+// its min_daemon_version is older than GameNamesMinDaemon: the Daemons
+// between both would refuse it as invalid instead of too old.
+// catalog-tool sign and verify apply it; the Daemon does not need to.
+func (c *Catalog) CheckGameNamesDaemon() error {
+	if len(c.GameNames) == 0 || SupportsDaemon(GameNamesMinDaemon, c.MinDaemonVersion) {
+		return nil
+	}
+	return fmt.Errorf("game_names needs min_daemon_version %s or newer, this catalogue asks %s: an older Daemon refuses the whole catalogue as invalid", GameNamesMinDaemon, c.MinDaemonVersion)
+}
+
 // gameIDPatterns gives the canonical form of a Game id per key family.
 var gameIDPatterns = map[string]*regexp.Regexp{
 	KeyFamilySwitchTitleID: regexp.MustCompile(`^[0-9A-F]{16}$`),
@@ -41,7 +61,7 @@ func validateGameNames(names map[string]map[string]string) error {
 				return fmt.Errorf("game_names: id %q is not a canonical id of %s", id, family)
 			}
 			if !ValidGameName(name) {
-				return fmt.Errorf("game_names: the name of %s %q must be 1 to %d characters without a control character", family, id, MaxGameNameRunes)
+				return fmt.Errorf("game_names: the name of %s %q must be 1 to %d characters with a visible one, without a control, format, line separator or paragraph separator character", family, id, MaxGameNameRunes)
 			}
 		}
 	}
@@ -49,12 +69,20 @@ func validateGameNames(names map[string]map[string]string) error {
 }
 
 // ValidGameName reports whether a name, without the spaces at both ends, is
-// valid UTF-8 of 1 to MaxGameNameRunes characters without a control
-// character.
+// valid UTF-8 of 1 to MaxGameNameRunes characters, without a control (Cc),
+// a format character (Cf: zero width characters, bidirectional controls,
+// the byte order mark) nor a line or paragraph separator (Zl, Zp), and
+// holds a visible character (graphic, not a space). The rules are those of
+// the names a player gives (protocol.CleanGameName).
 func ValidGameName(name string) bool {
 	name = strings.TrimSpace(name)
 	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > MaxGameNameRunes {
 		return false
 	}
-	return !strings.ContainsFunc(name, unicode.IsControl)
+	if strings.ContainsFunc(name, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
+	}) {
+		return false
+	}
+	return strings.ContainsFunc(name, func(r rune) bool { return unicode.IsGraphic(r) && !unicode.IsSpace(r) })
 }

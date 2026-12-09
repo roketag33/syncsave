@@ -11,13 +11,15 @@ type GameRef struct {
 
 // GameBinding is a Game the player confirmed for a reference (story 3.3).
 // Name is empty when the player gave none. Pending is true until the
-// Service kept it.
+// Service kept it. Refused is the problem code with which the Service
+// refused it for good: it then applies on this Device only.
 type GameBinding struct {
 	System  string `json:"system"`
 	Ref     string `json:"ref"`
 	GameID  string `json:"game_id"`
 	Name    string `json:"name,omitempty"`
 	Pending bool   `json:"pending,omitempty"`
+	Refused string `json:"refused,omitempty"`
 }
 
 // GameBindingOf returns the confirmed binding of a reference, or nil. The

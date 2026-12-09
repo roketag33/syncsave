@@ -37,7 +37,8 @@ type GameBinding struct {
 // Validate checks a binding: a lower-case system code, a ref and a game id
 // of 1 to 64 characters among letters, digits, '.', '_' and '-', and a name
 // already cleaned: valid UTF-8 of at most MaxGameNameRunes characters,
-// without a control character nor spaces at both ends.
+// without an invisible character (InvisibleInGameName) nor spaces at both
+// ends, holding a visible character when it is not empty.
 func (b GameBinding) Validate() error {
 	switch {
 	case !gameSystemPattern.MatchString(b.System):
@@ -58,15 +59,30 @@ func validateGameName(name string) error {
 		return fmt.Errorf("name must be at most %d characters", MaxGameNameRunes)
 	case strings.TrimSpace(name) != name:
 		return errors.New("name must not start or end with a space")
-	case strings.ContainsFunc(name, unicode.IsControl):
-		return errors.New("name must not hold a control character")
+	case strings.ContainsFunc(name, InvisibleInGameName):
+		return errors.New("name must not hold a control, format, line separator or paragraph separator character")
+	case name != "" && !strings.ContainsFunc(name, VisibleInGameName):
+		return errors.New("name must hold a visible character")
 	}
 	return nil
 }
 
+// InvisibleInGameName reports a character that the name of a Game must not
+// hold: a control (Cc), a format character (Cf: zero width characters,
+// bidirectional controls, the byte order mark) or a line or paragraph
+// separator (Zl, Zp). Such a name would show differently from what it holds.
+func InvisibleInGameName(r rune) bool {
+	return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
+}
+
+// VisibleInGameName reports a character that shows: graphic and not a
+// space. A name that is not empty holds at least one.
+func VisibleInGameName(r rune) bool { return unicode.IsGraphic(r) && !unicode.IsSpace(r) }
+
 // CleanGameName drops the spaces at both ends of a name a player gave to a
 // Game and checks it: empty is allowed (no name), otherwise valid UTF-8 of
-// 1 to MaxGameNameRunes characters without a control character.
+// 1 to MaxGameNameRunes characters without an invisible character
+// (InvisibleInGameName), holding a visible one.
 func CleanGameName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if err := validateGameName(name); err != nil {

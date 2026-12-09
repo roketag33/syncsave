@@ -73,3 +73,59 @@ func TestLoadReadsAStateWithoutGameBindings(t *testing.T) {
 		t.Error("Ignored does not behave")
 	}
 }
+
+// A queued entry and a confirmed game written before the follow-up review
+// of story 3.3 read without Ref nor Refused; both survive a round trip and
+// are not written when empty.
+func TestQueueRefAndRefusalAreOptional(t *testing.T) {
+	dir := t.TempDir()
+	const before = `{
+  "server_url": "http://127.0.0.1:8080",
+  "device_token": "ssd_FAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKEfake123",
+  "profiles": {},
+  "manual_roots": {},
+  "bindings": [],
+  "kept_bases": [],
+  "detections": {},
+  "detection_catalogs": {},
+  "queue": [{"key": {"system": "switch", "title_id": "0400000000CD2000", "format_family": "switch-save-fs", "slot": "account"},
+    "adapter": "eden", "profile_id": "p", "title_id": "0400000000CD2000",
+    "version_id": "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+    "base_version_id": null, "size_bytes": 3}],
+  "game_bindings": [{"system": "switch", "ref": "0400000000CD2000", "game_id": "0400000000CD2000", "pending": true}]
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(before), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(s.Queue) != 1 || s.Queue[0].Ref != "" || len(s.GameBindings) != 1 || s.GameBindings[0].Refused != "" {
+		t.Fatalf("state read = %+v, %+v", s.Queue, s.GameBindings)
+	}
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), `"ref": ""`) || strings.Contains(string(raw), `"refused"`) {
+		t.Errorf("empty Ref or Refused written: %s", raw)
+	}
+
+	s.Queue[0].Ref = "0400000000AB1000"
+	s.GameBindings[0].Pending, s.GameBindings[0].Refused = false, "too_many_game_bindings"
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Queue[0].Ref != "0400000000AB1000" || again.GameBindings[0] != s.GameBindings[0] {
+		t.Errorf("after a round trip: %+v, %+v", again.Queue, again.GameBindings)
+	}
+}

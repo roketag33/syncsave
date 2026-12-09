@@ -311,6 +311,15 @@ type Ops struct {
 	// leave: a Save held, ignored or bound to another Game since, as the
 	// last detection found them (identify, games.go).
 	held map[bindingKey]bool
+	// gamesPlayer is the Player of the last GamesTick request: another
+	// Player (adopt) makes the next GamesTick due at once. gamesOld is true
+	// while the Service answers a confirmation as a Service older than the
+	// game bindings (404, 405, 501): it stays pending, sent again at the
+	// PollEvery rhythm. idents holds, by (adapter, profile, ref), what each
+	// Save resolves to, as the last detection found it (games.go).
+	gamesPlayer string
+	gamesOld    bool
+	idents      map[bindingKey]resolved
 }
 
 var _ Executor = (*Ops)(nil)

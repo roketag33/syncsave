@@ -1,3 +1,5 @@
 {
-  "catalog.unknown_title": "Jeu non reconnu (identifiant {titleid}). De quel jeu s'agit-il ?"
+  "catalog.unknown_title": "Jeu non reconnu (identifiant {titleid}). De quel jeu s'agit-il ?",
+  "catalog.confirmation_refused": "Le serveur a refusé cette confirmation (code {code}) : elle ne vaut que sur cet appareil, vos autres appareils ne la reçoivent pas.",
+  "catalog.confirmation_refused_limit": "Votre compte garde déjà le nombre maximal de jeux confirmés que le serveur permet : cette confirmation ne vaut que sur cet appareil, vos autres appareils ne la reçoivent pas."
 }
