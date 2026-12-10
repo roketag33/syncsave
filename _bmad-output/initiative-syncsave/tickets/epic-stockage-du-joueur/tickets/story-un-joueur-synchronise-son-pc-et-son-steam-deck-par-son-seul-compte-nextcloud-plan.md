@@ -3,7 +3,7 @@ title: 'Un joueur synchronise son PC et son Steam Deck par son seul compte Nextc
 type: feature
 ticket: '1'
 created: '2026-12-09'
-status: in-review
+status: built
 baseline_revision: '6502309695c286cac60c7b5910cbdf55e2ffaa05'
 route: full
 route_source: auto

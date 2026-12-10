@@ -141,7 +141,11 @@ pub fn write_entry(path: &Path, content: &str) -> io::Result<Outcome> {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     };
     fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".{}.{}.tmp", name.to_string_lossy(), std::process::id()));
+    let tmp = dir.join(format!(
+        ".{}.{}.tmp",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
     let written = write_new(&tmp, content.as_bytes()).and_then(|()| fs::rename(&tmp, path));
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
@@ -171,11 +175,17 @@ pub fn ensure_from_env() {
         return;
     };
     let Some(path) = entry_path_from(&getenv) else {
-        log_line("no configuration folder: the autostart entry is not written", "");
+        log_line(
+            "no configuration folder: the autostart entry is not written",
+            "",
+        );
         return;
     };
     if let Err(err) = write_entry(&path, &content) {
-        log_line(&format!("could not write the autostart entry: {:?}", err.kind()), "");
+        log_line(
+            &format!("could not write the autostart entry: {:?}", err.kind()),
+            "",
+        );
     }
 }
 
@@ -228,7 +238,10 @@ mod tests {
         while let Some(c) = chars.next() {
             if c == '\\' {
                 let next = chars.next().expect("a backslash escapes a character");
-                assert!(matches!(next, '"' | '`' | '$' | '\\'), "unexpected escape of {next:?}");
+                assert!(
+                    matches!(next, '"' | '`' | '$' | '\\'),
+                    "unexpected escape of {next:?}"
+                );
                 unquoted.push(next);
             } else {
                 assert!(c != '"', "an unescaped double quote inside the argument");
@@ -292,7 +305,11 @@ mod tests {
             "/home/joueur/Téléchargements/app.AppImage",
         ] {
             let quoted = quote_exec_arg(path).unwrap();
-            assert_eq!(read_exec_arg(&quoted), path, "path {path:?} gave {quoted:?}");
+            assert_eq!(
+                read_exec_arg(&quoted),
+                path,
+                "path {path:?} gave {quoted:?}"
+            );
         }
     }
 
@@ -327,17 +344,27 @@ mod tests {
 
     #[test]
     fn an_entry_turned_off_is_recognised() {
-        assert!(turned_off("[Desktop Entry]\nType=Application\nHidden=true\n"));
-        assert!(turned_off("[Desktop Entry]\nX-GNOME-Autostart-enabled = false\n"));
-        assert!(!turned_off("[Desktop Entry]\nHidden=false\nX-GNOME-Autostart-enabled=true\n"));
-        assert!(!turned_off("[Desktop Entry]\nType=Application\n[Other Group]\nHidden=true\n"));
+        assert!(turned_off(
+            "[Desktop Entry]\nType=Application\nHidden=true\n"
+        ));
+        assert!(turned_off(
+            "[Desktop Entry]\nX-GNOME-Autostart-enabled = false\n"
+        ));
+        assert!(!turned_off(
+            "[Desktop Entry]\nHidden=false\nX-GNOME-Autostart-enabled=true\n"
+        ));
+        assert!(!turned_off(
+            "[Desktop Entry]\nType=Application\n[Other Group]\nHidden=true\n"
+        ));
         assert!(!turned_off("Hidden=true\n"));
     }
 
     #[test]
     fn the_entry_is_written_kept_replaced_and_left_when_turned_off() {
-        let dir = std::env::temp_dir()
-            .join(format!("syncsave-desktop-autostart-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "syncsave-desktop-autostart-test-{}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         let path = dir.join("autostart").join(ENTRY_FILE_NAME);
 
