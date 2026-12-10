@@ -154,7 +154,9 @@ func TestUncheckedWithoutKeysNoLicenceCall(t *testing.T) {
 	if n := svc.LicenceCalls(); n != 0 {
 		t.Errorf("%d calls to GET /v1/licence without a trusted key", n)
 	}
-	if st := f.state(); st.LicenceToken != "" || st.LastServiceTime != "" || st.LicenceRefusal != "" {
+	// Story 6.1: the last time of the Service is the Date of its answers now
+	// (E06-REQ-26), with or without a licence: the clock of the Service.
+	if st := f.state(); st.LicenceToken != "" || st.LastServiceTime != licence.FormatTime(svc.Now()) || st.LicenceRefusal != "" {
 		t.Errorf("licence state written: %q %q %q", st.LicenceToken, st.LastServiceTime, st.LicenceRefusal)
 	}
 	if ls := f.status().Licence; ls.Checked || ls.UploadSuspended || ls.Cause != "" || ls.ExpiresAt != nil {

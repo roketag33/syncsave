@@ -16,6 +16,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -183,6 +184,9 @@ type ScanResult struct {
 	// ProfileChoices lists the emulators with several profiles and no
 	// choice: their saves are not bound.
 	ProfileChoices []ProfileChoice `json:"profile_choices"`
+	// Firmware is the id of the firmware of the device the scan recognised
+	// (story 6.1, E06-REQ-07), absent for none.
+	Firmware string `json:"firmware,omitempty"`
 }
 
 // EmulatorResult is an emulator found on the device.
@@ -296,6 +300,15 @@ type Config struct {
 	// the licence; zero means buildinfo.BuildTime().
 	BuildTime time.Time
 
+	// BootTime and BootID measure the first synchronisation of a device
+	// (story 6.1, OKR-5) on the monotonic clock of the system, never on a
+	// date: the time since the system started, and an id of the current
+	// boot. nil means CLOCK_BOOTTIME and /proc/sys/kernel/random/boot_id on
+	// Linux; elsewhere the clock of the process and an id drawn when the
+	// process starts.
+	BootTime func() (time.Duration, error)
+	BootID   func() string
+
 	// StorageHTTPClient reaches the storage of the Player and the Nextcloud
 	// Login Flow (story 8.1); nil means the default client of the WebDAV
 	// package. Tests give the client of their test server.
@@ -408,6 +421,17 @@ type Ops struct {
 	updateMu      sync.Mutex
 	updateFailure *UpdateFailure
 
+	// firmware is the firmware the last detection recognised (story 6.1),
+	// firmwareKnown false before the first one.
+	firmware      string
+	firmwareKnown bool
+	// svcMu guards svcTime, the latest time a response of the Service gave
+	// in its Date header, or the last time of the Service of the state: one
+	// floor of the bounded time of TLS and of the licence, never a time to
+	// decide on, sort or measure a save (E06-REQ-24 to E06-REQ-26, INV-16).
+	svcMu   sync.Mutex
+	svcTime time.Time
+
 	// Fields of story 4.3 (launch.go). launchMu guards launches, appSeen and
 	// appSeenOK, in memory only; it is taken after mu, never before, and
 	// alone by the reads of the application, which must not wait for a
@@ -429,6 +453,18 @@ func New(cfg Config) (*Ops, error) {
 	}
 	if cfg.Getenv == nil {
 		cfg.Getenv = func(string) string { return "" }
+	}
+	if cfg.GOOS == "linux" {
+		// Story 6.1: the roots and markers of a firmware are absolute paths
+		// written under {SYNCSAVE_ROOTFS}, which is "/" unless set (tests
+		// point it to a simulated tree).
+		getenv := cfg.Getenv
+		cfg.Getenv = func(k string) string {
+			if v := getenv(k); v != "" || k != EnvRootFS {
+				return v
+			}
+			return "/"
+		}
 	}
 	if cfg.Catalog == nil {
 		c, err := adapters.Embedded()
@@ -506,12 +542,70 @@ func New(cfg Config) (*Ops, error) {
 	if cfg.Restart == nil {
 		cfg.Restart = func() {}
 	}
+	if cfg.BootTime == nil {
+		cfg.BootTime = defaultBootTime()
+	}
+	if cfg.BootID == nil {
+		cfg.BootID = defaultBootID()
+	}
 	o := &Ops{
 		cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{},
 		launches: map[string]*launch{},
 	}
+	// E06-REQ-24: the client of the Service checks the certificate at the
+	// bounded time, so that a console whose clock starts in 1970 still
+	// reaches it. The bounded time serves TLS and the licence only.
+	if o.cfg.HTTPClient == nil {
+		o.cfg.HTTPClient = service.NewHTTPClient()
+	}
+	if t, ok := o.cfg.HTTPClient.Transport.(*http.Transport); ok {
+		t = t.Clone()
+		if t.TLSClientConfig == nil {
+			t.TLSClientConfig = &tls.Config{}
+		}
+		t.TLSClientConfig.Time = o.boundedNow
+		hc := *o.cfg.HTTPClient
+		hc.Transport = t
+		o.cfg.HTTPClient = &hc
+	}
+	// The last time of the Service kept in the state is the first floor of
+	// the bounded time; an unreadable state leaves none.
+	if st, err := state.Load(cfg.StateDir); err == nil {
+		if last, err := licence.ParseTime(st.LastServiceTime); err == nil {
+			o.svcTime = last
+		}
+	}
 	o.loadCatalog()
 	return o, nil
+}
+
+// EnvRootFS is the variable under which a firmware of the catalogue writes
+// its absolute paths ({SYNCSAVE_ROOTFS}/opt/muos); "/" on Linux unless set.
+const EnvRootFS = "SYNCSAVE_ROOTFS"
+
+// noteServiceTime keeps t, the time a response of the Service gave, when it
+// is later than the latest one known: it never moves back (E06-REQ-26).
+func (o *Ops) noteServiceTime(t time.Time) {
+	o.svcMu.Lock()
+	defer o.svcMu.Unlock()
+	if t.After(o.svcTime) {
+		o.svcTime = t.UTC().Truncate(time.Second)
+	}
+}
+
+// serviceTime returns the latest time of the Service known, zero when none.
+func (o *Ops) serviceTime() time.Time {
+	o.svcMu.Lock()
+	defer o.svcMu.Unlock()
+	return o.svcTime
+}
+
+// boundedNow is the bounded time: the latest of the system time, the build
+// date and the latest time of the Service known (licence.BoundedNow). Only
+// the TLS check and the licence read it, never a decision, a sort or a
+// measure of a save (E06-REQ-25, INV-16).
+func (o *Ops) boundedNow() time.Time {
+	return licence.BoundedNow(o.cfg.WallClock(), o.cfg.BuildTime, o.serviceTime())
 }
 
 func (o *Ops) detect(st *state.State) (detect.Result, error) {
@@ -600,7 +694,16 @@ func (o *Ops) logRecovered(adapter, title string, rec fsx.Recovered) {
 	}
 }
 
-func (o *Ops) save(st *state.State) error { return state.Save(o.cfg.StateDir, st) }
+// save writes st, with the latest time of the Service seen in this process
+// when it is later than the one of st (E06-REQ-26).
+func (o *Ops) save(st *state.State) error {
+	if t := o.serviceTime(); !t.IsZero() {
+		if last, err := licence.ParseTime(st.LastServiceTime); err != nil || t.After(last) {
+			st.LastServiceTime = licence.FormatTime(t)
+		}
+	}
+	return state.Save(o.cfg.StateDir, st)
+}
 
 // Scan finds the emulators, keeps the chosen profiles and binds the save
 // folders of each chosen profile (E02-REQ-01 to E02-REQ-05).
@@ -635,7 +738,9 @@ func (o *Ops) scan(st *state.State) (ScanResult, error) {
 	if err != nil {
 		return ScanResult{}, err
 	}
-	return o.bind(st, found), nil
+	res := o.bind(st, found)
+	res.Firmware = o.firmware
+	return res, nil
 }
 
 // bind updates st from what detection found (detections, profiles,
@@ -953,6 +1058,7 @@ func (o *Ops) newClient(serverURL, token string) (*service.Client, error) {
 		return nil, err
 	}
 	c.CallTimeout = o.cfg.ServiceTimeout
+	c.OnServiceTime = o.noteServiceTime
 	return c, nil
 }
 

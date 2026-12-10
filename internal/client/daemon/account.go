@@ -211,6 +211,7 @@ func (o *Ops) anonymous(base string) (*service.Client, error) {
 		return nil, opErr(CodeInvalidServerURL, "invalid Service address: %v", err)
 	}
 	c.CallTimeout = o.cfg.ServiceTimeout
+	c.OnServiceTime = o.noteServiceTime
 	return c, nil
 }
 

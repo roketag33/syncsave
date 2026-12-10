@@ -117,6 +117,56 @@ type Catalog struct {
 	// then name (story 3.3, AD-09). Empty in the embedded catalogue; names
 	// arrive by a signed catalogue.
 	GameNames map[string]map[string]string `json:"game_names,omitempty"`
+	// Firmwares are the alternative firmwares the Daemon recognises by
+	// markers of the file system (story 6.1, E06-REQ-07): the first whose
+	// marker exists on a device of its OS is the firmware of that device.
+	Firmwares []Firmware `json:"firmwares,omitempty"`
+}
+
+// Firmware is an alternative firmware of a handheld (muOS...).
+type Firmware struct {
+	ID string `json:"id"`
+	// OS is the GOOS of the devices that run it.
+	OS string `json:"os"`
+	// Markers are root templates ({VAR}/folder...) of files or folders
+	// that only this firmware holds; one is enough.
+	Markers []string `json:"markers"`
+}
+
+// FirmwareRoot is a root of an Adapter proper to a firmware (E06-REQ-08):
+// the folder, the folder of the save files under it, and the folders of
+// the ROMs, read only for their hash (INV-2).
+type FirmwareRoot struct {
+	Root       string   `json:"root"`
+	SaveLayout string   `json:"save_layout"`
+	Content    []string `json:"content,omitempty"`
+}
+
+// RetroArchGroup names every retroarch_rom Adapter at once in prepare and
+// finish (story 6.1): the hook of a firmware launches RetroArch without
+// knowing which core runs.
+const RetroArchGroup = "retroarch"
+
+// Group returns the Adapters that name resolves to for prepare and finish:
+// RetroArchGroup gives every retroarch_rom Adapter (a superset of the
+// Adapter of that id, the generic one), any other name the Adapter of that
+// id; nil when none.
+func (c *Catalog) Group(name string) []*Adapter {
+	if name == RetroArchGroup {
+		var out []*Adapter
+		for i := range c.Adapters {
+			if c.Adapters[i].TranslationStrategy == StrategyRetroArchROM {
+				out = append(out, &c.Adapters[i])
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	if a, ok := c.Lookup(name); ok {
+		return []*Adapter{a}
+	}
+	return nil
 }
 
 // Adapter describes one emulator.
@@ -154,6 +204,9 @@ type Adapter struct {
 	ROMExtensions []string `json:"rom_extensions,omitempty"`
 	// ROMHash is the rule of package romhash for these ROMs.
 	ROMHash string `json:"rom_hash,omitempty"`
+	// FirmwareRoots are, by firmware id, roots tried before the roots of
+	// the OS of that firmware (story 6.1, E06-REQ-08); retroarch_rom only.
+	FirmwareRoots map[string][]FirmwareRoot `json:"firmware_roots,omitempty"`
 
 	profileRE *regexp.Regexp
 	titleRE   *regexp.Regexp
@@ -236,7 +289,98 @@ func (c *Catalog) validate() error {
 	if err := c.validateGroupStrategies(); err != nil {
 		return err
 	}
+	if err := c.validateFirmwares(); err != nil {
+		return err
+	}
 	return c.validateCores()
+}
+
+// validateFirmwares checks the firmwares and the firmware roots of the
+// Adapters: ids known and unique, markers and roots as root templates, a
+// root off the deny list with its save layout (and every core folder under
+// it), the layout as the save_layout of retroarch_rom, the content folders
+// as root templates. The content folders hold ROMs on purpose: the Daemon
+// reads them for their hash only, never into a Version (INV-2), so the
+// deny list does not judge them.
+func (c *Catalog) validateFirmwares() error {
+	known := map[string]string{}
+	for i, f := range c.Firmwares {
+		switch {
+		case !idPattern.MatchString(f.ID) || len(f.ID) > 64:
+			return fmt.Errorf("firmwares[%d]: id %q must be lower-case words joined by '-'", i, f.ID)
+		case known[f.ID] != "":
+			return fmt.Errorf("firmwares: id %q is used twice", f.ID)
+		case !goosPattern.MatchString(f.OS):
+			return fmt.Errorf("firmwares[%d]: os %q is not a GOOS", i, f.OS)
+		case len(f.Markers) == 0:
+			return fmt.Errorf("firmwares[%d]: no marker", i)
+		}
+		for _, m := range f.Markers {
+			if err := validateTemplate(m); err != nil {
+				return fmt.Errorf("firmwares[%d]: marker %w", i, err)
+			}
+		}
+		known[f.ID] = f.OS
+	}
+	for i := range c.Adapters {
+		a := &c.Adapters[i]
+		if len(a.FirmwareRoots) > 0 && a.TranslationStrategy != StrategyRetroArchROM {
+			return fmt.Errorf("adapter %q: firmware_roots need translation_strategy %q", a.ID, StrategyRetroArchROM)
+		}
+		for fw, roots := range a.FirmwareRoots {
+			if known[fw] == "" {
+				return fmt.Errorf("adapter %q: firmware_roots names the unknown firmware %q", a.ID, fw)
+			}
+			if len(roots) == 0 {
+				return fmt.Errorf("adapter %q: firmware_roots[%s] is empty", a.ID, fw)
+			}
+			for _, r := range roots {
+				if err := validateTemplate(r.Root); err != nil {
+					return fmt.Errorf("adapter %q: firmware_roots[%s]: root %w", a.ID, fw, err)
+				}
+				if err := validateFolder(r.SaveLayout); err != nil {
+					return fmt.Errorf("adapter %q: firmware_roots[%s]: %w", a.ID, fw, err)
+				}
+				_, rest, _ := strings.Cut(r.Root, "}/")
+				if scope.Denied(rest) || scope.Denied(rest+"/"+r.SaveLayout) {
+					return fmt.Errorf("adapter %q: firmware_roots[%s]: %q reaches a folder of the deny list", a.ID, fw, r.Root)
+				}
+				for _, core := range a.CoreNames {
+					if scope.Denied(rest + "/" + r.SaveLayout + "/" + core) {
+						return fmt.Errorf("adapter %q: firmware_roots[%s]: %q reaches a folder of the deny list (core %q)", a.ID, fw, r.Root, core)
+					}
+				}
+				for _, ct := range r.Content {
+					if err := validateTemplate(ct); err != nil {
+						return fmt.Errorf("adapter %q: firmware_roots[%s]: content %w", a.ID, fw, err)
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// validateTemplate checks a template of a folder: {VARIABLE}/folder[/...]
+// without "." nor "..".
+func validateTemplate(tpl string) error {
+	if !rootPattern.MatchString(tpl) {
+		return fmt.Errorf("%q must be {VARIABLE}/folder[/folder...]", tpl)
+	}
+	for _, seg := range strings.Split(tpl, "/")[1:] {
+		if seg == "." || seg == ".." {
+			return fmt.Errorf("%q must not contain %q", tpl, seg)
+		}
+	}
+	return nil
+}
+
+// FirmwareRootsOf returns the roots of a for a firmware; none for "".
+func (a *Adapter) FirmwareRootsOf(firmware string) []FirmwareRoot {
+	if firmware == "" {
+		return nil
+	}
+	return a.FirmwareRoots[firmware]
 }
 
 // validateGroupStrategies refuses a group of compatible families whose

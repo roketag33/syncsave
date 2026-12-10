@@ -67,7 +67,14 @@
       "stability_seconds": 5,
       "core_names": ["Snes9x"],
       "rom_extensions": [".sfc", ".smc"],
-      "rom_hash": "snes"
+      "rom_hash": "snes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
     },
     {
       "id": "retroarch-bsnes",
@@ -92,7 +99,14 @@
       "stability_seconds": 5,
       "core_names": ["bsnes"],
       "rom_extensions": [".sfc", ".smc"],
-      "rom_hash": "snes"
+      "rom_hash": "snes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
     },
     {
       "id": "retroarch-fceumm",
@@ -117,7 +131,14 @@
       "stability_seconds": 5,
       "core_names": ["FCEUmm"],
       "rom_extensions": [".nes", ".fds"],
-      "rom_hash": "nes"
+      "rom_hash": "nes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
     },
     {
       "id": "retroarch-nestopia",
@@ -142,7 +163,14 @@
       "stability_seconds": 5,
       "core_names": ["Nestopia"],
       "rom_extensions": [".nes", ".fds"],
-      "rom_hash": "nes"
+      "rom_hash": "nes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
     },
     {
       "id": "retroarch-mgba",
@@ -167,7 +195,14 @@
       "stability_seconds": 5,
       "core_names": ["mGBA"],
       "rom_extensions": [".gba"],
-      "rom_hash": "plain"
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
     },
     {
       "id": "retroarch-gambatte",
@@ -192,7 +227,14 @@
       "stability_seconds": 5,
       "core_names": ["Gambatte"],
       "rom_extensions": [".gb", ".gbc"],
-      "rom_hash": "plain"
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
     },
     {
       "id": "retroarch-genesis-plus-gx",
@@ -217,7 +259,14 @@
       "stability_seconds": 5,
       "core_names": ["Genesis Plus GX"],
       "rom_extensions": [".md", ".gen", ".smd", ".sms", ".gg"],
-      "rom_hash": "plain"
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
     },
     {
       "id": "retroarch",
@@ -240,7 +289,14 @@
         "linux": ["retroarch"]
       },
       "stability_seconds": 5,
-      "rom_hash": "plain"
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
     },
     {
       "id": "ryujinx",
@@ -400,5 +456,8 @@
   "compatible_format_families": [
     ["retroarch-snes9x", "retroarch-bsnes"],
     ["retroarch-fceumm", "retroarch-nestopia"]
+  ],
+  "firmwares": [
+    { "id": "muos", "os": "linux", "markers": ["{SYNCSAVE_ROOTFS}/opt/muos"] }
   ]
 }

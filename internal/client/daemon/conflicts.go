@@ -429,7 +429,7 @@ func (o *Ops) Resolve(ctx context.Context, ref string) (ResolveResult, error) {
 	// its game once the chosen Version is written by the run below (or the
 	// run failed): the release runs before mu is unlocked.
 	defer o.releaseKeys(si.Key)
-	res, err := o.run(ctx, "", modeSync, o.cfg.Clock.Now())
+	res, err := o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
 	if err != nil {
 		return ResolveResult{}, err
 	}
@@ -710,7 +710,7 @@ func (o *Ops) Restore(ctx context.Context, adapter, titleID, ref string) (Restor
 	if err := o.save(st); err != nil {
 		return RestoreResult{}, err
 	}
-	res, err := o.run(ctx, "", modeSync, o.cfg.Clock.Now())
+	res, err := o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
 	if err != nil {
 		return RestoreResult{}, err
 	}

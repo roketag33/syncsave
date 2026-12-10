@@ -74,13 +74,23 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 	for _, f := range st.RetroArchFiles {
 		pins[f.Path] = f
 	}
-	return detect.Env{
+	env := detect.Env{
 		OS: o.cfg.GOOS, Getenv: o.cfg.Getenv, ManualRoots: st.ManualRoots, Logger: o.cfg.Logger, HashROM: hashROM,
 		Pinned: func(p string) (string, string, bool) {
 			f, ok := pins[p]
 			return f.Adapter, f.ROMHash, ok
 		},
 	}
+	// Story 6.1: the firmware is recognised again at each detection, by the
+	// markers of the catalogue in use; its id is logged, never a path.
+	env.Firmware = detect.Firmware(o.cat, env)
+	if !o.firmwareKnown || env.Firmware != o.firmware {
+		o.firmware, o.firmwareKnown = env.Firmware, true
+		if env.Firmware != "" {
+			o.cfg.Logger.Info("firmware recognised", "firmware", env.Firmware)
+		}
+	}
+	return env
 }
 
 // recordFiles records in st what detection found of each RetroArch save

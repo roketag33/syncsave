@@ -168,7 +168,10 @@ type (
 
 // StatusResult is the state of every Save of this device.
 type StatusResult struct {
-	Saves []StatusSave `json:"saves"`
+	// Enrolled is true when this Device is linked to an account (story 6.1:
+	// the console offers nothing but the pairing before).
+	Enrolled bool         `json:"enrolled"`
+	Saves    []StatusSave `json:"saves"`
 	// QueueLength counts the Versions waiting to be sent.
 	QueueLength int `json:"queue_length"`
 	// UploadDelays are the last measured delays between an emulator
@@ -236,7 +239,7 @@ func (o *Ops) Push(ctx context.Context) (PushResult, error) { return o.Sync(ctx)
 func (o *Ops) Sync(ctx context.Context) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.run(ctx, "", modeSync, o.cfg.Clock.Now())
+	return o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
 }
 
 // Finish is Sync when an emulator has just closed (E02-REQ-29, E02-REQ-36):
@@ -246,14 +249,11 @@ func (o *Ops) Sync(ctx context.Context) (SyncResult, error) {
 func (o *Ops) Finish(ctx context.Context, adapter string) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if adapter != "" {
-		a, ok := o.cat.Lookup(adapter)
-		if !ok {
-			return SyncResult{}, o.unknownAdapter(adapter)
-		}
-		adapter = a.ID
+	only, err := o.resolveAdapters(adapter)
+	if err != nil {
+		return SyncResult{}, err
 	}
-	return o.run(ctx, adapter, modeFinish, o.cfg.Clock.Now())
+	return o.run(ctx, only, modeFinish, o.cfg.Clock.Now())
 }
 
 // mode is the kind of a run.
@@ -313,11 +313,11 @@ func (w *work) fail(cause, message string) {
 	w.candidate = false
 }
 
-// run is Sync (only == "", modeSync), Finish, the finish of the loop and
+// run is Sync (only nil, modeSync), Finish, the finish of the loop and
 // Prepare. mark is the monotonic time the emulator closed, from which the
 // upload delay and the session of a finish are measured (OKR-4, OKR-3),
 // or the start of a prepare.
-func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration) (SyncResult, error) {
+func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duration) (SyncResult, error) {
 	o.lastRun, o.ran = o.cfg.Clock.Now(), true
 	o.fresh = false
 	defer func() { o.fresh = false }()
@@ -398,15 +398,22 @@ func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration)
 	}
 	// 8. States; 9. archives no longer needed; 10. sessions.
 	res := o.settle(st, ws, serviceCause, md)
+	if o.fresh {
+		// OKR-5: the first synchronisation that reached the Service.
+		o.measureFirstSync(st)
+	}
 	o.gc(st)
 	switch md {
 	case modePrepare:
-		if only != "" {
+		if len(only) > 0 {
 			o.openSessions(st, only, res, mark)
 		}
 	case modeStarted:
 		// A session opened by a prepare (syncsave run) stays as it is.
-		if _, open := st.OpenSessions[only]; !open && only != "" {
+		if len(only) != 1 {
+			break
+		}
+		if _, open := st.OpenSessions[only[0]]; !open {
 			o.openSessions(st, only, res, mark)
 		}
 	case modeFinish, modeClosed:
@@ -420,7 +427,7 @@ func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration)
 
 // collect builds the work of every Binding: its Save key, its folder and
 // its manifest, or the reason it cannot take part.
-func (o *Ops) collect(st *state.State, found detect.Result, only string) []*work {
+func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*work {
 	type game struct{ system, title, slot string }
 	type reference struct {
 		family string
@@ -434,7 +441,7 @@ func (o *Ops) collect(st *state.State, found detect.Result, only string) []*work
 	ws := make([]*work, 0, len(st.Bindings))
 	for i := range st.Bindings {
 		b := &st.Bindings[i]
-		w := &work{b: b, source: only == "" || b.Adapter == only}
+		w := &work{b: b, source: len(only) == 0 || slices.Contains(only, b.Adapter)}
 		w.item = SyncItem{Adapter: b.Adapter, ProfileID: b.ProfileID, Action: ActionNone}
 		ws = append(ws, w)
 		a, ok := o.cat.Lookup(b.Adapter)
@@ -1629,7 +1636,7 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 	if err != nil {
 		return StatusResult{}, err
 	}
-	res := StatusResult{Saves: []StatusSave{}, QueueLength: len(st.Queue), UploadDelays: slices.Clone(st.UploadDelays),
+	res := StatusResult{Enrolled: st.Enrolled(), Saves: []StatusSave{}, QueueLength: len(st.Queue), UploadDelays: slices.Clone(st.UploadDelays),
 		Offline: o.offline}
 	if res.UploadDelays == nil {
 		res.UploadDelays = []state.UploadDelay{}
@@ -1843,7 +1850,7 @@ func (o *Ops) Tick(ctx context.Context) error {
 				}
 				delete(o.seen, id)
 				ran = true
-				if _, err := o.run(ctx, id, modeClosed, mark); err != nil {
+				if _, err := o.run(ctx, []string{id}, modeClosed, mark); err != nil {
 					errs = append(errs, err)
 				}
 			}
@@ -1860,7 +1867,7 @@ func (o *Ops) Tick(ctx context.Context) error {
 					continue
 				}
 				ran = true
-				if _, err := o.run(ctx, id, modeStarted, now); err != nil {
+				if _, err := o.run(ctx, []string{id}, modeStarted, now); err != nil {
 					errs = append(errs, err)
 				}
 			}
@@ -1870,13 +1877,13 @@ func (o *Ops) Tick(ctx context.Context) error {
 		}
 		for _, b := range st.Bindings {
 			if b.PendingWrite != nil && !running[b.Adapter] {
-				_, err := o.run(ctx, "", modePoll, now)
+				_, err := o.run(ctx, nil, modePoll, now)
 				return err
 			}
 		}
 	}
 	if (o.sendableQueue(st) || retryable(st)) && (!o.ran || now-o.lastRun >= retryEvery) {
-		_, err := o.run(ctx, "", modePoll, now)
+		_, err := o.run(ctx, nil, modePoll, now)
 		return err
 	}
 	// AD-17: the changes feed is polled every PollEvery on the monotonic
@@ -1887,7 +1894,7 @@ func (o *Ops) Tick(ctx context.Context) error {
 		elapsed = now - o.lastRun
 	}
 	if elapsed >= o.cfg.PollEvery {
-		_, err := o.run(ctx, "", modePoll, now)
+		_, err := o.run(ctx, nil, modePoll, now)
 		return err
 	}
 	return nil

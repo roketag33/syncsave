@@ -32,14 +32,31 @@ const maxArchiveBytes = maxVersionBytes + 64<<20
 func (o *Ops) Prepare(ctx context.Context, adapter string) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if adapter != "" {
-		a, ok := o.cat.Lookup(adapter)
-		if !ok {
-			return SyncResult{}, o.unknownAdapter(adapter)
-		}
-		adapter = a.ID
+	only, err := o.resolveAdapters(adapter)
+	if err != nil {
+		return SyncResult{}, err
 	}
-	return o.run(ctx, adapter, modePrepare, o.cfg.Clock.Now())
+	return o.run(ctx, only, modePrepare, o.cfg.Clock.Now())
+}
+
+// resolveAdapters returns the Adapters a prepare or a finish names: nil for
+// "" (every emulator), every retroarch_rom Adapter for the alias retroarch
+// (story 6.1: the hook of a firmware does not know which core runs; the
+// generic Adapter of that id is one of them), else the Adapter of that id.
+// An unknown name is unknown_adapter.
+func (o *Ops) resolveAdapters(name string) ([]string, error) {
+	if name == "" {
+		return nil, nil
+	}
+	group := o.cat.Group(name)
+	if len(group) == 0 {
+		return nil, o.unknownAdapter(name)
+	}
+	ids := make([]string, len(group))
+	for i, a := range group {
+		ids[i] = a.ID
+	}
+	return ids, nil
 }
 
 // fetch downloads the archive of a Head into the versions folder and
@@ -216,10 +233,22 @@ const maxSessionAge = 6 * time.Hour
 // conflict, else unverified, else failed when a Binding failed or stays
 // behind, else ok. A prepare of every emulator opens none: it does not say
 // which game is played.
-func (o *Ops) openSessions(st *state.State, only string, res SyncResult, start time.Duration) {
+//
+// A prepare of several Adapters (the alias retroarch, story 6.1) opens none
+// either: the hook does not say which core runs, and one game must not
+// count several sessions.
+func (o *Ops) openSessions(st *state.State, only []string, res SyncResult, start time.Duration) {
+	if len(only) != 1 {
+		return
+	}
 	if st.OpenSessions == nil {
 		st.OpenSessions = map[string]string{}
 	}
+	o.openSession(st, only[0], res, start)
+}
+
+// openSession opens the session of one Adapter.
+func (o *Ops) openSession(st *state.State, only string, res SyncResult, start time.Duration) {
 	has := func(states ...string) bool {
 		for _, it := range res.Items {
 			if it.Adapter == only && slices.Contains(states, it.State) {
@@ -302,11 +331,27 @@ func (o *Ops) AbandonOrphanSessions(_ context.Context) (int, error) {
 // by the loop without an open session is another game: it drops the mark.
 // A finish of every emulator consumes every mark left by the loop as well,
 // so that no mark outlives it and makes a later game go uncounted.
-func (o *Ops) closeSessions(st *state.State, only string, res SyncResult, mark time.Duration, explicit bool) {
+//
+// A finish of several Adapters (the alias retroarch, story 6.1) closes the
+// sessions of those that hold an open session or a mark of the loop, and
+// records one for those whose Bindings sent something; the others played
+// nothing.
+func (o *Ops) closeSessions(st *state.State, only []string, res SyncResult, mark time.Duration, explicit bool) {
 	var adapters []string
-	if only != "" {
-		adapters = []string{only}
-	} else {
+	switch {
+	case len(only) == 1:
+		adapters = only
+	case len(only) > 1:
+		for _, a := range only {
+			_, open := st.OpenSessions[a]
+			sent := slices.ContainsFunc(res.Items, func(it SyncItem) bool {
+				return it.Adapter == a && it.Action == ActionUpload
+			})
+			if open || st.ClosedSessions[a] || sent {
+				adapters = append(adapters, a)
+			}
+		}
+	default:
 		for a := range st.OpenSessions {
 			adapters = append(adapters, a)
 		}

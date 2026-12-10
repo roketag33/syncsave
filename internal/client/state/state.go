@@ -250,6 +250,15 @@ type State struct {
 	// hash of its ROM. It holds no date (INV-6).
 	RetroArchFiles []RetroArchFile `json:"retroarch_files,omitempty"`
 
+	// FirstLaunch, FirstSyncDurationMS and FirstSyncInterrupted come with
+	// story 6.1 (OKR-5): the first launch of the application on this device
+	// without an account, then the time until its first synchronisation
+	// that reached the Service, on the monotonic clock of the system, or
+	// interrupted when the device restarted in between. Never sent (INV-19).
+	FirstLaunch          *FirstLaunch `json:"first_launch,omitempty"`
+	FirstSyncDurationMS  *int64       `json:"first_sync_duration_ms,omitempty"`
+	FirstSyncInterrupted bool         `json:"first_sync_interrupted,omitempty"`
+
 	// AccountSaves comes with story 3.2: the keys of the Saves the Service
 	// holds for the Player, as the changes feed last gave them (a full list
 	// replaces them, a partial one adds to them), sorted. A Ryujinx fork
@@ -270,6 +279,13 @@ type State struct {
 	// written before story 8.3 keeps its cursor; the next refresh asks for
 	// the full list.
 	KnownHeadsComplete bool `json:"known_heads_complete,omitempty"`
+}
+
+// FirstLaunch is the first launch of the application: the id of the boot
+// and the time since that boot, never a date (INV-16).
+type FirstLaunch struct {
+	BootID      string `json:"boot_id"`
+	SinceBootMS int64  `json:"since_boot_ms"`
 }
 
 // KnownHead is the last Head the Service gave for the Save of Key.

@@ -123,7 +123,11 @@ func (o *Ops) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, erro
 	} else {
 		adapter = o.adapterOfExecutable(req.Executable)
 	}
-	res, err := o.run(ctx, adapter, modePrepare, o.cfg.Clock.Now())
+	var only []string
+	if adapter != "" {
+		only = []string{adapter}
+	}
+	res, err := o.run(ctx, only, modePrepare, o.cfg.Clock.Now())
 	if err != nil {
 		return LaunchResult{}, err
 	}

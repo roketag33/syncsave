@@ -22,8 +22,13 @@
 //	syncsave devices [rename <device> <name> | remove <device>] manage the devices
 //	syncsave update check|apply|keys             signed updates of the client (story 4.1)
 //	syncsave run [--emulator ID] -- <command>    fetch, run the command, send (story 4.3)
+//	syncsave console [gate <emulator>]           the screens of a handheld (story 6.1, Linux)
+//
+// prepare and finish take the alias retroarch: every Adapter of RetroArch,
+// for the hook of a firmware that does not know which core runs.
 //
 // Every command takes --state-dir (default: SYNCSAVE_STATE_DIR, then
+// <SYNCSAVE_APP_DIR>/state for a handheld package, then
 // %LOCALAPPDATA%\SyncSave on Windows, $XDG_STATE_HOME/syncsave or
 // ~/.local/state/syncsave elsewhere). While a Daemon holds the state folder,
 // the commands go through its local API; otherwise they take the lock and
@@ -111,7 +116,11 @@ Usage:
   syncsave run [--emulator ID] -- <command> [args...]
                                                 fetch the saves (10 s at most), run the command as it is,
                                                 send the saves when it ends; exits with its code
+  syncsave console                              the screens of a handheld, with its buttons (Linux)
+  syncsave console gate <emulator>              fetch the saves before a game, on the screen of a handheld
   syncsave help                                 show this help
+
+prepare, finish and console gate take retroarch for every core of RetroArch.
 
 A <version> is a Version id, or its first 8 hex characters or more, as
 syncsave conflicts and syncsave history print it.
@@ -120,7 +129,8 @@ A <device> is a device id, or its first 8 characters or more, as syncsave
 devices prints it. --device-type is pc, steam_deck, handheld or android.
 
 Every command accepts --state-dir DIR (default: SYNCSAVE_STATE_DIR, then
-%LOCALAPPDATA%\SyncSave on Windows, ~/.local/state/syncsave elsewhere).
+SYNCSAVE_APP_DIR/state, then %LOCALAPPDATA%\SyncSave on Windows,
+~/.local/state/syncsave elsewhere).
 `
 
 // deps is what run needs from the process. Tests inject it.
@@ -205,6 +215,8 @@ func run(args []string, d deps) int {
 		return runUpdate(args[1:], d)
 	case "run":
 		return runRun(args[1:], d)
+	case "console":
+		return runConsole(args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
 		return 2
@@ -266,6 +278,11 @@ func runDaemon(args []string, d deps) int {
 		logger.Warn("open game sessions of an earlier process could not be closed")
 	} else if n > 0 {
 		logger.Info("open game sessions of an earlier process recorded as interrupted", "sessions", n)
+	}
+	// OKR-5: the first launch on a device without an account starts the
+	// measure of its first synchronisation (story 6.1).
+	if err := ops.MarkFirstLaunch(d.Context); err != nil {
+		logger.Warn("the first launch could not be recorded")
 	}
 	ln, err := localapi.Listen(*listen)
 	if err != nil {
@@ -394,7 +411,25 @@ func parse(fs *flag.FlagSet, args []string, minArgs, maxArgs int, d deps) (int, 
 	return 0, true
 }
 
+// EnvAppDir is the application folder of a handheld package (story 6.1,
+// muOS): without --state-dir nor SYNCSAVE_STATE_DIR, the state lives in
+// its state subfolder, and syncsave.conf gives the address of the Service.
+const EnvAppDir = "SYNCSAVE_APP_DIR"
+
 func stateDir(flagValue string, d deps) (string, error) {
+	if app := d.Getenv(EnvAppDir); flagValue == "" && d.Getenv(state.EnvStateDir) == "" && app != "" {
+		dir := filepath.Join(app, "state")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return "", fmt.Errorf("create the state folder: %w", err)
+		}
+		// E06-REQ-04: the card of a handheld is often exFAT, where rights
+		// cannot be set: the folder is restricted when it can be; a
+		// failure is logged without the path.
+		if err := state.Protect(dir, d.Getenv("USERPROFILE")); err != nil {
+			newLogger(d.Stderr).Warn("the state folder cannot be restricted to its owner on this file system")
+		}
+		return dir, nil
+	}
 	dir, err := state.Dir(flagValue, d.GOOS, d.Getenv)
 	if err != nil {
 		return "", err
@@ -751,6 +786,9 @@ func shortID(id string) string {
 }
 
 func printScan(w io.Writer, res daemon.ScanResult) {
+	if res.Firmware != "" {
+		fmt.Fprintf(w, "Firmware: %s\n", res.Firmware)
+	}
 	if len(res.Emulators) == 0 {
 		fmt.Fprintln(w, "No emulator found. If one is installed elsewhere: syncsave link <emulator> <folder>")
 	}

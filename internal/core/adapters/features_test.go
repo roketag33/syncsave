@@ -48,7 +48,21 @@ func TestCheckFeaturesDaemon(t *testing.T) {
 			}
 			m["adapters"] = kept
 			delete(m, "compatible_format_families")
+			delete(m, "firmwares")
 		}
+	}
+	// Story 6.1: the firmwares of the catalogue, and the firmware_roots of
+	// an Adapter, need 0.1.0 as well.
+	firmwaresOnly := func(m map[string]any) {
+		fw := m["firmwares"]
+		only("lichii")(m)
+		m["firmwares"] = fw
+	}
+	if err := at("0.0.9", firmwaresOnly).CheckFeaturesDaemon(); err == nil || !strings.Contains(err.Error(), "firmwares") {
+		t.Errorf("firmwares at 0.0.9: %v, want firmwares named", err)
+	}
+	if err := at("0.1.0", firmwaresOnly).CheckFeaturesDaemon(); err != nil {
+		t.Errorf("firmwares at 0.1.0: %v", err)
 	}
 	cases := []struct {
 		name   string

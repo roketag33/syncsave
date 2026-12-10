@@ -26,7 +26,14 @@ var featuresMinDaemon = []feature{
 	{"key_family " + KeyFamilyDiscSerial, "0.1.0", familyIs(KeyFamilyDiscSerial)},
 	{"key_family " + KeyFamilyMemoryCard, "0.1.0", familyIs(KeyFamilyMemoryCard)},
 	{"alt_save_layout", "0.1.0", func(a *Adapter) bool { return a.AltSaveLayout != "" }},
+	{"firmware_roots", "0.1.0", func(a *Adapter) bool { return len(a.FirmwareRoots) > 0 }},
 }
+
+// firmwaresMinDaemon is the version from which a Daemon reads the firmwares
+// of the catalogue (story 6.1), a field of the catalogue rather than of an
+// Adapter. Assumption, to be confirmed by the user: 0.1.0, as for the
+// features above.
+const firmwaresMinDaemon = "0.1.0"
 
 func strategyIs(s string) func(*Adapter) bool {
 	return func(a *Adapter) bool { return a.TranslationStrategy == s }
@@ -53,6 +60,10 @@ func (c *Catalog) CheckFeaturesDaemon() error {
 					f.name, c.Adapters[i].ID, f.minDaemon, c.MinDaemonVersion)
 			}
 		}
+	}
+	if len(c.Firmwares) > 0 && !SupportsDaemon(firmwaresMinDaemon, c.MinDaemonVersion) {
+		return fmt.Errorf("firmwares needs min_daemon_version %s or newer, this catalogue asks %s: an older Daemon refuses the whole catalogue as invalid",
+			firmwaresMinDaemon, c.MinDaemonVersion)
 	}
 	return nil
 }

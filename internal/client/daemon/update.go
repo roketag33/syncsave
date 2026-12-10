@@ -306,6 +306,7 @@ func (o *Ops) releaseClient() (*service.Client, error) {
 		return nil, err
 	}
 	c.CallTimeout = o.cfg.ServiceTimeout
+	c.OnServiceTime = o.noteServiceTime
 	return c, nil
 }
 

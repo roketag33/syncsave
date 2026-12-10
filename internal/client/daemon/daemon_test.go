@@ -57,11 +57,17 @@ type fixture struct {
 	licenceKeys *licence.KeySet
 	wallClock   func() time.Time
 	buildTime   time.Time
-	// httpClient goes to the next reopen (nil: the client of package
-	// service).
+	// goos and getenv replace the Windows device of the fixture at the
+	// next reopen ("" : Windows with APPDATA); httpClient, bootTime and
+	// bootID go to the next reopen too (nil: the defaults). Story 6.1.
+	goos       string
+	getenv     func(string) string
 	httpClient *http.Client
+	bootTime   func() (time.Duration, error)
+	bootID     func() string
 	// vars are variables of the device besides APPDATA (USERPROFILE for
-	// PCSX2 and PPSSPP, story 3.6), read at the next reopen.
+	// PCSX2 and PPSSPP, story 3.6), read at the next reopen; they also
+	// apply over the getenv of a device of story 6.1.
 	vars map[string]string
 }
 
@@ -159,7 +165,10 @@ func (f *fixture) reopen() {
 	if f.catalogClock != nil {
 		catalogClock = f.catalogClock
 	}
-	getenv := synthtest.Env(f.appdata)
+	goos, getenv := "windows", synthtest.Env(f.appdata)
+	if f.goos != "" {
+		goos, getenv = f.goos, f.getenv
+	}
 	if vars := f.vars; len(vars) > 0 {
 		base := getenv
 		getenv = func(k string) string {
@@ -170,7 +179,8 @@ func (f *fixture) reopen() {
 		}
 	}
 	ops, err := daemon.New(daemon.Config{
-		StateDir: f.stateDir, GOOS: "windows", Getenv: getenv,
+		StateDir: f.stateDir, GOOS: goos, Getenv: getenv,
+		BootTime: f.bootTime, BootID: f.bootID,
 		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,

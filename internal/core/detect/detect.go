@@ -48,6 +48,9 @@ const (
 type Env struct {
 	// OS is a GOOS value: it selects the root templates.
 	OS string
+	// Firmware is the id of the firmware of the device (Firmware), "" for
+	// none: its roots are tried before those of OS (story 6.1).
+	Firmware string
 	// Getenv expands the {VAR} of root templates.
 	Getenv func(string) string
 	// ManualRoots maps an adapter id to a root folder linked by hand. A
@@ -169,7 +172,7 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 	roots := map[string]*retroRoot{}
 	for i := range c.Adapters {
 		a := &c.Adapters[i]
-		root, rootEnd, method, ok := findRoot(a, env)
+		fr, ok := findRoot(a, env)
 		if !ok {
 			continue
 		}
@@ -177,17 +180,17 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 		var err error
 		switch a.TranslationStrategy {
 		case adapters.StrategyRetroArchROM:
-			emu, err = scanRetroArch(c, a, root, rootEnd, method, env, roots)
+			emu, err = scanRetroArch(c, a, fr, env, roots)
 		case adapters.StrategyRyujinxIMKVDB:
-			emu = scanIndex(a, root, rootEnd, method, env.Logger)
+			emu = scanIndex(a, fr.root, fr.end, fr.method, env.Logger)
 		case adapters.StrategyTitleFolder:
-			emu, err = scanTitleFolder(a, root, rootEnd, method, env.Logger)
+			emu, err = scanTitleFolder(a, fr.root, fr.end, fr.method, env.Logger)
 		case adapters.StrategyMemoryCardFile:
-			emu, err = scanCardFiles(a, root, rootEnd, method, env.Logger)
+			emu, err = scanCardFiles(a, fr.root, fr.end, fr.method, env.Logger)
 		case adapters.StrategyDolphinGCI:
-			emu, err = scanGCI(a, root, rootEnd, method, env.Logger)
+			emu, err = scanGCI(a, fr.root, fr.end, fr.method, env.Logger)
 		default:
-			emu, err = scanLayouts(a, root, rootEnd, method, env.Logger)
+			emu, err = scanLayouts(a, fr.root, fr.end, fr.method, env.Logger)
 		}
 		if err != nil {
 			return Result{}, fmt.Errorf("detect %s: %w", a.ID, err)
@@ -197,17 +200,71 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 	return res, nil
 }
 
-// findRoot returns the root of an Adapter and its end, '/'-separated: the
-// folders of the template after {VAR}, or the name of a root linked by
-// hand. The folders above it are the player's, outside the catalogue.
-func findRoot(a *adapters.Adapter, env Env) (string, string, Method, bool) {
+// foundRoot is the root of an Adapter on the device: the folder, its end
+// ('/'-separated: the folders of the template after {VAR}, or the name of a
+// root linked by hand; the folders above it are the player's, outside the
+// catalogue), how it was found, the save layout under it and, for a root of
+// a firmware, the folders of its ROMs.
+type foundRoot struct {
+	root, end string
+	method    Method
+	layout    string
+	content   []string
+}
+
+// Firmware returns the id of the firmware of the device: the first firmware
+// of the catalogue for env.OS one of whose markers exists; "" when none
+// does (E06-REQ-07). It only calls os.Stat.
+func Firmware(c *adapters.Catalog, env Env) string {
+	if env.Getenv == nil {
+		return ""
+	}
+	for _, f := range c.Firmwares {
+		if f.OS != env.OS {
+			continue
+		}
+		for _, m := range f.Markers {
+			expanded, ok := adapters.ExpandRoot(m, env.Getenv)
+			if !ok {
+				continue
+			}
+			if _, err := os.Stat(filepath.Clean(filepath.FromSlash(expanded))); err == nil {
+				return f.ID
+			}
+		}
+	}
+	return ""
+}
+
+// findRoot returns the root of an Adapter: a root linked by hand, else the
+// first existing root of the firmware of the device (E06-REQ-08), else the
+// first existing root of its OS.
+func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 	if manual := env.ManualRoots[a.ID]; manual != "" {
 		if isDir(manual) {
 			root := filepath.Clean(manual)
-			return root, filepath.ToSlash(filepath.Base(root)), MethodManual, true
+			return foundRoot{root: root, end: filepath.ToSlash(filepath.Base(root)), method: MethodManual, layout: a.SaveLayout}, true
 		}
 		// A manual root that no longer exists never hides the default
 		// locations (INV-14).
+	}
+	for _, fr := range a.FirmwareRootsOf(env.Firmware) {
+		expanded, ok := adapters.ExpandRoot(fr.Root, env.Getenv)
+		if !ok {
+			continue
+		}
+		root := filepath.Clean(filepath.FromSlash(expanded))
+		if !isDir(root) {
+			continue
+		}
+		var content []string
+		for _, tpl := range fr.Content {
+			if d, ok := adapters.ExpandRoot(tpl, env.Getenv); ok {
+				content = append(content, filepath.Clean(filepath.FromSlash(d)))
+			}
+		}
+		_, end, _ := strings.Cut(fr.Root, "}/")
+		return foundRoot{root: root, end: end, method: MethodAuto, layout: fr.SaveLayout, content: content}, true
 	}
 	for _, tpl := range a.RootTemplates(env.OS) {
 		expanded, ok := adapters.ExpandRoot(tpl, env.Getenv)
@@ -217,10 +274,10 @@ func findRoot(a *adapters.Adapter, env Env) (string, string, Method, bool) {
 		root := filepath.Clean(filepath.FromSlash(expanded))
 		if isDir(root) {
 			_, end, _ := strings.Cut(tpl, "}/")
-			return root, end, MethodAuto, true
+			return foundRoot{root: root, end: end, method: MethodAuto, layout: a.SaveLayout}, true
 		}
 	}
-	return "", "", "", false
+	return foundRoot{}, false
 }
 
 func isDir(p string) bool {

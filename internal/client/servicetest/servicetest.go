@@ -158,6 +158,8 @@ type Service struct {
 	failNext     *failure
 	failNextList *failure
 	corruptNext  bool
+	// cutNext makes the next download stop in the middle of the archive.
+	cutNext bool
 
 	// devMu guards the Devices, the pairing codes and the clock of the
 	// accounts. When both locks are held, devMu is taken after mu.
@@ -450,6 +452,14 @@ func (s *Service) CorruptNextBlob() {
 	s.corruptNext = true
 }
 
+// CutNextBlob makes the next download stop after half of the archive: the
+// connection closes without the rest.
+func (s *Service) CutNextBlob() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cutNext = true
+}
+
 // Conflict is an open Conflict of the fake Service.
 type Conflict struct {
 	ID, Head, Incoming string
@@ -581,6 +591,9 @@ func (s *Service) reachable(next http.Handler) http.Handler {
 			}
 			panic(http.ErrAbortHandler)
 		}
+		// The Date of every answer is the clock of the fake Service, as the
+		// real Service gives its own (story 6.1, E06-REQ-26).
+		w.Header().Set("Date", s.Now().UTC().Format(http.TimeFormat))
 		next.ServeHTTP(w, r)
 	})
 }
@@ -692,7 +705,23 @@ func (s *Service) getBlob(w http.ResponseWriter, r *http.Request, _ device) {
 	if corrupt {
 		s.corruptNext = false
 	}
+	cut := ok && s.cutNext
+	if cut {
+		s.cutNext = false
+	}
 	s.mu.Unlock()
+	if cut {
+		// The connection breaks after half of the archive, as when the
+		// Wi-Fi of a console drops (story 6.1, INV-3).
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Length", strconv.Itoa(len(b.data)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(b.data[:len(b.data)/2])
+		if fl, ok := w.(http.Flusher); ok {
+			fl.Flush()
+		}
+		panic(http.ErrAbortHandler)
+	}
 	if !ok {
 		problem(w, http.StatusNotFound, protocol.CodeNotFound)
 		return
