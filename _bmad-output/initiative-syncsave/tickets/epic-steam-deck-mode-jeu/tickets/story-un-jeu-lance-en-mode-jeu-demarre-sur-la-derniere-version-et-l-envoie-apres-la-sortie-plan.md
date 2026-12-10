@@ -3,7 +3,7 @@ title: "Story 5.1 — Un jeu lancé en mode Jeu démarre sur la dernière versio
 type: feature
 ticket: '1'
 created: '2026-12-10'
-status: in-review
+status: built
 baseline_revision: '66fa74f830e0f93c22a8e4b1757d91ec0235e1e4'
 route: full
 route_source: auto
@@ -163,8 +163,11 @@ deferred: []
 
 ## Auto Run Result
 
-Status: in-review
+Status: built
 
 - Implémentation commitée en `1934f30` (Démon : liaison des raccourcis, alias de processus, sessions de groupe, détection de veille ; API locale `POST /v1/shortcuts/resolve` et `syncsave shortcut` ; `packaging/steamos` ; `apps/decky` ; i18n `decky.json` et `gate.offline` ; job CI `decky`).
 - Revue rapide : 9 constats, tous `patch` (1 high, 4 medium, 4 low), envoyés à l'agent implémenteur ; leur intégration, la vérification qui suit et le passage à `built` restent à faire.
 - Vérifications faites avant la revue (par l'implémenteur) : gofmt, go vet (linux et windows), go mod verify/tidy -diff, compilations CGO_ENABLED=0 ; vitest 28 tests, unittest 25 tests. Tests Go non exécutés (règle Defender) : CI.
+- Correctifs de la revue intégrés (2026-12-10) : jeux Steam natifs ignorés par la porte (`isShortcut`) ; délai restant passé au backend pour `prepare` (0,2 à 9,5 s) ; session de groupe `retroarch` comptée une fois quand la boucle ferme RetroArch avant `finish` ; compte et échec du rattrapage au réveil ; jeux retenus relancés si le plugin s'arrête ; sortie à `unAppID` inconnu ignorée ; toast de conflit avec le nom du jeu ; job `decky` sous Python 3.11.
+- Vérifications après correctifs : gofmt vide, go vet (linux et windows), go mod tidy -diff, compilations CGO_ENABLED=0 dont linux/amd64 de `./cmd/syncsave` ; vitest 36 tests et unittest 19 tests dans `apps/decky`. Tests Go en CI seulement. `[HYPOTHÈSE : appStore.GetAppOverviewByAppID prend la moitié haute du gameID d'un raccourci ; à vérifier sur un vrai Steam Deck.]`
+- followup_review_recommended: true (comportements du client Steam lus dans le code, jamais observés ; tests Go du Démon jamais exécutés).

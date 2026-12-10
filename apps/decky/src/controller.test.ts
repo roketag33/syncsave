@@ -7,7 +7,9 @@ import { FakeBackend, FakeScreen, FakeSteam, deferred, globalTimers, linked, not
 import type { Outcome, SyncResult } from './backend';
 
 const en = createTranslator('en');
-const GAME = '1234';
+/** A non-Steam shortcut: app id 1234, low half 0x02000000. */
+const GAME = String((1234n << 32n) | 0x02000000n);
+const conflictToast = en('decky.toast.conflict_next_launch', { game: en('decky.game_fallback') });
 
 interface Rig {
   steam: FakeSteam;
@@ -95,6 +97,46 @@ describe('gate at launch', () => {
     expect(r.screen.toasts).toEqual([]);
   });
 
+  it('E05-REQ-12: a Steam game (not a shortcut): no cancel, no backend call, no toast', async () => {
+    const r = await rig();
+    r.backend.link = () => ({ ok: false, code: 'unreachable' });
+    r.steam.launch('570', 4);
+    r.steam.launch(String((570n << 32n) | 0x01000000n), 5);
+    await advance(20_000);
+    expect(r.steam.calls).toEqual([]);
+    expect(r.backend.calls).toEqual([]);
+    expect(r.screen.toasts).toEqual([]);
+    expect(r.screen.modals).toEqual([]);
+  });
+
+  it('the prepare request gets the time left before the cap, 0.5 s earlier, 0.2 s at least', async () => {
+    const r = await rig();
+    r.backend.link = (gameId) => after(2_000, { ok: true as const, result: linked(gameId, 'dolphin-emu') });
+    r.steam.launch(GAME);
+    await advance(2_000);
+    expect(r.backend.prepareTimeouts).toEqual([7.5]);
+    r.steam.terminate(GAME);
+    await advance();
+
+    const late = String((4321n << 32n) | 0x02000000n);
+    r.backend.link = (gameId) => after(9_900, { ok: true as const, result: linked(gameId, 'dolphin-emu') });
+    r.steam.launch(late);
+    await advance(9_900);
+    expect(r.backend.prepareTimeouts).toEqual([7.5, 0.2]);
+  });
+
+  it('the conflict toast names the game as Steam shows it', async () => {
+    const r = await rig();
+    r.steam.names.set(GAME, 'Invented Game');
+    r.backend.prepareAnswer = () => ok([{ state: 'conflict' }]);
+    r.steam.launch(GAME);
+    await advance();
+    r.steam.terminate(GAME);
+    await advance();
+    expect(r.screen.toasts).toEqual([en('decky.toast.conflict_next_launch', { game: 'Invented Game' })]);
+    expect(r.screen.toasts[0]).toContain('Invented Game');
+  });
+
   it('E05-REQ-13/15: prepare answering in 300 ms: no gate, no toast, the game runs', async () => {
     const r = await rig();
     r.backend.link = (gameId) => ({ ok: true, result: linked(gameId, 'dolphin-emu') });
@@ -153,7 +195,7 @@ describe('gate at launch', () => {
     expect(r.screen.toasts).toEqual([]);
     r.steam.terminate(GAME);
     await advance();
-    expect(r.screen.toasts).toEqual([en('decky.toast.conflict_next_launch')]);
+    expect(r.screen.toasts).toEqual([conflictToast]);
   });
 
   it('our own relaunch signal passes untouched, and a duplicate launch is ignored', async () => {
@@ -178,24 +220,37 @@ describe('gate at launch', () => {
     r.steam.terminate(GAME);
     await advance();
     expect(r.backend.calls).toContain('finish:dolphin');
-    expect(r.screen.toasts).toEqual([en('decky.toast.conflict_next_launch')]);
+    expect(r.screen.toasts).toEqual([conflictToast]);
   });
 });
 
 describe('end of session', () => {
   it('E05-REQ-11: the session follows the 64-bit gameID, not unAppID', async () => {
-    const gameId = '12345678901234567890';
+    const gameId = String((0xabcdef12n << 32n) | 0x02000000n);
+    const other = String((99n << 32n) | 0x02000000n);
     const appId = Number(BigInt(gameId) >> 32n);
     const r = await rig();
     r.backend.link = (id) => ({ ok: true, result: linked(id, 'retroarch') });
     r.steam.launch(gameId);
     // A second session, so that the exit cannot fall back on the only one.
-    r.steam.launch('99');
+    r.steam.launch(other);
     await advance();
     r.steam.exit(appId);
     await advance();
-    expect(r.backend.calls.filter((c) => c.startsWith('link:'))).toEqual([`link:${gameId}`, 'link:99']);
+    expect(r.backend.calls.filter((c) => c.startsWith('link:'))).toEqual([`link:${gameId}`, `link:${other}`]);
     expect(r.backend.calls.filter((c) => c.startsWith('finish:'))).toEqual(['finish:retroarch']);
+  });
+
+  it('E05-REQ-11: unAppID 0 at the exit finishes the only session; another app id is ignored', async () => {
+    const r = await rig();
+    r.steam.launch(GAME);
+    await advance();
+    r.steam.exit(4242);
+    await advance();
+    expect(r.backend.calls.filter((c) => c.startsWith('finish:'))).toEqual([]);
+    r.steam.exit(0);
+    await advance();
+    expect(r.backend.calls.filter((c) => c.startsWith('finish:'))).toEqual(['finish:dolphin']);
   });
 
   it('E05-REQ-21/22: lifetime exit then TerminateApp exit: one finish each, duplicates ignored', async () => {
@@ -290,7 +345,7 @@ describe('end of session', () => {
     await advance();
     r.steam.terminate(GAME);
     await advance();
-    expect(r.screen.toasts).toEqual([en('decky.toast.upload_failed'), en('decky.toast.conflict_next_launch')]);
+    expect(r.screen.toasts).toEqual([en('decky.toast.upload_failed'), conflictToast]);
   });
 
   it('a problem from finish is a failure; upload_pending has its own toast', async () => {
@@ -350,6 +405,14 @@ describe('resume', () => {
     await advance();
     expect(r.screen.toasts).toEqual([en('decky.toast.catchup_failed'), en('decky.toast.daemon_unreachable')]);
   });
+
+  it('E05-REQ-30, INV-9: a catch-up refused by the Daemon is said', async () => {
+    const r = await rig();
+    r.backend.syncAnswer = () => ({ ok: false, code: 'internal_error' });
+    r.steam.resume();
+    await advance();
+    expect(r.screen.toasts).toEqual([en('decky.toast.catchup_failed')]);
+  });
 });
 
 describe('stop', () => {
@@ -358,5 +421,17 @@ describe('stop', () => {
     expect(r.steam.subscribed()).toBe(4);
     r.controller.stop();
     expect(r.steam.subscribed()).toBe(0);
+  });
+
+  it('a game held by the gate starts at once when the plugin stops', async () => {
+    const r = await rig();
+    r.backend.prepareAnswer = () => new Promise(() => {});
+    r.steam.launch(GAME);
+    await advance(2_000);
+    expect(r.steam.calls).toEqual(['cancel:1']);
+    r.controller.stop();
+    expect(r.steam.calls).toEqual(['cancel:1', `run:${GAME}`]);
+    await advance(20_000);
+    expect(r.steam.calls).toEqual(['cancel:1', `run:${GAME}`]);
   });
 });

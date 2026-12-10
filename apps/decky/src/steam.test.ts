@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createSteamPort, mapSteamLanguage, type SteamClientLike } from './steam';
+import { createSteamPort, isShortcut, mapSteamLanguage, type SteamClientLike } from './steam';
 
 function fakeClient() {
   const unregister = { launch: vi.fn(), exit: vi.fn(), resume: vi.fn() };
@@ -119,5 +119,28 @@ describe('the real SteamPort on a global SteamClient', () => {
     expect(mapSteamLanguage('latam')).toBe('es');
     expect(mapSteamLanguage('german')).toBe('en');
     expect(mapSteamLanguage(undefined)).toBe('en');
+  });
+});
+
+describe('shortcuts and game names', () => {
+  it('only the gameID of a non-Steam shortcut counts as a shortcut', () => {
+    expect(isShortcut(String((1234n << 32n) | 0x02000000n))).toBe(true);
+    expect(isShortcut('570')).toBe(false);
+    expect(isShortcut('not a number')).toBe(false);
+  });
+
+  it('gameName reads the appStore by the app id of the shortcut, undefined otherwise', () => {
+    const port = createSteamPort(
+      () => ({}),
+      () => ({ GetAppOverviewByAppID: (appId: number) => (appId === 1234 ? { display_name: 'Invented Game' } : null) }),
+    );
+    expect(port.gameName(String((1234n << 32n) | 0x02000000n))).toBe('Invented Game');
+    expect(port.gameName(String((99n << 32n) | 0x02000000n))).toBeUndefined();
+    expect(
+      createSteamPort(
+        () => ({}),
+        () => undefined,
+      ).gameName('1'),
+    ).toBeUndefined();
   });
 });

@@ -21,10 +21,16 @@ LOCK_FILE = "syncsave.lock"
 # Timeouts in seconds. prepare stays under the 10 s cap of the gate; finish
 # and sync may upload saves.
 LINK_TIMEOUT = 3.0
+# The frontend gives prepare the time left before the cap (10 s from the
+# launch signal, less 0.5 s); this is only the bound of a missing or odd value.
 PREPARE_TIMEOUT = 9.5
+PREPARE_MIN_TIMEOUT = 0.2
 FINISH_TIMEOUT = 300.0
 SYNC_TIMEOUT = 300.0
 STATUS_TIMEOUT = 2.0
+# The status read before a catch-up waits longer: at a wake-up the Daemon
+# may hold its lock for its own catch-up.
+SYNC_STATUS_TIMEOUT = 10.0
 
 # The local API is on the loopback: never through a proxy of the environment.
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -129,9 +135,23 @@ def link_shortcut(home, game_id, env=None):
     return request(home, "POST", "/v1/shortcuts/resolve", {"game_id": str(game_id)}, LINK_TIMEOUT, env)
 
 
-def prepare(home, adapter, env=None):
-    """POST /v1/prepare before the game starts."""
-    return request(home, "POST", "/v1/prepare", {"adapter": adapter}, PREPARE_TIMEOUT, env)
+def prepare_timeout(timeout):
+    """The timeout of a prepare request: the time left the frontend gave,
+    within [PREPARE_MIN_TIMEOUT, PREPARE_TIMEOUT]; PREPARE_TIMEOUT when absent
+    or not a number."""
+    try:
+        value = float(timeout)
+    except (TypeError, ValueError):
+        return PREPARE_TIMEOUT
+    if value != value:  # NaN
+        return PREPARE_TIMEOUT
+    return min(max(value, PREPARE_MIN_TIMEOUT), PREPARE_TIMEOUT)
+
+
+def prepare(home, adapter, timeout=None, env=None):
+    """POST /v1/prepare before the game starts, closed after timeout seconds
+    (the time left before the gate lets the game start)."""
+    return request(home, "POST", "/v1/prepare", {"adapter": adapter}, prepare_timeout(timeout), env)
 
 
 def finish(home, adapter, env=None):
@@ -139,9 +159,9 @@ def finish(home, adapter, env=None):
     return request(home, "POST", "/v1/finish", {"adapter": adapter}, FINISH_TIMEOUT, env)
 
 
-def status(home, env=None):
+def status(home, env=None, timeout=STATUS_TIMEOUT):
     """GET /v1/status."""
-    return request(home, "GET", "/v1/status", None, STATUS_TIMEOUT, env)
+    return request(home, "GET", "/v1/status", None, timeout, env)
 
 
 def _queue_length(answer):
@@ -155,24 +175,26 @@ def sync(home, env=None):
     """POST /v1/sync, counted for the catch-up toast.
 
     Returns {"ok": True, "result": {"sent", "failed", "pending"}}.
-    [ASSUMPTION: SyncResult does not say how many versions were sent, so
-    "sent" is counted by the upload queue: queue_length of GET /v1/status
-    before the sync minus queue_length after it, never below 0. "failed" and
-    "pending" count the items of the sync answer in state failed and
-    upload_pending.]
+    [ASSUMPTION: SyncResult does not say how many queued versions left, so
+    "sent" is the larger of two counts: queue_length of GET /v1/status before
+    the sync minus queue_length after it (never below 0), and the items of
+    the sync answer it sent (action upload, state up_to_date). "failed" and
+    "pending" count the items in state failed and upload_pending.]
     """
-    before = _queue_length(status(home, env))
+    before = _queue_length(status(home, env, SYNC_STATUS_TIMEOUT))
     answer = request(home, "POST", "/v1/sync", None, SYNC_TIMEOUT, env)
     if not answer.get("ok"):
         return answer
     after = _queue_length(status(home, env))
-    sent = 0
+    by_queue = 0
     if before is not None and after is not None:
-        sent = max(before - after, 0)
+        by_queue = max(before - after, 0)
     items = []
     result = answer.get("result")
     if isinstance(result, dict) and isinstance(result.get("items"), list):
         items = [i for i in result["items"] if isinstance(i, dict)]
+    by_items = sum(1 for i in items if i.get("action") == "upload" and i.get("state") == "up_to_date")
+    sent = max(by_queue, by_items)
     failed = sum(1 for i in items if i.get("state") == "failed")
     pending = sum(1 for i in items if i.get("state") == "upload_pending")
     return {"ok": True, "result": {"sent": sent, "failed": failed, "pending": pending}}

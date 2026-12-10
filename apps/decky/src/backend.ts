@@ -40,7 +40,8 @@ export interface SyncCounts {
 
 export interface Backend {
   linkShortcut(gameId: string): Promise<Outcome<ShortcutLink>>;
-  prepare(adapter: string): Promise<Outcome<SyncResult>>;
+  /** timeoutS: how long the request may stay open, in seconds (the time left before the 10 s cap). */
+  prepare(adapter: string, timeoutS: number): Promise<Outcome<SyncResult>>;
   finish(adapter: string): Promise<Outcome<SyncResult>>;
   sync(): Promise<Outcome<SyncCounts>>;
 }
@@ -69,12 +70,12 @@ export async function guarded<T>(fn: () => Promise<unknown>): Promise<Outcome<T>
 /** The Backend on the callable of @decky/api. */
 export function createBackend(callable: Callable): Backend {
   const link = callable<[string], unknown>('link_shortcut');
-  const prepare = callable<[string], unknown>('prepare');
+  const prepare = callable<[string, number], unknown>('prepare');
   const finish = callable<[string], unknown>('finish');
   const sync = callable<[], unknown>('sync');
   return {
     linkShortcut: (gameId) => guarded(() => link(gameId)),
-    prepare: (adapter) => guarded(() => prepare(adapter)),
+    prepare: (adapter, timeoutS) => guarded(() => prepare(adapter, timeoutS)),
     finish: (adapter) => guarded(() => finish(adapter)),
     sync: () => guarded(() => sync()),
   };

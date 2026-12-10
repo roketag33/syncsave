@@ -33,6 +33,22 @@ export interface SteamPort {
   onTerminate(cb: (gameId: string) => void): Unsubscribe;
   onResume(cb: () => void): Unsubscribe;
   language(): Promise<Lang>;
+  /** The name Steam shows for a game; undefined when unknown. */
+  gameName(gameId: string): string | undefined;
+}
+
+/** True for the gameID of a non-Steam shortcut: low half 0x02000000. */
+export function isShortcut(gameId: string): boolean {
+  try {
+    return (BigInt(gameId) & 0xffffffffn) === 0x02000000n;
+  } catch {
+    return false;
+  }
+}
+
+/** The subset of the global appStore of the Steam UI the plugin uses. */
+export interface AppStoreLike {
+  GetAppOverviewByAppID?: (appId: number) => { display_name?: unknown } | null | undefined;
 }
 
 /** Maps a Steam language name to a language of the catalogue (E05-REQ-09). */
@@ -101,8 +117,23 @@ function register(fn: () => unknown): Unsubscribe {
 }
 
 /** The SteamPort on a SteamClient object (the global one by default). */
-export function createSteamPort(getClient: () => SteamClientLike | undefined = globalSteamClient): SteamPort {
+export function createSteamPort(
+  getClient: () => SteamClientLike | undefined = globalSteamClient,
+  getAppStore: () => AppStoreLike | undefined = globalAppStore,
+): SteamPort {
   return {
+    gameName(gameId) {
+      // [ASSUMPTION: appStore.GetAppOverviewByAppID takes the 32-bit app id,
+      // the high half of the gameID of a shortcut.]
+      try {
+        const store = getAppStore();
+        if (!isFn(store?.GetAppOverviewByAppID)) return undefined;
+        const name = store.GetAppOverviewByAppID(Number(BigInt(gameId) >> 32n))?.display_name;
+        return typeof name === 'string' && name.trim() !== '' ? name : undefined;
+      } catch {
+        return undefined;
+      }
+    },
     onLaunch(cb) {
       const apps = getClient()?.Apps;
       if (!isFn(apps?.RegisterForGameActionStart)) return noop;
@@ -183,6 +214,10 @@ export function createSteamPort(getClient: () => SteamClientLike | undefined = g
       }
     },
   };
+}
+
+function globalAppStore(): AppStoreLike | undefined {
+  return (globalThis as { appStore?: AppStoreLike }).appStore;
 }
 
 function globalSteamClient(): SteamClientLike | undefined {

@@ -8,12 +8,16 @@
 // never waits for a frozen Daemon.
 import { guarded, unreachable, type Backend, type Outcome, type ShortcutLink, type SyncCounts, type SyncResult } from './backend';
 import { createTranslator, defaultLanguage, type Lang, type Translate } from './i18n';
-import type { ExitSignal, LaunchSignal, SteamPort, Unsubscribe } from './steam';
+import { isShortcut, type ExitSignal, type LaunchSignal, type SteamPort, type Unsubscribe } from './steam';
 
 /** How long the gate stays invisible (E05-REQ-14). */
 export const gateShowAfterMs = 1_000;
 /** How long the gate holds the game at most (E05-REQ-16). */
 export const gateLimitMs = 10_000;
+/** The prepare request closes this long before the cap. */
+const prepareMarginMs = 500;
+/** The shortest timeout a prepare request gets. */
+const prepareFloorMs = 200;
 /** A finish longer than this ends with a "synced" toast (E05-REQ-32). */
 export const slowFinishMs = 30_000;
 /** How long an exit of a closed session is still recognised as a duplicate. */
@@ -59,6 +63,8 @@ interface Session {
   /** The game runs: at once without a gate, else once run() was called. A
    *  held game cannot exit, so exit signals before it are not its own. */
   running: boolean;
+  /** Starts a game the gate still holds (nothing once it started). */
+  release: () => void;
 }
 
 /** The 32-bit app id of a 64-bit gameID: its high half, else the id itself. */
@@ -125,9 +131,10 @@ export class Controller {
     this.t = createTranslator(lang);
   }
 
-  /** Unsubscribes everything and drops the timers. */
+  /** Starts every game a gate still holds, unsubscribes everything and drops the timers. */
   stop(): void {
     this.stopped = true;
+    for (const session of this.sessions.values()) this.safely(session.release);
     for (const unsubscribe of this.unsubscribes.splice(0)) {
       try {
         unsubscribe();
@@ -168,6 +175,8 @@ export class Controller {
   private onLaunch({ actionId, gameId }: LaunchSignal): void {
     // A launch signal for a game already in a session is a duplicate, or
     // the signal of our own run() (a relaunch): it passes untouched.
+    // A Steam game (not a non-Steam shortcut) is never held nor linked.
+    if (!isShortcut(gameId)) return;
     if (this.sessions.has(gameId)) return;
     this.closed.delete(gameId);
     const blocking = this.steam.canDelay();
@@ -183,7 +192,16 @@ export class Controller {
     const ready = new Promise<void>((resolve) => (endReady = resolve));
     let endLinked: () => void = () => {};
     const linked = new Promise<void>((resolve) => (endLinked = resolve));
-    const session: Session = { gameId, link: { kind: 'pending' }, linked, ready, conflict: false, running: !blocking };
+    const signalAt = this.timers.now();
+    const session: Session = {
+      gameId,
+      link: { kind: 'pending' },
+      linked,
+      ready,
+      conflict: false,
+      running: !blocking,
+      release: () => startGame(),
+    };
     this.sessions.set(gameId, session);
 
     const cancelShow = blocking
@@ -229,7 +247,10 @@ export class Controller {
       const name = link.result.name;
       session.link = { kind: 'linked', name };
       endLinked();
-      const prepared = await guarded<SyncResult>(() => this.backend.prepare(name));
+      // The request closes before the cap: the Daemon writes nothing once
+      // the game may have started.
+      const leftMs = Math.max(prepareFloorMs, gateLimitMs - (this.timers.now() - signalAt) - prepareMarginMs);
+      const prepared = await guarded<SyncResult>(() => this.backend.prepare(name, leftMs / 1000));
       const late = started;
       settled = true;
       startGame();
@@ -262,7 +283,9 @@ export class Controller {
       if (matchesApp(gameId, appId)) return;
     }
     const open = [...this.sessions.values()].filter((s) => s.running);
-    const session = open.find((s) => matchesApp(s.gameId, appId)) ?? (open.length === 1 ? open[0] : undefined);
+    // Only an unknown app id (0) falls back on the only open session; any
+    // other app id that matches no session is another game's.
+    const session = open.find((s) => matchesApp(s.gameId, appId)) ?? (appId === 0 && open.length === 1 ? open[0] : undefined);
     if (session) void this.end(session);
   }
 
@@ -288,13 +311,13 @@ export class Controller {
       await session.ready;
       const name = await this.nameOf(session);
       if (name === undefined) {
-        if (session.conflict) this.toast('decky.toast.conflict_next_launch');
+        if (session.conflict) this.toastConflict(session.gameId);
         return;
       }
       const begin = this.timers.now();
       const finished = await guarded<SyncResult>(() => this.backend.finish(name));
       const took = this.timers.now() - begin;
-      this.toastFinish(finished, session.conflict, took);
+      this.toastFinish(finished, session, took);
     } catch {
       // Never reached: guarded() does not throw.
     }
@@ -313,14 +336,25 @@ export class Controller {
     return undefined;
   }
 
+  /** "Two versions of {game}…", with the name Steam shows (EXPERIENCE.md). */
+  private toastConflict(gameId: string): void {
+    let game: string | undefined;
+    try {
+      game = this.steam.gameName(gameId);
+    } catch {
+      game = undefined;
+    }
+    this.toast('decky.toast.conflict_next_launch', { game: game ?? this.t('decky.game_fallback') });
+  }
+
   /** At most one toast per exit: failed > conflict > pending > uploaded. */
-  private toastFinish(result: Outcome<SyncResult>, gateConflict: boolean, took: number): void {
+  private toastFinish(result: Outcome<SyncResult>, session: Session, took: number): void {
     if (!result.ok && result.code === unreachable) {
       this.toast('decky.toast.daemon_unreachable');
     } else if (!result.ok || hasState(result, 'failed')) {
       this.toast('decky.toast.upload_failed');
-    } else if (gateConflict || hasState(result, 'conflict')) {
-      this.toast('decky.toast.conflict_next_launch');
+    } else if (session.conflict || hasState(result, 'conflict')) {
+      this.toastConflict(session.gameId);
     } else if (hasState(result, 'upload_pending')) {
       this.toast('decky.toast.upload_pending');
     } else if (took > slowFinishMs) {
@@ -336,7 +370,8 @@ export class Controller {
     try {
       const synced = await guarded<SyncCounts>(() => this.backend.sync());
       if (!synced.ok) {
-        if (synced.code === unreachable) this.toast('decky.toast.daemon_unreachable');
+        // INV-9: a catch-up that failed is always said.
+        this.toast(synced.code === unreachable ? 'decky.toast.daemon_unreachable' : 'decky.toast.catchup_failed');
         return;
       }
       const sent = Number(synced.result?.sent) || 0;

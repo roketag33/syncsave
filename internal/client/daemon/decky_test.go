@@ -216,6 +216,42 @@ func TestE05FinishAfterTheLoopSentNothingMore(t *testing.T) {
 	}
 }
 
+// E05-REQ-23, E05-REQ-27: the key of the session of the alias retroarch is
+// also the id of the generic Adapter of RetroArch; the loop sees RetroArch
+// close and closes that one session with every core, then the finish of
+// the alias sends nothing more and counts no second session.
+func TestE05RetroArchAliasClosedByTheLoopCountsOnce(t *testing.T) {
+	_, console, save, svc := muosPair(t)
+	k := "retroarch-snes9x/" + retroHash(retroROM)
+	console.prepare("retroarch")
+	console.tick() // the first tick knows no previous list
+	console.procs.set("retroarch")
+	console.tick()
+	console.clock.advance(time.Minute)
+	retroWrite(t, save, []byte("progress of the console"))
+	puts := svc.Puts()
+	before := len(console.state().Sessions)
+	console.procs.set()
+	console.tick()
+	if svc.Puts() != puts+1 {
+		t.Fatalf("puts %d, want %d: the loop did not send the Version", svc.Puts(), puts+1)
+	}
+	if it := console.finish("retroarch")[k]; it.State != daemon.StateUpToDate || it.Action == daemon.ActionUpload {
+		t.Errorf("finish after the loop: %+v", it)
+	}
+	if svc.Puts() != puts+1 {
+		t.Errorf("puts %d: the finish sent another Version", svc.Puts())
+	}
+	st := console.state()
+	added := st.Sessions[before:]
+	if len(added) != 1 || added[0].Adapter != "retroarch" || added[0].DurationMS == nil || *added[0].DurationMS < 60_000 {
+		t.Errorf("sessions %+v, want one of retroarch lasting 1 min at least", added)
+	}
+	if len(st.OpenSessions) != 0 || len(st.ClosedSessions) != 0 {
+		t.Errorf("open %v, closed %v", st.OpenSessions, st.ClosedSessions)
+	}
+}
+
 // E05-REQ-28 (OKR-4, INV-16): the Deck sleeps between the exit and the
 // acceptance by the Service: the delay is interrupted, never completed by
 // the system time. Without a sleep, it is measured.

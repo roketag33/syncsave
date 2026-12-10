@@ -26,6 +26,7 @@ export class FakeSteam implements SteamPort {
   delay: boolean;
   lang: Lang;
   echoRun = true;
+  names = new Map<string, string>();
   private launchCb?: (signal: LaunchSignal) => void;
   private exitCb?: (signal: ExitSignal) => void;
   private terminateCb?: (gameId: string) => void;
@@ -62,6 +63,9 @@ export class FakeSteam implements SteamPort {
   onResume(cb: () => void) {
     this.resumeCb = cb;
     return () => (this.resumeCb = undefined);
+  }
+  gameName(gameId: string) {
+    return this.names.get(gameId);
   }
   async language() {
     return this.lang;
@@ -101,7 +105,10 @@ export class FakeBackend implements Backend {
     this.calls.push(`link:${gameId}`);
     return answer(this.link(gameId));
   }
-  prepare(adapter: string) {
+  /** The timeouts prepare received, in seconds. */
+  readonly prepareTimeouts: number[] = [];
+  prepare(adapter: string, timeoutS: number) {
+    this.prepareTimeouts.push(timeoutS);
     this.calls.push(`prepare:${adapter}`);
     return answer(this.prepareAnswer(adapter));
   }

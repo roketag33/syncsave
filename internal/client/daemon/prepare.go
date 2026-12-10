@@ -102,11 +102,9 @@ func groupName(name string, only []string) string {
 }
 
 // coversAdapter reports whether key, the key of a session, is a name of
-// several Adapters among which id.
+// several Adapters among which id. key may be id itself: the alias
+// retroarch is also the id of the generic Adapter of RetroArch.
 func (o *Ops) coversAdapter(key, id string) bool {
-	if key == id {
-		return false
-	}
 	ids, err := o.resolveAdapters(key)
 	return err == nil && len(ids) > 1 && slices.Contains(ids, id)
 }
@@ -160,9 +158,12 @@ func (o *Ops) closedGroups(st *state.State, closed []string) []closedGroup {
 	var out []closedGroup
 	at := map[string]int{}
 	for _, id := range closed {
-		k := ""
-		if _, open := st.OpenSessions[id]; !open {
-			k = o.groupSessionOf(st.OpenSessions, id)
+		// An Adapter with its own session runs alone, unless that session
+		// is the one of a name of several Adapters (the generic Adapter
+		// retroarch under the alias retroarch).
+		k := o.groupSessionOf(st.OpenSessions, id)
+		if _, own := st.OpenSessions[id]; own && k != id {
+			k = ""
 		}
 		if k == "" {
 			out = append(out, closedGroup{ids: []string{id}})
