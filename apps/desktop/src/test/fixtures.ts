@@ -96,7 +96,7 @@ export function keylessSave(bindings: StatusBinding[]): StatusSave {
 }
 
 export function statusOf(saves: StatusSave[], extra: Partial<StatusResult> = {}): StatusResult {
-  return { saves, queue_length: 0, upload_delays: [], sessions: null, ...extra };
+  return { enrolled: true, saves, queue_length: 0, upload_delays: [], sessions: null, ...extra };
 }
 
 /** A Game of GET /v1/games for a Switch title id, named or not. */

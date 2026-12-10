@@ -550,6 +550,9 @@ describe('a Conflict born while the window is open (E04-REQ-48)', () => {
     };
     start(fake);
     await waitFor(() => expect(fake.callsTo('GET', '/v1/conflicts')).toHaveLength(1));
+    // The poll ends with other reads (the launches of story 4.3): a repoll
+    // while one is in flight is dropped, so wait for the poll to settle.
+    await waitFor(() => expect(inFlight).toBe(0));
     fake.status = statusOf([save(titleA, [binding('eden', 'conflict')])]);
     fake.conflicts = { conflicts: [conflictEntry(titleA, [remote, local])], offline: false };
     await repoll();

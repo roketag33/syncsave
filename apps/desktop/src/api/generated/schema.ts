@@ -162,8 +162,9 @@ export interface paths {
          *     now on a monotonic clock (OKR-4). The Daemon runs it by itself when
          *     the process of an emulator disappears. `adapter` may be the alias
          *     `retroarch`: every Adapter of RetroArch, for the hook of a firmware
-         *     that does not know which core runs (story 6.1); it closes the
-         *     sessions of those that hold one or sent something.
+         *     that does not know which core runs (story 6.1); it counts a game
+         *     session only for the Adapters that sent something (or held an open
+         *     session).
          */
         post: operations["finish"];
         delete?: never;
@@ -263,8 +264,8 @@ export interface paths {
          *     named emulator (OKR-3); a prepare of every emulator opens none, and a
          *     session open longer than 6 hours is dropped uncounted. `adapter` may
          *     be the alias `retroarch`: every Adapter of RetroArch, for the hook
-         *     of a firmware that does not know which core runs (story 6.1); it
-         *     opens the session of each one that holds a Binding. A `conflict`
+         *     of a firmware that does not know which core runs (story 6.1); like a
+         *     prepare of every emulator, it opens no session. A `conflict`
          *     or `unverified` Binding
          *     is not an error.
          */
