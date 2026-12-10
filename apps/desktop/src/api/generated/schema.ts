@@ -881,6 +881,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/purchases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a link to buy the licence or the hosted option
+         * @description Asks the Service for a purchase link of this Device (`POST
+         *     /v1/purchases` of the Service, story 7.4) and joins the path it
+         *     gives to the address of the Service the Device is linked to, path
+         *     prefix included. The link carries a single-use purchase reference;
+         *     it is opened in a browser, where the player pays at the payment
+         *     provider. Every call gives a new reference. `expires_at` is set by
+         *     the Service clock (INV-16); the Daemon never decides on it. A path
+         *     from the Service that would leave its address is refused as
+         *     `service_error`. No body. Changes nothing on this device; needs the
+         *     Service.
+         */
+        post: operations["purchaseLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1541,6 +1570,19 @@ export interface components {
              */
             hosting_until: string | null;
         };
+        PurchaseLink: {
+            /**
+             * Format: uri
+             * @description Address of the purchase page on the Service, with the single-use purchase reference in its query.
+             * @example https://sync.example/buy?ref=spr_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+             */
+            url: string;
+            /**
+             * Format: date-time
+             * @description RFC 3339 in UTC, by the Service clock; the reference is refused after it, or once a confirmed purchase used it.
+             */
+            expires_at: string;
+        };
         ExportRequest: {
             /**
              * @description Absolute path of the folder of the export, absent or empty.
@@ -1764,7 +1806,10 @@ export interface components {
              *     licence_unavailable, storage_not_connected, storage_url_insecure,
              *     storage_url_invalid, storage_encryption_unavailable,
              *     player_storage_connected, blob_in_player_storage,
-             *     storage_change_unsupported.
+             *     storage_change_unsupported, purchase_unavailable.
+             *     `POST /webhooks/billing`, outside /v1, answers the same problem
+             *     with webhook_signature_invalid (400) for a webhook of the payment
+             *     provider whose signature is wrong or too old.
              *     `syncsave-server admin publish-catalog` writes the same problem on
              *     its standard error when it refuses an envelope: invalid_envelope
              *     (400); no_trusted_key, untrusted_key, invalid_signature,
@@ -3510,6 +3555,40 @@ export interface operations {
             403: components["responses"]["ForbiddenHost"];
             413: components["responses"]["RequestTooLarge"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    purchaseLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The purchase link and its expiry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseLink"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            409: components["responses"]["NotEnrolled"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            /** @description `purchase_unavailable` (the Service has no payment provider configured: nothing can be bought from it) or `service_unreachable`. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
 }
