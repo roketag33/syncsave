@@ -181,6 +181,16 @@
   },
   {
     "method": "POST",
+    "path": "/v1/account/link",
+    "operationId": "accountLink"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/licence/key",
+    "operationId": "enterLicenceKey"
+  },
+  {
+    "method": "POST",
     "path": "/v1/launches",
     "operationId": "startLaunch"
   },

@@ -934,6 +934,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/account/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a single-use link to the web account space
+         * @description Asks the Service for an access link to the web account space of the
+         *     Player of this Device (`POST /v1/account-links` of the Service,
+         *     story 7.3) and joins the path it gives to the address of the Service
+         *     the Device is linked to, path prefix included. The link works once
+         *     and opens a session of the account space in a browser; every call
+         *     gives a new link. `expires_at` is set by the Service clock (INV-16);
+         *     the Daemon never decides on it. A path from the Service that would
+         *     leave its address is refused as `service_error`. The link names no
+         *     Player and holds no personal data. No body. Changes nothing on this
+         *     device; needs the Service.
+         */
+        post: operations["accountLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/licence/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a licence key, from a linked Device or from a Device without an account
+         * @description Gives the licence key of the seller's email (story 7.3, E07-REQ-69
+         *     to E07-REQ-75); the Service reads it without spaces, dashes nor
+         *     case. A linked Device attaches it to its account (`POST
+         *     /v1/licence/key` of the Service): `attached`, or `already_attached`
+         *     when it was already. A Device without an account, or removed from
+         *     its account, gives it to `POST /v1/accounts/recovery` of the Service
+         *     at `server_url`, or else at the Service it knows: it joins the
+         *     account the key is attached to (`joined`), or gets a new account
+         *     whose licence is active, without a trial (`created`); its device
+         *     token is then kept in the state folder as `createAccount` does, and
+         *     the answer names the Service, the Player and this Device. The key
+         *     travels only in this JSON body, never in a path, a query, an answer,
+         *     a log or an error `detail` (INV-20).
+         */
+        post: operations["enterLicenceKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/launches": {
         parameters: {
             query?: never;
@@ -1723,6 +1784,53 @@ export interface components {
              * @description RFC 3339 in UTC, by the Service clock; the reference is refused after it, or once a confirmed purchase used it.
              */
             expires_at: string;
+        };
+        AccountLink: {
+            /**
+             * Format: uri
+             * @description Address of the web account space on the Service, with the single-use token of the link in its query.
+             * @example https://sync.example/account/open?t=sal_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+             */
+            url: string;
+            /**
+             * Format: date-time
+             * @description RFC 3339 in UTC, by the Service clock; the link is refused after it, or once used.
+             */
+            expires_at: string;
+        };
+        LicenceKeyRequest: {
+            /** @description The licence key of the seller's email, 1 to 256 bytes once trimmed; spaces, dashes and case do not count. */
+            licence_key: string;
+            /**
+             * @description Address of the Service, for a Device without an account only; empty means the Service this Device knows.
+             * @example http://localhost:8080
+             */
+            server_url?: string;
+            /** @description Name of this Device, for a Device without an account only; empty means the host name of the device. */
+            device_name?: string;
+            /** @description Type of this Device, for a Device without an account only; empty means `pc`. */
+            device_type?: components["schemas"]["DeviceType"] | "";
+        };
+        LicenceKeyResult: {
+            /**
+             * @description `attached` or `already_attached` for a linked Device; `joined` (the account the key is attached to) or `created` (a new account, licence active, no trial) for a Device that had no account and is now linked.
+             * @enum {string}
+             */
+            outcome: "attached" | "already_attached" | "joined" | "created";
+            /**
+             * @description State of the licence of the account after the key, by the Service.
+             * @enum {string}
+             */
+            licence_state: "trial" | "trial_ended" | "preordered" | "active" | "refunded";
+            /** @description Address of the Service the Device is linked to. */
+            server_url?: string;
+            /** Format: uuid */
+            player_id?: string;
+            /** Format: uuid */
+            device_id?: string;
+            /** @description Name of the new Device; only for `joined` and `created`. */
+            device_name?: string;
+            device_type?: components["schemas"]["DeviceType"];
         };
         ExportRequest: {
             /**
@@ -3786,6 +3894,107 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    accountLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The access link and its expiry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountLink"];
+                };
+            };
+            /** @description `invalid_device_token`: the Service no longer knows the device token of this device. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            409: components["responses"]["NotEnrolled"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            503: components["responses"]["ServiceUnreachable"];
+        };
+    };
+    enterLicenceKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LicenceKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description The outcome of the key and the licence state of the account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenceKeyResult"];
+                };
+            };
+            /** @description `invalid_request` (no body, an unknown field, an empty key or one longer than 256 bytes, a bad name or type) or `invalid_server_url` (a Device without an account and no Service address, given or known). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `licence_key_invalid`: no licence nor preorder has this key, or its purchase was refunded before it was attached to an account. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `licence_key_other_account`: the key belongs to a licence attached to another account; nothing was changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            /** @description `too_many_key_attempts` (too many unknown keys from this network in the last hour) or `too_many_accounts` (too many accounts created from this network). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            503: components["responses"]["ServiceUnreachable"];
         };
     };
     launches: {

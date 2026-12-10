@@ -54,6 +54,8 @@ export const routes = [
   { operationId: 'updateCheck', method: 'POST', path: '/v1/update/check' },
   { operationId: 'updateApply', method: 'POST', path: '/v1/update/apply' },
   { operationId: 'purchaseLink', method: 'POST', path: '/v1/purchases' },
+  { operationId: 'accountLink', method: 'POST', path: '/v1/account/link' },
+  { operationId: 'enterLicenceKey', method: 'POST', path: '/v1/licence/key' },
   { operationId: 'startLaunch', method: 'POST', path: '/v1/launches' },
   { operationId: 'launches', method: 'GET', path: '/v1/launches' },
   { operationId: 'launchState', method: 'GET', path: '/v1/launches/state' },
@@ -185,6 +187,12 @@ export function createLocalApi(t: CallTransport) {
     /** Get a link to buy the licence or the hosted option */
     purchaseLink: () =>
       t.call<Json200<'purchaseLink'>>('POST', '/v1/purchases', {}),
+    /** Get a single-use link to the web account space */
+    accountLink: () =>
+      t.call<Json200<'accountLink'>>('POST', '/v1/account/link', {}),
+    /** Give a licence key, from a linked Device or from a Device without an account */
+    enterLicenceKey: (body: JsonBody<'enterLicenceKey'>) =>
+      t.call<Json200<'enterLicenceKey'>>('POST', '/v1/licence/key', { body }),
     /** Prepare the emulator of syncsave run and tell whether it waits for a choice */
     startLaunch: (body?: JsonBody<'startLaunch'>) =>
       t.call<Json200<'startLaunch'>>('POST', '/v1/launches', { body }),
