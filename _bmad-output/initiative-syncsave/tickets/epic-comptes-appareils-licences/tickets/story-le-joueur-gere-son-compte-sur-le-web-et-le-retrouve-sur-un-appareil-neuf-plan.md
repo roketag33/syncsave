@@ -3,7 +3,7 @@ title: "7.3 Le joueur gère son compte sur le web et le retrouve sur un appareil
 type: feature
 ticket: '3'
 created: '2026-12-10'
-status: in-review
+status: built
 baseline_revision: '856d0059a3828d1d0a172200e4f8e18f4563d1c0'
 route: full
 route_source: auto
