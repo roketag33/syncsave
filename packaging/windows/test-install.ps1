@@ -11,8 +11,9 @@ E04-REQ-27). Meant for a throwaway runner: it installs, then uninstalls.
 3. The Run value SyncSave of HKCU names the installed application.
 4. A synchronised device is simulated: a state.json in the default state
    folder of the Daemon (LOCALAPPDATA\SyncSave) and a save folder under
-   TEMP. The installed Daemon is started on a separate state folder, so
-   that the uninstaller must stop it to remove its file.
+   TEMP. The installed Daemon is started on a separate state folder, as
+   the application starts it (CREATE_NO_WINDOW), so that the uninstaller
+   must stop it to remove its file.
 5. A silent uninstall removes the application, the Daemon, the uninstall
    entry and the Run value, stops the running Daemon, and keeps the state
    folder, its state.json and the save folder byte for byte (INV-3).
@@ -195,16 +196,30 @@ $stateBefore = Get-Snapshot $stateDir
 $savesBefore = Get-Snapshot $savesDir
 
 # The installed Daemon runs on its own state folder: the uninstaller must
-# stop it before it can remove syncsave.exe.
+# stop it before it can remove syncsave.exe. It is started as the
+# application starts it (apps/desktop/src-tauri/src/daemon.rs): with
+# CREATE_NO_WINDOW, hence in a console of its own. The Restart Manager used
+# by the uninstaller shuts a console process down with CTRL_C_EVENT; a
+# Daemon sharing the console of this script would bring that event to the
+# script too. Its output is drained so that it never blocks on a full pipe.
 $daemonState = Join-Path $env:TEMP ('syncsave-ci-daemon-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $daemonState -Force | Out-Null
-$daemonOut = Join-Path $env:TEMP ('syncsave-ci-daemon-' + [guid]::NewGuid().ToString('N') + '.out')
-$daemonErr = $daemonOut + '.err'
-$daemon = Start-Process -FilePath $daemonExe -ArgumentList 'daemon', '--state-dir', ('"' + $daemonState + '"') -NoNewWindow -PassThru -RedirectStandardOutput $daemonOut -RedirectStandardError $daemonErr
+$startInfo = [System.Diagnostics.ProcessStartInfo]::new($daemonExe)
+foreach ($argument in @('daemon', '--state-dir', $daemonState)) {
+    $startInfo.ArgumentList.Add($argument)
+}
+$startInfo.UseShellExecute = $false
+$startInfo.CreateNoWindow = $true
+$startInfo.RedirectStandardOutput = $true
+$startInfo.RedirectStandardError = $true
+$daemon = [System.Diagnostics.Process]::Start($startInfo)
+$daemonOut = $daemon.StandardOutput.ReadToEndAsync()
+$daemonErr = $daemon.StandardError.ReadToEndAsync()
 $deadline = [DateTime]::UtcNow + [TimeSpan]::FromSeconds(30)
 while (-not (Test-Path -LiteralPath (Join-Path $daemonState 'localapi.addr'))) {
     if ($daemon.HasExited) {
-        Get-Content -LiteralPath $daemonErr -ErrorAction SilentlyContinue | Write-Host
+        $daemon.WaitForExit()
+        Write-Host $daemonErr.Result
         Fail "the installed Daemon exited with code $($daemon.ExitCode) before serving"
     }
     if ([DateTime]::UtcNow -gt $deadline) {
@@ -230,6 +245,8 @@ if (-not $daemon.HasExited) {
     Stop-Process -Id $daemon.Id -Force -ErrorAction SilentlyContinue
     Fail 'the uninstaller did not stop the running Daemon'
 }
+$daemon.WaitForExit()
+Step "the uninstaller stopped the Daemon (exit code $($daemon.ExitCode))"
 foreach ($file in @($appExe, $daemonExe, $uninstaller)) {
     if (Test-Path -LiteralPath $file) {
         Fail "$file is still there after the uninstall"
