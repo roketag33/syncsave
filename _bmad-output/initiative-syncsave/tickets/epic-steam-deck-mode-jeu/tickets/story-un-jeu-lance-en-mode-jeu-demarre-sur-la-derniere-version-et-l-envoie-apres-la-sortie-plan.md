@@ -3,14 +3,14 @@ title: "Story 5.1 — Un jeu lancé en mode Jeu démarre sur la dernière versio
 type: feature
 ticket: '1'
 created: '2026-12-10'
-status: in-progress
+status: in-review
 baseline_revision: '66fa74f830e0f93c22a8e4b1757d91ec0235e1e4'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -125,6 +125,19 @@ deferred: []
 
 ## Review Triage Log
 
+### 2026-12-10 — Review pass
+- verdicts: 9 findings — high 1, medium 4, low 4, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` Session `retroarch` : la clé de groupe égale l'id du générique ; `closedGroups` le ferme seul, perd la durée, et un `finish("retroarch")` peut compter une seconde session — vérifié dans `prepare.go` (`coversAdapter` exclut `key == id`) ; correctif envoyé à l'implémenteur, non encore intégré.
+  - `[high]` `[patch]` La porte s'applique à tout lancement Steam (jeux natifs annulés puis relancés) — vérifié, `onLaunch` ne filtre pas le gameID ; correctif demandé : ignorer tout gameID dont les 32 bits bas ne valent pas `0x02000000`.
+  - `[medium]` `[patch]` `PREPARE_TIMEOUT` fixe de 9,5 s après `link` : requête ouverte jusqu'à ~12,5 s, après le démarrage du jeu — correctif demandé : délai restant passé par le contrôleur.
+  - `[medium]` `[patch]` Compte du rattrapage par `queue_length` lu avec 2 s de délai : toast rarement affiché — correctif demandé : compter aussi les éléments envoyés du résultat de sync, statut « avant » à 10 s.
+  - `[medium]` `[patch]` `onResume` muet sur un échec autre que `unreachable` (INV-9) — correctif demandé : toast `decky.toast.catchup_failed`.
+  - `[low]` `[patch]` `stop()` efface le plafond de 10 s : un jeu retenu peut ne jamais repartir si le plugin est déchargé — correctif direct demandé.
+  - `[low]` `[patch]` Repli « seule session ouverte » sur tout `unAppID` inconnu — correctif demandé : repli seulement pour `unAppID` 0, plus le test E05-REQ-11.
+  - `[low]` `[patch]` Texte de `decky.toast.conflict_next_launch` sans `{game}`, écart à EXPERIENCE.md l.195 — correctif demandé.
+  - `[low]` `[patch]` Job CI `decky` sous Python 3.12 au lieu de 3.11 — correctif demandé : `actions/setup-python` 3.11.
+
 ## Design Notes
 
 - **Liaison par le gameID.** Le plugin envoie le gameID 64 bits (chaîne décimale) ; le Démon retrouve l'`appid` 32 bits (`gameID >> 32`) dans `shortcuts.vdf`. `[HYPOTHÈSE : le nom lié d'un Adaptateur multiple est le nom de processus du catalogue, `dolphin-emu`, et non `dolphin` ; aucun champ ni alias n'est ajouté au catalogue, pour ne pas forcer un `min_daemon_version`.]`
@@ -147,3 +160,11 @@ deferred: []
 
 **Manual checks (if no CLI):**
 - Les tests Go (`go test -count=1 ./...`, i18n `TestEmbeddedCatalog`) ne tournent qu'en CI (règle Defender) : les relire pour qu'ils couvrent chaque ligne de la matrice côté Démon.
+
+## Auto Run Result
+
+Status: in-review
+
+- Implémentation commitée en `1934f30` (Démon : liaison des raccourcis, alias de processus, sessions de groupe, détection de veille ; API locale `POST /v1/shortcuts/resolve` et `syncsave shortcut` ; `packaging/steamos` ; `apps/decky` ; i18n `decky.json` et `gate.offline` ; job CI `decky`).
+- Revue rapide : 9 constats, tous `patch` (1 high, 4 medium, 4 low), envoyés à l'agent implémenteur ; leur intégration, la vérification qui suit et le passage à `built` restent à faire.
+- Vérifications faites avant la revue (par l'implémenteur) : gofmt, go vet (linux et windows), go mod verify/tidy -diff, compilations CGO_ENABLED=0 ; vitest 28 tests, unittest 25 tests. Tests Go non exécutés (règle Defender) : CI.
