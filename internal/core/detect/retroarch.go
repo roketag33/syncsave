@@ -77,10 +77,10 @@ type retroRoot struct {
 	// entries maps the base name of a content to its playlist entries, in
 	// playlist order.
 	entries map[string][]playlistEntry
-	// content is the content folder of retroarch.cfg, "" when unknown;
-	// index maps a base name to the files of the content folder, built at
-	// the first need.
-	content string
+	// content are the content folders: the one of retroarch.cfg first, then
+	// those of the firmware root (story 6.1); index maps a base name to the
+	// files of the content folders, built at the first need.
+	content []string
 	index   map[string][]string
 	indexed bool
 	// denied counts the save files and folders skipped by the deny list.
@@ -111,13 +111,14 @@ type candidate struct {
 // for it (Env.Pinned). The Game of a file is the hash of its ROM, found in a
 // playlist or in the content folder; else the hash the Daemon recorded for
 // it; else a reference read from its name.
-func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, root, rootEnd string, method Method, env Env, roots map[string]*retroRoot) (Emulator, error) {
+func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, fr foundRoot, env Env, roots map[string]*retroRoot) (Emulator, error) {
+	root, rootEnd, method := fr.root, fr.end, fr.method
 	emu := Emulator{Adapter: a, Root: root, Method: method, Profiles: []string{adapters.RetroArchProfile}}
-	key := root + "\x00" + rootEnd + "\x00" + a.SaveLayout
+	key := root + "\x00" + rootEnd + "\x00" + fr.layout
 	r := roots[key]
 	if r == nil {
 		var err error
-		if r, err = readRetroRoot(root, rootEnd, a.SaveLayout, env); err != nil {
+		if r, err = readRetroRoot(root, rootEnd, fr.layout, fr.content, env); err != nil {
 			return Emulator{}, err
 		}
 		roots[key] = r
@@ -291,7 +292,7 @@ func pinnable(c *adapters.Catalog, id string) bool {
 // readRetroRoot lists the save files of a root of RetroArch, its playlists
 // and its content folder. A missing saves folder holds no save; a folder
 // per core that cannot be read is skipped and logged without its path.
-func readRetroRoot(root, rootEnd, layout string, env Env) (*retroRoot, error) {
+func readRetroRoot(root, rootEnd, layout string, content []string, env Env) (*retroRoot, error) {
 	r := &retroRoot{
 		root:     root,
 		goos:     env.OS,
@@ -355,7 +356,14 @@ func readRetroRoot(root, rootEnd, layout string, env Env) (*retroRoot, error) {
 	}
 	sort.Strings(r.flat)
 	r.readPlaylists(env)
-	r.content = r.configDir(cfgContent)
+	if d := r.configDir(cfgContent); d != "" {
+		r.content = append(r.content, d)
+	}
+	for _, d := range content {
+		if isDir(d) && !slices.Contains(r.content, d) {
+			r.content = append(r.content, d)
+		}
+	}
 	return r, nil
 }
 
@@ -752,11 +760,17 @@ func (r *retroRoot) romCandidates(base string, exts []string) []romRef {
 			add(romRef{file: e.file})
 		}
 	}
-	if len(out) > 0 || r.content == "" {
+	if len(out) > 0 || len(r.content) == 0 {
 		return out
 	}
 	if !r.indexed {
-		r.index, r.indexed = indexContent(r.content), true
+		r.index = map[string][]string{}
+		for _, d := range r.content {
+			for base, paths := range indexContent(d) {
+				r.index[base] = append(r.index[base], paths...)
+			}
+		}
+		r.indexed = true
 	}
 	for _, p := range r.index[base] {
 		switch {

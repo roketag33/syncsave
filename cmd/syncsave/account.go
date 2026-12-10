@@ -58,6 +58,11 @@ func runAccount(name string, args []string, d deps) int {
 	}
 	pos := fs.Args()
 	if name == "account" && strings.TrimSpace(req.ServerURL) == "" {
+		// E06-REQ-05: a handheld package carries the address of the
+		// Service in its syncsave.conf.
+		req.ServerURL = configServer(d)
+	}
+	if name == "account" && strings.TrimSpace(req.ServerURL) == "" {
 		fmt.Fprintf(d.Stderr, "syncsave %s: --server is required\n", label)
 		return 2
 	}

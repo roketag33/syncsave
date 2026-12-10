@@ -1,0 +1,51 @@
+package console
+
+import (
+	"context"
+	"time"
+
+	"github.com/roketag33/syncsave/internal/client/daemon"
+)
+
+// API is what the application needs from the Daemon, through its local API
+// (AD-03); *localapi.Client satisfies it.
+type API interface {
+	Status(ctx context.Context) (daemon.StatusResult, error)
+	Games(ctx context.Context) (daemon.GamesResult, error)
+	Sync(ctx context.Context) (daemon.SyncResult, error)
+	StartJoin(ctx context.Context, req daemon.AccountRequest) (daemon.JoinStatus, error)
+	JoinStatus(ctx context.Context) (daemon.JoinStatus, error)
+	CancelJoin(ctx context.Context) (daemon.JoinStatus, error)
+	CreateAccount(ctx context.Context, req daemon.AccountRequest) (daemon.AccountResult, error)
+}
+
+// Clock is a monotonic clock (INV-16): Now is the time elapsed since a
+// fixed start, never a wall-clock date. Tests pass a simulated clock whose
+// Sleep moves time forward.
+type Clock interface {
+	Now() time.Duration
+	Sleep(ctx context.Context, d time.Duration) error
+}
+
+type systemClock struct{ start time.Time }
+
+// SystemClock is the monotonic clock of the process.
+func SystemClock() Clock { return systemClock{start: time.Now()} }
+
+// Now uses the monotonic reading of time.Now, which wall-clock changes do
+// not move.
+func (c systemClock) Now() time.Duration { return time.Since(c.start) }
+
+func (systemClock) Sleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}

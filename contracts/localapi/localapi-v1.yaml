@@ -297,7 +297,10 @@ paths:
         of new Versions; the other Bindings still receive the known Head.
         The delay until the Service accepts the Versions is measured from
         now on a monotonic clock (OKR-4). The Daemon runs it by itself when
-        the process of an emulator disappears.
+        the process of an emulator disappears. `adapter` may be the alias
+        `retroarch`: every Adapter of RetroArch, for the hook of a firmware
+        that does not know which core runs (story 6.1); it closes the
+        sessions of those that hold one or sent something.
       requestBody:
         required: false
         content:
@@ -442,7 +445,10 @@ paths:
         written and the Bindings that would be `up_to_date` or `behind` are
         `unverified` with the cause `offline`. Opens the game session of the
         named emulator (OKR-3); a prepare of every emulator opens none, and a
-        session open longer than 6 hours is dropped uncounted. A `conflict`
+        session open longer than 6 hours is dropped uncounted. `adapter` may
+        be the alias `retroarch`: every Adapter of RetroArch, for the hook
+        of a firmware that does not know which core runs (story 6.1); it
+        opens the session of each one that holds a Binding. A `conflict`
         or `unverified` Binding
         is not an error.
       requestBody:
@@ -1791,6 +1797,14 @@ components:
           description: Emulators with several profiles and no choice; their saves are not bound.
           items:
             $ref: '#/components/schemas/ProfileChoice'
+        firmware:
+          type: string
+          pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+          maxLength: 64
+          description: |
+            The id of the firmware of the device the scan recognised by the
+            markers of the catalogue (story 6.1, E06-REQ-07), such as
+            `muos`; absent when none.
     EmulatorResult:
       type: object
       required: [adapter, display_name, method, root, profiles, profile]
@@ -2019,8 +2033,14 @@ components:
           description: Explanation of a `failed` state for the player; never a path nor a token.
     StatusResult:
       type: object
-      required: [saves, queue_length, upload_delays, sessions]
+      required: [enrolled, saves, queue_length, upload_delays, sessions]
       properties:
+        enrolled:
+          type: boolean
+          description: |
+            Whether this Device is linked to an account (story 6.1): the
+            console screens choose between the welcome and the home screen
+            on it.
         saves:
           type: array
           items:

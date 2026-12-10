@@ -45,6 +45,24 @@
           "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 128 }
         }
       }
+    },
+    "firmwares": {
+      "description": "Alternative firmwares of handhelds (story 6.1, E06-REQ-07): the Daemon of a device whose GOOS is os recognises the first firmware one of whose markers (a file or folder) exists. Optional: a catalogue without it reads as before. A Daemon older than this field refuses the whole catalogue (invalid_catalog).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "os", "markers"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 64 },
+          "os": { "type": "string", "pattern": "^[a-z0-9]+$" },
+          "markers": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "pattern": "^\\{[A-Z_][A-Z0-9_]*\\}(/[^/{}]+)+$" }
+          }
+        }
+      }
     }
   },
   "$defs": {
@@ -111,6 +129,28 @@
         "rom_hash": {
           "description": "retroarch_rom only: the hash rule of the ROMs (rcheevos rules): plain, nes (iNES and FDS header skipped) or snes (512-byte copier header skipped).",
           "enum": ["plain", "nes", "snes"]
+        },
+        "firmware_roots": {
+          "description": "retroarch_rom only (story 6.1, E06-REQ-08): roots proper to a firmware of firmwares, by its id, tried before the roots of its OS on a device that runs it. root is a root template, save_layout the folder of the save files under it (as save_layout of retroarch_rom), content the folders of the ROMs, read only for their hash and never sent (INV-2). The Core also checks that the firmware is declared and that the root, joined to its save_layout, stays off the deny list.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["root", "save_layout"],
+              "properties": {
+                "root": { "type": "string", "pattern": "^\\{[A-Z_][A-Z0-9_]*\\}(/[^/{}]+)+$" },
+                "save_layout": { "type": "string", "pattern": "^[^/{}]+(/[^/{}]+)*$" },
+                "content": {
+                  "type": "array",
+                  "items": { "type": "string", "pattern": "^\\{[A-Z_][A-Z0-9_]*\\}(/[^/{}]+)+$" }
+                }
+              }
+            }
+          }
         }
       },
       "if": {
@@ -132,7 +172,8 @@
           "save_layout": { "pattern": "^[^/].*\\{profile\\}.*\\{title_id\\}(.*[^/])?$" },
           "core_names": false,
           "rom_extensions": false,
-          "rom_hash": false
+          "rom_hash": false,
+          "firmware_roots": false
         }
       }
     }

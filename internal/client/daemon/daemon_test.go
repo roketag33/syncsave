@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,6 +57,14 @@ type fixture struct {
 	licenceKeys *licence.KeySet
 	wallClock   func() time.Time
 	buildTime   time.Time
+	// goos and getenv replace the Windows device of the fixture at the
+	// next reopen ("" : Windows with APPDATA); httpClient, bootTime and
+	// bootID go to the next reopen too (nil: the defaults). Story 6.1.
+	goos       string
+	getenv     func(string) string
+	httpClient *http.Client
+	bootTime   func() (time.Duration, error)
+	bootID     func() string
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -152,8 +161,13 @@ func (f *fixture) reopen() {
 	if f.catalogClock != nil {
 		catalogClock = f.catalogClock
 	}
+	goos, getenv := "windows", synthtest.Env(f.appdata)
+	if f.goos != "" {
+		goos, getenv = f.goos, f.getenv
+	}
 	ops, err := daemon.New(daemon.Config{
-		StateDir: f.stateDir, GOOS: "windows", Getenv: synthtest.Env(f.appdata),
+		StateDir: f.stateDir, GOOS: goos, Getenv: getenv,
+		HTTPClient: f.httpClient, BootTime: f.bootTime, BootID: f.bootID,
 		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,

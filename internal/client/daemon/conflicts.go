@@ -405,7 +405,7 @@ func (o *Ops) Resolve(ctx context.Context, ref string) (ResolveResult, error) {
 	if err := o.save(st); err != nil {
 		return ResolveResult{}, err
 	}
-	res, err := o.run(ctx, "", modeSync, o.cfg.Clock.Now())
+	res, err := o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
 	if err != nil {
 		return ResolveResult{}, err
 	}
@@ -669,7 +669,7 @@ func (o *Ops) Restore(ctx context.Context, adapter, titleID, ref string) (Restor
 	if err := o.save(st); err != nil {
 		return RestoreResult{}, err
 	}
-	res, err := o.run(ctx, "", modeSync, o.cfg.Clock.Now())
+	res, err := o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
 	if err != nil {
 		return RestoreResult{}, err
 	}

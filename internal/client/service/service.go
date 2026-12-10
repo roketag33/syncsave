@@ -158,6 +158,10 @@ type Client struct {
 	// means DefaultCallTimeout. Blob uploads have no such bound: the time
 	// limits of the HTTP client apply to them.
 	CallTimeout time.Duration
+	// OnServiceTime, when set, receives the time of each answer whose Date
+	// header reads (story 6.1): a floor of the bounded time of the TLS check
+	// and of the licence, never a time to decide on a save (INV-16).
+	OnServiceTime func(time.Time)
 
 	base   string
 	token  string
@@ -441,6 +445,13 @@ func (c *Client) sendWith(ctx context.Context, method, path string, body io.Read
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%s %s: %w", method, trimQuery(path), stripURL(err))
+	}
+	if c.OnServiceTime != nil {
+		// E06-REQ-26: the time the Service gives in its Date header; one
+		// that does not read is ignored.
+		if t, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
+			c.OnServiceTime(t)
+		}
 	}
 	return resp, nil
 }

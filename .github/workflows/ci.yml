@@ -77,6 +77,24 @@ jobs:
           GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/syncsave-server
           GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/syncsave
           GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/syncsave
+          # E06-REQ-01: the Daemon of the handhelds (story 6.1).
+          GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/syncsave
+          GOOS=linux GOARCH=arm GOARM=7 go build -o /dev/null ./cmd/syncsave
+
+      # E06-REQ-01 to E06-REQ-03: the muOS package is built with a test
+      # address, the arm64 binary starts under qemu, and the console, the
+      # detection and the package are tested as arm64.
+      - name: muOS package and arm64 tests (qemu)
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          GOOS=linux GOARCH=arm64 go build -o syncsave-arm64 ./cmd/syncsave
+          go run ./packaging/cfw/muos/build -bin syncsave-arm64 -server https://syncsave.test -version ci -out SyncSave-ci-arm64.muxzip
+          unzip -l SyncSave-ci-arm64.muxzip
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static
+          qemu-aarch64-static ./syncsave-arm64 version
+          GOARCH=arm64 go test -count=1 -exec qemu-aarch64-static ./internal/client/console/... ./internal/core/detect/... ./packaging/cfw/muos/...
 
   # The Daemon runs on the PC of the player: the Core, the Daemon and its CLI
   # are tested on Windows too (lock, state folder, Windows paths). These

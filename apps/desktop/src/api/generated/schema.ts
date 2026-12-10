@@ -160,7 +160,10 @@ export interface paths {
          *     of new Versions; the other Bindings still receive the known Head.
          *     The delay until the Service accepts the Versions is measured from
          *     now on a monotonic clock (OKR-4). The Daemon runs it by itself when
-         *     the process of an emulator disappears.
+         *     the process of an emulator disappears. `adapter` may be the alias
+         *     `retroarch`: every Adapter of RetroArch, for the hook of a firmware
+         *     that does not know which core runs (story 6.1); it closes the
+         *     sessions of those that hold one or sent something.
          */
         post: operations["finish"];
         delete?: never;
@@ -258,7 +261,10 @@ export interface paths {
          *     written and the Bindings that would be `up_to_date` or `behind` are
          *     `unverified` with the cause `offline`. Opens the game session of the
          *     named emulator (OKR-3); a prepare of every emulator opens none, and a
-         *     session open longer than 6 hours is dropped uncounted. A `conflict`
+         *     session open longer than 6 hours is dropped uncounted. `adapter` may
+         *     be the alias `retroarch`: every Adapter of RetroArch, for the hook
+         *     of a firmware that does not know which core runs (story 6.1); it
+         *     opens the session of each one that holds a Binding. A `conflict`
          *     or `unverified` Binding
          *     is not an error.
          */
@@ -941,6 +947,12 @@ export interface components {
             saves: components["schemas"]["SaveResult"][];
             /** @description Emulators with several profiles and no choice; their saves are not bound. */
             profile_choices: components["schemas"]["ProfileChoice"][];
+            /**
+             * @description The id of the firmware of the device the scan recognised by the
+             *     markers of the catalogue (story 6.1, E06-REQ-07), such as
+             *     `muos`; absent when none.
+             */
+            firmware?: string;
         };
         EmulatorResult: {
             adapter: string;
@@ -1098,6 +1110,12 @@ export interface components {
             error?: string;
         };
         StatusResult: {
+            /**
+             * @description Whether this Device is linked to an account (story 6.1): the
+             *     console screens choose between the welcome and the home screen
+             *     on it.
+             */
+            enrolled: boolean;
             saves: components["schemas"]["StatusSave"][];
             /** @description Versions waiting to be sent. */
             queue_length: number;

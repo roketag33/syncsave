@@ -173,5 +173,10 @@
     "method": "POST",
     "path": "/v1/update/apply",
     "operationId": "updateApply"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/purchases",
+    "operationId": "purchaseLink"
   }
 ]

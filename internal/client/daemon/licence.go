@@ -85,6 +85,7 @@ func (o *Ops) renewLicence(ctx context.Context, c *service.Client, st *state.Sta
 		if last, err := licence.ParseTime(st.LastServiceTime); err != nil || issued.After(last) {
 			st.LastServiceTime = licence.FormatTime(issued)
 		}
+		o.noteServiceTime(issued)
 	}
 	st.LicenceRefusal = ""
 }
@@ -105,6 +106,10 @@ func (o *Ops) checkToken(st *state.State) (string, *protocol.LicenceClaims) {
 	// A last time of the Service that does not read counts as none: the
 	// bounded time is then the latest of the system time and the build date.
 	last, _ := licence.ParseTime(st.LastServiceTime)
+	if t := o.serviceTime(); t.After(last) {
+		// A Date of the Service seen in this process, not saved yet.
+		last = t
+	}
 	now := licence.BoundedNow(o.cfg.WallClock(), o.cfg.BuildTime, last)
 	return licence.Decide(claims, st.DeviceID, st.PlayerID, now), &claims
 }
