@@ -262,7 +262,7 @@ func TestManualSyncMakesTheSessionAttended(t *testing.T) {
 	if m := console.state().ManualSessions; !m["retroarch"] {
 		t.Fatalf("manual sessions %v after Sync", m)
 	}
-	retroWrite(t, save, []byte("progress"))
+	retroWrite(t, save, []byte("progress of the console")) // not a shrink of the 18 bytes of the PC (E02-REQ-35)
 	console.finish("retroarch")
 	st := console.state()
 	if ss := st.Sessions; len(ss) == 0 || ss[len(ss)-1].Unattended {
@@ -281,7 +281,7 @@ func TestManualSyncMakesTheSessionAttended(t *testing.T) {
 	if m := console.state().ManualSessions; len(m) != 0 {
 		t.Fatalf("manual sessions %v after the catch-up", m)
 	}
-	retroWrite(t, save, []byte("more progress"))
+	retroWrite(t, save, []byte("more progress of the console"))
 	console.finish("retroarch")
 	if ss := console.state().Sessions; len(ss) == 0 || !ss[len(ss)-1].Unattended {
 		t.Errorf("sessions %+v, want the last one unattended", ss)

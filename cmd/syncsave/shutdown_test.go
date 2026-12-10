@@ -96,7 +96,12 @@ func TestShutdownWithAHangingServiceKeepsTheQueue(t *testing.T) {
 		ch <- dv.runDeps(deps{Clock: clk, NetworkUp: func() bool { return true },
 			Display: func() (console.Display, error) { return &fakeDisplay{}, nil }}, "shutdown")
 	}()
-	r := driveClock(t, clk, ch, time.Minute)
+	// The clock stops where the synchronisation is told to stop (18 s): the
+	// command must end without more time, so it never needs more than its
+	// 20 s, and none of its work is left running once the test returns
+	// (followup review: driven up to a minute, the clock could pass 20 s
+	// between the return and the check).
+	r := driveClock(t, clk, ch, shutdownLimit-shutdownGrace)
 	if r.code != 0 || clk.Now() > shutdownLimit {
 		t.Fatalf("exit code %d at %v: %s", r.code, clk.Now(), r.stderr)
 	}

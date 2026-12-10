@@ -112,7 +112,13 @@ func TestHoldConfirm799And800(t *testing.T) {
 	if !slices.Equal(api.resolved, []string{"sha256:pc-REF1"}) || m.Screen != ScreenConflictDone {
 		t.Fatalf("800 ms: resolved %v screen %v", api.resolved, m.Screen)
 	}
-	if done := withKey(Render(loadCatalog(t), m), "conflict.done"); len(done) != 1 || !strings.Contains(done[0].Text, "Desktop PC") {
+	// The confirmation may wrap: its lines are read together.
+	done := withKey(Render(loadCatalog(t), m), "conflict.done")
+	var text []string
+	for _, d := range done {
+		text = append(text, d.Text)
+	}
+	if len(done) == 0 || !strings.Contains(strings.Join(text, " "), "Desktop PC") {
 		t.Fatalf("confirmation %+v", done)
 	}
 	app.Release(ctx, ButtonEast) // the release after the choice changes nothing
@@ -493,5 +499,59 @@ func TestRunHoldThroughTheButtons(t *testing.T) {
 	// Chosen while held, within a fine tick of 800 ms.
 	if d.frames < 3 {
 		t.Errorf("%d frames, want the gauge drawn", d.frames)
+	}
+}
+
+// Followup review of story 6.2: ECR-43 keeps every text above the gauge
+// of hold-to-confirm and the help bar, in every language, with the
+// longest notice of a refused choice, offline, and with the date and the
+// clock warning of a version.
+func TestConflictScreenFitsAboveTheGauge(t *testing.T) {
+	cat := loadCatalog(t)
+	twoLines := []VersionOption{
+		{VersionID: "sha256:here", ThisDevice: true, SessionMS: ptr(int64(3900000))},
+		{VersionID: "sha256:pc", Device: "Desktop PC", Sent: true, SessionMS: ptr(int64(9600000))},
+	}
+	type tc struct {
+		name    string
+		err     string
+		offline bool
+		options []VersionOption
+	}
+	cases := []tc{{name: "date and warning"}, {name: "offline", offline: true, options: twoLines}}
+	for _, code := range []string{daemon.CodeUnsentVersion, daemon.CodeConflictClosed, daemon.CodeServiceUnreachable, "generic"} {
+		cases = append(cases, tc{name: code, err: "desktop.conflict.error." + code, options: twoLines})
+	}
+	for _, lang := range []string{"en", "fr", "es"} {
+		for _, c := range cases {
+			m := sampleModel(ScreenConflict, lang, LayoutNintendo)
+			m.Err = c.err
+			if c.options != nil {
+				m.Conflict.Options = c.options
+			}
+			m.Conflict.Offline = c.offline
+			f := Render(cat, m)
+			helpTop := Height
+			for _, d := range f.Texts {
+				if strings.HasPrefix(d.Key, "console.help.") {
+					helpTop = min(helpTop, d.Rect.Min.Y)
+				}
+			}
+			// The help bar draws its rule 12 px above its texts and leaves
+			// the room above 8 px over the rule; the gauge is 14 px above
+			// that room.
+			gauge := helpTop - 12 - 8 - 14
+			for _, d := range f.Texts {
+				if !strings.HasPrefix(d.Key, "console.help.") && d.Rect.Max.Y > gauge {
+					t.Errorf("%s/%s: %q (%s) ends at %d, under the top of the gauge at %d", lang, c.name, d.Text, d.Key, d.Rect.Max.Y, gauge)
+				}
+			}
+			if len(withKey(f, "conflict.reassure")) == 0 {
+				t.Errorf("%s/%s: conflict.reassure missing", lang, c.name)
+			}
+			if c.err != "" && len(withKey(f, c.err)) == 0 {
+				t.Errorf("%s/%s: the notice is not drawn", lang, c.name)
+			}
+		}
 	}
 }
