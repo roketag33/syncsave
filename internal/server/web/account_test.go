@@ -621,7 +621,7 @@ func TestAccountExportBusy(t *testing.T) {
 
 // untranslatedKey matches a catalogue key left in a page (account.title,
 // licence.key_invalid), not a sentence that ends with "account.".
-var untranslatedKey = regexp.MustCompile(`(account|licence).[a-z_]`)
+var untranslatedKey = regexp.MustCompile(`\b(account|licence)\.[a-z_]`)
 
 // E07-REQ-77, INV-13: the account space speaks English, French and
 // Spanish; an unknown language answers 404.
