@@ -714,3 +714,234 @@ func TestAPIPlayerStorageLicenceRefusedRecordsNothing(t *testing.T) {
 		t.Errorf("restore of the kept Version = %+v, want head %s", res, v1)
 	}
 }
+
+// refusal posts a storage refusal naming digest.
+func (e *env) refusal(token, digest string) response {
+	e.t.Helper()
+	return e.send(http.MethodPost, "/v1/storage/refusal", token, protocol.StorageRefusalRequest{CredentialDigest: digest})
+}
+
+// storageError returns the error the store keeps for the storage of player.
+func (e *env) storageError(player string) (string, bool) {
+	e.t.Helper()
+	conn, err := e.st.StorageConnection(context.Background(), player)
+	if err != nil {
+		e.t.Fatalf("StorageConnection: %v", err)
+	}
+	return conn.ErrorCode, conn.ErrorAt != nil
+}
+
+// Story 8.4, E08-REQ-36: a Device reports that the storage refused the
+// credential named by its digest; only the credential the Service keeps
+// now is marked in error, and the answer is 204 either way. A digest of an
+// old password, reported after a reconnection, marks nothing. A new
+// credential clears the error. The logs hold no password.
+func TestAPIStorageRefusal(t *testing.T) {
+	e, logs := newStorageEnv(t, 0, testSealer(t))
+	pw, pw2 := storagePassword(t), storagePassword(t)
+	oldDigest := protocol.StorageCredentialDigest(protocol.StorageKindWebDAV, testStorageURL, "alice", pw)
+	newDigest := protocol.StorageCredentialDigest(protocol.StorageKindWebDAV, testStorageURL, "alice", pw2)
+
+	// Without a storage: 404 storage_not_connected.
+	problem(t, e.refusal(e.token, oldDigest), http.StatusNotFound, protocol.CodeStorageNotConnected)
+
+	e.connectStorage(e.token, pw)
+	e.connectStorage(e.token, pw2)
+
+	// The digest of the old password, reported late: 204, nothing marked.
+	r := e.refusal(e.token, oldDigest)
+	if r.status != http.StatusNoContent || len(r.body) != 0 {
+		t.Fatalf("stale digest: status %d, body %s; want 204 without a body", r.status, r.body)
+	}
+	if code, at := e.storageError(e.player); code != "" || at {
+		t.Errorf("stale digest marked the storage: %q, %v", code, at)
+	}
+	// A digest of another address or user name: 204, nothing marked.
+	for _, other := range []string{
+		protocol.StorageCredentialDigest(protocol.StorageKindWebDAV, "https://other.example/dav/", "alice", pw2),
+		protocol.StorageCredentialDigest(protocol.StorageKindWebDAV, testStorageURL, "bob", pw2),
+	} {
+		if r := e.refusal(e.token, other); r.status != http.StatusNoContent {
+			t.Errorf("digest of another storage: status %d, want 204; body %s", r.status, r.body)
+		}
+	}
+	if code, at := e.storageError(e.player); code != "" || at {
+		t.Errorf("a digest of another storage marked the storage: %q, %v", code, at)
+	}
+
+	// The digest of the kept credential, from another Device of the
+	// Player: 204 and the storage is in error.
+	deck, _, _ := e.enroll(e.player)
+	r = e.refusal(deck, newDigest)
+	if r.status != http.StatusNoContent || len(r.body) != 0 {
+		t.Fatalf("matching digest: status %d, body %s; want 204 without a body", r.status, r.body)
+	}
+	if cc := r.header.Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", cc)
+	}
+	if code, at := e.storageError(e.player); code != "storage_auth_failed" || !at {
+		t.Errorf("after a matching digest: error %q, dated %v; want storage_auth_failed with a date", code, at)
+	}
+	// Reported again: still 204, still in error.
+	if r := e.refusal(e.token, newDigest); r.status != http.StatusNoContent {
+		t.Errorf("repeated refusal: status %d, want 204", r.status)
+	}
+
+	// A Device of another account, without a storage: 404, and the storage
+	// of the first Player is not touched by its digest.
+	tokenB, playerB, _ := e.enroll("")
+	problem(t, e.refusal(tokenB, newDigest), http.StatusNotFound, protocol.CodeStorageNotConnected)
+	e.connectStorage(tokenB, pw2)
+	if r := e.refusal(tokenB, oldDigest); r.status != http.StatusNoContent {
+		t.Errorf("other Player, stale digest: status %d, want 204", r.status)
+	}
+	if code, _ := e.storageError(playerB); code != "" {
+		t.Errorf("the storage of the other Player is in error: %q", code)
+	}
+
+	// A new credential clears the error.
+	pw3 := storagePassword(t)
+	e.connectStorage(e.token, pw3)
+	if code, at := e.storageError(e.player); code != "" || at {
+		t.Errorf("after a new credential: error %q, dated %v; want none", code, at)
+	}
+	// The digest of the credential just replaced no longer marks it.
+	if r := e.refusal(e.token, newDigest); r.status != http.StatusNoContent {
+		t.Errorf("digest of the replaced credential: status %d, want 204", r.status)
+	}
+	if code, at := e.storageError(e.player); code != "" || at {
+		t.Errorf("the replaced credential marked the new one: %q, %v", code, at)
+	}
+	noPasswordInLogs(t, logs, pw, pw2, pw3)
+}
+
+// Story 8.4: a credential_digest that is not a lowercase hexadecimal
+// SHA-256, or a malformed body, answers 400 invalid_request and marks
+// nothing; the route takes a Device token and POST only.
+func TestAPIStorageRefusalInvalid(t *testing.T) {
+	e, logs := newStorageEnv(t, 0, testSealer(t))
+	pw := storagePassword(t)
+	e.connectStorage(e.token, pw)
+	digest := protocol.StorageCredentialDigest(protocol.StorageKindWebDAV, testStorageURL, "alice", pw)
+
+	for name, bad := range map[string]string{
+		"empty":      "",
+		"short":      digest[:63],
+		"long":       digest + "0",
+		"upper case": strings.ToUpper(digest),
+		"not hex":    "g" + digest[1:],
+		"prefixed":   "sha256:" + digest[7:],
+	} {
+		r := e.refusal(e.token, bad)
+		if r.status != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400; body %s", name, r.status, r.body)
+			continue
+		}
+		problem(t, r, http.StatusBadRequest, protocol.CodeInvalidRequest)
+	}
+	problem(t, e.do(http.MethodPost, "/v1/storage/refusal", e.token, strings.NewReader("{")), http.StatusBadRequest, protocol.CodeInvalidRequest)
+	problem(t, e.do(http.MethodPost, "/v1/storage/refusal", e.token, strings.NewReader(`{"credential_digest":"`+digest+`"} {}`)), http.StatusBadRequest, protocol.CodeInvalidRequest)
+	if code, at := e.storageError(e.player); code != "" || at {
+		t.Errorf("an invalid refusal marked the storage: %q, %v", code, at)
+	}
+
+	problem(t, e.refusal("", digest), http.StatusUnauthorized, protocol.CodeInvalidDeviceToken)
+	if code, _ := e.storageError(e.player); code != "" {
+		t.Errorf("an unauthenticated refusal marked the storage: %q", code)
+	}
+	problem(t, e.do(http.MethodGet, "/v1/storage/refusal", e.token, nil), http.StatusMethodNotAllowed, protocol.CodeMethodNotAllowed)
+	noPasswordInLogs(t, logs, pw)
+}
+
+// Story 8.4: without a sealing key, or without a storage store, POST
+// /v1/storage/refusal answers 503 storage_encryption_unavailable.
+func TestAPIStorageRefusalWithoutKey(t *testing.T) {
+	digest := protocol.StorageCredentialDigest(protocol.StorageKindWebDAV, testStorageURL, "alice", "pw")
+	e, _ := newStorageEnv(t, 0, nil)
+	problem(t, e.refusal(e.token, digest), http.StatusServiceUnavailable, protocol.CodeStorageEncryptionUnavailable)
+
+	plain := newEnv(t, 0)
+	problem(t, plain.refusal(plain.token, digest), http.StatusServiceUnavailable, protocol.CodeStorageEncryptionUnavailable)
+}
+
+// Story 8.4, E08-REQ-40: a commit whose blob names another storage address
+// or user name than the one the Service keeps answers 409 storage_changed
+// and records nothing (no blob row, no Version). A blob naming the kept
+// storage, its address in any form ValidateStorageURL normalises to the
+// kept one, or naming none (an older Daemon), is committed as before.
+func TestAPICommitStorageChanged(t *testing.T) {
+	e, logs := newStorageEnv(t, 0, testSealer(t))
+	ctx := context.Background()
+	pw := storagePassword(t)
+	e.connectStorage(e.token, pw)
+
+	refused := map[string]protocol.CommitBlob{
+		"another address":      {StorageURL: "https://other.example/remote.php/dav/files/alice/", StorageUsername: "alice"},
+		"another address only": {StorageURL: "https://other.example/remote.php/dav/files/alice/"},
+		"another path":         {StorageURL: "https://cloud.example/remote.php/dav/files/bob/", StorageUsername: "alice"},
+		"another user name":    {StorageURL: testStorageURL, StorageUsername: "bob"},
+		"another user only":    {StorageUsername: "bob"},
+	}
+	for name, blob := range refused {
+		blob.CompressedBytes, blob.SizeBytes, blob.FileCount = 10, 10, 1
+		id := playerVersionID("refused: " + name)
+		r := e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: id, Blob: &blob})
+		if r.status != http.StatusConflict {
+			t.Errorf("%s: status %d, want 409; body %s", name, r.status, r.body)
+			continue
+		}
+		problem(t, r, http.StatusConflict, protocol.CodeStorageChanged)
+		noSecret(t, r, pw)
+		if n := e.countRows(`SELECT count(*) FROM blobs WHERE version_id = $1`, id); n != 0 {
+			t.Errorf("%s: %d blob rows, want 0", name, n)
+		}
+		if n := e.countRows(`SELECT count(*) FROM versions WHERE version_id = $1`, id); n != 0 {
+			t.Errorf("%s: %d version rows, want 0", name, n)
+		}
+	}
+	if n := e.countRows(`SELECT count(*) FROM saves WHERE player_id = $1`, e.player); n != 0 {
+		t.Errorf("%d saves after refusals, want 0", n)
+	}
+
+	// The kept storage, its address without the trailing slash.
+	v1 := playerVersionID("kept storage, short address")
+	decode[protocol.CommitResponse](t, e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: v1, Blob: &protocol.CommitBlob{
+		CompressedBytes: 10, SizeBytes: 10, FileCount: 1,
+		StorageURL: "https://cloud.example/remote.php/dav/files/alice", StorageUsername: "alice",
+	}}), http.StatusOK)
+	if rec, err := e.st.Blob(ctx, e.player, v1); err != nil || rec.Location != protocol.BlobLocationPlayer {
+		t.Errorf("blob record of %s = %+v, %v; want it in the storage of the Player", v1, rec, err)
+	}
+	// The kept storage, its exact address, from another Device.
+	deck, _, _ := e.enroll(e.player)
+	v2 := playerVersionID("kept storage, exact address")
+	decode[protocol.CommitResponse](t, e.commit(deck, protocol.CommitRequest{Key: testKey, VersionID: v2, BaseVersionID: &v1, Blob: &protocol.CommitBlob{
+		CompressedBytes: 10, SizeBytes: 10, FileCount: 1, StorageURL: testStorageURL, StorageUsername: "alice",
+	}}), http.StatusOK)
+	// The address alone, in capitals of scheme.
+	v3 := playerVersionID("kept storage, address only")
+	decode[protocol.CommitResponse](t, e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: v3, BaseVersionID: &v2, Blob: &protocol.CommitBlob{
+		CompressedBytes: 10, SizeBytes: 10, FileCount: 1, StorageURL: "HTTPS://cloud.example/remote.php/dav/files/alice/",
+	}}), http.StatusOK)
+	// An older Daemon names no storage.
+	v4 := playerVersionID("older daemon")
+	res := decode[protocol.CommitResponse](t, e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: v4, BaseVersionID: &v3, Blob: &protocol.CommitBlob{
+		CompressedBytes: 10, SizeBytes: 10, FileCount: 1,
+	}}), http.StatusOK)
+	if res.Head != v4 {
+		t.Errorf("commit without storage fields = %+v, want head %s", res, v4)
+	}
+	for _, id := range []string{v1, v2, v3, v4} {
+		if n := e.countRows(`SELECT count(*) FROM versions WHERE version_id = $1`, id); n != 1 {
+			t.Errorf("%s: %d version rows, want 1", id, n)
+		}
+	}
+
+	// A Player without a storage: the storage fields change nothing, the
+	// archive must be uploaded as before.
+	tokenB, _, _ := e.enroll("")
+	problem(t, e.commit(tokenB, protocol.CommitRequest{Key: testKey, VersionID: playerVersionID("b names a storage"), Blob: &protocol.CommitBlob{
+		CompressedBytes: 10, SizeBytes: 10, FileCount: 1, StorageURL: testStorageURL, StorageUsername: "alice",
+	}}), http.StatusUnprocessableEntity, protocol.CodeBlobMissing)
+	noPasswordInLogs(t, logs, pw)
+}

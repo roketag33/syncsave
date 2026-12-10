@@ -2,23 +2,15 @@ package api
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/roketag33/syncsave/internal/protocol"
+	"github.com/roketag33/syncsave/internal/server/credentials"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
-)
-
-// Limits of a storage credential (E08-REQ-06), in characters.
-const (
-	maxStorageURLChars      = 2048
-	maxStorageUsernameChars = 256
-	maxStoragePasswordChars = 1024
 )
 
 // StorageStore is the part of the database that keeps the storage of the
@@ -26,6 +18,7 @@ const (
 type StorageStore interface {
 	PutStorageConnection(ctx context.Context, c store.StorageConnection) (store.StorageConnection, error)
 	StorageConnection(ctx context.Context, playerID string) (store.StorageConnection, error)
+	MarkStorageError(ctx context.Context, playerID, code string, sealed []byte) (bool, error)
 }
 
 // storageReady reports whether the Service can keep storage credentials:
@@ -39,13 +32,14 @@ func (s *server) encryptionUnavailable(w http.ResponseWriter, r *http.Request) {
 
 // handlePutStorage answers PUT /v1/storage: a Device hands over the
 // credential of the storage of its Player, which it has just tested
-// (E08-REQ-01, E08-REQ-06). The password is sealed with AES-256-GCM, the
-// Player id, the kind, the address and the user name as additional data
-// (storageAAD), and never written anywhere in clear: not in a log, not in
-// an answer (INV-20). The address must be https here. Another address or
-// user name, while archives of the Player are kept in the current storage,
-// answers 409 storage_change_unsupported. The answer describes the storage
-// without its secret.
+// (E08-REQ-01, E08-REQ-06). The credential follows the rule of the Service
+// (credentials.CheckStorageCredential): an https address, bounded fields.
+// The password is sealed with AES-256-GCM, the Player id, the kind, the
+// address and the user name as additional data (credentials.StorageAAD),
+// and never written anywhere in clear: not in a log, not in an answer
+// (INV-20). Another address or user name, while archives of the Player are
+// kept in the current storage, answers 409 storage_change_unsupported. The
+// answer describes the storage without its secret.
 func (s *server) handlePutStorage(w http.ResponseWriter, r *http.Request, dev store.Device) {
 	if !s.storageReady() {
 		s.encryptionUnavailable(w, r)
@@ -59,36 +53,33 @@ func (s *server) handlePutStorage(w http.ResponseWriter, r *http.Request, dev st
 		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "kind must be webdav")
 		return
 	}
-	storageURL, err := protocol.ValidateStorageURL(req.URL)
+	storageURL, err := credentials.CheckStorageCredential(req.URL, req.Username, req.Password)
 	switch {
 	case errors.Is(err, protocol.ErrStorageURLInsecure):
-		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeStorageURLInsecure, err.Error())
+		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeStorageURLInsecure, protocol.ErrStorageURLInsecure.Error())
 		return
-	case err != nil:
-		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeStorageURLInvalid, protocol.ErrStorageURLInvalid.Error())
-		return
-	case utf8.RuneCountInString(storageURL) > maxStorageURLChars:
-		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeStorageURLInvalid, "the storage address is longer than 2048 characters")
-		return
-	case strings.HasPrefix(storageURL, "http:"):
+	case errors.Is(err, credentials.ErrStorageNotHTTPS):
 		// A loopback address names another computer on each Device: the
 		// credential the Service keeps for all of them must be https
 		// (follow-up review of story 8.1). The Daemon alone may test a
 		// storage on its own computer in plain http.
-		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeStorageURLInsecure,
-			"the Service keeps a storage for every device of the player: use its https address")
+		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeStorageURLInsecure, credentials.ErrStorageNotHTTPS.Error())
 		return
-	}
-	if !validStorageUsername(req.Username) {
+	case errors.Is(err, credentials.ErrStorageURLTooLong):
+		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeStorageURLInvalid, "the storage address is longer than 2048 characters")
+		return
+	case errors.Is(err, credentials.ErrStorageURLInvalid):
+		s.problem(w, r, http.StatusUnprocessableEntity, protocol.CodeStorageURLInvalid, protocol.ErrStorageURLInvalid.Error())
+		return
+	case errors.Is(err, credentials.ErrStorageUsernameInvalid):
 		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "username must be 1 to 256 characters without a control character")
 		return
-	}
-	if n := utf8.RuneCountInString(req.Password); n < 1 || n > maxStoragePasswordChars {
+	case err != nil:
 		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "password must be 1 to 1024 characters")
 		return
 	}
 	plain := []byte(req.Password)
-	sealed, err := s.sealer.Seal(plain, storageAAD(dev.PlayerID, req.Kind, storageURL, req.Username))
+	sealed, err := s.sealer.Seal(plain, credentials.StorageAAD(dev.PlayerID, req.Kind, storageURL, req.Username))
 	clear(plain)
 	if err != nil {
 		s.internalError(w, r, err) // the error of Seal never holds the plaintext
@@ -107,24 +98,6 @@ func (s *server) handlePutStorage(w http.ResponseWriter, r *http.Request, dev st
 		return
 	}
 	writeJSON(w, http.StatusOK, protocol.StorageInfo{Kind: conn.Kind, URL: conn.URL, Username: conn.Username, ConnectedAt: conn.ConnectedAt})
-}
-
-// storageAAD is the additional data that binds a sealed password to its
-// Player and to the storage it opens: player_id|kind|url|username, so that
-// a sealed value copied to another Player or another storage row does not
-// open (follow-up review of story 8.1). The URL is the normalised one. The
-// uuid and the kind hold no '|'; the URL and the user name come from the
-// same row.
-func storageAAD(playerID, kind, url, username string) []byte {
-	return []byte(playerID + "|" + kind + "|" + url + "|" + username)
-}
-
-// validStorageUsername reports whether name is 1 to 256 characters without
-// a control character (Postgres text holds no NUL; a Basic header no line
-// end).
-func validStorageUsername(name string) bool {
-	n := utf8.RuneCountInString(name)
-	return n >= 1 && n <= maxStorageUsernameChars && strings.IndexFunc(name, unicode.IsControl) < 0
 }
 
 // handleGetStorage answers GET /v1/storage: the credential of the storage
@@ -147,12 +120,9 @@ func (s *server) handleGetStorage(w http.ResponseWriter, r *http.Request, dev st
 		s.internalError(w, r, err)
 		return
 	}
-	plain, err := s.sealer.Open(conn.PasswordSealed, storageAAD(dev.PlayerID, conn.Kind, conn.URL, conn.Username))
+	plain, err := s.sealer.Open(conn.PasswordSealed, credentials.StorageAAD(dev.PlayerID, conn.Kind, conn.URL, conn.Username))
 	if err != nil {
-		s.log.LogAttrs(r.Context(), slog.LevelError, "storage credential cannot be unsealed",
-			slog.String("request_id", web.RequestID(r.Context())),
-		)
-		s.encryptionUnavailable(w, r)
+		s.unsealFailed(w, r)
 		return
 	}
 	cred := protocol.StorageCredential{Kind: conn.Kind, URL: conn.URL, Username: conn.Username, Password: string(plain)}
@@ -161,21 +131,140 @@ func (s *server) handleGetStorage(w http.ResponseWriter, r *http.Request, dev st
 	writeJSON(w, http.StatusOK, cred)
 }
 
-// playerStorage reports whether the Player keeps their archives in a storage
-// of their own. Without a storage store, no Player has one.
-func (s *server) playerStorage(ctx context.Context, playerID string) (bool, error) {
-	if s.storage == nil {
-		return false, nil
+// unsealFailed logs, without any content, a sealed password that no longer
+// opens, and answers 503 storage_encryption_unavailable.
+func (s *server) unsealFailed(w http.ResponseWriter, r *http.Request) {
+	s.log.LogAttrs(r.Context(), slog.LevelError, "storage credential cannot be unsealed",
+		slog.String("request_id", web.RequestID(r.Context())),
+	)
+	s.encryptionUnavailable(w, r)
+}
+
+// validCredentialDigest reports whether d is a SHA-256 in lowercase
+// hexadecimal (protocol.StorageCredentialDigest).
+func validCredentialDigest(d string) bool {
+	if len(d) != 64 {
+		return false
 	}
-	_, err := s.storage.StorageConnection(ctx, playerID)
+	for i := 0; i < len(d); i++ {
+		c := d[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// handleStorageRefusal answers POST /v1/storage/refusal: a Device reports
+// that the storage of its Player refused a credential, named by its digest
+// (protocol.StorageCredentialDigest), so that the web account space shows
+// the storage in error (story 8.4, E08-REQ-36). The digest is compared in
+// constant time with the credential the Service keeps: only that very
+// credential is marked, so a refusal reported late, after a reconnection,
+// leaves the new one alone. The answer is 204 whether or not it matched: a
+// Device learns nothing of the credential kept. A Player without a storage
+// gets 404 storage_not_connected.
+func (s *server) handleStorageRefusal(w http.ResponseWriter, r *http.Request, dev store.Device) {
+	if !s.storageReady() {
+		s.encryptionUnavailable(w, r)
+		return
+	}
+	var req protocol.StorageRefusalRequest
+	if !s.decodeJSON(w, r, &req, "the body must be a JSON storage refusal") {
+		return
+	}
+	if !validCredentialDigest(req.CredentialDigest) {
+		s.problem(w, r, http.StatusBadRequest, protocol.CodeInvalidRequest, "credential_digest must be a SHA-256 in lowercase hexadecimal")
+		return
+	}
+	conn, err := s.storage.StorageConnection(r.Context(), dev.PlayerID)
+	if errors.Is(err, store.ErrStorageNotConnected) {
+		s.problem(w, r, http.StatusNotFound, protocol.CodeStorageNotConnected, "the player has no storage of their own")
+		return
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return
+	}
+	plain, err := s.sealer.Open(conn.PasswordSealed, credentials.StorageAAD(dev.PlayerID, conn.Kind, conn.URL, conn.Username))
+	if err != nil {
+		s.unsealFailed(w, r)
+		return
+	}
+	want := protocol.StorageCredentialDigest(conn.Kind, conn.URL, conn.Username, string(plain))
+	clear(plain)
+	if subtle.ConstantTimeCompare([]byte(want), []byte(req.CredentialDigest)) == 1 {
+		if _, err := s.storage.MarkStorageError(r.Context(), dev.PlayerID, store.StorageErrorAuthFailed, conn.PasswordSealed); err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// playerConnection returns the storage of the Player, or nil when they keep
+// their archives at the Service. Without a storage store, no Player has
+// one.
+func (s *server) playerConnection(ctx context.Context, playerID string) (*store.StorageConnection, error) {
+	if s.storage == nil {
+		return nil, nil
+	}
+	conn, err := s.storage.StorageConnection(ctx, playerID)
 	switch {
 	case err == nil:
-		return true, nil
+		return &conn, nil
 	case errors.Is(err, store.ErrStorageNotConnected):
-		return false, nil
+		return nil, nil
 	default:
-		return false, err
+		return nil, err
 	}
+}
+
+// playerStorage reports whether the Player keeps their archives in a storage
+// of their own.
+func (s *server) playerStorage(ctx context.Context, playerID string) (bool, error) {
+	conn, err := s.playerConnection(ctx, playerID)
+	return conn != nil, err
+}
+
+// sameStorage reports whether the storage a commit names in b is the one
+// conn keeps. A field left out (an older Daemon) matches.
+func sameStorage(conn *store.StorageConnection, b *protocol.CommitBlob) bool {
+	if b.StorageURL != "" {
+		u, err := protocol.ValidateStorageURL(b.StorageURL)
+		if err != nil {
+			u = b.StorageURL
+		}
+		if u != conn.URL {
+			return false
+		}
+	}
+	return b.StorageUsername == "" || b.StorageUsername == conn.Username
+}
+
+// checkBlobStorage refuses, with 409 storage_changed, a commit whose blob
+// was written to another storage than the one the Service keeps now for
+// the Player (story 8.4, E08-REQ-40): the other Devices would not find the
+// archive there. The Device asks for the credential again and writes the
+// archive to the new storage. A blob that names no storage (an older
+// Daemon), or a Player without a storage, passes as before. It answers and
+// returns false on failure.
+func (s *server) checkBlobStorage(w http.ResponseWriter, r *http.Request, dev store.Device, b *protocol.CommitBlob) bool {
+	if b.StorageURL == "" && b.StorageUsername == "" {
+		return true
+	}
+	conn, err := s.playerConnection(r.Context(), dev.PlayerID)
+	if err != nil {
+		s.internalError(w, r, err)
+		return false
+	}
+	if conn != nil && !sameStorage(conn, b) {
+		s.problem(w, r, http.StatusConflict, protocol.CodeStorageChanged,
+			"the storage of the player changed: ask for its credential again and write the archive there")
+		return false
+	}
+	return true
 }
 
 // recordPlayerBlob handles the blob of a commit (E08-REQ-17, E08-REQ-18).

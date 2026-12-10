@@ -72,6 +72,12 @@ func (s *server) handleCommit(w http.ResponseWriter, r *http.Request, dev store.
 	// unless the licence refuses new Versions: a refused commit records
 	// nothing (follow-up review of story 8.1). Store.Commit stays the only
 	// way to write a Head (AD-06).
+	// A blob written to another storage than the one kept now is refused
+	// before anything is recorded (story 8.4); under a licence refusal the
+	// blob is not recorded, and the refusal is answered instead.
+	if req.Blob != nil && denyNew == "" && !s.checkBlobStorage(w, r, dev, req.Blob) {
+		return
+	}
 	if req.Blob != nil && denyNew == "" && !s.recordPlayerBlob(w, r, dev, req.VersionID, req.Blob) {
 		return
 	}

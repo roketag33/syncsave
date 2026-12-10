@@ -143,6 +143,9 @@ const PlayerDeleteTimeout = time.Minute
 type PlayerPruneStore interface {
 	SweepPlayerBlobs(ctx context.Context, grace time.Duration, del func(context.Context, store.SweptBlob) error) (store.PlayerSweepStats, error)
 	StorageConnection(ctx context.Context, playerID string) (store.StorageConnection, error)
+	// MarkStorageError records that the storage refused the credential
+	// sealed as sealed (story 8.4).
+	MarkStorageError(ctx context.Context, playerID, code string, sealed []byte) (bool, error)
 }
 
 // PlayerStorage is what the Service needs to delete archives from the
@@ -223,15 +226,20 @@ func PrunePlayerStorage(ctx context.Context, ps PlayerStorage, log *slog.Logger)
 	}
 	stores := map[string]*webdav.Store{}
 	broken := map[string]error{}
+	// sealed is the sealed credential each Player's Store was opened with;
+	// refused, the Players whose storage refused it in this pass.
+	sealed := map[string][]byte{}
+	var refused []string
 	open := func(ctx context.Context, playerID string) (*webdav.Store, error) {
 		conn, err := ps.Store.StorageConnection(ctx, playerID)
 		if err != nil {
 			return nil, err
 		}
+		sealed[playerID] = conn.PasswordSealed
 		if conn.Kind != protocol.StorageKindWebDAV {
 			return nil, errPruneStorageBad
 		}
-		plain, err := ps.Sealer.Open(conn.PasswordSealed, storageAAD(playerID, conn.Kind, conn.URL, conn.Username))
+		plain, err := ps.Sealer.Open(conn.PasswordSealed, credentials.StorageAAD(playerID, conn.Kind, conn.URL, conn.Username))
 		if err != nil {
 			return nil, errPruneSealOpen
 		}
@@ -276,6 +284,9 @@ func PrunePlayerStorage(ctx context.Context, ps PlayerStorage, log *slog.Logger)
 			// The storage of this Player failed: its other archives wait for
 			// the next pass.
 			broken[b.PlayerID] = err
+			if pruneCode(err) == webdav.CodeAuthFailed {
+				refused = append(refused, b.PlayerID)
+			}
 			return err
 		}
 		return nil
@@ -283,6 +294,17 @@ func PrunePlayerStorage(ctx context.Context, ps PlayerStorage, log *slog.Logger)
 	stats, err := ps.Store.SweepPlayerBlobs(ctx, BlobGrace, del)
 	if err != nil {
 		log.LogAttrs(ctx, level(), "player archive sweep failed", slog.String("error", errorWithoutPath(err)))
+	}
+	// A storage that refused its credential is shown in error in the web
+	// account space (story 8.4), once per Player and pass, after the sweep
+	// so that no transaction of the sweep is held meanwhile. Only the
+	// credential the pass used is marked: a reconnection in between is
+	// left alone.
+	for _, player := range refused {
+		if _, merr := ps.Store.MarkStorageError(ctx, player, store.StorageErrorAuthFailed, sealed[player]); merr != nil {
+			log.LogAttrs(ctx, level(), "player storage error not recorded", slog.String("error", errorWithoutPath(merr)))
+			err = errors.Join(err, merr)
+		}
 	}
 	log.LogAttrs(ctx, slog.LevelInfo, "player storage pruning pass done",
 		slog.Int("player_archives_deleted", stats.Deleted),

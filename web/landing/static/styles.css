@@ -211,7 +211,9 @@ a {
 }
 
 input[type="email"],
-input[type="text"] {
+input[type="text"],
+input[type="url"],
+input[type="password"] {
   width: 100%;
   min-height: var(--touch-target);
   padding: var(--space-2) var(--space-3);
@@ -596,4 +598,15 @@ legend {
   border-left: 4px solid var(--accent);
   padding-left: var(--space-3);
   margin: var(--space-4) 0;
+}
+
+/* Storage panel of the web account space (story 8.4): one field per line,
+   and the storages to come shown but not selectable (OQ-9). */
+[data-account="storage"] form label {
+  display: block;
+  margin-bottom: var(--space-3);
+}
+
+[data-account="storage"] li[aria-disabled="true"] {
+  color: var(--ink-secondary);
 }

@@ -1,9 +1,12 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 
 	"github.com/roketag33/syncsave/internal/protocol"
@@ -21,6 +24,34 @@ func (c *Client) PutStorage(ctx context.Context, req protocol.StorageConnectRequ
 	var out protocol.StorageInfo
 	err := c.postJSON(ctx, http.MethodPut, "/v1/storage", req, &out)
 	return out, err
+}
+
+// ReportStorageRefusal tells the Service that the storage refused the
+// credential whose digest is digest (protocol.StorageCredentialDigest), so
+// that the web account space shows the storage in error (POST
+// /v1/storage/refusal, story 8.4). The digest does not reveal the
+// credential. The codes of the Service come back in a *ProblemError.
+func (c *Client) ReportStorageRefusal(ctx context.Context, digest string) error {
+	raw, err := json.Marshal(protocol.StorageRefusalRequest{CredentialDigest: digest})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := c.metadata(ctx)
+	defer cancel()
+	resp, err := c.send(ctx, http.MethodPost, "/v1/storage/refusal", bytes.NewReader(raw), int64(len(raw)),
+		"application/json", "application/json, "+protocol.MediaTypeProblem)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	if err != nil {
+		return fmt.Errorf("POST /v1/storage/refusal: read answer: %w", err)
+	}
+	if resp.StatusCode >= 300 {
+		return problemOf(resp, body)
+	}
+	return nil
 }
 
 // GetStorage returns the storage credential of the Player (GET

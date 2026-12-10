@@ -2521,6 +2521,9 @@ components:
         reconnection) and `storage_blob_invalid` (the storage holds, under
         the key of the Version, a file that is not its archive; nothing is
         committed and the Version stays queued).
+        Since story 8.4, with `failed`: `storage_changed` (the storage of the
+        Player was replaced again while the Daemon took the new one; the
+        Version stays queued and the next sync reads the credential again).
         Since story 3.2, with `failed`, for a Ryujinx fork:
         `game_not_launched` (a Save of the account has no entry in the
         imkvdb index of the fork on this device: the player launches the

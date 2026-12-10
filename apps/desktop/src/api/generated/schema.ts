@@ -1391,6 +1391,9 @@ export interface components {
          *     reconnection) and `storage_blob_invalid` (the storage holds, under
          *     the key of the Version, a file that is not its archive; nothing is
          *     committed and the Version stays queued).
+         *     Since story 8.4, with `failed`: `storage_changed` (the storage of the
+         *     Player was replaced again while the Daemon took the new one; the
+         *     Version stays queued and the next sync reads the credential again).
          *     Since story 3.2, with `failed`, for a Ryujinx fork:
          *     `game_not_launched` (a Save of the account has no entry in the
          *     imkvdb index of the fork on this device: the player launches the
@@ -2322,7 +2325,7 @@ export interface components {
              *     licence_unavailable, storage_not_connected, storage_url_insecure,
              *     storage_url_invalid, storage_encryption_unavailable,
              *     player_storage_connected, blob_in_player_storage,
-             *     storage_change_unsupported, purchase_unavailable.
+             *     storage_change_unsupported, storage_changed, purchase_unavailable.
              *     `POST /webhooks/billing`, outside /v1, answers the same problem
              *     with webhook_signature_invalid (400) for a webhook of the payment
              *     provider whose signature is wrong or too old.

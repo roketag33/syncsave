@@ -1,6 +1,8 @@
 package protocol
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net"
 	"net/url"
@@ -31,6 +33,10 @@ const (
 	// in the current one; only the password may change (follow-up review
 	// of story 8.1; a migration between storages waits for story 8.3).
 	CodeStorageChangeUnsupported = "storage_change_unsupported"
+	// CodeStorageChanged: a commit declares an archive written to another
+	// storage address or user name than the one the Service keeps now; the
+	// Device asks the Service for the credential again (story 8.4).
+	CodeStorageChanged = "storage_changed"
 )
 
 // StorageKindWebDAV is the only storage kind of this version: a WebDAV
@@ -75,6 +81,28 @@ type CommitBlob struct {
 	CompressedBytes int64 `json:"compressed_bytes"`
 	SizeBytes       int64 `json:"size_bytes"`
 	FileCount       int   `json:"file_count"`
+	// StorageURL and StorageUsername name the storage the archive was
+	// written to (story 8.4): another storage than the one the Service
+	// keeps answers 409 storage_changed. An older Daemon leaves them out.
+	StorageURL      string `json:"storage_url,omitempty"`
+	StorageUsername string `json:"storage_username,omitempty"`
+}
+
+// StorageRefusalRequest is the body of POST /v1/storage/refusal: a Device
+// reports that the storage refused the credential whose digest is
+// CredentialDigest (StorageCredentialDigest), so that the web account space
+// shows the storage in error (story 8.4).
+type StorageRefusalRequest struct {
+	CredentialDigest string `json:"credential_digest"`
+}
+
+// StorageCredentialDigest names a storage credential without revealing it:
+// the lowercase hexadecimal SHA-256 of kind|url|username|password. The
+// Daemon reports a refused credential by it, and the Service compares it
+// with the credential it keeps.
+func StorageCredentialDigest(kind, url, username, password string) string {
+	sum := sha256.Sum256([]byte(kind + "|" + url + "|" + username + "|" + password))
+	return hex.EncodeToString(sum[:])
 }
 
 // Errors of ValidateStorageURL; their text never holds the URL.
