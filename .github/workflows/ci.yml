@@ -494,11 +494,17 @@ jobs:
           CGO_ENABLED: "0"
           GOOS: linux
           GOARCH: amd64
+          # The setup creates the account on this Service (repository
+          # variable SYNCSAVE_SERVICE_URL, story 4.5): empty when the
+          # variable is not set, else one https:// address
+          # (packaging/service-url.sh).
+          SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
         run: |
           mkdir -p apps/desktop/src-tauri/binaries
-          # The setup creates the account on this Service (repository variable SYNCSAVE_SERVICE_URL, story 4.5).
+          sh packaging/service-url.sh --test
+          service_url="$(sh packaging/service-url.sh)"
           go build -trimpath \
-            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop -X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION -X github.com/roketag33/syncsave/internal/buildinfo.ServiceURL=${{ vars.SYNCSAVE_SERVICE_URL }}" \
+            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop -X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION -X github.com/roketag33/syncsave/internal/buildinfo.ServiceURL=$service_url" \
             -o apps/desktop/src-tauri/binaries/syncsave-x86_64-unknown-linux-gnu ./cmd/syncsave
 
       # E04-REQ-35: the built Daemon prints the test distribution key, the
@@ -687,11 +693,13 @@ jobs:
           CGO_ENABLED: "0"
           GOOS: windows
           GOARCH: amd64
+          # As in package-linux (story 4.5).
+          SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
         run: |
           mkdir -p apps/desktop/src-tauri/binaries
-          # The setup creates the account on this Service (repository variable SYNCSAVE_SERVICE_URL, story 4.5).
+          service_url="$(sh packaging/service-url.sh)"
           go build -trimpath \
-            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop -X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION -X github.com/roketag33/syncsave/internal/buildinfo.ServiceURL=${{ vars.SYNCSAVE_SERVICE_URL }}" \
+            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop -X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION -X github.com/roketag33/syncsave/internal/buildinfo.ServiceURL=$service_url" \
             -o apps/desktop/src-tauri/binaries/syncsave-x86_64-pc-windows-msvc.exe ./cmd/syncsave
 
       # E04-REQ-35: as in package-linux.

@@ -125,18 +125,21 @@ export function Onboarding({
   const [games, setGames] = useState<GameInfo[]>([]);
 
   // The first launch starts the measure of the first upload (E04-REQ-74);
-  // a later call changes nothing.
-  const launched = useRef(false);
+  // a later call changes nothing. The account waits for it: the Daemon
+  // records the first launch only on a Device without an account, so an
+  // account created first would leave the first upload unmeasured
+  // (follow-up review). A failed record lets the account go on.
+  const launch = useRef<Promise<void> | null>(null);
   useEffect(() => {
-    if (launched.current) return;
-    launched.current = true;
-    void api
+    if (launch.current !== null) return;
+    launch.current = api
       .markFirstLaunch()
       .then((next) => onSetup(next))
       .catch((err: unknown) => {
         if (err instanceof DaemonUnreachableError) onUnreachable();
       });
   }, [api, onSetup, onUnreachable]);
+  const launchRecorded = useCallback(() => launch.current ?? Promise.resolve(), []);
 
   /** Reads the setup again after an operation that changed it. */
   const reload = useCallback(async (): Promise<SetupState | null> => {
@@ -162,6 +165,7 @@ export function Onboarding({
         onSetup={onSetup}
         onQuit={onQuit}
         onUnreachable={onUnreachable}
+        beforeAccount={launchRecorded}
         onLinked={async (joined) => {
           const next = await reload();
           if (next === null) return;
@@ -237,6 +241,7 @@ export function WelcomeStep({
   onLinked,
   onUnreachable,
   onQuit,
+  beforeAccount = () => Promise.resolve(),
 }: {
   api: LocalApi;
   setup: SetupState;
@@ -248,6 +253,8 @@ export function WelcomeStep({
   onLinked: (joined: boolean) => Promise<void>;
   onUnreachable: () => void;
   onQuit?: () => void;
+  /** Resolves once the first launch is recorded: the account is created or joined after it. */
+  beforeAccount?: () => Promise<void>;
 }) {
   const mounted = useRef(true);
   useEffect(() => {
@@ -276,6 +283,7 @@ export function WelcomeStep({
     setBusy(true);
     setError(null);
     try {
+      await beforeAccount();
       await api.createAccount({});
       if (mounted.current) await onLinked(false);
     } catch (err) {
@@ -290,6 +298,7 @@ export function WelcomeStep({
     setBusy(true);
     setError(null);
     try {
+      await beforeAccount();
       const status = await api.startJoin({});
       if (!mounted.current) return;
       setJoin(status);

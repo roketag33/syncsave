@@ -13,7 +13,9 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/servicetest"
+	"github.com/roketag33/syncsave/internal/synthtest"
 )
 
 const telemetryPath = "/v1/telemetry"
@@ -193,6 +195,10 @@ func TestFirstSyncReportedOnceWithTheAgreement(t *testing.T) {
 	if events[0].Authorization {
 		t.Error("the event carried an Authorization header")
 	}
+	// Neither the version nor the system of the device goes with it.
+	if events[0].Client != service.TelemetryClientHeader {
+		t.Errorf("SyncSave-Client %q, want %q", events[0].Client, service.TelemetryClientHeader)
+	}
 	var got map[string]any
 	if err := json.Unmarshal(events[0].Body, &got); err != nil {
 		t.Fatal(err)
@@ -347,6 +353,105 @@ func TestJoinedDeviceSkipsTheStorage(t *testing.T) {
 	// The founder enrolled by syncsave enroll goes straight to its games.
 	if s := a.setup(); s.SetupPending {
 		t.Errorf("enrolled device: %+v", s)
+	}
+}
+
+// INV-19, follow-up review of story 4.5: a first synchronisation that
+// reaches the Service in a prepare (before a game) is measured but not
+// reported: the report waits for a run after the game, then goes once.
+func TestNoReportBeforeAGame(t *testing.T) {
+	svc := servicetest.New(t)
+	svc.AcceptTelemetry()
+	boot := &fakeBoot{since: time.Second, id: "boot-1"}
+	f := setupFixture(t, svc, boot)
+	synthtest.EdenAndLichii(t, f.appdata)
+	ctx := context.Background()
+	if _, err := f.ops.RecordFirstLaunch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ops.SetReportsConsent(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ops.CreateAccount(ctx, daemon.AccountRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	f.scan()
+	boot.since += 2 * time.Minute
+	f.prepare("eden")
+	st := f.setup()
+	if st.FirstSyncDurationMS == nil || *st.FirstSyncDurationMS != 120000 {
+		t.Fatalf("after the prepare: %+v, want the measure of 120000 ms", st)
+	}
+	if n := svc.Calls("POST", telemetryPath); n != 0 || st.FirstSyncReported {
+		t.Fatalf("%d requests to the relay during a prepare (reported %v)", n, st.FirstSyncReported)
+	}
+	f.sync()
+	if n := svc.Calls("POST", telemetryPath); n != 1 || !f.setup().FirstSyncReported {
+		t.Errorf("%d requests to the relay after the game, want 1", n)
+	}
+}
+
+// Follow-up review of story 4.5: an address by default that is not https
+// (outside the loopback) is refused before any call, for a new account as
+// for a join; nothing is kept.
+func TestDefaultServerURLMustBeHTTPS(t *testing.T) {
+	f := newFixture(t)
+	f.defaultServer = "http://sync.example.test"
+	f.reopen()
+	ctx := context.Background()
+	if _, err := f.ops.CreateAccount(ctx, daemon.AccountRequest{}); codeOf(err) != daemon.CodeInvalidServerURL {
+		t.Errorf("account on plain http: %v, want invalid_server_url", err)
+	}
+	if _, err := f.ops.StartJoin(ctx, daemon.AccountRequest{}); codeOf(err) != daemon.CodeInvalidServerURL {
+		t.Errorf("join on plain http: %v, want invalid_server_url", err)
+	}
+	if st := f.setup(); st.Enrolled || st.SetupPending {
+		t.Errorf("after a refused address: %+v", st)
+	}
+}
+
+// INV-3, INV-4, INV-17: a Device joined by a code during the setup whose
+// save differs from the one of the account keeps both: its first
+// synchronisation writes nothing over its save and opens a Conflict with
+// the two Versions, for the player to decide.
+func TestSetupJoinKeepsBothVersions(t *testing.T) {
+	a, svc := synced(t)
+	head, _ := svc.Head(keyA())
+	ctx := context.Background()
+	b := setupFixture(t, svc, &fakeBoot{since: time.Second, id: "boot-1"})
+	b.profile = synthtest.ProfileB
+	synthtest.SwitchSave(t, b.appdata, "eden", synthtest.ProfileB, synthtest.TitleA, map[string]string{"save.bin": "progress never sent from this device"})
+	mine := b.idOf("eden", synthtest.TitleA)
+
+	join, err := b.ops.StartJoin(ctx, daemon.AccountRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ops.Pair(ctx, join.PairingCode); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := b.ops.JoinStatus(ctx); err != nil || st.State != daemon.JoinLinked {
+		t.Fatalf("join: %+v, %v", st, err)
+	}
+	b.scan()
+	before := snapshot(t, b.appdata)
+	it := b.sync()["eden/"+synthtest.TitleA]
+	if it.State != daemon.StateConflict || it.Written {
+		t.Errorf("first sync of the joined device: %+v, want a Conflict, nothing written", it)
+	}
+	sameTree(t, before, snapshot(t, b.appdata))
+	if got := b.idOf("eden", synthtest.TitleA); got != mine {
+		t.Errorf("the save of the joined device is now %s, want %s kept", got, mine)
+	}
+	cs := svc.Conflicts(keyA())
+	if len(cs) != 1 || cs[0].Head != head || cs[0].Incoming != mine {
+		t.Errorf("Service conflicts %+v, want the Head %s and the Version %s", cs, head, mine)
+	}
+	if h, _ := svc.Head(keyA()); h != head {
+		t.Errorf("the Head of the account moved to %s", h)
+	}
+	if !b.setup().FirstSyncDone {
+		t.Error("the first synchronisation that reached the Service is not recorded")
 	}
 }
 

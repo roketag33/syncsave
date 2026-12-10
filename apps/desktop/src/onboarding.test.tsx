@@ -78,6 +78,22 @@ describe('welcome (ECR-10)', () => {
     await waitFor(() => expect(fake.callsTo('POST', '/v1/setup/launch')).toHaveLength(1));
   });
 
+  it('creates the account only once the first launch is recorded, so that the first upload is measured (OKR-5)', async () => {
+    const user = userEvent.setup();
+    const fake = newDevice();
+    let release: () => void = () => undefined;
+    fake.onLaunch = () => new Promise<void>((resolve) => (release = resolve));
+    start(fake);
+    await user.click(await screen.findByRole('button', { name: t('account.start') }));
+    await waitFor(() => expect(fake.callsTo('POST', '/v1/setup/launch')).toHaveLength(1));
+    expect(fake.callsTo('POST', '/v1/account')).toHaveLength(0);
+    act(() => release());
+    await waitFor(() => expect(fake.callsTo('POST', '/v1/account')).toHaveLength(1));
+    const order = fake.calls.map((c) => `${c.method} ${c.path}`);
+    expect(order.indexOf('POST /v1/setup/launch')).toBeLessThan(order.indexOf('POST /v1/account'));
+    await progress(2);
+  });
+
   it('changes the language of the window and records the choice', async () => {
     const user = userEvent.setup();
     start(newDevice());

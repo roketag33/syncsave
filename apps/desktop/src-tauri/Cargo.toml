@@ -22,7 +22,11 @@ tauri = { version = "=2.13.0", features = ["tray-icon", "image-png"] }
 # only: the web view gets no command nor permission from it.
 tauri-plugin-single-instance = "=2.5.5"
 # Native folder picker of the setup (story 4.5, E04-REQ-72): the web view
-# gets the chosen folder as a string, nothing else.
-rfd = "0.15"
+# gets the chosen folder as a string, nothing else. On Linux, the XDG
+# desktop portal over D-Bus (pure Rust: no GTK header to build, and no GTK
+# call from the async thread of the command, the GTK of the window being
+# owned by the main thread), on the tokio runtime of Tauri; on Windows the
+# system dialog, whatever the features (follow-up review of story 4.5).
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -10,10 +10,12 @@ import (
 
 // TelemetryEvent is an event POST /v1/telemetry received while the relay
 // was on (story 4.5): its body as sent, and whether the request carried an
-// Authorization header (an event is anonymous: it never should).
+// Authorization header (an event is anonymous: it never should), and its
+// SyncSave-Client header.
 type TelemetryEvent struct {
 	Body          []byte
 	Authorization bool
+	Client        string
 }
 
 // telemetryState is the relay of the anonymous reports of the fake
@@ -56,7 +58,9 @@ func (s *Service) telemetry(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	on := s.tele.on
 	if on {
-		s.tele.events = append(s.tele.events, TelemetryEvent{Body: body, Authorization: r.Header.Get("Authorization") != ""})
+		s.tele.events = append(s.tele.events, TelemetryEvent{
+			Body: body, Authorization: r.Header.Get("Authorization") != "", Client: r.Header.Get(protocol.HeaderClient),
+		})
 	}
 	s.mu.Unlock()
 	if !on {

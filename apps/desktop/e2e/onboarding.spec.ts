@@ -6,6 +6,8 @@
 // E04-REQ-80, INV-20); then a second Daemon joins with a code typed in the
 // Devices tab (E04-REQ-57, E04-REQ-83).
 
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { frenchSetupMessages, Harness, prerequisites } from './harness';
 
@@ -54,10 +56,6 @@ test.describe.serial('setup of the application', () => {
 
   test('a new player goes from the welcome to the first upload, then links a second device by a code', async ({ page }) => {
     const h = harness!;
-    const telemetry: string[] = [];
-    page.on('request', (req) => {
-      if (new URL(req.url()).pathname.includes('telemetry')) telemetry.push(req.url());
-    });
     await page.goto(h.appUrl);
 
     // ECR-10: the welcome only; the reports are off.
@@ -100,11 +98,16 @@ test.describe.serial('setup of the application', () => {
     const setup = (await h.deviceLocalApi('GET', '/v1/setup')).json as { enrolled: boolean; setup_pending: boolean; storage_needed: boolean };
     expect(setup).toMatchObject({ enrolled: true, setup_pending: true, storage_needed: false });
 
-    // Both Devices in the list.
-    await page.getByRole('button', { name: msg('desktop.tab.games') }).click();
-    await page.getByRole('button', { name: msg('desktop.tab.devices') }).click();
+    // Both Devices in the list (exact names: "Voir mes jeux" also holds "jeux").
+    await page.getByRole('button', { name: msg('desktop.tab.games'), exact: true }).click();
+    await page.getByRole('button', { name: msg('desktop.tab.devices'), exact: true }).click();
     await expect(page.getByTestId('device-row')).toHaveCount(2, settle);
-    // Without the agreement, nothing went to the telemetry relay (INV-19).
-    expect(telemetry).toEqual([]);
+    // Without the agreement, no request reached the telemetry relay of the
+    // Service, though the first upload was measured (INV-19, E04-REQ-62).
+    const kept = JSON.parse(readFileSync(path.join(h.stateDir, 'state.json'), 'utf8')) as Record<string, unknown>;
+    expect(kept.reports_consent ?? false).toBe(false);
+    expect(kept.first_sync_reported ?? false).toBe(false);
+    expect('first_sync_duration_ms' in kept || kept.first_sync_interrupted === true || kept.account_saves_listed === true).toBe(true);
+    expect(h.telemetryRequests).toBe(0);
   });
 });
