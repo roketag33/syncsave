@@ -99,6 +99,35 @@ func TestBuildFileRefusesALink(t *testing.T) {
 	}
 }
 
+// Follow-up review of story 3.5: a file replaced by another between its
+// Lstat and its opening is not hashed (os.SameFile).
+func TestHashSameFileRefusesAReplacedFile(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "game.srm")
+	if err := os.WriteFile(p, rawSRM, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seen, err := os.Lstat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The identity of the file seen is read now (Windows reads it lazily).
+	os.SameFile(seen, seen)
+	if _, size, err := hashSameFile(p, seen); err != nil || size != int64(len(rawSRM)) {
+		t.Fatalf("same file: %d, %v", size, err)
+	}
+	other := filepath.Join(dir, "other.srm")
+	if err := os.WriteFile(other, rzipSRM, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(other, p); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := hashSameFile(p, seen); !errors.Is(err, ErrInvalidPath) {
+		t.Errorf("replaced file: %v, want ErrInvalidPath", err)
+	}
+}
+
 // E03-REQ-43, AD-10: raw, RZIP and Zstandard .srm files go through an
 // archive byte for byte, under the canonical name.
 func TestBuildFileArchiveRoundTrip(t *testing.T) {

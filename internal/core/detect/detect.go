@@ -56,6 +56,13 @@ type Env struct {
 	// HashROM returns the hash of a ROM by a rule of package romhash (story
 	// 3.5); nil means romhash.File. The Daemon passes a cache.
 	HashROM func(rule, path string) (string, error)
+	// Pinned returns what the Daemon recorded of a RetroArch save file, by
+	// its path as detection found it (filepath.Join(Save.Dir, Save.File)):
+	// the Adapter that held it and the hash of its ROM ("" when unknown).
+	// A file whose core is no longer known keeps that Adapter, and a file
+	// whose ROM is no longer found or read keeps that hash (follow-up review
+	// of story 3.5); nil records nothing.
+	Pinned func(path string) (adapter, romHash string, ok bool)
 }
 
 // Result lists the emulators found, in catalogue order.
@@ -79,6 +86,10 @@ type Emulator struct {
 	// found or not: package fsx leaves there the siblings of a write that a
 	// crash interrupted, next to a save folder that may then be absent.
 	Parents []Parent
+	// SavesDir is, for RetroArch, the folder of its save files (the saves
+	// folder of its root, or savefile_directory of retroarch.cfg), as found;
+	// "" for any other emulator.
+	SavesDir string
 }
 
 // Parent is a folder of an emulator that holds save folders.
@@ -111,7 +122,10 @@ type Save struct {
 	// ROMHash is the hash of the ROM of a save of one file (package romhash);
 	// "" when its ROM is not found or cannot be read.
 	ROMHash string
-	Key     protocol.SaveKey
+	// Ref is, for a save of one file, the reference read from its name
+	// (the TitleID it would have without a ROM); "" for a save folder.
+	Ref string
+	Key protocol.SaveKey
 }
 
 // SavesOf returns the saves of one profile.

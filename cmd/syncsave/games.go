@@ -154,8 +154,12 @@ func printGames(w io.Writer, res daemon.GamesResult) {
 		if g.ConfirmationRefused != nil {
 			fmt.Fprintln(w, "  "+messageText(*g.ConfirmationRefused))
 		}
-		// Confirming never releases a Save of an unknown core.
-		if g.Status == daemon.GameToConfirm && !unknownCore(g) {
+		if g.Message != nil && g.Message.Key == daemon.MessageROMFound {
+			fmt.Fprintln(w, "  "+messageText(*g.Message))
+		}
+		// Confirming never releases a Save of an unknown core, nor several
+		// save files of one game.
+		if g.Status == daemon.GameToConfirm && !heldMessage(g) {
 			toConfirm = true
 		}
 	}
@@ -171,9 +175,9 @@ func printGames(w io.Writer, res daemon.GamesResult) {
 func describeGame(g daemon.GameResult) string {
 	label := strconv.Quote(g.Name)
 	switch {
-	case unknownCore(g) && g.Name != "":
+	case heldMessage(g) && g.Name != "":
 		label += ": " + gameMessage(g)
-	case unknownCore(g):
+	case heldMessage(g):
 		label = gameMessage(g)
 	case g.Name != "":
 	case g.Status == daemon.GameIdentified:
@@ -207,6 +211,8 @@ func gameState(g daemon.GameResult) string {
 		s = "ignored"
 	case unknownCore(g):
 		s = "held: core unknown, not synchronised"
+	case duplicateSave(g):
+		s = "held: several save files of this game, not synchronised"
 	case g.Held:
 		s = "held: not synchronised until you confirm"
 	case g.Status == daemon.GameToConfirm:
@@ -233,6 +239,16 @@ var (
 func unknownCore(g daemon.GameResult) bool {
 	return g.Message != nil && g.Message.Key == daemon.MessageUnknownCore
 }
+
+// duplicateSave reports whether a Game has several save files on this
+// device, all held until one is left (follow-up review of story 3.5).
+func duplicateSave(g daemon.GameResult) bool {
+	return g.Message != nil && g.Message.Key == daemon.MessageDuplicateSave
+}
+
+// heldMessage reports whether a Game carries the message of a Save held
+// whatever the player confirms: an unknown core, or several save files.
+func heldMessage(g daemon.GameResult) bool { return unknownCore(g) || duplicateSave(g) }
 
 // gameMessage is the English text of the message of a Game (AD-22):
 // catalog.unknown_title for a Game without a name, catalog.unknown_core for

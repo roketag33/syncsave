@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -14,33 +16,58 @@ import (
 	"strings"
 
 	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/romhash"
 	"github.com/roketag33/syncsave/internal/core/scope"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
 // Bounds of the search of a ROM in the content folder of RetroArch: three
 // levels of folders under it, 20000 entries read at most. Detection never
-// walks the whole disk.
+// walks the whole disk. A playlist larger than maxPlaylistBytes is skipped,
+// and retroarch.cfg is read up to maxConfigBytes.
 const (
 	contentDepth      = 3
 	contentMaxEntries = 20000
+	maxPlaylistBytes  = 8 << 20
+	maxConfigBytes    = 8 << 20
 )
 
 // detectCore is the core_path and core_name of a playlist entry whose core
 // RetroArch chooses at launch: it names no core.
 const detectCore = "DETECT"
 
+// Keys of retroarch.cfg that detection reads.
+const (
+	cfgContent   = "rgui_browser_directory"
+	cfgPlaylists = "playlist_directory"
+	cfgSaves     = "savefile_directory"
+	cfgSortSaves = "sort_savefiles_enable"
+)
+
 // Assumption, from the ticket, to be confirmed by the user: a ROM is
-// searched in the playlists and in the content folder of retroarch.cfg only;
-// the core of a save is read in the folder its saves are sorted into, else
-// in the playlist. A ROM in an archive (.zip, .7z, path with '#') or of a
-// disc system is treated as not found.
+// searched in the playlists (playlists/*.lpl, their builtin/ folder, and the
+// playlist_directory of retroarch.cfg) and in the content folder of
+// retroarch.cfg only; the core of a save is read in the folder its saves are
+// sorted into, else in the playlists. A ROM in a .7z archive, or of a disc
+// system, is treated as not found; a ROM in a .zip archive is hashed when
+// the archive holds exactly one ROM of the Adapter (follow-up review).
+
+// errSealed: the ROM is in an archive that is not read (.7z, or an entry
+// of an archive that is not a .zip).
+var errSealed = errors.New("detect: ROM in an archive that is not read")
 
 // retroRoot is what detection reads once in a root of RetroArch, for all
 // its Adapters.
 type retroRoot struct {
+	// root is the root folder; goos the system of the device; getenv
+	// expands "~/".
+	root   string
+	goos   string
+	getenv func(string) string
+	// cfg holds the keys of retroarch.cfg that detection reads.
+	cfg map[string]string
 	// saves is the folder of the save files, as found (under a link);
-	// savesRel is its '/' path after the root end, for the deny list.
+	// savesRel is its '/' path for the deny list.
 	saves, savesRel string
 	ok              bool
 	// flat are the save files directly in saves; folders maps each
@@ -61,21 +88,29 @@ type retroRoot struct {
 }
 
 type playlistEntry struct {
-	// name is the name of the content, file the file on disk (the archive
-	// of a content in an archive); core is the core of the entry, "" when
-	// it names none.
-	name, file, core string
-	// hashable is false for a content in an archive.
-	hashable bool
+	// name is the name of the content; file the file on disk (the archive
+	// of a content in an archive), "" when its path is not absolute; entry
+	// the name of the content in its archive, "" for a file; core is the
+	// core of the entry, "" when it names none.
+	name, file, entry, core string
+}
+
+// candidate is a save file an Adapter may hold.
+type candidate struct {
+	dir, file, core string
+	// sorted: the file is in a folder per core.
+	sorted bool
 }
 
 // scanRetroArch finds the save files of a retroarch_rom Adapter under root:
 // one file per ROM in the saves folder (followed when it is a link), or in
 // a folder per core when saves are sorted by core. A file belongs to the
-// Adapter whose core names its folder, or the core of its playlist entry;
-// the generic Adapter takes the files of the cores no Adapter names. The
-// Game of a file is the hash of its ROM, found in a playlist or in the
-// content folder; without a ROM, a reference read from its name.
+// Adapter whose core names its folder, or the core of its playlist entries;
+// the generic Adapter takes the files of the cores no Adapter names. A
+// file whose core is no longer known keeps the Adapter the Daemon recorded
+// for it (Env.Pinned). The Game of a file is the hash of its ROM, found in a
+// playlist or in the content folder; else the hash the Daemon recorded for
+// it; else a reference read from its name.
 func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, root, rootEnd string, method Method, env Env, roots map[string]*retroRoot) (Emulator, error) {
 	emu := Emulator{Adapter: a, Root: root, Method: method, Profiles: []string{adapters.RetroArchProfile}}
 	key := root + "\x00" + rootEnd + "\x00" + a.SaveLayout
@@ -87,43 +122,69 @@ func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, root, rootEnd strin
 		}
 		roots[key] = r
 	}
+	emu.SavesDir = r.saves
 	if !r.ok {
 		return emu, nil
 	}
-	type candidate struct{ dir, file, core string }
+	pinned := func(p string) (string, string) {
+		if env.Pinned == nil {
+			return "", ""
+		}
+		adapter, hash, ok := env.Pinned(p)
+		if !ok {
+			return "", ""
+		}
+		return adapter, hash
+	}
 	var cands []candidate
 	folders := make([]string, 0, len(r.folders))
 	for f := range r.folders {
 		folders = append(folders, f)
 	}
 	sort.Strings(folders)
-	// Files sorted by core come first: when the same game also has a file
-	// directly in saves, the sorted one wins (dedup below).
 	for _, f := range folders {
 		mine := a.HasCore(f) || (a.UnknownCores() && !knownCore(c, f))
 		if !mine {
 			continue
 		}
 		for _, name := range r.folders[f] {
-			cands = append(cands, candidate{dir: filepath.Join(r.saves, f), file: name, core: f})
+			cands = append(cands, candidate{dir: filepath.Join(r.saves, f), file: name, core: f, sorted: true})
 		}
 	}
 	for _, name := range r.flat {
-		core := r.coreOf(baseOf(name))
-		mine := (core != "" && a.HasCore(core)) || (a.UnknownCores() && (core == "" || !knownCore(c, core)))
+		core := r.coreOf(c, baseOf(name))
+		var mine bool
+		switch {
+		case core != "":
+			mine = a.HasCore(core) || (a.UnknownCores() && !knownCore(c, core))
+		default:
+			// No core is known now: the file keeps the Adapter that held it
+			// (a playlist entry gone, a history cleared), else it goes to
+			// the generic Adapter.
+			if p, _ := pinned(filepath.Join(r.saves, name)); pinnable(c, p) {
+				mine = p == a.ID
+			} else {
+				mine = a.UnknownCores()
+			}
+		}
 		if mine {
 			cands = append(cands, candidate{dir: r.saves, file: name, core: core})
 		}
 	}
-	seen := map[string]bool{}
+	type kept struct {
+		cand        candidate
+		title, hash string
+	}
+	var all []kept
+	byTitle := map[string][]int{}
 	for _, cd := range cands {
 		base := baseOf(cd.file)
-		hash := ""
-		if rom := r.romOf(base, a.ROMExtensions); rom != "" {
-			h, err := env.HashROM(a.ROMHash, rom)
-			if err != nil {
-				env.Logger.Warn("a ROM cannot be read: its save is identified by its name", "adapter", a.ID)
-			} else {
+		hash := r.romHash(base, a, env)
+		if hash == "" && len(a.ROMExtensions) > 0 {
+			// The ROM is not found, cannot be read, or is ambiguous: a file
+			// the Daemon knew by the hash of its ROM keeps it (a memory card
+			// removed never moves a Save to another key).
+			if p, h := pinned(filepath.Join(cd.dir, cd.file)); p == a.ID && h != "" {
 				hash = h
 			}
 		}
@@ -131,26 +192,69 @@ func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, root, rootEnd strin
 		if title == "" {
 			title = refOf(base)
 		}
-		if seen[title] {
-			env.Logger.Warn("a second save of the same game is skipped", "adapter", a.ID, "title_id", title)
+		byTitle[title] = append(byTitle[title], len(all))
+		all = append(all, kept{cand: cd, title: title, hash: hash})
+	}
+	skip := map[int]bool{}
+	for title, idx := range byTitle {
+		if len(idx) < 2 {
 			continue
 		}
-		seen[title] = true
+		// The same game twice: when retroarch.cfg tells where RetroArch
+		// writes its saves (sorted by core or not), a file of the other
+		// place is a stale copy and is left out. The files left are all
+		// kept: the Daemon holds them and shows them (two files of one
+		// game, INV-4).
+		if sorted, known := r.sortsByCore(); known {
+			var here []int
+			for _, i := range idx {
+				if all[i].cand.sorted == sorted {
+					here = append(here, i)
+				}
+			}
+			if len(here) > 0 && len(here) < len(idx) {
+				for _, i := range idx {
+					if all[i].cand.sorted != sorted {
+						skip[i] = true
+					}
+				}
+				env.Logger.Warn("a stale save file is skipped: RetroArch writes the saves of this game in another folder", "adapter", a.ID, "title_id", title)
+				idx = here
+			}
+		}
+		if len(idx) > 1 {
+			env.Logger.Warn("several save files of one game: they stay held until one is left", "adapter", a.ID, "title_id", title, "files", len(idx))
+		}
+	}
+	for i, k := range all {
+		if skip[i] {
+			continue
+		}
 		emu.Saves = append(emu.Saves, Save{
 			ProfileID: adapters.RetroArchProfile,
-			TitleID:   title,
-			Dir:       cd.dir,
-			File:      cd.file,
-			ROMHash:   hash,
+			TitleID:   k.title,
+			Dir:       k.cand.dir,
+			File:      k.cand.file,
+			ROMHash:   k.hash,
+			Ref:       refOf(baseOf(k.cand.file)),
 			Key: protocol.SaveKey{
 				System:       a.System,
-				TitleID:      title,
+				TitleID:      k.title,
 				FormatFamily: a.FormatFamily,
 				Slot:         a.Slot,
 			},
 		})
 	}
-	sort.SliceStable(emu.Saves, func(i, j int) bool { return emu.Saves[i].TitleID < emu.Saves[j].TitleID })
+	sort.SliceStable(emu.Saves, func(i, j int) bool {
+		x, y := emu.Saves[i], emu.Saves[j]
+		if x.TitleID != y.TitleID {
+			return x.TitleID < y.TitleID
+		}
+		if x.Dir != y.Dir {
+			return x.Dir < y.Dir
+		}
+		return x.File < y.File
+	})
 	if r.denied > 0 {
 		env.Logger.Warn("files skipped: they reach the deny list of the Core", "adapter", a.ID, "files", r.denied)
 	}
@@ -159,22 +263,49 @@ func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, root, rootEnd strin
 
 // knownCore reports whether a retroarch_rom Adapter of c names the core.
 func knownCore(c *adapters.Catalog, core string) bool {
+	return coreOwner(c, core) >= 0
+}
+
+// coreOwner returns the index in c of the retroarch_rom Adapter that names
+// the core, -1 when none does.
+func coreOwner(c *adapters.Catalog, core string) int {
 	for i := range c.Adapters {
 		if a := &c.Adapters[i]; a.TranslationStrategy == adapters.StrategyRetroArchROM && a.HasCore(core) {
-			return true
+			return i
 		}
 	}
-	return false
+	return -1
+}
+
+// pinnable reports whether id is a retroarch_rom Adapter of c that names
+// cores: a file the Daemon recorded under it keeps it. A recorded generic
+// Adapter, or one c no longer holds, records nothing.
+func pinnable(c *adapters.Catalog, id string) bool {
+	if id == "" {
+		return false
+	}
+	a, ok := c.Lookup(id)
+	return ok && a.TranslationStrategy == adapters.StrategyRetroArchROM && !a.UnknownCores()
 }
 
 // readRetroRoot lists the save files of a root of RetroArch, its playlists
-// and its content folder. A missing saves folder holds no save.
+// and its content folder. A missing saves folder holds no save; a folder
+// per core that cannot be read is skipped and logged without its path.
 func readRetroRoot(root, rootEnd, layout string, env Env) (*retroRoot, error) {
 	r := &retroRoot{
+		root:     root,
+		goos:     env.OS,
+		getenv:   env.Getenv,
+		cfg:      readConfig(root),
 		saves:    filepath.Join(root, filepath.FromSlash(layout)),
 		savesRel: path.Join(rootEnd, layout),
 		folders:  map[string][]string{},
 		entries:  map[string][]playlistEntry{},
+	}
+	if d := r.configDir(cfgSaves); d != "" {
+		// RetroArch writes its saves in savefile_directory when it names a
+		// folder; the deny list judges its name.
+		r.saves, r.savesRel = d, filepath.ToSlash(filepath.Base(d))
 	}
 	if scope.Denied(r.savesRel) || !isDir(r.saves) {
 		return r, nil
@@ -187,6 +318,7 @@ func readRetroRoot(root, rootEnd, layout string, env Env) (*retroRoot, error) {
 		return nil, err
 	}
 	r.ok = true
+	unreadable := 0
 	for _, e := range entries {
 		name := e.Name()
 		if strings.HasPrefix(name, ".") {
@@ -206,7 +338,8 @@ func readRetroRoot(root, rootEnd, layout string, env Env) (*retroRoot, error) {
 			}
 			files, err := saveFiles(filepath.Join(r.saves, name))
 			if err != nil {
-				return nil, err
+				unreadable++
+				continue
 			}
 			for _, f := range files {
 				if scope.Denied(path.Join(r.savesRel, name, f)) {
@@ -217,9 +350,12 @@ func readRetroRoot(root, rootEnd, layout string, env Env) (*retroRoot, error) {
 			}
 		}
 	}
+	if unreadable > 0 && env.Logger != nil {
+		env.Logger.Warn("RetroArch save folders skipped: they cannot be read", "folders", unreadable)
+	}
 	sort.Strings(r.flat)
-	r.readPlaylists(root, env)
-	r.content = contentFolder(root, env.Getenv)
+	r.readPlaylists(env)
+	r.content = r.configDir(cfgContent)
 	return r, nil
 }
 
@@ -255,21 +391,140 @@ func saveFiles(dir string) ([]string, error) {
 	return out, nil
 }
 
-// readPlaylists reads root/playlists/*.lpl, JSON playlists of RetroArch: the
-// path, core_path and core_name of each item. A playlist that cannot be read
-// is skipped and logged without its path.
-func (r *retroRoot) readPlaylists(root string, env Env) {
-	dir := filepath.Join(root, "playlists")
+// readConfig reads the keys of root/retroarch.cfg that detection uses; an
+// absent or unreadable file gives none. A key set twice keeps its last
+// value, as RetroArch does.
+func readConfig(root string) map[string]string {
+	cfg := map[string]string{}
+	f, err := os.Open(filepath.Join(root, "retroarch.cfg"))
+	if err != nil {
+		return cfg
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(io.LimitReader(f, maxConfigBytes))
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	for sc.Scan() {
+		k, v, ok := strings.Cut(sc.Text(), "=")
+		if !ok {
+			continue
+		}
+		switch k = strings.TrimSpace(k); k {
+		case cfgContent, cfgPlaylists, cfgSaves, cfgSortSaves:
+			cfg[k] = strings.Trim(strings.TrimSpace(v), `"`)
+		}
+	}
+	return cfg
+}
+
+// sortsByCore returns sort_savefiles_enable of retroarch.cfg: whether
+// RetroArch writes the saves in a folder per core; known is false when the
+// key is absent or neither true nor false.
+func (r *retroRoot) sortsByCore() (sorted, known bool) {
+	switch strings.ToLower(r.cfg[cfgSortSaves]) {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	}
+	return false, false
+}
+
+// configDir returns the folder a key of retroarch.cfg names: "" when the
+// key is absent, "default", not a path of this host once expanded, or not
+// an existing folder.
+func (r *retroRoot) configDir(key string) string {
+	v := r.cfg[key]
+	if v == "" || v == "default" {
+		return ""
+	}
+	d := r.expand(v)
+	if d == "" || !isDir(d) {
+		return ""
+	}
+	return d
+}
+
+// expand returns the path of this host of a path of retroarch.cfg or of a
+// playlist, in the forms RetroArch abbreviates: "~/" for the home folder
+// (HOME, else USERPROFILE) and ":/" for the folder of the executable, with
+// '/' or '\'. ":/" is only known for the portable RetroArch of Windows, whose
+// root holds retroarch.exe; elsewhere it gives "". The path must then be
+// absolute for this host, which opens it: a relative path would be read
+// from the working folder of the Daemon. "" otherwise.
+func (r *retroRoot) expand(v string) string {
+	v = strings.Trim(strings.TrimSpace(v), `"`)
+	if len(v) >= 2 && (v[1] == '/' || v[1] == '\\') {
+		rest := strings.ReplaceAll(v[2:], `\`, "/")
+		switch v[0] {
+		case '~':
+			home := ""
+			if r.getenv != nil {
+				if home = r.getenv("HOME"); home == "" {
+					home = r.getenv("USERPROFILE")
+				}
+			}
+			if home == "" {
+				return ""
+			}
+			v = filepath.Join(home, filepath.FromSlash(rest))
+		case ':':
+			if !r.portable() {
+				return ""
+			}
+			v = filepath.Join(r.root, filepath.FromSlash(rest))
+		}
+	}
+	if v == "" || !filepath.IsAbs(v) {
+		return ""
+	}
+	return filepath.Clean(v)
+}
+
+// portable reports whether the root is a portable RetroArch of Windows,
+// which keeps its executable in its root.
+func (r *retroRoot) portable() bool {
+	return r.goos == "windows" && isRegular(filepath.Join(r.root, "retroarch.exe"))
+}
+
+// readPlaylists reads the JSON playlists of RetroArch: *.lpl in
+// root/playlists, in the playlist_directory of retroarch.cfg, and in the
+// builtin/ folder of each (history and favourites of recent versions): the
+// path, core_path and core_name of each item. A playlist that cannot be
+// read, or larger than maxPlaylistBytes, is skipped and logged without its
+// path.
+func (r *retroRoot) readPlaylists(env Env) {
+	dirs := []string{filepath.Join(r.root, "playlists")}
+	if d := r.configDir(cfgPlaylists); d != "" && d != dirs[0] {
+		dirs = append(dirs, d)
+	}
+	skipped := 0
+	seen := map[string]bool{}
+	for _, d := range dirs {
+		for _, dir := range []string{d, filepath.Join(d, "builtin")} {
+			if seen[dir] {
+				continue
+			}
+			seen[dir] = true
+			skipped += r.readPlaylistDir(dir)
+		}
+	}
+	if skipped > 0 && env.Logger != nil {
+		env.Logger.Warn("RetroArch playlists skipped: they cannot be read", "playlists", skipped)
+	}
+}
+
+// readPlaylistDir reads the *.lpl of dir and returns how many it skipped.
+func (r *retroRoot) readPlaylistDir(dir string) int {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return
+		return 0
 	}
 	skipped := 0
 	for _, e := range entries {
 		if !e.Type().IsRegular() || !strings.EqualFold(filepath.Ext(e.Name()), ".lpl") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		raw, err := readBounded(filepath.Join(dir, e.Name()), maxPlaylistBytes)
 		if err != nil {
 			skipped++
 			continue
@@ -289,35 +544,48 @@ func (r *retroRoot) readPlaylists(root string, env Env) {
 			if it.Path == "" {
 				continue
 			}
-			name, file, hashable := contentOf(it.Path)
+			name, file, entry := contentOf(it.Path)
 			base := baseOf(name)
 			if base == "" {
 				continue
 			}
 			r.entries[base] = append(r.entries[base], playlistEntry{
-				name: name, file: file, core: entryCore(it.CorePath, it.CoreName), hashable: hashable,
+				name: name, file: r.expand(file), entry: entry, core: entryCore(it.CorePath, it.CoreName),
 			})
 		}
 	}
-	if skipped > 0 {
-		env.Logger.Warn("RetroArch playlists skipped: they cannot be read", "playlists", skipped)
+	return skipped
+}
+
+// errTooLarge: a file is larger than its bound.
+var errTooLarge = errors.New("detect: file too large")
+
+// readBounded reads a file of max bytes at most.
+func readBounded(p string, max int64) ([]byte, error) {
+	f, err := os.Open(p)
+	if err != nil {
+		return nil, err
 	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(raw)) > max {
+		return nil, errTooLarge
+	}
+	return raw, nil
 }
 
 // contentOf returns the name of the content of a playlist path, the file
-// that holds it, and whether that file is a ROM the Daemon may hash: a
-// content in an archive (archive.zip#game.sfc, whose file is archive.zip,
-// or an archive itself) is not.
-func contentOf(p string) (name, file string, hashable bool) {
+// that holds it, and the name of the content in that file when it is an
+// archive (archive.zip#game.sfc, whose file is archive.zip and entry
+// game.sfc).
+func contentOf(p string) (name, file, entry string) {
 	if i := strings.LastIndexByte(p, '#'); i >= 0 {
-		return lastSegment(p[i+1:]), p[:i], false
+		return lastSegment(p[i+1:]), p[:i], p[i+1:]
 	}
-	name = lastSegment(p)
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".zip", ".7z":
-		return name, p, false
-	}
-	return name, p, true
+	return lastSegment(p), p, ""
 }
 
 // entryCore returns the core of a playlist entry: the stem of the core file
@@ -352,56 +620,153 @@ func baseOf(name string) string {
 	return strings.TrimSuffix(name, filepath.Ext(name))
 }
 
-// coreOf returns the core of the playlist entries of a base name: their only
-// core (compared in the form of adapters.NormalizeCore), "" when they name
-// none, several, or DETECT.
-func (r *retroRoot) coreOf(base string) string {
-	core := ""
+// coreOf returns the core of the playlist entries of a base name, compared
+// in the form of adapters.NormalizeCore; entries that name no core (DETECT)
+// are left out. Several cores give the core of the first Adapter, in
+// catalogue order, among the Adapters that name them, when they all name
+// the same Save (their format families are equal or in one group of
+// compatible families: the Save is the same whichever runs the game); ""
+// otherwise, or when the entries name no core.
+func (r *retroRoot) coreOf(c *adapters.Catalog, base string) string {
+	var cores []string
 	for _, e := range r.entries[base] {
-		switch {
-		case e.core == "":
-			return ""
-		case core == "":
-			core = e.core
-		case adapters.NormalizeCore(core) != adapters.NormalizeCore(e.core):
-			return ""
-		}
-	}
-	return core
-}
-
-// romOf returns the ROM of a base name: the first playlist entry whose
-// content has one of exts and whose file exists, else a file of the content
-// folder with that base name and one of exts; "" when none is found, the
-// ROM is in an archive, or exts is empty (the generic Adapter hashes no
-// ROM: its cores may be of disc systems).
-func (r *retroRoot) romOf(base string, exts []string) string {
-	if len(exts) == 0 {
-		return ""
-	}
-	for _, e := range r.entries[base] {
-		if !slices.Contains(exts, strings.ToLower(filepath.Ext(e.name))) || !isRegular(e.file) {
-			// A content of another system with the same base name is not
-			// the ROM of this save.
+		if e.core == "" {
 			continue
 		}
-		if !e.hashable {
+		n := adapters.NormalizeCore(e.core)
+		if !slices.ContainsFunc(cores, func(x string) bool { return adapters.NormalizeCore(x) == n }) {
+			cores = append(cores, e.core)
+		}
+	}
+	switch len(cores) {
+	case 0:
+		return ""
+	case 1:
+		return cores[0]
+	}
+	best, bestCore, family := -1, "", ""
+	for _, core := range cores {
+		i := coreOwner(c, core)
+		if i < 0 {
 			return ""
 		}
-		return e.file
+		f := c.SaveFamily(c.Adapters[i].FormatFamily)
+		switch {
+		case family == "":
+			family = f
+		case f != family:
+			return ""
+		}
+		if best < 0 || i < best {
+			best, bestCore = i, core
+		}
 	}
-	if r.content == "" {
+	return bestCore
+}
+
+// romRef is a candidate ROM of a save: a file, or an entry of a .zip
+// archive ("" when the archive must hold one ROM of the Adapter).
+type romRef struct {
+	file, entry string
+	archive     bool
+	// sealed: in an archive that is not read.
+	sealed bool
+}
+
+func (rr romRef) hash(a *adapters.Adapter, env Env) (string, error) {
+	switch {
+	case rr.sealed:
+		return "", errSealed
+	case rr.archive:
+		entry, err := romhash.ZipEntry(rr.file, a.ROMExtensions, rr.entry)
+		if err != nil {
+			return "", err
+		}
+		return env.HashROM(a.ROMHash, romhash.ArchivePath(rr.file, entry))
+	default:
+		return env.HashROM(a.ROMHash, rr.file)
+	}
+}
+
+// romHash returns the hash of the ROM of a base name: from the playlist
+// entries whose file exists and holds a content of one of the extensions of
+// the Adapter, else from the files of the content folder with that base
+// name and one of those extensions (or a .zip archive). Every candidate is
+// hashed: "" when they differ (which one is the ROM is unknown), when one
+// cannot be read or is in an archive that is not read, when none is found,
+// or when the Adapter has no extension (the generic Adapter hashes no ROM:
+// its cores may be of disc systems). An archive that holds no ROM of the
+// Adapter is not a candidate.
+func (r *retroRoot) romHash(base string, a *adapters.Adapter, env Env) string {
+	if len(a.ROMExtensions) == 0 {
 		return ""
+	}
+	hash := ""
+	for _, rr := range r.romCandidates(base, a.ROMExtensions) {
+		h, err := rr.hash(a, env)
+		switch {
+		case errors.Is(err, romhash.ErrNoEntry):
+			// An archive of another system with the same base name.
+			continue
+		case err != nil:
+			env.Logger.Warn("a ROM cannot be read: its save is identified by its name", "adapter", a.ID)
+			return ""
+		case hash != "" && h != hash:
+			env.Logger.Warn("several ROMs of different content have the name of a save: it is identified by its name", "adapter", a.ID)
+			return ""
+		}
+		hash = h
+	}
+	return hash
+}
+
+// romCandidates returns the candidate ROMs of a base name: from its
+// playlist entries, else from the content folder.
+func (r *retroRoot) romCandidates(base string, exts []string) []romRef {
+	accepted := func(name string) bool { return slices.Contains(exts, strings.ToLower(filepath.Ext(name))) }
+	var out []romRef
+	add := func(rr romRef) {
+		if !slices.Contains(out, rr) {
+			out = append(out, rr)
+		}
+	}
+	for _, e := range r.entries[base] {
+		if e.file == "" || !isRegular(e.file) {
+			continue
+		}
+		switch {
+		case e.entry != "":
+			if !accepted(e.name) {
+				// A content of another system with the same base name is
+				// not the ROM of this save.
+				continue
+			}
+			if romhash.IsZip(e.file) {
+				add(romRef{file: e.file, entry: e.entry, archive: true})
+			} else {
+				add(romRef{file: e.file, sealed: true})
+			}
+		case romhash.IsZip(e.file):
+			add(romRef{file: e.file, archive: true})
+		case accepted(e.name):
+			add(romRef{file: e.file})
+		}
+	}
+	if len(out) > 0 || r.content == "" {
+		return out
 	}
 	if !r.indexed {
 		r.index, r.indexed = indexContent(r.content), true
 	}
 	for _, p := range r.index[base] {
-		if slices.Contains(exts, strings.ToLower(filepath.Ext(p))) {
-			return p
+		switch {
+		case accepted(p):
+			add(romRef{file: p})
+		case romhash.IsZip(p):
+			add(romRef{file: p, archive: true})
 		}
 	}
-	return ""
+	return out
 }
 
 // indexContent maps the base names of the files of the content folder to
@@ -446,48 +811,6 @@ func indexContent(dir string) map[string][]string {
 		sort.Strings(index[k])
 	}
 	return index
-}
-
-// contentFolder returns the content folder of root/retroarch.cfg
-// (rgui_browser_directory) when it is a path to a folder: absolute, or in
-// the forms RetroArch abbreviates, "~/" for the home folder (HOME, else
-// USERPROFILE) and ":/" for the RetroArch folder, with '/' or '\'; "" else.
-func contentFolder(root string, getenv func(string) string) string {
-	f, err := os.Open(filepath.Join(root, "retroarch.cfg"))
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
-	for sc.Scan() {
-		k, v, ok := strings.Cut(sc.Text(), "=")
-		if !ok || strings.TrimSpace(k) != "rgui_browser_directory" {
-			continue
-		}
-		v = strings.Trim(strings.TrimSpace(v), `"`)
-		if len(v) >= 2 && (v[1] == '/' || v[1] == '\\') {
-			rest := strings.ReplaceAll(v[2:], `\`, "/")
-			switch v[0] {
-			case '~':
-				home := getenv("HOME")
-				if home == "" {
-					home = getenv("USERPROFILE")
-				}
-				if home == "" {
-					return ""
-				}
-				v = filepath.Join(home, filepath.FromSlash(rest))
-			case ':':
-				v = filepath.Join(root, filepath.FromSlash(rest))
-			}
-		}
-		if v == "" || v == "default" || !filepath.IsAbs(v) || !isDir(v) {
-			return ""
-		}
-		return filepath.Clean(v)
-	}
-	return ""
 }
 
 func isRegular(p string) bool {

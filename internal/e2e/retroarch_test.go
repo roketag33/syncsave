@@ -22,8 +22,9 @@ import (
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
-// e2eROM is an invented SNES ROM: a few bytes.
-var e2eROM = []byte("invented SNES game for the end-to-end test")
+// e2eROM is an invented SNES ROM: a few bytes, padded to romhash.MinBytes
+// so that it is hashed.
+var e2eROM = append([]byte("invented SNES game for the end-to-end test"), make([]byte, romhash.MinBytes)...)
 
 func writeTestFile(t *testing.T, path string, content []byte) {
 	t.Helper()

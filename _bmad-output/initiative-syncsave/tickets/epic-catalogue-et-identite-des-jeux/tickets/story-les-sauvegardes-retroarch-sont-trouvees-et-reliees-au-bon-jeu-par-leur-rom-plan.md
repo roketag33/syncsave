@@ -11,8 +11,8 @@ risk: high
 review: quick
 review_source: pinned
 lenses_ran: [quick]
-review_loop_iteration: 0
-followup_review_recommended: true
+review_loop_iteration: 1
+followup_review_recommended: false
 context:
   - _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md
   - _bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md
@@ -37,7 +37,7 @@ deferred: []
 
 **Always:** INV-1 et INV-2 : seule la sauvegarde `.srm` de la ROM entre dans une Version, sous le nom `save.srm` ; une ROM est lue pour son empreinte, jamais copiée ni envoyée ; save states (`.state*`), BIOS, dossier `system`, listes de lecture et `retroarch.cfg` restent hors de toute Version (liste de refus du Cœur, AD-11) ; chaque extension de ROM déclarée par un Adaptateur doit être refusée par `scope.Denied`. INV-3 : une écriture ne remplace jamais un `.srm` qui ne tient plus sa base ; l'ancien contenu passe au coffre avant ; un plantage au milieu laisse l'ancien ou le nouveau fichier, jamais aucun. INV-6 : l'identité vient de l'empreinte du contenu de la ROM, jamais d'une date. INV-14 : RetroArch est trouvé à ses emplacements par défaut, sans chemin saisi. AD-10 : aucune conversion ; un `.srm` compressé (deflate ou Zstandard) passe octet pour octet ; deux familles ni égales ni déclarées compatibles ne se synchronisent jamais (E02-REQ-32). Données synthétiques seulement (ROM de quelques octets, faux `.srm`). `CGO_ENABLED=0`, aucune nouvelle dépendance. Code, identifiants et commentaires en anglais ; documents en français.
 
-**Never:** Dolphin, PCSX2, PPSSPP (3.6) ; portages et recette sur appareil neuf (3.4) ; écran de liaison (E04) ; hachage d'une ROM dans une archive (`.zip`, `.7z`), de N64 ou de systèmes à disque ; parcours du disque entier ; changement de la clé ou du comportement des Sauvegardes Switch ; base d'empreintes (No-Intro, Redump) embarquée ; migration Postgres ; modification des fichiers partagés autrement que par ajout localisé en fin de bloc (`cmd/syncsave/main.go`, `cmd/syncsave-server/main.go`, `internal/server/api/api.go`, `internal/protocol/protocol.go`, `internal/client/daemon/daemon.go`, `internal/client/localapi/*.go`, `internal/client/servicetest/servicetest.go`, `internal/client/state/state.go`, les deux contrats YAML, `.github/workflows/ci.yml`) ; lancer `go test`, `go run` ou un binaire construit sur ce PC, ou contourner la règle Defender ; commiter, pousser, changer de branche.
+**Never:** Dolphin, PCSX2, PPSSPP (3.6) ; portages et recette sur appareil neuf (3.4) ; écran de liaison (E04) ; hachage d'une ROM dans une archive `.7z` (une archive `.zip` à une seule ROM est hachée depuis la revue de suivi), de N64 ou de systèmes à disque ; parcours du disque entier ; changement de la clé ou du comportement des Sauvegardes Switch ; base d'empreintes (No-Intro, Redump) embarquée ; migration Postgres ; modification des fichiers partagés autrement que par ajout localisé en fin de bloc (`cmd/syncsave/main.go`, `cmd/syncsave-server/main.go`, `internal/server/api/api.go`, `internal/protocol/protocol.go`, `internal/client/daemon/daemon.go`, `internal/client/localapi/*.go`, `internal/client/servicetest/servicetest.go`, `internal/client/state/state.go`, les deux contrats YAML, `.github/workflows/ci.yml`) ; lancer `go test`, `go run` ou un binaire construit sur ce PC, ou contourner la règle Defender ; commiter, pousser, changer de branche.
 
 ## I/O & Edge-Case Matrix
 
@@ -128,6 +128,11 @@ deferred: []
 - `[HYPOTHÈSE : le dossier de contenu n'est cherché que s'il est nommé, en chemin absolu existant (ou abrégé par RetroArch en `~/` ou `:/`), par `rgui_browser_directory` de `retroarch.cfg` ; profondeur 3, au plus 20000 entrées]`.
 - `[HYPOTHÈSE : une Sauvegarde au cœur inconnu reste retenue même confirmée ; une sauvegarde à plat sans entrée de liste de lecture a un cœur inconnu, même si sa ROM est dans le dossier de contenu]`.
 - `[HYPOTHÈSE : confirmer une Sauvegarde sans ROM la relie à son `ref` ; elle ne rejoint pas alors la Sauvegarde d'un Appareil qui a la ROM]`.
+- `[HYPOTHÈSE : ROM d'un `.zip` hachée seulement si l'archive tient une seule ROM de l'Adaptateur ; `.7z` introuvable]`.
+- `[HYPOTHÈSE : deux fichiers d'une même ROM sur un Appareil restent tous deux retenus, sans choix automatique]`.
+- `[HYPOTHÈSE : une ROM de moins de 1 Kio après son en-tête est introuvable]`.
+- `[HYPOTHÈSE : les sauvegardes `.bin` (cœurs qui n'écrivent pas de `.srm`) et les horloges `.rtc` ne sont pas couvertes par cette story]`.
+- `[HYPOTHÈSE : le cache d'empreinte vit en mémoire seulement ; un redémarrage relit chaque ROM une fois]`.
 - `[HYPOTHÈSE : sur un appareil sans liens symboliques, le test e2e garde un vrai dossier `saves` et ne vérifie pas le lien ; les tests du Démon et de detect qui portent sur le lien sont sautés]`.
 
 ## Plan Change Log
@@ -135,6 +140,7 @@ deferred: []
 - 2026-12-09 : implémentation complète dans l'ordre du plan. Deux écarts au plan :
   - `daemon.go` reçoit une ligne modifiée (`HashROM` dans `detectRaw`) : le plan l'admet si l'Env ne peut pas être changé autrement ;
   - la reprise des fichiers est appelée dans `run()` de `sync.go`, et non dans `detectRecovered` (`daemon.go`, fichier partagé).
+- 2026-12-10, correctif de la revue de suivi : la ligne de `detectRaw` (`daemon.go`) appelle désormais `o.detectEnv(st)` (`daemon/retroarch.go`), qui ajoute `Pinned` ; `state.go` reçoit `RetroArchFiles` en fin de structure ; contrat `localapi-v1.yaml` : descriptions de `catalog.duplicate_save` et `catalog.rom_found` (client de bureau à régénérer) ; CLI : états « several save files » et ligne `rom_found`.
 - 2026-12-09, fusion dans `main` (après 3.3, 4.2, 4.4, 7.2 et 8.1) : conflits résolus en gardant les deux côtés. La règle de la 3.3 (une Sauvegarde dont le Jeu est sa propre référence prend sa clé même retenue) reste ; `coreUnknown` s'y ajoute. Les messages `catalog.confirmation_refused*` et `catalog.unknown_core` coexistent (i18n, contrat local, CLI). Client de bureau régénéré.
 
 ## Review Triage Log
@@ -148,6 +154,18 @@ deferred: []
   - la CLI montre `catalog.unknown_core` et l'état « held: core unknown, not synchronised » ;
   - les contrats nomment `catalog.unknown_core` et le fichier `save.srm` ;
   - le test d'archive porte sur une archive présente, et un test du Démon couvre la reprise d'un fichier mis de côté.
+- 2026-12-10, revue de suivi (constats H1-H8, M1-M4, L1-L6), correctifs appliqués selon les décisions de l'orchestrateur :
+  - ROM dans un `.zip` : hachée quand l'archive tient une seule ROM d'une extension de l'Adaptateur (`romhash/zip.go` : `ZipEntry`, `ArchivePath`, `SplitArchive`, noms d'entrée sûrs, lecture plafonnée) ; plusieurs ROM ou un `.7z` : introuvable ;
+  - listes de lecture : `playlists/*.lpl`, `playlists/builtin/*.lpl` (historique, favoris), `playlist_directory` et son `builtin/` ; chemin d'entrée absolu obligatoire (un chemin relatif est ignoré) ; `savefile_directory` lu (`Emulator.SavesDir`, aussi pour la reprise) ; `sort_savefiles_enable` écarte la copie périmée de l'autre emplacement ;
+  - `:/` n'est développé que pour le RetroArch portable de Windows (`retroarch.exe` à la racine) ;
+  - un fichier déjà lié garde son Adaptateur et l'empreinte de sa ROM (`state.RetroArchFiles`, `detect.Env.Pinned`, `recordFiles`) quand son cœur ou sa ROM ne sont plus trouvés ;
+  - doublons (deux fichiers d'une même ROM sur un Appareil) : détection garde les deux, le Démon les retient tous deux (`catalog.duplicate_save`) jusqu'à ce qu'il n'en reste qu'un ;
+  - ROM ambiguë (plusieurs candidates de contenus différents, archive à plusieurs ROM) : introuvable ;
+  - une Sauvegarde confirmée par son nom dont la ROM est trouvée ensuite suit la clé d'empreinte : sa base passe par `KeptBases` (`moveBase`), message `catalog.rom_found` ;
+  - `KeepsKeysOf` refuse une extension de ROM retirée ; un groupe de familles compatibles ne mêle plus `retroarch_rom` et dossiers ;
+  - ROM vide ou de moins de 1 Kio après son en-tête (`romhash.MinBytes`) : `ErrEmpty`, traitée comme introuvable ; ROM de test complétées à 1 Kio ;
+  - `version.BuildFile` hache le fichier ouvert seulement s'il est celui vu par `Lstat` (`os.SameFile`) ;
+  - cache d'empreinte jugé aussi par l'identité du fichier (`os.SameFile`, `ctime` sous Linux).
 
 ## Design Notes
 
@@ -185,4 +203,5 @@ deferred: []
 - Vérification locale verte sur le worktree : `gofmt -l` vide, `go vet ./...` (hôte, `GOOS=windows`, `GOOS=linux`), `go mod tidy -diff`, `CGO_ENABLED=0 go build ./...`, compilations croisées de `./cmd/syncsave-server` (linux/amd64) et de `./cmd/syncsave` (linux/amd64, windows/amd64).
 - Aucun test n'a tourné ici (règle Defender) : ils tournent pour la première fois dans la CI après la fusion. Point sensible : l'analyse du catalogue embarqué, dont dépend presque toute la suite.
 - Revue de suivi indépendante recommandée (risque élevé, tests jamais exécutés localement).
+- 2026-12-10, revue de suivi corrigée (H1-H8, M1-M4, L1-L6, voir Review Triage Log). Tests nouveaux : `TestZipEntry`, `TestEmptyROM`, `TestHashSameFileRefusesAReplacedFile`, `TestRetroArchZipROM`, `TestRetroArchSavefileDirectory`, `TestRetroArchCoreFromHistoryAndPinned`, `TestRetroArchAmbiguousAndPinnedROM`, `TestRetroArchDuplicateTitle`, `TestRetroArchContentFolderForms`, `TestRetroArchDuplicateFilesAreHeld`, `TestRetroArchROMFoundAfterConfirmation`, cas ajoutés à `TestParseRejectsInvalidCatalogues` et `TestKeepsKeysOf`. Vérification locale verte (`gofmt -l`, `go vet` hôte et `GOOS=windows`, `go mod tidy -diff`, `CGO_ENABLED=0 go build ./...`) ; aucun test lancé ici (règle Defender), la CI les lance. Contrat local changé (descriptions seulement) : client de bureau à régénérer.
 - Hypothèses à soumettre à l'utilisateur : liste des cœurs, emplacements et groupes compatibles ; ROM cherchée seulement dans les listes de lecture et `rgui_browser_directory` (archive et N64 : introuvables) ; cœur inconnu retenu même confirmé ; Sauvegarde sans ROM reliée à son `ref` ou à `--game-id` ; clé de Jeu = MD5 rcheevos, sans base No-Intro ni Redump embarquée ; un `.srm` supprimé n'est pas recréé et un Appareil qui n'a jamais joué ne reçoit rien (AD-07, INV-17).
