@@ -4,7 +4,8 @@
 // It relays /localapi/<route> to the local API of the Daemon, for the routes
 // of the contract only, and adds the token read from the state folder; the
 // page never sees the token. /native/daemon probes the Daemon and
-// /native/daemon/restart starts it again. The Daemon is never started on its
+// /native/daemon/restart starts it again; /native/pick-folder plays the
+// native folder picker (SYNCSAVE_E2E_PICK_FOLDER, story 4.5). The Daemon is never started on its
 // own: the "sync is stopped" screen must show when it is not running.
 
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
@@ -221,10 +222,11 @@ export class LocalApiProxy {
     this.spawn = options.spawn ?? nodeSpawn;
   }
 
-  /** Handles /localapi/* and /native/daemon*; calls next for anything else. */
+  /** Handles /localapi/*, /native/daemon* and /native/pick-folder; calls next for anything else. */
   handle = (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
     const url = req.url ?? '';
-    const ours = url.startsWith('/localapi/') || url === '/native/daemon' || url === '/native/daemon/restart';
+    const ours =
+      url.startsWith('/localapi/') || url === '/native/daemon' || url === '/native/daemon/restart' || url === '/native/pick-folder';
     // This middleware runs before Vite's own server.allowedHosts: the Host
     // first, then the Origin (the token is added to whatever passes).
     if (ours && !fromLoopbackHost(req)) {
@@ -247,6 +249,10 @@ export class LocalApiProxy {
     }
     if (url === '/native/daemon/restart') {
       void this.restart(req, res);
+      return;
+    }
+    if (url === '/native/pick-folder') {
+      this.pickFolder(req, res);
       return;
     }
     next();
@@ -359,6 +365,24 @@ export class LocalApiProxy {
     if (answer.contentType) res.setHeader('Content-Type', answer.contentType);
     res.setHeader('Cache-Control', 'no-store');
     res.end(redact(answer.body.toString('utf8'), conn.token));
+  }
+
+  /**
+   * POST /native/pick-folder plays the native folder picker of the shell
+   * (story 4.5): the folder SYNCSAVE_E2E_PICK_FOLDER names, for the
+   * end-to-end tests, else null as a cancelled picker.
+   */
+  private pickFolder(req: IncomingMessage, res: ServerResponse): void {
+    req.resume();
+    if (req.method !== 'POST') {
+      problem(res, 405, 'method_not_allowed');
+      return;
+    }
+    const folder = this.env.SYNCSAVE_E2E_PICK_FOLDER;
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(JSON.stringify({ path: folder ? folder : null }));
   }
 
   private async state(req: IncomingMessage, res: ServerResponse): Promise<void> {

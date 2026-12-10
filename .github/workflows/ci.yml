@@ -496,8 +496,9 @@ jobs:
           GOARCH: amd64
         run: |
           mkdir -p apps/desktop/src-tauri/binaries
+          # The setup creates the account on this Service (repository variable SYNCSAVE_SERVICE_URL, story 4.5).
           go build -trimpath \
-            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop -X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION" \
+            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop -X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION -X github.com/roketag33/syncsave/internal/buildinfo.ServiceURL=${{ vars.SYNCSAVE_SERVICE_URL }}" \
             -o apps/desktop/src-tauri/binaries/syncsave-x86_64-unknown-linux-gnu ./cmd/syncsave
 
       # E04-REQ-35: the built Daemon prints the test distribution key, the
@@ -688,8 +689,9 @@ jobs:
           GOARCH: amd64
         run: |
           mkdir -p apps/desktop/src-tauri/binaries
+          # The setup creates the account on this Service (repository variable SYNCSAVE_SERVICE_URL, story 4.5).
           go build -trimpath \
-            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop -X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION" \
+            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop -X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION -X github.com/roketag33/syncsave/internal/buildinfo.ServiceURL=${{ vars.SYNCSAVE_SERVICE_URL }}" \
             -o apps/desktop/src-tauri/binaries/syncsave-x86_64-pc-windows-msvc.exe ./cmd/syncsave
 
       # E04-REQ-35: as in package-linux.

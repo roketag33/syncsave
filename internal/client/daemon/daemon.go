@@ -68,6 +68,10 @@ const (
 	// Code of story 8.3: the archive of a Version the Service keeps is
 	// missing from the storage of the Player (E08-REQ-32, INV-9).
 	CodeStorageBlobMissing = "storage_blob_missing"
+
+	// Code of story 4.5: the storage chosen during the setup is not one this
+	// Daemon offers (setup.go).
+	CodeStorageNotOffered = "storage_not_offered"
 )
 
 // OpError is an error the player can act on. Its message is meant for the
@@ -354,6 +358,12 @@ type Config struct {
 	// released; the Daemon stops cleanly there and systemd or the
 	// application starts it again. nil does nothing (the CLI).
 	Restart func()
+
+	// DefaultServerURL is the address of the Service an account is created
+	// or joined on when the request gives none (story 4.5): the desktop
+	// application never asks for it. "" means none: such a request answers
+	// invalid_server_url.
+	DefaultServerURL string
 }
 
 // Defaults of Config.
@@ -475,6 +485,10 @@ type Ops struct {
 	lastTick      time.Duration
 	lastTickSleep time.Duration
 	tickedOnce    bool
+	// telemetryTried is true once this process tried to send the event of
+	// the first synchronisation (story 4.5, telemetry.go), under mu: a
+	// refused send is tried again by the next process only.
+	telemetryTried bool
 }
 
 var _ Executor = (*Ops)(nil)

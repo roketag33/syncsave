@@ -101,6 +101,15 @@ info:
     (410: the archive of a Version the Service keeps is missing from the
     storage of the Player; nothing was written on the Device).
 
+    **Setup of the application (story 4.5).** `/v1/setup*` keep the setup
+    of the desktop application in the state folder: the agreement to the
+    anonymous reports (off by default, INV-19), the storage chosen and
+    tested, the first launch (start of the measure of the first
+    synchronisation, on the monotonic clock, INV-16) and the end of the
+    setup. They write no save. Code since story 4.5:
+    `storage_not_offered` (400: this Daemon does not offer this storage
+    kind). An executor without these operations answers 404 `not_found`.
+
     **Purchase (story 7.4).** `POST /v1/purchases` gives a single-use link
     to buy the licence or the hosted option in a browser. Code since story
     7.4: `purchase_unavailable` (503: the Service has no payment provider
@@ -1990,6 +1999,159 @@ paths:
           $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/setup:
+    get:
+      operationId: setup
+      summary: Give the setup of the application on this Device
+      description: |
+        The application opens its setup while this Device has no account,
+        or while `setup_pending` is true (story 4.5, ECR-10 to ECR-15); the
+        Service is not asked. No token nor path is given.
+      responses:
+        '200':
+          description: The setup of this Device.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupState'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          $ref: '#/components/responses/SetupNotManaged'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/setup/consent:
+    post:
+      operationId: setReportsConsent
+      summary: Agree to the anonymous reports, or withdraw
+      description: |
+        Records the agreement of the player to the anonymous reports, off by
+        default (E04-REQ-61, INV-19). Without it, no request goes to the
+        telemetry relay of the Service. With it, the measure of the first
+        synchronisation is sent once (contracts/telemetry/events.schema.json).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsentRequest'
+      responses:
+        '200':
+          description: The setup after the change.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupState'
+        '400':
+          description: '`invalid_request`: no body, an unknown field, or no `consent`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          $ref: '#/components/responses/SetupNotManaged'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/setup/storage:
+    post:
+      operationId: chooseStorage
+      summary: Test and keep the storage of the account
+      description: |
+        Tests the storage by a call to it and keeps it only when the test
+        passes (E04-REQ-64, E04-REQ-67): a failure keeps nothing and answers
+        the error as it is. This Daemon offers `service` only, the archives
+        kept by the Service; another kind answers `storage_not_offered`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChooseStorageRequest'
+      responses:
+        '200':
+          description: The setup with the storage chosen.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupState'
+        '400':
+          description: '`invalid_request` (no body, an unknown field) or `storage_not_offered`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          $ref: '#/components/responses/SetupNotManaged'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
+  /v1/setup/launch:
+    post:
+      operationId: markFirstLaunch
+      summary: Record the first launch of the application
+      description: |
+        Records the first launch of the application on a device without an
+        account, once: the start of the measure of the first
+        synchronisation, on the monotonic clock (E04-REQ-74, OKR-5). A
+        later call changes nothing. No body.
+      responses:
+        '200':
+          description: The setup of this Device.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupState'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          $ref: '#/components/responses/SetupNotManaged'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/setup/done:
+    post:
+      operationId: finishSetup
+      summary: End the setup of the application
+      description: |
+        Ends the setup of a linked Device (E04-REQ-80): the application then
+        opens its main window. It writes no save. No body.
+      responses:
+        '200':
+          description: The setup, ended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SetupState'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          $ref: '#/components/responses/SetupNotManaged'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /v1/shortcuts/resolve:
     post:
       operationId: resolveShortcut
@@ -2100,6 +2262,12 @@ components:
             $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
     InternalError:
       description: '`internal_error`: unexpected failure (state folder, detection).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+    SetupNotManaged:
+      description: '`not_found`: this executor does not manage the setup of the application.'
       content:
         application/problem+json:
           schema:
@@ -2777,12 +2945,10 @@ components:
     AccountRequest:
       type: object
       additionalProperties: false
-      required: [server_url]
       properties:
         server_url:
           type: string
-          format: uri
-          description: Address of the Service; HTTPS, or HTTP towards a loopback address.
+          description: Address of the Service; HTTPS, or HTTP towards a loopback address. Absent or empty means the Service this Daemon knows by default (story 4.5, `SYNCSAVE_SERVER_URL` or the address built in); without one, `invalid_server_url`.
           examples: ['http://localhost:8080']
         device_name:
           type: string
@@ -2793,6 +2959,66 @@ components:
             - $ref: '#/components/schemas/DeviceType'
             - type: string
               const: ''
+    SetupState:
+      type: object
+      additionalProperties: false
+      description: The setup of this Device (story 4.5); never a token nor a path.
+      required: [enrolled, setup_pending, reports_consent, storage_kinds, storage_chosen, storage_needed, first_launch_recorded, first_sync_done, first_sync_duration_ms, first_sync_interrupted, first_sync_reported]
+      properties:
+        enrolled:
+          type: boolean
+          description: This Device is linked to an account.
+        setup_pending:
+          type: boolean
+          description: The account was created or joined through this Daemon and the setup is not ended.
+        reports_consent:
+          type: boolean
+          description: The player agreed to the anonymous reports; false by default (INV-19).
+        storage_kinds:
+          type: array
+          items:
+            type: string
+            enum: [service]
+          description: The storages this Daemon offers.
+        storage_chosen:
+          type: boolean
+          description: The storage was chosen and tested, or taken over from the account by a Device linked by a code.
+        storage_needed:
+          type: boolean
+          description: The setup waits for the choice of the storage.
+        first_launch_recorded:
+          type: boolean
+          description: The first launch of the application is recorded.
+        first_sync_done:
+          type: boolean
+          description: A synchronisation of this Device reached the Service.
+        first_sync_duration_ms:
+          type: [integer, 'null']
+          minimum: 0
+          description: Milliseconds on the monotonic clock from the first launch to the first synchronisation that reached the Service; null when not measured (INV-16).
+        first_sync_interrupted:
+          type: boolean
+          description: The device restarted during the measure; it is not completed.
+        first_sync_reported:
+          type: boolean
+          description: The telemetry relay of the Service accepted the anonymous event.
+    ConsentRequest:
+      type: object
+      additionalProperties: false
+      required: [consent]
+      properties:
+        consent:
+          type: boolean
+          description: true to agree to the anonymous reports, false to withdraw.
+    ChooseStorageRequest:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          description: The storage kind, one of `storage_kinds` of the setup.
+          examples: [service]
     AccountResult:
       type: object
       required: [server_url, player_id, device_id, device_name, device_type, trial_started_at, trial_ends_at]

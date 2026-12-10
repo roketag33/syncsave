@@ -49,6 +49,17 @@ export function frenchMessages(): Record<string, string> {
   return { ...read('common.json'), ...shared, ...read('desktop.json') };
 }
 
+/** The French messages of the setup (story 4.5): those of the interface and the keys it shares with console.json, account.json and catalog.json. */
+export function frenchSetupMessages(): Record<string, string> {
+  const read = (file: string) =>
+    JSON.parse(readFileSync(path.join(repoRoot, 'i18n', 'fr', file), 'utf8')) as Record<string, string>;
+  const keep = (m: Record<string, string>) =>
+    Object.fromEntries(
+      Object.entries(m).filter(([key]) => ['account.start', 'account.join', 'account.no_password'].includes(key) || key.startsWith('catalog.')),
+    );
+  return { ...frenchMessages(), ...keep(read('console.json')), ...keep(read('account.json')), ...keep(read('catalog.json')) };
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -145,6 +156,15 @@ function edenSaveFile(edenDir: string): string {
   return path.join(edenDir, 'nand', 'user', 'save', '0000000000000000', profileId, titleId, 'main.sav');
 }
 
+export interface HarnessOptions {
+  /**
+   * Story 4.5: the Daemon starts without an account and knows the Service
+   * by SYNCSAVE_SERVER_URL; the synthetic Eden folder is where the Daemon
+   * looks by itself (XDG_DATA_HOME, APPDATA), nothing is linked by hand.
+   */
+  fresh?: boolean;
+}
+
 export class Harness {
   readonly dir: string;
   readonly stateDir: string;
@@ -165,10 +185,13 @@ export class Harness {
   /** The player of the first Device, printed by admin enroll. */
   private playerId = '';
 
-  constructor(private readonly prereq: Prerequisites) {
+  constructor(
+    private readonly prereq: Prerequisites,
+    private readonly options: HarnessOptions = {},
+  ) {
     this.dir = mkdtempSync(path.join(tmpdir(), 'syncsave-e2e-'));
     this.stateDir = path.join(this.dir, 'state');
-    this.saveFile = edenSaveFile(path.join(this.dir, 'eden'));
+    this.saveFile = edenSaveFile(options.fresh ? path.join(this.dir, 'data', 'eden') : path.join(this.dir, 'eden'));
     this.deviceStateDir = path.join(this.dir, 'deck', 'state');
     this.deviceEdenDir = path.join(this.dir, 'deck', 'eden');
     this.deviceSaveFile = edenSaveFile(this.deviceEdenDir);
@@ -186,12 +209,29 @@ export class Harness {
     };
   }
 
+  /** The device of a fresh Daemon: the Service by default and its own data folders. */
+  private freshEnv(root: string): NodeJS.ProcessEnv {
+    const home = path.join(root, 'home');
+    const data = path.join(root, 'data');
+    mkdirSync(home, { recursive: true });
+    mkdirSync(data, { recursive: true });
+    return {
+      SYNCSAVE_SERVER_URL: `http://127.0.0.1:${this.gatewayPort}`,
+      HOME: home,
+      USERPROFILE: home,
+      XDG_DATA_HOME: data,
+      APPDATA: data,
+    };
+  }
+
   private daemonEnv(): NodeJS.ProcessEnv {
-    return { ...process.env, SYNCSAVE_STATE_DIR: this.stateDir };
+    const fresh = this.options.fresh ? this.freshEnv(this.dir) : {};
+    return { ...process.env, ...fresh, SYNCSAVE_STATE_DIR: this.stateDir };
   }
 
   private deviceEnv(): NodeJS.ProcessEnv {
-    return { ...process.env, SYNCSAVE_STATE_DIR: this.deviceStateDir };
+    const fresh = this.options.fresh ? this.freshEnv(path.join(this.dir, 'deck')) : {};
+    return { ...process.env, ...fresh, SYNCSAVE_STATE_DIR: this.deviceStateDir };
   }
 
   async start(): Promise<void> {
@@ -205,6 +245,12 @@ export class Harness {
     // A synthetic save, then the Device: link, enrolment, Daemon.
     mkdirSync(path.dirname(this.saveFile), { recursive: true });
     writeFileSync(this.saveFile, Buffer.from('synthetic save 0\n'));
+    if (this.options.fresh) {
+      // Story 4.5: no account, nothing linked; the setup does the rest.
+      await this.startDaemon();
+      await this.startVite();
+      return;
+    }
     const enrolled = await run(this.prereq.serverBin, ['admin', 'enroll', '--device-name', 'E2E PC'], this.serviceEnv());
     const token = /^device_token: (\S+)$/m.exec(enrolled)?.[1];
     if (!token) throw new Error('admin enroll printed no device token');
@@ -217,8 +263,11 @@ export class Harness {
       token + '\n',
     );
     await this.startDaemon();
+    await this.startVite();
+  }
 
-    // The interface, with the dev proxy reading these variables.
+  /** The interface, with the dev proxy reading these variables. */
+  private async startVite(): Promise<void> {
     process.env.SYNCSAVE_STATE_DIR = this.stateDir;
     process.env.SYNCSAVE_DAEMON_BIN = this.prereq.daemonBin;
     const port = await freePort();
@@ -324,6 +373,50 @@ export class Harness {
     });
   }
 
+  private deviceDaemon: ChildProcess | undefined;
+
+  /** Starts a Daemon on the second Device, without an account (story 4.5). */
+  async startDeviceDaemon(): Promise<void> {
+    mkdirSync(this.deviceStateDir, { recursive: true });
+    const log = openSync(path.join(this.deviceStateDir, 'daemon.log'), 'a');
+    this.deviceDaemon = spawn(this.prereq.daemonBin, ['daemon'], { env: this.deviceEnv(), stdio: ['ignore', log, log] });
+    closeSync(log);
+    await waitFor(
+      'the local API of the second Device',
+      () => existsSync(path.join(this.deviceStateDir, 'localapi.addr')) && existsSync(path.join(this.deviceStateDir, 'localapi.token')),
+    );
+  }
+
+  /** One call to the local API of the second Device, as its own window would make it. */
+  deviceLocalApi(method: string, route: string, body?: unknown): Promise<{ status: number; json: unknown }> {
+    const addr = readFileSync(path.join(this.deviceStateDir, 'localapi.addr'), 'utf8').trim();
+    const token = readFileSync(path.join(this.deviceStateDir, 'localapi.token'), 'utf8').trim();
+    const [host, port] = [addr.slice(0, addr.lastIndexOf(':')).replace(/^\[|\]$/g, ''), Number(addr.slice(addr.lastIndexOf(':') + 1))];
+    const raw = body === undefined ? undefined : JSON.stringify(body);
+    return new Promise((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host,
+          port,
+          method,
+          path: route,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Host: addr,
+            ...(raw === undefined ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(raw) }),
+          },
+        },
+        (res) => {
+          let text = '';
+          res.on('data', (b: Buffer) => (text += b.toString('utf8')));
+          res.on('end', () => resolve({ status: res.statusCode ?? 0, json: text.trim() === '' ? null : JSON.parse(text) }));
+        },
+      );
+      req.on('error', reject);
+      req.end(raw);
+    });
+  }
+
   /** Logs of the Service and the Daemon, for a failed run (no token is ever logged). */
   logs(): string {
     const read = (name: string) => {
@@ -337,6 +430,7 @@ export class Harness {
     // Closing Vite stops the Daemon its proxy started, if any.
     await this.vite?.close();
     await stop(this.daemon);
+    await stop(this.deviceDaemon);
     await stop(this.service);
     this.gateway?.closeAllConnections();
     await new Promise<void>((resolve) => (this.gateway ? this.gateway.close(() => resolve()) : resolve()));

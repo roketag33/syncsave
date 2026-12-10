@@ -214,6 +214,9 @@ type Service struct {
 	release       []byte
 	releaseFiles  map[string][]byte
 	releaseTokens int
+	// tele is the relay of the anonymous reports (story 4.5), guarded by
+	// mu: see telemetry.go.
+	tele telemetryState
 }
 
 type failure struct {
@@ -259,6 +262,7 @@ func New(t testing.TB) *Service {
 	mux.HandleFunc("POST /v1/accounts/recovery", s.recoverByKey)
 	mux.HandleFunc("GET /v1/releases/manifest", s.getReleaseManifest)
 	mux.HandleFunc("GET /v1/releases/files/{name}", s.getReleaseFile)
+	mux.HandleFunc("POST /v1/telemetry", s.telemetry)
 	srv := httptest.NewServer(s.reachable(mux))
 	t.Cleanup(srv.Close)
 	// Cleanups run last in, first out: the waits of Hang end before Close

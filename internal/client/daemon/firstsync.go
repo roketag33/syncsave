@@ -12,9 +12,11 @@ import (
 // the time between the first launch of the application on a device without
 // an account and its first synchronisation that reached the Service, on the
 // monotonic clock of the system (CLOCK_BOOTTIME on Linux), never on a date
-// (INV-16). It is kept in state.json and never sent (INV-19). A reboot in
-// between makes the two readings incomparable: the measure is then marked
-// interrupted, never completed.
+// (INV-16). It is kept in state.json, and sent once to the telemetry relay
+// of the Service only when the player agreed to the anonymous reports
+// (story 4.5, telemetry.go, INV-19). A reboot in between makes the two
+// readings incomparable: the measure is then marked interrupted, never
+// completed.
 
 // processBootID draws an id for the boot when the system gives none.
 func processBootID() string {

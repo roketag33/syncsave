@@ -210,6 +210,31 @@
     "operationId": "releaseLaunch"
   },
   {
+    "method": "GET",
+    "path": "/v1/setup",
+    "operationId": "setup"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/setup/consent",
+    "operationId": "setReportsConsent"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/setup/storage",
+    "operationId": "chooseStorage"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/setup/launch",
+    "operationId": "markFirstLaunch"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/setup/done",
+    "operationId": "finishSetup"
+  },
+  {
     "method": "POST",
     "path": "/v1/shortcuts/resolve",
     "operationId": "resolveShortcut"

@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { knownCauses } from '../model/problems';
 import { pills } from '../model/games';
 import { resolveErrorCodes, resolveErrorKey, restoreErrorCodes, restoreErrorKey, rowLabelKeys } from '../model/conflicts';
+import { setupErrorCodes, setupErrorKey } from '../components/Onboarding';
+import { deviceErrorCodes, deviceErrorKey, deviceTypeKey, deviceTypes } from '../components/DevicesView';
 import {
   catalog,
   chooseLanguage,
@@ -16,7 +18,9 @@ import {
   initialLanguage,
   languages,
   pageConflictMessages,
+  setupSharedMessages,
   sharedPagePrefix,
+  sharedSetupKeys,
   storageKey,
 } from '.';
 
@@ -113,6 +117,22 @@ describe('catalogue', () => {
     }
   });
 
+  // Story 4.5: the setup shows messages of console.json, account.json and
+  // catalog.json as they are; desktop.json does not define them again.
+  it('shares the setup messages of the other files, in the three languages, with the same arguments', () => {
+    for (const key of sharedSetupKeys) expect(setupSharedMessages.en[key]?.trim()).toBeTruthy();
+    expect(setupSharedMessages.en['catalog.unknown_title']).toContain('{titleid}');
+    const keys = Object.keys(setupSharedMessages.en).sort();
+    for (const lang of languages) {
+      expect(Object.keys(setupSharedMessages[lang]).sort()).toEqual(keys);
+      for (const key of keys) {
+        expect(placeholders(setupSharedMessages[lang][key] ?? '')).toEqual(placeholders(setupSharedMessages.en[key] ?? ''));
+        expect(desktopMessages[lang][key]).toBeUndefined();
+        expect(catalog[lang][key]).toBe(setupSharedMessages[lang][key]);
+      }
+    }
+  });
+
   it('has the product name in common.json of each language', () => {
     for (const lang of languages) expect(catalog[lang]['product.name']?.trim()).toBeTruthy();
   });
@@ -139,6 +159,11 @@ describe('catalogue', () => {
     for (const code of [...resolveErrorCodes, 'other']) used.add(resolveErrorKey(code));
     for (const code of [...restoreErrorCodes, 'other']) used.add(restoreErrorKey(code));
     for (const key of Object.values(rowLabelKeys)) used.add(key);
+    for (const code of [...setupErrorCodes, 'other']) used.add(setupErrorKey(code));
+    for (const code of [...deviceErrorCodes, 'other']) used.add(deviceErrorKey(code));
+    for (const type of [...deviceTypes, 'other']) used.add(deviceTypeKey(type));
+    // The messages of the setup outside the desktop.* prefix.
+    for (const key of ['account.trial_hint', 'storage.later', 'detection.never', 'detection.found', 'first_sync.done', ...sharedSetupKeys, 'catalog.unknown_title']) used.add(key);
     expect(used.size).toBeGreaterThan(20);
     const missing: string[] = [];
     for (const key of used) {

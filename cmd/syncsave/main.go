@@ -25,6 +25,7 @@
 //	syncsave update check|apply|keys             signed updates of the client (story 4.1)
 //	syncsave run [--emulator ID] -- <command>    fetch, run the command, send (story 4.3)
 //	syncsave console [gate <emulator>]           the screens of a handheld (story 6.1, Linux)
+//	syncsave setup [status|consent on|off|storage <kind>|launch|done] the setup of the application (story 4.5)
 //
 // prepare and finish take the alias retroarch: every Adapter of RetroArch,
 // for the hook of a firmware that does not know which core runs.
@@ -115,6 +116,11 @@ Usage:
   syncsave storage status                       state of the storage of the account
   syncsave storage reconnect [--url URL --user N | --nextcloud URL]
                                                 test the storage again, or give a new app password on stdin
+  syncsave setup [status]                       state of the setup of the desktop application
+  syncsave setup consent on|off                 agree to the anonymous reports, or withdraw (off by default)
+  syncsave setup storage <kind>                 test and keep the storage of the account (service)
+  syncsave setup launch                         record the first launch of the application
+  syncsave setup done                           end the setup of the application
   syncsave licence buy                          print a link to buy the licence or the hosted option
   syncsave update check                         check the Service for a newer signed version
   syncsave update apply                         download, verify and install it
@@ -219,6 +225,8 @@ func run(args []string, d deps) int {
 		return runExport(args[1:], d)
 	case "storage":
 		return runStorage(args[1:], d)
+	case "setup":
+		return runSetup(args[1:], d)
 	case "licence":
 		return runLicence(args[1:], d)
 	case "update":
@@ -390,7 +398,22 @@ func opsConfig(dir string, d deps, logger *slog.Logger) daemon.Config {
 	return daemon.Config{
 		StateDir: dir, GOOS: d.GOOS, Getenv: d.Getenv, HTTPClient: d.HTTPClient,
 		Clock: d.Clock, Processes: d.Processes, Logger: logger,
+		DefaultServerURL: defaultServerURL(d.Getenv),
 	}
+}
+
+// EnvServerURL overrides the address of the Service set at build
+// (buildinfo.ServiceURL): the account the desktop application creates or
+// joins goes there (story 4.5; tests and development).
+const EnvServerURL = "SYNCSAVE_SERVER_URL"
+
+// defaultServerURL is the address of the Service by default: SYNCSAVE_SERVER_URL,
+// else the one set at build, else none.
+func defaultServerURL(getenv func(string) string) string {
+	if v := strings.TrimSpace(getenv(EnvServerURL)); v != "" {
+		return v
+	}
+	return buildinfo.ServiceURL
 }
 
 // newLogger returns the JSON logger of the Daemon, with the keys of the

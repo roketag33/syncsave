@@ -72,6 +72,9 @@ type fixture struct {
 	// sleepClock is the clock that counts the sleep of the device at the
 	// next reopen (story 5.1); nil: none, no sleep is detected.
 	sleepClock *fakeClock
+	// defaultServer is the address of the Service by default at the next
+	// reopen (story 4.5); "" means none.
+	defaultServer string
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -194,7 +197,7 @@ func (f *fixture) reopen() {
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
 		LicenceKeys: f.licenceKeys, WallClock: f.wallClock, BuildTime: f.buildTime,
-		HTTPClient: f.httpClient,
+		HTTPClient: f.httpClient, DefaultServerURL: f.defaultServer,
 	})
 	if err != nil {
 		f.t.Fatal(err)

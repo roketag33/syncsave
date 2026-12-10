@@ -254,10 +254,26 @@ type State struct {
 	// story 6.1 (OKR-5): the first launch of the application on this device
 	// without an account, then the time until its first synchronisation
 	// that reached the Service, on the monotonic clock of the system, or
-	// interrupted when the device restarted in between. Never sent (INV-19).
+	// interrupted when the device restarted in between. Sent once, without
+	// a token, a path, a name or a date, and only when the player agreed to
+	// the anonymous reports (story 4.5, INV-19).
 	FirstLaunch          *FirstLaunch `json:"first_launch,omitempty"`
 	FirstSyncDurationMS  *int64       `json:"first_sync_duration_ms,omitempty"`
 	FirstSyncInterrupted bool         `json:"first_sync_interrupted,omitempty"`
+
+	// ReportsConsent, SetupPending, StorageChosen and FirstSyncReported come
+	// with story 4.5. ReportsConsent is the agreement of the player to the
+	// anonymous reports, false by default: without it no request goes to the
+	// telemetry relay of the Service (INV-19). SetupPending is true from the
+	// account created or joined by this Daemon until the player ends the
+	// setup of the desktop application. StorageChosen tells that the storage
+	// of the account was chosen and tested, or taken over by a Device linked
+	// by a code. FirstSyncReported tells that the relay accepted the event
+	// of the first synchronisation: it is never sent again.
+	ReportsConsent    bool `json:"reports_consent,omitempty"`
+	SetupPending      bool `json:"setup_pending,omitempty"`
+	StorageChosen     bool `json:"storage_chosen,omitempty"`
+	FirstSyncReported bool `json:"first_sync_reported,omitempty"`
 
 	// AccountSaves comes with story 3.2: the keys of the Saves the Service
 	// holds for the Player, as the changes feed last gave them (a full list

@@ -60,6 +60,11 @@ export const routes = [
   { operationId: 'launches', method: 'GET', path: '/v1/launches' },
   { operationId: 'launchState', method: 'GET', path: '/v1/launches/state' },
   { operationId: 'releaseLaunch', method: 'POST', path: '/v1/launches/release' },
+  { operationId: 'setup', method: 'GET', path: '/v1/setup' },
+  { operationId: 'setReportsConsent', method: 'POST', path: '/v1/setup/consent' },
+  { operationId: 'chooseStorage', method: 'POST', path: '/v1/setup/storage' },
+  { operationId: 'markFirstLaunch', method: 'POST', path: '/v1/setup/launch' },
+  { operationId: 'finishSetup', method: 'POST', path: '/v1/setup/done' },
   { operationId: 'resolveShortcut', method: 'POST', path: '/v1/shortcuts/resolve' },
 ] as const;
 
@@ -206,6 +211,21 @@ export function createLocalApi(t: CallTransport) {
     /** End the wait of a launch; the game starts with the save of this Device */
     releaseLaunch: (body: JsonBody<'releaseLaunch'>) =>
       t.call<Json200<'releaseLaunch'>>('POST', '/v1/launches/release', { body }),
+    /** Give the setup of the application on this Device */
+    setup: () =>
+      t.call<Json200<'setup'>>('GET', '/v1/setup', {}),
+    /** Agree to the anonymous reports, or withdraw */
+    setReportsConsent: (body: JsonBody<'setReportsConsent'>) =>
+      t.call<Json200<'setReportsConsent'>>('POST', '/v1/setup/consent', { body }),
+    /** Test and keep the storage of the account */
+    chooseStorage: (body: JsonBody<'chooseStorage'>) =>
+      t.call<Json200<'chooseStorage'>>('POST', '/v1/setup/storage', { body }),
+    /** Record the first launch of the application */
+    markFirstLaunch: () =>
+      t.call<Json200<'markFirstLaunch'>>('POST', '/v1/setup/launch', {}),
+    /** End the setup of the application */
+    finishSetup: () =>
+      t.call<Json200<'finishSetup'>>('POST', '/v1/setup/done', {}),
     /** Link a non-Steam shortcut to the emulator it runs */
     resolveShortcut: (body: JsonBody<'resolveShortcut'>) =>
       t.call<Json200<'resolveShortcut'>>('POST', '/v1/shortcuts/resolve', { body }),

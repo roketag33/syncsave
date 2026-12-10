@@ -643,3 +643,124 @@ body {
 .history {
   margin-bottom: var(--space-4);
 }
+
+/* Setup of the application (story 4.5, ECR-10 to ECR-15) and the Devices tab (ECR-21). */
+.setup__progress {
+  color: var(--ink-secondary);
+  margin: 0 0 var(--space-3);
+}
+
+.setup__step,
+.devices {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: 640px;
+}
+
+.setup__secondary {
+  color: var(--ink-secondary);
+}
+
+.setup__error {
+  color: var(--status-error);
+}
+
+.setup__hint {
+  padding: var(--space-3);
+  border-radius: var(--rounded-md);
+  background: var(--attention-dim);
+}
+
+.setup__done {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: var(--status-ok);
+}
+
+.setup__code {
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+
+.setup__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.setup__field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.setup__field input,
+.setup__field select {
+  min-height: var(--touch-target);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--rounded-md);
+  background: var(--surface-raised);
+  color: var(--ink-primary);
+  font: inherit;
+}
+
+.setup__consent {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.setup__cards,
+.setup__list,
+.devices__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  width: 100%;
+}
+
+.setup__card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  width: 100%;
+  min-height: var(--touch-target);
+  padding: var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--rounded-lg);
+  background: var(--surface-raised);
+  color: var(--ink-primary);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.setup__card:disabled {
+  border-color: var(--border-subtle);
+  color: var(--ink-disabled);
+  cursor: not-allowed;
+}
+
+.setup__card-title {
+  font-weight: 600;
+}
+
+.devices__row {
+  padding: var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--rounded-md);
+  background: var(--surface-raised);
+}
+
+.devices__name {
+  font-weight: 600;
+}

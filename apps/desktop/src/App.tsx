@@ -2,22 +2,26 @@
 // global status, Sync now, banners, the Games tab, the detail and history
 // of a game, the saves to decide, Problems; the stopped screen when the
 // local API does not answer. One modal state at most: a dialog never opens
-// over another.
+// over another. Before it, the setup of story 4.5 (ECR-10 to ECR-15) while
+// the Device has no account or has not ended its setup; the Devices tab
+// (ECR-21) beside the Games tab.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createClient, type ConflictEntry, type HistoryEntry, type SaveKey } from './api/client';
-import type { Transport } from './api/transport';
+import { createClient, type ConflictEntry, type HistoryEntry, type LocalApi, type SaveKey } from './api/client';
+import { DaemonUnreachableError, LocalApiError, type Transport } from './api/transport';
 import { Banners } from './components/Banners';
 import { ConflictDialog } from './components/ConflictDialog';
 import { ConflictList } from './components/ConflictList';
 import { DaemonStopped } from './components/DaemonStopped';
+import { DevicesView } from './components/DevicesView';
 import { GameDetail } from './components/GameDetail';
 import { GameList } from './components/GameList';
 import { Header } from './components/Header';
+import { Onboarding, type SetupState } from './components/Onboarding';
 import { ProblemsView } from './components/ProblemsView';
 import { RestoreDialog } from './components/RestoreDialog';
 import { Toasts, toastText } from './components/Toast';
-import { useDaemon, type ToastArg } from './hooks/useDaemon';
-import { createTranslator, type Lang } from './i18n';
+import { useDaemon, type RestartState, type ToastArg } from './hooks/useDaemon';
+import { createTranslator, storageKey, type Lang } from './i18n';
 import { emulatorNames, findEntry, formatDate, sameKey, saveKeyId } from './model/conflicts';
 import { buildRows, type RowSave } from './model/games';
 import { conflictCount, globalState } from './model/global';
@@ -25,7 +29,7 @@ import { forgetNotTaken, restoreToast, waitingUpload } from './model/history';
 import { allProblems, withActiveProblem } from './model/problems';
 import { trayModel } from './model/tray';
 
-type Screen = 'games' | 'problems' | 'conflicts' | 'game';
+type Screen = 'games' | 'problems' | 'conflicts' | 'game' | 'devices';
 
 /**
  * The open dialog, with the id of the last toast shown when it opened: the
@@ -46,11 +50,37 @@ function chosenDevice(entry: ConflictEntry, versionId: string): ToastArg {
   return { key: chosen?.this_device ? 'desktop.card.this_device_name' : 'desktop.card.other_device' };
 }
 
-export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
-  const api = useMemo(() => createClient(transport), [transport]);
+function MainWindow({
+  transport,
+  api,
+  lang,
+  initialTab,
+  onConnected,
+}: {
+  transport: Transport;
+  api: LocalApi;
+  lang: Lang;
+  /** The tab the window opens on; the Games tab by default. */
+  initialTab?: 'games' | 'devices';
+  /** The local API answers a status, at first or after the stopped screen. */
+  onConnected?: () => void;
+}) {
   const t = useMemo(() => createTranslator(lang), [lang]);
   const [view, actions] = useDaemon(api, transport);
-  const [screen, setScreen] = useState<Screen>('games');
+  const [screen, setScreen] = useState<Screen>(initialTab ?? 'games');
+  // Once the local API answers a status (again), the setup is read again
+  // when it could not be (story 4.5).
+  const connected = useRef(false);
+  useEffect(() => {
+    if (view.unreachable) {
+      connected.current = false;
+      return;
+    }
+    if (view.status !== null && !connected.current) {
+      connected.current = true;
+      onConnected?.();
+    }
+  }, [view.unreachable, view.status, onConnected]);
   const [gameId, setGameId] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalState>(null);
   // A stopped Daemon closes the dialog: it would come back stale, without
@@ -184,7 +214,17 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
   const game = screen === 'game' ? rows.find((r) => r.id === gameId) : undefined;
 
   let content;
-  if (screen === 'problems') {
+  if (screen === 'devices') {
+    content = (
+      <DevicesView
+        api={api}
+        t={t}
+        lang={lang}
+        trialHint={view.status?.licence?.licence_state === 'trial'}
+        onUnreachable={actions.refresh}
+      />
+    );
+  } else if (screen === 'problems') {
     content = (
       <ProblemsView
         problems={problems}
@@ -339,6 +379,14 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
             >
               {t('desktop.tab.games')}
             </button>
+            <button
+              type="button"
+              className="tab"
+              aria-current={screen === 'devices' ? 'page' : undefined}
+              onClick={() => setScreen('devices')}
+            >
+              {t('desktop.tab.devices')}
+            </button>
           </nav>
           <main className="app__main">{content}</main>
           {dialog}
@@ -347,4 +395,168 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
       <Toasts toasts={toasts} t={t} onDismiss={actions.dismissToast} />
     </div>
   );
+}
+
+/**
+ * A setup read that failed for a reason other than a stopped Daemon or an
+ * older Daemon without the setup (404 not_found, which shows the main window).
+ */
+function setupReadFailed(err: unknown): boolean {
+  if (err instanceof DaemonUnreachableError) return false;
+  return !(err instanceof LocalApiError && err.status === 404 && err.code === 'not_found');
+}
+
+/**
+ * The application (story 4.5): the setup while this Device has no account
+ * or has not ended its setup (E04-REQ-55: nothing else shows, no tab, no
+ * Sync now), else the main window. A Daemon that does not answer, or an older
+ * one without the setup (404 not_found), opens the main window (and its stopped screen);
+ * the setup is read again when the local API answers. A Daemon that stops
+ * during the setup shows the stopped screen at once, then the setup again.
+ * Any other failed read shows an error with Retry, and nothing else.
+ */
+export function App({ transport, lang: initialLang }: { transport: Transport; lang: Lang }) {
+  const api = useMemo(() => createClient(transport), [transport]);
+  const [lang, setLang] = useState<Lang>(initialLang);
+  const t = useMemo(() => createTranslator(lang), [lang]);
+  const [setup, setSetup] = useState<SetupState | null>(null);
+  const [setupRead, setSetupRead] = useState(false);
+  // The setup could not be read because the Daemon did not answer: read it
+  // again once the main window reaches the Daemon.
+  const [setupMissed, setSetupMissed] = useState(false);
+  // The setup read failed for another reason: an error with Retry, no tabs.
+  const [setupFailed, setSetupFailed] = useState(false);
+  const [tab, setTab] = useState<'games' | 'devices'>('games');
+  // A Daemon that stopped during the setup: the stopped screen, then the setup.
+  const [stopped, setStopped] = useState(false);
+  const [restart, setRestart] = useState<RestartState>('idle');
+  // Without a reliable tray, closing only minimizes: the setup offers Quit too.
+  const [canQuit, setCanQuit] = useState(false);
+
+  const readSetup = useCallback(async () => {
+    try {
+      const next = await api.setup();
+      setSetup(next);
+      setStopped(false);
+      setSetupMissed(false);
+      setSetupFailed(false);
+    } catch (err) {
+      // A stopped Daemon (or an older one without the setup): the main window shows.
+      setSetup(null);
+      setSetupMissed(err instanceof DaemonUnreachableError);
+      setSetupFailed(setupReadFailed(err));
+    } finally {
+      setSetupRead(true);
+    }
+  }, [api]);
+
+  // The first read; readSetup() reads again once the Daemon answers.
+  useEffect(() => {
+    let live = true;
+    api
+      .setup()
+      .then(
+        (next) => {
+          if (live) setSetup(next);
+        },
+        (err: unknown) => {
+          if (!live) return;
+          setSetupMissed(err instanceof DaemonUnreachableError);
+          setSetupFailed(setupReadFailed(err));
+        },
+      )
+      .finally(() => {
+        if (live) setSetupRead(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [api]);
+
+  useEffect(() => {
+    let live = true;
+    void transport
+      .quitInWindow()
+      .then((value) => {
+        if (live) setCanQuit(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [transport]);
+
+  const chooseLang = useCallback((next: Lang) => {
+    setLang(next);
+    try {
+      localStorage.setItem(storageKey, next);
+    } catch {
+      // Not recorded: the system language is chosen again at the next start.
+    }
+  }, []);
+  const onUnreachable = useCallback(() => {
+    setStopped(true);
+    setSetupMissed(true);
+  }, []);
+  const restartDaemon = useCallback(async () => {
+    setRestart('restarting');
+    const state = await transport.restartDaemon().catch(() => null);
+    const ok = state?.state === 'connected';
+    setRestart(ok ? 'idle' : 'failed');
+    if (ok) await readSetup();
+  }, [transport, readSetup]);
+  const onQuit = canQuit ? () => void transport.quit().catch(() => undefined) : undefined;
+  const onDone = useCallback((next: 'games' | 'devices') => setTab(next), []);
+  const onConnected = useCallback(() => void readSetup(), [readSetup]);
+
+  const inSetup = !stopped && setup !== null && (!setup.enrolled || setup.setup_pending);
+  useEffect(() => {
+    if (!inSetup) return;
+    document.documentElement.lang = lang;
+    transport.setTitle(t('product.name'));
+  }, [inSetup, transport, t, lang]);
+
+  if (!setupRead) return <div className="app" data-testid="app-loading" />;
+  if (stopped) {
+    return (
+      <div className="app">
+        <main className="app__main">
+          <DaemonStopped t={t} restart={restart} onRestart={() => void restartDaemon()} onQuit={onQuit} />
+        </main>
+      </div>
+    );
+  }
+  if (setupFailed) {
+    return (
+      <div className="app">
+        <main className="app__main">
+          <section className="stopped" data-testid="setup-read-failed">
+            <p role="alert">{t('desktop.setup.load_failed')}</p>
+            <button type="button" className="button button--primary" onClick={() => void readSetup()}>
+              {t('desktop.action.retry')}
+            </button>
+          </section>
+        </main>
+      </div>
+    );
+  }
+  if (inSetup) {
+    return (
+      <div className="app">
+        <Onboarding
+          api={api}
+          transport={transport}
+          setup={setup}
+          t={t}
+          lang={lang}
+          onLang={chooseLang}
+          onSetup={setSetup}
+          onDone={onDone}
+          onUnreachable={onUnreachable}
+          onQuit={onQuit}
+        />
+      </div>
+    );
+  }
+  return <MainWindow key={tab} transport={transport} api={api} lang={lang} initialTab={tab} onConnected={setupMissed ? onConnected : undefined} />;
 }
