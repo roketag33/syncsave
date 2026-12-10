@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 )
 
@@ -31,6 +32,10 @@ const (
 // MaxBytes bounds the content hashed, after a header: rcheevos reads at most
 // MAX_BUFFER_SIZE (64 MiB) of a cartridge.
 const MaxBytes = 64 << 20
+
+// MinBytes is the least content, after a header, of a ROM that File hashes
+// (follow-up review of story 3.5): a smaller ROM is treated as not found.
+const MinBytes = 1 << 10
 
 // ErrUnknownRule: the rule is none of the Rule constants.
 var ErrUnknownRule = errors.New("romhash: unknown rule")
@@ -62,13 +67,20 @@ func Sum(rule string, data []byte) string {
 }
 
 // File returns the hash of the ROM at path by rule. The ROM must be a
-// regular file; it is opened read-only and never written.
+// regular file; it is opened read-only and never written. A path of
+// ArchivePath that names no file hashes the entry of its .zip archive. A
+// ROM of which less than MinBytes is left after its header fails with
+// ErrEmpty: every empty ROM would otherwise be the same Game, and no
+// cartridge of the MVP is that small (a stub or a truncated copy).
 func File(rule, path string) (string, error) {
 	if !Valid(rule) {
 		return "", fmt.Errorf("%w: %q", ErrUnknownRule, rule)
 	}
 	f, err := os.Open(path)
 	if err != nil {
+		if archive, entry, ok := SplitArchive(path); ok && errors.Is(err, fs.ErrNotExist) {
+			return hashZip(rule, archive, entry)
+		}
 		return "", err
 	}
 	defer f.Close()
@@ -79,38 +91,61 @@ func File(rule, path string) (string, error) {
 	if !info.Mode().IsRegular() {
 		return "", fmt.Errorf("romhash: %s is not a regular file", info.Name())
 	}
-	return hashReader(rule, f, info.Size())
+	return hashFile(rule, f, info.Size())
+}
+
+// hashFile hashes the ROM read from r by rule; ErrEmpty when less than
+// MinBytes is left after its header.
+func hashFile(rule string, r io.Reader, size int64) (string, error) {
+	sum, body, err := hashBody(rule, r, size)
+	if err != nil {
+		return "", err
+	}
+	if body < MinBytes {
+		return "", ErrEmpty
+	}
+	return sum, nil
 }
 
 // hashReader hashes r, whose total size is size, by rule.
 func hashReader(rule string, r io.Reader, size int64) (string, error) {
+	sum, _, err := hashBody(rule, r, size)
+	return sum, err
+}
+
+// hashBody hashes r, whose total size is size, by rule, and counts the
+// bytes hashed.
+func hashBody(rule string, r io.Reader, size int64) (string, int64, error) {
 	h := md5.New()
 	limit := int64(MaxBytes)
+	var body int64
 	switch rule {
 	case RulePlain:
 	case RuleNES:
 		head := make([]byte, nesHeaderBytes)
 		n, err := io.ReadFull(r, head)
 		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-			return "", err
+			return "", 0, err
 		}
 		head = head[:n]
 		if n < nesHeaderBytes || !(bytes.HasPrefix(head, []byte("NES\x1a")) || bytes.HasPrefix(head, []byte("FDS\x1a"))) {
 			// No header: these bytes are content.
 			h.Write(head)
 			limit -= int64(n)
+			body += int64(n)
 		}
 	case RuleSNES:
 		if size%snesUnit == snesHeaderBytes {
 			if _, err := io.CopyN(io.Discard, r, snesHeaderBytes); err != nil {
-				return "", err
+				return "", 0, err
 			}
 		}
 	default:
-		return "", fmt.Errorf("%w: %q", ErrUnknownRule, rule)
+		return "", 0, fmt.Errorf("%w: %q", ErrUnknownRule, rule)
 	}
-	if _, err := io.Copy(h, io.LimitReader(r, limit)); err != nil {
-		return "", err
+	n, err := io.Copy(h, io.LimitReader(r, limit))
+	if err != nil {
+		return "", 0, err
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	return hex.EncodeToString(h.Sum(nil)), body + n, nil
 }

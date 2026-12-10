@@ -137,6 +137,11 @@ func TestParseRejectsInvalidCatalogues(t *testing.T) {
 			m["compatible_format_families"] = []any{[]any{"switch-save-fs", "switch-save-fs"}}
 		},
 		"bad family in group": func(m map[string]any) { m["compatible_format_families"] = []any{[]any{"switch-save-fs", "Switch"}} },
+		// A Version of one file and a Version of a folder never name one
+		// Save (follow-up review of story 3.5).
+		"group mixes strategies": func(m map[string]any) {
+			m["compatible_format_families"] = []any{[]any{"switch-save-fs", "retroarch-snes9x"}}
+		},
 	}
 	for name, change := range cases {
 		if _, err := Parse(mutate(t, change)); err == nil {
@@ -413,6 +418,15 @@ func TestKeepsKeysOf(t *testing.T) {
 			m["adapters"] = []any{as[0], fork, as[1]}
 		},
 		"profile pattern": func(m map[string]any) { first(m)["profile_pattern"] = "^[0-9A-Fa-f]{16,32}$" },
+		// A ROM of a dropped extension is no longer found (follow-up review
+		// of story 3.5).
+		"rom extension dropped": func(m map[string]any) {
+			for _, a := range m["adapters"].([]any) {
+				if am := a.(map[string]any); am["id"] == "retroarch-snes9x" {
+					am["rom_extensions"] = []any{".sfc"}
+				}
+			}
+		},
 	}
 	for name, change := range changed {
 		if err := parse(change).KeepsKeysOf(prev); err == nil {

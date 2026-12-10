@@ -16,13 +16,20 @@ import (
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
-// Synthetic ROMs of story 3.5: a few invented bytes each.
+// Synthetic ROMs of story 3.5: invented bytes, padded to romhash.MinBytes
+// so that they are hashed.
 var (
-	retroROM   = []byte("invented SNES game, USA release")
-	retroROM2  = []byte("another invented SNES game")
-	retroROM3  = []byte("a third invented SNES game")
-	retroROMN6 = []byte("invented N64 game")
+	retroROM   = retroTestROM("invented SNES game, USA release")
+	retroROM2  = retroTestROM("another invented SNES game")
+	retroROM3  = retroTestROM("a third invented SNES game")
+	retroROMN6 = retroTestROM("invented N64 game")
 )
+
+// retroTestROM returns an invented ROM: text, then padding up to
+// romhash.MinBytes past the text.
+func retroTestROM(text string) []byte {
+	return append([]byte(text), make([]byte, romhash.MinBytes)...)
+}
 
 // retroHash is the game id of a SNES ROM.
 func retroHash(rom []byte) string { return romhash.Sum(romhash.RuleSNES, rom) }
@@ -466,5 +473,86 @@ func TestRetroArchSameNameDifferentROMs(t *testing.T) {
 	}
 	if svc.Puts() != 3 {
 		t.Errorf("%d archives, want 3", svc.Puts())
+	}
+}
+
+// Follow-up review of story 3.5: two save files of one ROM under two names
+// on one Device are both kept by detection, and both held by the Daemon:
+// neither replaces the other, nothing is sent, and the player is told to
+// keep only one.
+func TestRetroArchDuplicateFilesAreHeld(t *testing.T) {
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	f.retroROMs(map[string][]byte{"Jeu (USA).sfc": retroROM, "jeu.sfc": retroROM})
+	f.retroPlay("Snes9x", "Jeu (USA).srm", []byte("first file"))
+	f.retroPlay("Snes9x", "jeu.srm", []byte("second file"))
+	f.enroll(svc)
+	f.scan()
+	if items := f.sync(); len(items) != 0 || svc.Puts() != 0 || svc.Commits() != 0 {
+		t.Fatalf("duplicate save files were synchronised: %+v, %d archives", items, svc.Puts())
+	}
+	hash := retroHash(retroROM)
+	if hasBinding(f.state(), "retroarch-snes9x", hash) {
+		t.Fatal("a duplicate save file is bound")
+	}
+	g, ok := f.games()[hash]
+	if !ok || !g.Held || g.Status != daemon.GameToConfirm ||
+		g.Message == nil || g.Message.Key != daemon.MessageDuplicateSave || g.Message.Args["ref"] != hash {
+		t.Fatalf("game of duplicate save files: %+v", g)
+	}
+	if a, b := f.retroRead("Snes9x", "Jeu (USA).srm"), f.retroRead("Snes9x", "jeu.srm"); string(a) != "first file" || string(b) != "second file" {
+		t.Errorf("a duplicate save file changed: %q, %q", a, b)
+	}
+	// One file left: it is synchronised.
+	if err := os.Remove(filepath.Join(f.retroDir("Snes9x"), "Jeu (USA).srm")); err != nil {
+		t.Fatal(err)
+	}
+	if it := f.sync()["retroarch-snes9x/"+hash]; !sent(it) || it.VersionID != fileVersion(t, []byte("second file")) {
+		t.Errorf("the save file left: %+v", it)
+	}
+}
+
+// Follow-up review of story 3.5: a save confirmed by its name, whose ROM is
+// found since, follows the Game of its ROM and keeps its base (the Binding
+// under its name moves to the key of the hash); the ROM removed again, the
+// save keeps the hash the Daemon recorded for it.
+func TestRetroArchROMFoundAfterConfirmation(t *testing.T) {
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	f.retroPlay("Snes9x", "Lost Game (Japan).srm", []byte("progress"))
+	f.enroll(svc)
+	f.scan()
+	f.confirmGame(daemon.GameRequest{Ref: "lost-game-japan", Name: "Lost Game"})
+	v1 := fileVersion(t, []byte("progress"))
+	if it := f.sync()["retroarch-snes9x/lost-game-japan"]; !sent(it) || it.VersionID != v1 {
+		t.Fatalf("confirmed save: %+v", it)
+	}
+
+	f.retroROMs(map[string][]byte{"Lost Game (Japan).sfc": retroROM})
+	hash := retroHash(retroROM)
+	g, ok := f.games()[hash]
+	if !ok || g.Level != "rom_hash" || g.Message == nil || g.Message.Key != daemon.MessageROMFound ||
+		g.Message.Args["ref"] != "lost-game-japan" || g.Message.Args["gameid"] != "lost-game-japan" {
+		t.Fatalf("game of the ROM found: %+v", g)
+	}
+	f.sync()
+	st := f.state()
+	if hasBinding(st, "retroarch-snes9x", "lost-game-japan") {
+		t.Error("the Binding under the confirmed name stayed")
+	}
+	if b := f.binding("retroarch-snes9x", hash); b.BaseVersionID == nil || *b.BaseVersionID != v1 {
+		t.Errorf("Binding of the hash: base %v, want %s", b.BaseVersionID, v1)
+	}
+
+	// The ROM removed (a memory card taken out): the save keeps its key.
+	if err := os.RemoveAll(filepath.Join(f.appdata, "Roms")); err != nil {
+		t.Fatal(err)
+	}
+	f.retroPlay("Snes9x", "Lost Game (Japan).srm", []byte("more progress"))
+	if it := f.sync()["retroarch-snes9x/"+hash]; !sent(it) || it.VersionID != fileVersion(t, []byte("more progress")) {
+		t.Errorf("save whose ROM is gone: %+v", it)
+	}
+	if hasBinding(f.state(), "retroarch-snes9x", "lost-game-japan") {
+		t.Error("the save went back to its name")
 	}
 }

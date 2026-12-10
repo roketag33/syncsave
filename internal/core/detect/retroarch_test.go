@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -12,12 +13,19 @@ import (
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
-// Synthetic ROMs and saves of story 3.5: a few invented bytes each.
+// Synthetic ROMs and saves of story 3.5: invented bytes, padded to
+// romhash.MinBytes so that they are hashed.
 var (
-	romUSA    = []byte("invented SNES game, USA release")
-	romEurope = []byte("invented SNES game, European release")
-	romNES    = append(append([]byte("NES\x1a"), make([]byte, 12)...), "abc"...)
+	romUSA    = testROM("invented SNES game, USA release")
+	romEurope = testROM("invented SNES game, European release")
+	romNES    = append(append([]byte("NES\x1a"), make([]byte, 12)...), testROM("abc")...)
 )
+
+// testROM returns an invented ROM: text, then padding up to
+// romhash.MinBytes past the text.
+func testROM(text string) []byte {
+	return append([]byte(text), make([]byte, romhash.MinBytes)...)
+}
 
 // retroIDs are the Adapters of RetroArch in the embedded catalogue, in
 // catalogue order.
@@ -228,18 +236,19 @@ func TestRetroArchSortedByCore(t *testing.T) {
 
 // E03-REQ-38, E03-REQ-45: a save directly in saves takes the core of its
 // playlist entry, read in core_path (core_name holds a display name), else
-// in core_name; several cores, DETECT or a core no Adapter names give the
-// generic Adapter, which hashes no ROM. A ROM in an archive is not hashed,
-// and a content of another system is not the ROM of a save.
+// in core_name; cores of compatible families give the first of them,
+// DETECT alone or a core no Adapter names give the generic Adapter, which
+// hashes no ROM. A ROM in an archive that cannot be read is not hashed, and
+// a content of another system is not the ROM of a save.
 func TestRetroArchPlaylist(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "retroarch")
 	elsewhere := filepath.Join(dir, "games")
 	content := filepath.Join(dir, "roms")
-	romMD := []byte("invented Mega Drive game")
+	romMD := testROM("invented Mega Drive game")
 	writeAll(t, elsewhere, map[string][]byte{
 		"jeu.sfc": romUSA, "duo.sfc": romEurope, "nes.nes": romNES, "sonic.md": romMD,
-		"n64.z64": []byte("invented N64 game"), "Tetris.gb": []byte("invented Game Boy game"),
+		"n64.z64": testROM("invented N64 game"), "Tetris.gb": testROM("invented Game Boy game"),
 		// The archive exists: its entry is found, and not hashed.
 		"arch.zip": []byte("PK invented archive"),
 	})
@@ -282,9 +291,15 @@ func TestRetroArchPlaylist(t *testing.T) {
 		}
 		return out
 	}
+	// duo.sfc names Snes9x and bsnes, whose families are compatible: the
+	// first of them in catalogue order holds it (follow-up review, M1).
 	snes := titles("retroarch-snes9x")
-	if len(snes) != 2 || snes["jeu.srm"].TitleID != romhash.Sum(romhash.RuleSNES, romUSA) || snes["arch.srm"].TitleID != "arch" || snes["arch.srm"].ROMHash != "" {
+	if len(snes) != 3 || snes["jeu.srm"].TitleID != romhash.Sum(romhash.RuleSNES, romUSA) || snes["arch.srm"].TitleID != "arch" || snes["arch.srm"].ROMHash != "" ||
+		snes["duo.srm"].TitleID != romhash.Sum(romhash.RuleSNES, romEurope) {
 		t.Errorf("snes9x %+v", snes)
+	}
+	if s := snes["jeu.srm"]; s.Ref != "jeu" {
+		t.Errorf("the reference of a save with a ROM: %q", s.Ref)
 	}
 	if nes := titles("retroarch-nestopia"); len(nes) != 1 || nes["nes.srm"].TitleID != "900150983cd24fb0d6963f7d28e17f72" {
 		t.Errorf("nestopia %+v", nes)
@@ -300,7 +315,7 @@ func TestRetroArchPlaylist(t *testing.T) {
 		t.Errorf("gambatte %+v", gb)
 	}
 	generic := titles("retroarch")
-	if len(generic) != 3 || generic["duo.srm"].TitleID != "duo" || generic["det.srm"].TitleID != "det" || generic["n64.srm"].TitleID != "n64" {
+	if len(generic) != 2 || generic["det.srm"].TitleID != "det" || generic["n64.srm"].TitleID != "n64" {
 		t.Errorf("generic %+v", generic)
 	}
 	for f, s := range generic {
@@ -308,7 +323,7 @@ func TestRetroArchPlaylist(t *testing.T) {
 			t.Errorf("generic %s: the ROM %s is hashed", f, s.ROMHash)
 		}
 	}
-	if s := generic["duo.srm"]; s.Key.System != "retroarch" || s.Key.FormatFamily != "retroarch-unknown" {
+	if s := generic["det.srm"]; s.Key.System != "retroarch" || s.Key.FormatFamily != "retroarch-unknown" {
 		t.Errorf("generic key %+v", s.Key)
 	}
 	if bsnes := titles("retroarch-bsnes"); len(bsnes) != 0 {
@@ -316,8 +331,16 @@ func TestRetroArchPlaylist(t *testing.T) {
 	}
 }
 
+// configRoot reads root/retroarch.cfg as detection does, on a device of
+// system goos.
+func configRoot(root, goos string, vars map[string]string) *retroRoot {
+	return &retroRoot{root: root, goos: goos, getenv: func(k string) string { return vars[k] }, cfg: readConfig(root)}
+}
+
 // RetroArch abbreviates rgui_browser_directory: "~/" is the home folder
-// (HOME, else USERPROFILE), ":/" the RetroArch folder, with '/' or '\'.
+// (HOME, else USERPROFILE), ":/" the folder of the executable, with '/' or
+// '\'. ":/" is only known for the portable RetroArch of Windows, whose root
+// holds retroarch.exe (follow-up review of story 3.5, L4).
 func TestRetroArchContentFolderForms(t *testing.T) {
 	home := t.TempDir()
 	root := filepath.Join(home, "RetroArch")
@@ -327,21 +350,30 @@ func TestRetroArchContentFolderForms(t *testing.T) {
 		}
 	}
 	cases := []struct {
-		name, value string
-		vars        map[string]string
-		want        string
+		name, value, goos string
+		exe               bool
+		vars              map[string]string
+		want              string
 	}{
-		{"home with /", "~/Roms/snes", map[string]string{"HOME": home}, filepath.Join(home, "Roms", "snes")},
-		{"home with \\", `~\Roms\snes`, map[string]string{"USERPROFILE": home}, filepath.Join(home, "Roms", "snes")},
-		{"root with /", ":/Roms/snes", nil, filepath.Join(root, "Roms", "snes")},
-		{"root with \\", `:\Roms\snes`, nil, filepath.Join(root, "Roms", "snes")},
-		{"no home", "~/Roms/snes", nil, ""},
-		{"relative", "Roms/snes", map[string]string{"HOME": home}, ""},
-		{"missing folder", "~/Other", map[string]string{"HOME": home}, ""},
+		{"home with /", "~/Roms/snes", "linux", false, map[string]string{"HOME": home}, filepath.Join(home, "Roms", "snes")},
+		{"home with \\", `~\Roms\snes`, "windows", false, map[string]string{"USERPROFILE": home}, filepath.Join(home, "Roms", "snes")},
+		{"portable root with /", ":/Roms/snes", "windows", true, nil, filepath.Join(root, "Roms", "snes")},
+		{"portable root with \\", `:\Roms\snes`, "windows", true, nil, filepath.Join(root, "Roms", "snes")},
+		{"root without the executable", ":/Roms/snes", "windows", false, nil, ""},
+		{"root on linux", ":/Roms/snes", "linux", true, nil, ""},
+		{"no home", "~/Roms/snes", "linux", false, nil, ""},
+		{"relative", "Roms/snes", "linux", false, map[string]string{"HOME": home}, ""},
+		{"missing folder", "~/Other", "linux", false, map[string]string{"HOME": home}, ""},
+		{"default", "default", "linux", false, map[string]string{"HOME": home}, ""},
 	}
+	exe := filepath.Join(root, "retroarch.exe")
 	for _, c := range cases {
 		writeAll(t, root, map[string][]byte{"retroarch.cfg": config(c.value)})
-		if got := contentFolder(root, func(k string) string { return c.vars[k] }); got != c.want {
+		os.Remove(exe)
+		if c.exe {
+			writeAll(t, root, map[string][]byte{"retroarch.exe": []byte("invented executable")})
+		}
+		if got := configRoot(root, c.goos, c.vars).configDir(cfgContent); got != c.want {
 			t.Errorf("%s: content folder %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -393,22 +425,288 @@ func TestRetroArchWithoutROMAndRegions(t *testing.T) {
 	}
 }
 
-// The same game seen twice by one Adapter keeps one Save: the file sorted by
-// core wins over the file directly in saves.
+// The same game seen twice by one Adapter (follow-up review, M2): when
+// retroarch.cfg tells where RetroArch writes its saves
+// (sort_savefiles_enable), the file of the other place is stale and left
+// out; otherwise, and for two files of the same place, both are kept: the
+// Daemon holds them and shows them.
 func TestRetroArchDuplicateTitle(t *testing.T) {
+	for _, c := range []struct {
+		name, cfg string
+		want      []string
+	}{
+		{"unknown", "", []string{"flat", "sorted"}},
+		{"sorted", "sort_savefiles_enable = \"true\"\n", []string{"sorted"}},
+		{"flat", "sort_savefiles_enable = \"false\"\n", []string{"flat"}},
+	} {
+		dir := t.TempDir()
+		root := filepath.Join(dir, "retroarch")
+		rom := filepath.Join(dir, "jeu.sfc")
+		writeAll(t, dir, map[string][]byte{"jeu.sfc": romUSA})
+		writeAll(t, root, map[string][]byte{
+			"saves/Snes9x/jeu.srm": []byte("sorted"),
+			"saves/jeu.srm":        []byte("flat"),
+			"playlists/snes.lpl":   playlist(t, [3]string{rom, snes9xName, corePath("snes9x")}),
+			"retroarch.cfg":        []byte(c.cfg),
+		})
+		res := detectWith(t, envOf("linux", map[string]string{"XDG_CONFIG_HOME": dir}))
+		var got []string
+		want := romhash.Sum(romhash.RuleSNES, romUSA)
+		for _, s := range emulator(t, res, "retroarch-snes9x").Saves {
+			if s.TitleID != want {
+				t.Errorf("%s: title %q", c.name, s.TitleID)
+			}
+			place := "flat"
+			if s.Dir == filepath.Join(root, "saves", "Snes9x") {
+				place = "sorted"
+			}
+			got = append(got, place)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: saves %v, want %v", c.name, got, c.want)
+		}
+	}
+	// Two files of one game in the same place, under two names: both kept.
 	dir := t.TempDir()
 	root := filepath.Join(dir, "retroarch")
-	rom := filepath.Join(dir, "jeu.sfc")
-	writeAll(t, dir, map[string][]byte{"jeu.sfc": romUSA})
+	roms := filepath.Join(dir, "roms")
+	writeAll(t, roms, map[string][]byte{"Jeu (USA).sfc": romUSA, "jeu.sfc": romUSA})
 	writeAll(t, root, map[string][]byte{
-		"saves/Snes9x/jeu.srm": []byte("sorted"),
-		"saves/jeu.srm":        []byte("flat"),
-		"playlists/snes.lpl":   playlist(t, [3]string{rom, snes9xName, corePath("snes9x")}),
+		"saves/Snes9x/Jeu (USA).srm": []byte("one"),
+		"saves/Snes9x/jeu.srm":       []byte("two"),
+		"retroarch.cfg":              append(config(roms), "sort_savefiles_enable = \"true\"\n"...),
 	})
 	res := detectWith(t, envOf("linux", map[string]string{"XDG_CONFIG_HOME": dir}))
-	saves := emulator(t, res, "retroarch-snes9x").Saves
-	if len(saves) != 1 || saves[0].Dir != filepath.Join(root, "saves", "Snes9x") {
-		t.Errorf("saves %+v", saves)
+	if saves := emulator(t, res, "retroarch-snes9x").Saves; len(saves) != 2 || saves[0].TitleID != saves[1].TitleID || saves[0].File == saves[1].File {
+		t.Errorf("two names of one game: %+v", saves)
+	}
+}
+
+// Follow-up review of story 3.5 (M1): the playlists of builtin/ (history,
+// favourites) and of playlist_directory give the core of a save; cores of
+// families that are not compatible give the generic Adapter; a save whose
+// core is no longer known keeps the Adapter the Daemon recorded (Pinned),
+// unless that Adapter is the generic one or is gone.
+func TestRetroArchCoreFromHistoryAndPinned(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "retroarch")
+	games := filepath.Join(dir, "games")
+	lists := filepath.Join(dir, "lists")
+	writeAll(t, games, map[string][]byte{"hist.sfc": romUSA, "mixed.sfc": romEurope, "far.nes": romNES})
+	writeAll(t, root, map[string][]byte{
+		"retroarch.cfg":   []byte("playlist_directory = \"" + lists + "\"\n"),
+		"saves/hist.srm":  []byte("a"),
+		"saves/mixed.srm": []byte("b"),
+		"saves/far.srm":   []byte("c"),
+		"saves/gone.srm":  []byte("d"),
+		"saves/bad.srm":   []byte("e"),
+		"playlists/builtin/content_history.lpl": playlist(t,
+			[3]string{filepath.Join(games, "hist.sfc"), snes9xName, corePath("snes9x")},
+			[3]string{filepath.Join(games, "hist.sfc"), "DETECT", "DETECT"},
+			[3]string{filepath.Join(games, "mixed.sfc"), snes9xName, corePath("snes9x")},
+			[3]string{filepath.Join(games, "mixed.sfc"), "Nestopia", corePath("nestopia")},
+		),
+	})
+	writeAll(t, lists, map[string][]byte{
+		"builtin/content_favorites.lpl": playlist(t, [3]string{filepath.Join(games, "far.nes"), "FCEUmm", corePath("fceumm")}),
+	})
+	env := envOf("linux", map[string]string{"XDG_CONFIG_HOME": dir})
+	pins := map[string]string{
+		filepath.Join(root, "saves", "gone.srm"): "retroarch-gambatte",
+		filepath.Join(root, "saves", "bad.srm"):  "retroarch",
+		// A recorded Adapter never wins over a core that is known now.
+		filepath.Join(root, "saves", "hist.srm"): "retroarch-mgba",
+	}
+	env.Pinned = func(p string) (string, string, bool) {
+		a, ok := pins[p]
+		return a, "", ok
+	}
+	res := detectWith(t, env)
+	files := func(id string) []string {
+		var out []string
+		for _, s := range emulator(t, res, id).Saves {
+			out = append(out, s.File)
+		}
+		slices.Sort(out)
+		return out
+	}
+	for id, want := range map[string][]string{
+		"retroarch-snes9x":   {"hist.srm"},
+		"retroarch-fceumm":   {"far.srm"},
+		"retroarch-gambatte": {"gone.srm"},
+		"retroarch-mgba":     nil,
+		"retroarch":          {"bad.srm", "mixed.srm"},
+	} {
+		if got := files(id); !slices.Equal(got, want) {
+			t.Errorf("%s: %v, want %v", id, got, want)
+		}
+	}
+}
+
+// Follow-up review of story 3.5 (M3, M4, L4): two ROMs of different content
+// with the name of a save leave it to its reference, unless the Daemon
+// recorded the hash of its ROM; a recorded hash also keeps a save whose ROM
+// is gone; a relative playlist path is never read from the working folder.
+func TestRetroArchAmbiguousAndPinnedROM(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "retroarch")
+	roms := filepath.Join(dir, "roms")
+	writeAll(t, roms, map[string][]byte{
+		"usa/Twin.sfc":    romUSA,
+		"europe/Twin.smc": romEurope,
+		"a/Same.sfc":      romUSA,
+		"b/Same.sfc":      romUSA,
+	})
+	writeAll(t, root, map[string][]byte{
+		"retroarch.cfg":            config(roms),
+		"saves/Snes9x/Twin.srm":    []byte("a"),
+		"saves/Snes9x/Same.srm":    []byte("b"),
+		"saves/Snes9x/Gone.srm":    []byte("c"),
+		"saves/Snes9x/Pinned.srm":  []byte("d"),
+		"saves/Snes9x/Rel.srm":     []byte("e"),
+		"playlists/relative.lpl":   playlist(t, [3]string{"roms/Rel.sfc", snes9xName, corePath("snes9x")}),
+		"playlists/pinned-rom.lpl": playlist(t),
+	})
+	pinnedHash := romhash.Sum(romhash.RuleSNES, romEurope)
+	env := envOf("linux", map[string]string{"XDG_CONFIG_HOME": dir})
+	env.Pinned = func(p string) (string, string, bool) {
+		switch filepath.Base(p) {
+		case "Gone.srm":
+			return "retroarch-snes9x", pinnedHash, true
+		case "Pinned.srm":
+			// Recorded under another Adapter: its hash is not this one's.
+			return "retroarch-bsnes", pinnedHash, true
+		}
+		return "", "", false
+	}
+	res := detectWith(t, env)
+	got := map[string]Save{}
+	for _, s := range emulator(t, res, "retroarch-snes9x").Saves {
+		got[s.File] = s
+	}
+	want := map[string]string{
+		"Twin.srm":   "twin",
+		"Same.srm":   romhash.Sum(romhash.RuleSNES, romUSA),
+		"Gone.srm":   pinnedHash,
+		"Pinned.srm": "pinned",
+		"Rel.srm":    "rel",
+	}
+	for f, title := range want {
+		if got[f].TitleID != title {
+			t.Errorf("%s: title %q, want %q", f, got[f].TitleID, title)
+		}
+	}
+	if s := got["Gone.srm"]; s.ROMHash != pinnedHash || s.Ref != "gone" {
+		t.Errorf("a recorded hash: %+v", s)
+	}
+}
+
+// Follow-up review of story 3.5 (H1): the only ROM of a .zip archive is
+// hashed, in the content folder or named by a playlist (archive.zip#entry);
+// an archive of two ROMs, or a .7z, leaves the save to its reference.
+func TestRetroArchZipROM(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "retroarch")
+	roms := filepath.Join(dir, "roms")
+	if err := os.MkdirAll(roms, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeZip(t, filepath.Join(roms, "Zipped.zip"), map[string][]byte{"Zipped.sfc": romUSA, "readme.txt": []byte("notes")})
+	writeZip(t, filepath.Join(roms, "Two.zip"), map[string][]byte{"a.sfc": romUSA, "b.sfc": romEurope})
+	writeZip(t, filepath.Join(dir, "pack.zip"), map[string][]byte{"Named.smc": romEurope})
+	writeAll(t, roms, map[string][]byte{"Seven.7z": []byte("7z invented archive")})
+	writeAll(t, root, map[string][]byte{
+		"retroarch.cfg":           config(roms),
+		"saves/Snes9x/Zipped.srm": []byte("a"),
+		"saves/Snes9x/Two.srm":    []byte("b"),
+		"saves/Snes9x/Named.srm":  []byte("c"),
+		"saves/Snes9x/Seven.srm":  []byte("d"),
+		"playlists/snes.lpl": playlist(t,
+			[3]string{filepath.Join(dir, "pack.zip") + "#Named.smc", snes9xName, corePath("snes9x")},
+			[3]string{filepath.Join(roms, "Seven.7z") + "#Seven.sfc", snes9xName, corePath("snes9x")},
+		),
+	})
+	res := detectWith(t, envOf("linux", map[string]string{"XDG_CONFIG_HOME": dir}))
+	got := map[string]string{}
+	for _, s := range emulator(t, res, "retroarch-snes9x").Saves {
+		got[s.File] = s.TitleID
+	}
+	want := map[string]string{
+		"Zipped.srm": romhash.Sum(romhash.RuleSNES, romUSA),
+		"Two.srm":    "two",
+		"Named.srm":  romhash.Sum(romhash.RuleSNES, romEurope),
+		"Seven.srm":  "seven",
+	}
+	for f, title := range want {
+		if got[f] != title {
+			t.Errorf("%s: title %q, want %q", f, got[f], title)
+		}
+	}
+}
+
+// Follow-up review of story 3.5 (H7, L6): savefile_directory of
+// retroarch.cfg is the saves folder when it names one; a folder per core
+// that cannot be read is skipped without failing the detection; a playlist
+// over 8 MiB is skipped.
+func TestRetroArchSavefileDirectory(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "retroarch")
+	elsewhere := filepath.Join(dir, "Emulation", "saves")
+	writeAll(t, elsewhere, map[string][]byte{"Snes9x/jeu.srm": []byte("moved"), "Locked/x.srm": []byte("x")})
+	writeAll(t, root, map[string][]byte{
+		"saves/Snes9x/old.srm": []byte("not used"),
+		"retroarch.cfg":        []byte("savefile_directory = \"~/Emulation/saves\"\n"),
+		"playlists/huge.lpl":   make([]byte, maxPlaylistBytes+1),
+	})
+	locked := filepath.Join(elsewhere, "Locked")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	res := detectWith(t, envOf("linux", map[string]string{"XDG_CONFIG_HOME": dir, "HOME": dir}))
+	snes := emulator(t, res, "retroarch-snes9x")
+	if len(snes.Saves) != 1 || snes.Saves[0].File != "jeu.srm" || snes.Saves[0].Dir != filepath.Join(elsewhere, "Snes9x") {
+		t.Errorf("saves %+v", snes.Saves)
+	}
+	if snes.SavesDir != elsewhere {
+		t.Errorf("saves folder %q, want %q", snes.SavesDir, elsewhere)
+	}
+	// "default" keeps the saves folder of the root.
+	writeAll(t, root, map[string][]byte{"retroarch.cfg": []byte("savefile_directory = \"default\"\n")})
+	res = detectWith(t, envOf("linux", map[string]string{"XDG_CONFIG_HOME": dir, "HOME": dir}))
+	if s := emulator(t, res, "retroarch-snes9x").Saves; len(s) != 1 || s[0].File != "old.srm" {
+		t.Errorf("default: saves %+v", s)
+	}
+}
+
+// writeZip writes a .zip archive of the given entries, sorted by name.
+func writeZip(t *testing.T, p string, entries map[string][]byte) {
+	t.Helper()
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	names := make([]string, 0, len(entries))
+	for n := range entries {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	for _, n := range names {
+		w, err := zw.Create(n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(entries[n]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
 

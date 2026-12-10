@@ -500,7 +500,7 @@ func (o *Ops) detect(st *state.State) (detect.Result, error) {
 // detectRaw detects the emulators and their Saves before the identity of
 // the Saves applies (games.go): held and ignored Saves included.
 func (o *Ops) detectRaw(st *state.State) (detect.Result, error) {
-	return detect.Detect(o.cat, detect.Env{OS: o.cfg.GOOS, Getenv: o.cfg.Getenv, ManualRoots: st.ManualRoots, Logger: o.cfg.Logger, HashROM: hashROM})
+	return detect.Detect(o.cat, o.detectEnv(st))
 }
 
 // detectRecovered detects the emulators after putting back the save folders

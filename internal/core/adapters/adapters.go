@@ -204,7 +204,35 @@ func (c *Catalog) validate() error {
 		}
 		seen[a.ID] = true
 	}
+	if err := c.validateGroupStrategies(); err != nil {
+		return err
+	}
 	return c.validateCores()
+}
+
+// validateGroupStrategies refuses a group of compatible families that mixes
+// a family of a retroarch_rom Adapter with a family of an Adapter of save
+// folders: a Version of one file (save.srm) and a Version of a folder never
+// name the same Save.
+func (c *Catalog) validateGroupStrategies() error {
+	for i, group := range c.CompatibleFormatFamilies {
+		file, folder := false, false
+		for j := range c.Adapters {
+			a := &c.Adapters[j]
+			if !slices.Contains(group, a.FormatFamily) {
+				continue
+			}
+			if a.TranslationStrategy == StrategyRetroArchROM {
+				file = true
+			} else {
+				folder = true
+			}
+		}
+		if file && folder {
+			return fmt.Errorf("compatible_format_families[%d]: a group mixes families of retroarch_rom and of save folders", i)
+		}
+	}
+	return nil
 }
 
 // validateCores checks that a save file of RetroArch belongs to one Adapter
@@ -692,6 +720,13 @@ func (c *Catalog) KeepsKeysOf(prev *Catalog) error {
 			// core name stays allowed.
 			if !a.HasCore(core) {
 				return fmt.Errorf("adapter %q drops the core %q", p.ID, core)
+			}
+		}
+		for _, ext := range p.ROMExtensions {
+			// A ROM of a dropped extension is no longer found: its saves
+			// would leave the key of its hash for a reference (AD-09).
+			if !slices.Contains(a.ROMExtensions, ext) {
+				return fmt.Errorf("adapter %q drops the ROM extension %q", p.ID, ext)
 			}
 		}
 	}

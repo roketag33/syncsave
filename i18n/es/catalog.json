@@ -2,5 +2,7 @@
   "catalog.unknown_title": "Juego no reconocido (identificador {titleid}). ¿Qué juego es?",
   "catalog.confirmation_refused": "El servidor rechazó esta confirmación (código {code}): solo vale en este dispositivo, tus otros dispositivos no la reciben.",
   "catalog.confirmation_refused_limit": "Tu cuenta ya guarda el número máximo de juegos confirmados que permite el servidor: esta confirmación solo vale en este dispositivo, tus otros dispositivos no la reciben.",
-  "catalog.unknown_core": "La partida guardada {ref} viene de un núcleo que aún no es compatible: se queda en este dispositivo. Ordena tus partidas por núcleo o inicia el juego desde una lista de reproducción."
+  "catalog.unknown_core": "La partida guardada {ref} viene de un núcleo que aún no es compatible: se queda en este dispositivo. Ordena tus partidas por núcleo o inicia el juego desde una lista de reproducción.",
+  "catalog.duplicate_save": "Varios archivos de partida de este dispositivo son el juego {ref}: ninguno se sincroniza. Conserva solo uno.",
+  "catalog.rom_found": "La partida guardada {ref} se había confirmado como el juego {gameid}; ahora se encuentra su ROM: sigue el juego de su ROM y conserva su historial."
 }
