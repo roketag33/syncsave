@@ -41,6 +41,10 @@ const (
 	exitInterrupted = 130
 	// exitCannotStart is the exit code when the command cannot start.
 	exitCannotStart = 127
+	// runWaitCap bounds the wait for a choice on this side, above the bound
+	// of the Daemon (LaunchDecisionTimeout) and the presence of the
+	// application.
+	runWaitCap = daemon.LaunchDecisionTimeout + daemon.AppPresence
 )
 
 // warnUnverified is the warning of a gate passed or of a Daemon out of
@@ -60,7 +64,7 @@ func runRun(args []string, d deps) int {
 	if code, ok := parse(fs, args[:sep], 0, 0, d); !ok {
 		return code
 	}
-	r := &runner{d: d, gate: d.RunGate, poll: d.RunPoll}
+	r := &runner{d: d, gate: d.RunGate, poll: d.RunPoll, epoch: time.Now()}
 	if r.gate <= 0 {
 		r.gate = daemon.DefaultGateTimeout
 	}
@@ -85,6 +89,8 @@ type runner struct {
 	// while ops runs, never while the command runs.
 	ops  *daemon.Ops
 	lock *lock.Lock
+	// epoch is the start of the run, for now without the clock of a test.
+	epoch time.Time
 }
 
 func (r *runner) warnf(format string, args ...any) {
@@ -190,6 +196,11 @@ func (r *runner) prepare(ex daemon.Executor, emulator, program string) (adapter 
 		res = daemon.LaunchResult{Adapter: emulator, Sync: sr}
 	}
 	if ctx.Err() != nil {
+		if le != nil && err == nil && res.LaunchID != "" {
+			// The answer came with the Ctrl+C: the application must not keep
+			// a dialog for a game that will not start.
+			r.release(le, res.LaunchID)
+		}
 		return adapter, exitInterrupted, true
 	}
 	if err != nil {
@@ -213,17 +224,28 @@ func (r *runner) prepare(ex daemon.Executor, emulator, program string) (adapter 
 		return adapter, 0, false
 	}
 	r.warnf("this game has two versions of a save; choose one in the SyncSave window (Later plays with the save of this device)")
+	// The Daemon ends the wait by itself (LaunchDecisionTimeout, or the
+	// application gone); this bound, on the monotonic clock (INV-16), keeps
+	// the game from waiting for ever on a Daemon that would not.
+	waitStart := r.now()
 	for {
 		if err := r.sleep(ctx, r.poll); err != nil {
 			r.release(le, res.LaunchID)
 			return adapter, exitInterrupted, true
 		}
-		st, err := le.LaunchState(ctx, res.LaunchID)
+		if r.now()-waitStart > runWaitCap {
+			r.warnf("no choice was made in time; the game starts with the save of this device and the conflict stays open")
+			r.release(le, res.LaunchID)
+			return adapter, 0, false
+		}
+		st, err := r.launchState(ctx, le, res.LaunchID)
 		switch {
 		case ctx.Err() != nil:
 			r.release(le, res.LaunchID)
 			return adapter, exitInterrupted, true
 		case err != nil:
+			// No release: a Daemon that does not answer would hold the game
+			// back again; it drops the launch by itself.
 			r.warnf("SyncSave stopped answering; the game starts with the save of this device (%v)", err)
 			return adapter, 0, false
 		case !st.Waiting:
@@ -232,8 +254,30 @@ func (r *runner) prepare(ex daemon.Executor, emulator, program string) (adapter 
 	}
 }
 
-// release ends the wait of a launch after a Ctrl+C, so that the
-// application does not keep its dialog for a game that will not start.
+// launchState reads the state of a launch, bounded by the gate: a Daemon
+// that stops answering never holds the game back (story 4.3).
+func (r *runner) launchState(ctx context.Context, le daemon.LaunchExecutor, id string) (daemon.LaunchState, error) {
+	sctx, cancel := context.WithTimeout(ctx, r.gate)
+	defer cancel()
+	st, err := le.LaunchState(sctx, id)
+	if err != nil && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		err = fmt.Errorf("no answer within %v", r.gate)
+	}
+	return st, err
+}
+
+// now is the monotonic time of this run (INV-16): the clock of the tests
+// when they give one, else the time since the run started.
+func (r *runner) now() time.Duration {
+	if r.d.Clock != nil {
+		return r.d.Clock.Now()
+	}
+	return time.Since(r.epoch)
+}
+
+// release ends the wait of a launch after a Ctrl+C, or once this side
+// stopped waiting, so that the application does not keep its dialog for a
+// game that will not start, or that started already.
 func (r *runner) release(le daemon.LaunchExecutor, id string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.d.Context), runReleaseTimeout)
 	defer cancel()

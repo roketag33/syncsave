@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -242,10 +241,12 @@ func TestRunFetchesBeforeAndSendsAfter(t *testing.T) {
 	}
 }
 
-// E04-REQ-100, INV-9: the Service does not answer: the command starts once
-// the gate passed (shortened to 300 ms), not after the time limit of the
-// calls (2 s), the save is unverified (offline) when it starts, and
-// syncsave run says so on stderr.
+// E04-REQ-100, INV-9: the Service takes every call and never answers: the
+// command starts once the gate passed (shortened to 300 ms), the save is
+// unverified (offline) when it starts, and syncsave run says so on stderr.
+// The Service answers again only once the command has started: the command
+// cannot owe its start to an answer, and the upload after it does not wait
+// for the time limits of the calls.
 func TestRunGatePassed(t *testing.T) {
 	svc, b := twoPCs(t)
 	exe, out := helper(t)
@@ -253,16 +254,35 @@ func TestRunGatePassed(t *testing.T) {
 	t.Setenv(helperStateEnv, filepath.Join(b.stateDir(), state.FileName))
 	svc.Hang()
 	defer svc.Up()
+	done, watched := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(watched)
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			if _, err := os.Stat(out); err == nil {
+				svc.Up()
+				return
+			}
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+			}
+		}
+	}()
 	start := time.Now()
-	r := b.runDeps(deps{
-		RunGate:    300 * time.Millisecond,
-		HTTPClient: &http.Client{Timeout: 2 * time.Second},
-	}, "run", "--", exe)
+	r := b.runDeps(deps{RunGate: 300 * time.Millisecond}, "run", "--", exe)
+	close(done)
+	<-watched
 	if r.code != 0 {
 		t.Fatalf("run (code %d): %s %s", r.code, r.stdout, r.stderr)
 	}
 	rep := readReport(t, out)
-	if waited := time.Duration(rep.StartedAt - start.UnixNano()); waited > 1500*time.Millisecond {
+	// Without the gate, the command would wait for the time limit of a call
+	// to the Service (30 s); the margin leaves room for a slow start of the
+	// process on a busy machine.
+	if waited := time.Duration(rep.StartedAt - start.UnixNano()); waited > 20*time.Second {
 		t.Errorf("the command started %v after syncsave run, want the gate of 300 ms", waited)
 	}
 	if !strings.Contains(r.stderr, "not verified") {
@@ -306,6 +326,11 @@ type fakeLauncher struct {
 	onState   func(n int)
 	states    int
 	finishErr error
+	// onLaunch runs in Launch, before its answer.
+	onLaunch func()
+	// hangState makes LaunchState wait for the end of its context, as a
+	// Daemon that stopped answering.
+	hangState bool
 }
 
 func (f *fakeLauncher) record(call string) {
@@ -322,10 +347,13 @@ func (f *fakeLauncher) recorded() []string {
 
 func (f *fakeLauncher) Launch(_ context.Context, req daemon.LaunchRequest) (daemon.LaunchResult, error) {
 	f.record("launch " + req.Adapter + "|" + req.Executable)
+	if f.onLaunch != nil {
+		f.onLaunch()
+	}
 	return f.launch, f.launchErr
 }
 
-func (f *fakeLauncher) LaunchState(_ context.Context, id string) (daemon.LaunchState, error) {
+func (f *fakeLauncher) LaunchState(ctx context.Context, id string) (daemon.LaunchState, error) {
 	f.mu.Lock()
 	f.states++
 	n := f.states
@@ -334,6 +362,10 @@ func (f *fakeLauncher) LaunchState(_ context.Context, id string) (daemon.LaunchS
 	f.record("state " + id)
 	if hook != nil {
 		hook(n)
+	}
+	if f.hangState {
+		<-ctx.Done()
+		return daemon.LaunchState{}, ctx.Err()
 	}
 	if n <= f.waiting {
 		return daemon.LaunchState{LaunchID: id, Waiting: true, Conflicts: []protocol.SaveKey{runKeyA}}, nil
@@ -482,6 +514,63 @@ func TestRunInterruptedAndCommandMissing(t *testing.T) {
 	}
 	if got := g.recorded(); !slices.Equal(got, []string{"launch |no such emulator.exe"}) {
 		t.Errorf("operations for a missing command %q", got)
+	}
+}
+
+// Story 4.3, follow-up review: the wait for a choice never holds the game
+// back. A Daemon that stops answering a poll lets the command start once
+// the gate passed; a Daemon that keeps a launch waiting past its own bound
+// lets it start after runWaitCap on the monotonic clock, and the launch is
+// released; a Ctrl+C that comes with the answer of the launch starts
+// nothing and releases it.
+func TestRunWaitNeverHoldsTheGame(t *testing.T) {
+	dv := newDevice(t)
+	exe, out := helper(t)
+	waiting := daemon.LaunchResult{LaunchID: runLaunchID, Adapter: "eden", Waiting: true, Conflicts: []protocol.SaveKey{runKeyA}, Sync: daemon.SyncResult{Items: []daemon.SyncItem{}}}
+
+	hung := &fakeLauncher{launch: waiting, hangState: true}
+	r := dv.runDeps(deps{Executor: hung, RunGate: 50 * time.Millisecond}, "run", "--", exe)
+	if r.code != 0 || !strings.Contains(r.stderr, "stopped answering") {
+		t.Errorf("run with a Daemon that stopped answering (code %d):\n%s", r.code, r.stderr)
+	}
+	readReport(t, out)
+	if got := hung.recorded(); !slices.Equal(got, []string{"launch |eden.exe", "state " + runLaunchID, "finish eden"}) {
+		t.Errorf("operations with a Daemon that stopped answering %q", got)
+	}
+
+	if err := os.Remove(out); err != nil {
+		t.Fatal(err)
+	}
+	clock := &instantClock{}
+	stuck := &fakeLauncher{launch: waiting, waiting: 1 << 30}
+	r = dv.runDeps(deps{Executor: stuck, Clock: clock, RunPoll: time.Minute}, "run", "--", exe)
+	if r.code != 0 || !strings.Contains(r.stderr, "no choice was made in time") {
+		t.Errorf("run with a launch that waits for ever (code %d):\n%s", r.code, r.stderr)
+	}
+	readReport(t, out)
+	if waited := clock.Now(); waited <= runWaitCap || waited > runWaitCap+time.Minute {
+		t.Errorf("the command started after %v of waiting, want just past %v", waited, runWaitCap)
+	}
+	calls := stuck.recorded()
+	if n := len(calls); n < 3 || calls[n-2] != "release "+runLaunchID || calls[n-1] != "finish eden" {
+		t.Errorf("operations with a launch that waits for ever %q", calls)
+	}
+
+	if err := os.Remove(out); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	late := &fakeLauncher{launch: waiting, onLaunch: cancel}
+	r = dv.runDeps(deps{Executor: late, Context: ctx}, "run", "--", exe)
+	if r.code != exitInterrupted {
+		t.Errorf("Ctrl+C with the answer of the launch: exit %d, want 130: %s", r.code, r.stderr)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("the command started after a Ctrl+C")
+	}
+	if got := late.recorded(); !slices.Equal(got, []string{"launch |eden.exe", "release " + runLaunchID}) {
+		t.Errorf("operations after a Ctrl+C with the answer %q", got)
 	}
 }
 

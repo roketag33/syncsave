@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -161,6 +162,37 @@ func TestLocalAPILaunchRequests(t *testing.T) {
 	want := []string{"launch", "launches", "state " + launchID}
 	if got := f.recorded(); !slices.Equal(got, want) {
 		t.Errorf("operations called %q, want %q", got, want)
+	}
+
+	// Follow-up review: a body over 64 KiB is refused with 413, and every
+	// launch route answers 401 without the token, before any operation.
+	huge := `{"executable":"` + strings.Repeat("a", 70<<10) + `"}`
+	for _, path := range []string{"/v1/launches", "/v1/launches/release"} {
+		if code, body := rawStorage(t, srv, http.MethodPost, path, huge); code != http.StatusRequestEntityTooLarge {
+			t.Errorf("POST %s with 70 KiB: %d %s, want 413", path, code, body)
+		}
+	}
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPost, "/v1/launches"},
+		{http.MethodGet, "/v1/launches"},
+		{http.MethodGet, "/v1/launches/state?launch_id=" + launchID},
+		{http.MethodPost, "/v1/launches/release"},
+	} {
+		req, err := http.NewRequest(c.method, srv.URL+c.path, strings.NewReader(`{"launch_id":"`+launchID+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("%s %s without the token: %d, want 401", c.method, c.path, resp.StatusCode)
+		}
+	}
+	if got := f.recorded(); !slices.Equal(got, want) {
+		t.Errorf("operations called by refused requests %q, want none more than %q", got, want)
 	}
 }
 

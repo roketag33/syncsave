@@ -124,6 +124,32 @@ deferred: []
   - `[medium]` `[patch]` Une commande nommée depuis le dossier courant échouait (`exec.ErrDot`) — `run.go` : `cmd.Err` remis à nil pour `ErrDot`, comme le lanceur sans `syncsave run`.
   - `[medium]` `[reject]` Client de bureau non régénéré après le changement de contrat — prévu par le plan et la consigne : l'orchestrateur lance `npm run generate` (aucun `node_modules` ici).
 
+## Revue de suivi (2026-12-10)
+
+Revue critique après fusion (36f6a87), centrée sur INV-3, les courses Démon / `syncsave run` / application, « SyncSave ne bloque jamais le jeu », la sécurité des routes de lancement, INV-18 et la robustesse des tests. Aucun test lancé ici (Defender) : vérification par `gofmt`, `go vet` (Linux et Windows), `go mod tidy -diff`, `CGO_ENABLED=0 go build ./...`.
+
+**Constats corrigés**
+
+- `[medium]` INV-3, E04-REQ-100 — Un prepare dont l'appelant était parti écrivait encore la Tête. Cas : Démon occupé (`o.mu` tenu par une longue synchro), `syncsave run` dépasse sa porte et lance le jeu ; le `Launch` arrive ensuite au verrou et, si l'archive de la Tête est déjà locale (récupération antérieure refusée parce que l'émulateur tournait), `propagate` écrivait le dossier pendant que le jeu démarrait. La liste des processus ne protège pas toujours (adaptateur sans processus déclaré pour ce système, lanceur intermédiaire) ; le jeu réécrit ensuite sa progression partie de l'ancienne sauvegarde par-dessus la Tête, envoyée comme sa suite, sans Conflit. Correction : `Launch` ne prépare rien si son contexte est déjà fini ; dans `propagate`, un prepare (`modePrepare`) dont la porte est passée ou l'appelant parti n'écrit plus rien (Liaison `behind`, rendue `unverified` / `offline`), une synchro ultérieure écrit la Tête hors du jeu. Test : `TestE04REQ100PrepareAfterItsCallerLeftWritesNothing`. `[HYPOTHÈSE : vaut aussi pour l'opération prepare de l'API locale, dont la sémantique ne change que pour un appel déjà abandonné ; une Tête téléchargée juste avant la fin de la porte n'est pas écrite.]`
+- `[medium]` « Ne bloque jamais le jeu » — Pendant l'attente du choix, chaque `LaunchState` n'avait pas de délai (un Démon figé bloquait le jeu pour toujours) et `syncsave run` n'avait aucune borne propre. Correction : chaque lecture est bornée par la porte (10 s), une erreur lance le jeu sans libération (elle attendrait encore) ; l'attente est bornée côté CLI à `LaunchDecisionTimeout + AppPresence` sur l'horloge monotone, puis le lancement est libéré et le jeu part. `[HYPOTHÈSE : 10 min 65 s, au-dessus de la borne du Démon.]` Test : `TestRunWaitNeverHoldsTheGame`.
+- `[medium]` Tests dépendant du temps réel ou de nombres exacts — `TestRunGatePassed` jugeait le démarrage à 1,5 s d'horloge murale (démarrage d'un binaire de test copié, lent sur un poste chargé) et son envoi final attendait les délais d'un Service muet (2 s par appel). Réécrit : client sans délai propre, le Service ne répond à nouveau qu'une fois le fichier témoin écrit, donc la commande ne peut devoir son démarrage qu'à la porte ; marge large (20 s contre 30 s de délai d'appel) ; l'envoi part ensuite sans attente. `TestE04REQ096…` n'exige plus exactement une lecture du flux (au moins une ; l'archive prouve la récupération). `TestE04REQ106…` : le transport n'avance l'horloge de 3 s qu'une fois, armé juste avant le finish, le délai de 3 000 ms ne dépend plus du nombre de commits.
+- `[low]` Un Ctrl+C arrivé avec la réponse d'un lancement en attente rendait 130 sans libérer le lancement : l'application gardait sa modale pour un jeu qui ne démarrerait pas. Libéré désormais (couvert par `TestRunWaitNeverHoldsTheGame`).
+- `[low]` Couverture : 413 au-delà de 64 Kio et 401 sans jeton sur les quatre routes de lancement, sans appel des opérations (`TestLocalAPILaunchRequests`).
+
+**Vérifié sans défaut** : `fsx` contrôle l'émulateur juste avant l'échange et remet le dossier en place sur écriture concurrente ; `modeStarted` n'écrit rien tant que l'émulateur tourne ; `Resolve` libère après l'écriture du choix, sous `o.mu` ; la modale ne se ferme pas pendant un choix en cours (`busy`), donc pas de libération qui devancerait l'écriture ; « Plus tard » et la fermeture laissent le Conflit ouvert (INV-18) ; routes derrière la garde Host + jeton ; `exec.Command` sans shell.
+
+**Restes (non corrigés, gravité basse)**
+
+- Démon démarré pendant un jeu lancé par `syncsave run` en processus : `AbandonOrphanSessions` enregistre la session « interrompue », puis le finish par l'API locale en ajoute une sans récupération (`fetch: none`, comptée avec intervention) : un jeu, deux sessions (OKR-3 légèrement faussé).
+- Commande tuée par un signal : code 1, pas 128 + n.
+- SIGTERM non transmis à la commande ; un second Ctrl+C pendant l'envoi final (5 min au plus) est ignoré ; fermer la console Windows tue `syncsave run` avant l'envoi (la boucle du Démon l'envoie plus tard).
+- `launch_id` non validé en format (chaîne quelconque, simple clé de table en mémoire, corps et URL déjà bornés).
+- Front et Rust non modifiés par cette revue ; la modale multi-clés et `show_window` restent à confirmer en CI.
+
+**Journal**
+
+- 2026-12-10 — `internal/client/daemon/sync.go` (`propagate`), `launch.go` (`Launch`) ; `cmd/syncsave/run.go` (`launchState`, `now`, `runWaitCap`, libération au Ctrl+C) ; tests `internal/client/daemon/launch_test.go`, `cmd/syncsave/run_test.go`, `internal/client/localapi/launch_test.go`. Contrat et front non touchés : aucune régénération du client de bureau nécessaire.
+
 ## Design Notes
 
 **Lancement (Démon, `launch.go`).**
