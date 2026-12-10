@@ -236,10 +236,46 @@ func (o *Ops) Push(ctx context.Context) (PushResult, error) { return o.Sync(ctx)
 // Sync decides and synchronises every Binding (E02-REQ-39): it sends what
 // changed, writes what the other emulator saved, keeps what cannot be sent
 // in the queue and reports the state of each Binding.
+//
+// Sync is the action of the player ("Sync now", syncsave sync): since story
+// 6.2 the game sessions open at that moment are marked manual and are never
+// counted as unattended (OKR-3, E06-REQ-53). The catch-up of the Daemon
+// itself is CatchUp.
 func (o *Ops) Sync(ctx context.Context) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if err := o.markManualSessions(); err != nil {
+		return SyncResult{}, err
+	}
 	return o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
+}
+
+// CatchUp is Sync when the Daemon starts the run by itself, when it starts
+// (E02-REQ-38, E06-REQ-39): the same pass, without marking any session as
+// manual.
+func (o *Ops) CatchUp(ctx context.Context) (SyncResult, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
+}
+
+// markManualSessions marks every open session as one during which the
+// player synchronised by hand (OKR-3). Called with mu held.
+func (o *Ops) markManualSessions() error {
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	if len(st.OpenSessions) == 0 {
+		return nil
+	}
+	if st.ManualSessions == nil {
+		st.ManualSessions = map[string]bool{}
+	}
+	for key := range st.OpenSessions {
+		st.ManualSessions[key] = true
+	}
+	return o.save(st)
 }
 
 // Finish is Sync when an emulator has just closed (E02-REQ-29, E02-REQ-36):
@@ -1822,6 +1858,9 @@ func (o *Ops) Tick(ctx context.Context) error {
 	// woke up, often without network before) makes the catch-up due at
 	// once, without waiting for retryEvery.
 	woke := o.wokeSinceLastTick()
+	// Story 6.2, E06-REQ-38: the network coming back (the Wi-Fi of a
+	// handheld) makes the catch-up due at once as well.
+	rose := o.networkRose()
 	if !st.Enrolled() {
 		return nil
 	}
@@ -1917,7 +1956,7 @@ func (o *Ops) Tick(ctx context.Context) error {
 			}
 		}
 	}
-	if (o.sendableQueue(st) || retryable(st)) && (!o.ran || now-o.lastRun >= retryEvery || woke) {
+	if (o.sendableQueue(st) || retryable(st)) && (!o.ran || now-o.lastRun >= retryEvery || woke || rose) {
 		_, err := o.run(ctx, nil, modePoll, now)
 		return err
 	}
@@ -1933,6 +1972,19 @@ func (o *Ops) Tick(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// networkRose reports whether Config.NetworkUp went from down to up since
+// the previous reading, and notes this one; false at the first reading and
+// without NetworkUp. Called with mu held.
+func (o *Ops) networkRose() bool {
+	if o.cfg.NetworkUp == nil {
+		return false
+	}
+	up := o.cfg.NetworkUp()
+	rose := o.netKnown && !o.netUp && up
+	o.netUp, o.netKnown = up, true
+	return rose
 }
 
 // transientCauses are the failures that may pass without the player: a

@@ -203,6 +203,11 @@ type State struct {
 	// closed when it saw the emulator close, before an explicit finish: that
 	// finish records no second session for the same game.
 	ClosedSessions map[string]bool `json:"closed_sessions,omitempty"`
+	// ManualSessions comes with story 6.2 (OKR-3): the open sessions
+	// during which the player asked for a synchronisation by hand ("Sync
+	// now"). Such a session is never counted as unattended. The mark is
+	// cleared when the session opens and when it closes.
+	ManualSessions map[string]bool `json:"manual_sessions,omitempty"`
 	Sessions       []Session       `json:"sessions,omitempty"`
 	// PairingDurationMS comes with story 7.1: the time between the first
 	// pairing code shown on this device and its link to the account, on a
@@ -527,7 +532,22 @@ func WriteFileAtomic(path string, data []byte) error {
 		return err
 	}
 	ok = true
+	syncDir(filepath.Dir(path))
 	return nil
+}
+
+// syncDir flushes the entry of a renamed file to the disk (story 6.2): a
+// console whose power is cut right after the rename then finds the new
+// file, not the old one nor none. It is best effort: Windows cannot sync a
+// folder, and some file systems of a handheld card refuse it; the file
+// itself was synced before the rename, so a failure is ignored.
+func syncDir(dir string) {
+	d, err := os.Open(dir)
+	if err != nil {
+		return
+	}
+	_ = d.Sync()
+	_ = d.Close()
 }
 
 // DefaultDir returns the default state folder: %LOCALAPPDATA%\SyncSave on

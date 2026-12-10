@@ -27,5 +27,17 @@
   "console.help.retry": "{button} : réessayer",
   "console.help.scroll": "{button} : se déplacer",
   "console.help.continue": "{button} : continuer",
-  "console.help.wait": "Veuillez patienter…"
+  "console.help.wait": "Veuillez patienter…",
+  "console.home.to_decide": "À trancher ({n})",
+  "console.global.failed": "Échec",
+  "console.help.cancel_launch": "{button} : annuler le lancement",
+  "console.help.hold_take": "Maintenir {button} : reprendre",
+  "console.help.later": "{button} : plus tard",
+  "console.conflict.safe": "Les deux sont à l'abri.",
+  "console.conflict.sent": "envoyée",
+  "console.conflict.not_sent": "pas envoyée",
+  "console.conflict.saved": "Partie enregistrée : {date}",
+  "console.shutdown.sending_one": "Envoi de {n} sauvegarde… Ne pas éteindre.",
+  "console.shutdown.sending_other": "Envoi de {n} sauvegardes… Ne pas éteindre.",
+  "console.shutdown.offline": "Envoi en attente. Il se fera au prochain démarrage avec Wi-Fi."
 }

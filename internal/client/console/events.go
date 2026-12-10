@@ -84,6 +84,30 @@ func keyMap(overrides map[string]uint16) map[uint16]Button {
 	return m
 }
 
+// Event is a change of a button: pressed (Down) or released. The zero
+// Event (ButtonNone) means that nothing came within the wait.
+type Event struct {
+	Button Button
+	Down   bool
+}
+
+// eventOf is the press or the release an evdev event makes (story 6.2: the
+// hold of A to choose a version needs the release). A key repeat (value 2)
+// means the key is still held: it is no event. A release of the hat of the
+// d-pad is no event either: no action needs it.
+func eventOf(ev rawEvent, keys map[uint16]Button) (Event, bool) {
+	if ev.Type == evKey && ev.Value == 0 {
+		if b := keys[ev.Code]; b != ButtonNone {
+			return Event{Button: b}, true
+		}
+		return Event{}, false
+	}
+	if b := buttonOf(ev, keys); b != ButtonNone {
+		return Event{Button: b, Down: true}, true
+	}
+	return Event{}, false
+}
+
 // buttonOf is the button an event presses: a key going down, or the hat of
 // the d-pad moving to one side. Releases and repeats press nothing.
 func buttonOf(ev rawEvent, keys map[uint16]Button) Button {

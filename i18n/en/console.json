@@ -27,5 +27,17 @@
   "console.help.retry": "{button}: try again",
   "console.help.scroll": "{button}: move",
   "console.help.continue": "{button}: continue",
-  "console.help.wait": "Please wait…"
+  "console.help.wait": "Please wait…",
+  "console.home.to_decide": "To decide ({n})",
+  "console.global.failed": "Failed",
+  "console.help.cancel_launch": "{button}: cancel the launch",
+  "console.help.hold_take": "Hold {button}: take this one",
+  "console.help.later": "{button}: later",
+  "console.conflict.safe": "Both are safe.",
+  "console.conflict.sent": "uploaded",
+  "console.conflict.not_sent": "not uploaded",
+  "console.conflict.saved": "Game saved: {date}",
+  "console.shutdown.sending_one": "Uploading {n} save… Don't turn off the console.",
+  "console.shutdown.sending_other": "Uploading {n} saves… Don't turn off the console.",
+  "console.shutdown.offline": "Upload pending. It will happen at the next start with Wi-Fi."
 }

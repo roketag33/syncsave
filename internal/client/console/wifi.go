@@ -1,26 +1,10 @@
 package console
 
-import (
-	"os"
-	"path/filepath"
-	"strings"
-)
+import "github.com/roketag33/syncsave/internal/client/netstate"
 
 // sysfsRoot is the root of sysfs; tests point it at a directory of theirs.
-var sysfsRoot = "/sys"
+var sysfsRoot = netstate.SysfsRoot
 
 // wifiUpIn reports whether a wireless interface (wl*) of the sysfs at root
-// is up.
-func wifiUpIn(root string) bool {
-	paths, err := filepath.Glob(filepath.Join(root, "class", "net", "wl*", "operstate"))
-	if err != nil {
-		return false
-	}
-	for _, p := range paths {
-		data, err := os.ReadFile(p)
-		if err == nil && strings.TrimSpace(string(data)) == "up" {
-			return true
-		}
-	}
-	return false
-}
+// is up; the rule is shared with the Daemon (package netstate, story 6.2).
+func wifiUpIn(root string) bool { return netstate.WifiUpIn(root) }

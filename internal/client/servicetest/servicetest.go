@@ -164,6 +164,8 @@ type Service struct {
 	corruptNext  bool
 	// cutNext makes the next download stop in the middle of the archive.
 	cutNext bool
+	// loseNext makes the next commit be applied without its answer.
+	loseNext bool
 
 	// devMu guards the Devices, the pairing codes and the clock of the
 	// accounts. When both locks are held, devMu is taken after mu.
@@ -758,7 +760,34 @@ func (s *Service) getBlob(w http.ResponseWriter, r *http.Request, _ device) {
 
 func same(a, b *string) bool { return (a == nil && b == nil) || (a != nil && b != nil && *a == *b) }
 
+// LoseNextCommitResponse makes the next commit be applied, then its
+// connection close without the answer, as a link lost on the way back.
+func (s *Service) LoseNextCommitResponse() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.loseNext = true
+}
+
 func (s *Service) commit(w http.ResponseWriter, r *http.Request, d device) {
+	s.mu.Lock()
+	lose := s.loseNext
+	s.loseNext = false
+	s.mu.Unlock()
+	if !lose {
+		s.applyCommit(w, r, d)
+		return
+	}
+	s.applyCommit(httptest.NewRecorder(), r, d)
+	if hj, ok := w.(http.Hijacker); ok {
+		if conn, _, err := hj.Hijack(); err == nil {
+			_ = conn.Close()
+			return
+		}
+	}
+	panic(http.ErrAbortHandler)
+}
+
+func (s *Service) applyCommit(w http.ResponseWriter, r *http.Request, d device) {
 	var req protocol.CommitRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Key.Validate() != nil {
 		problem(w, http.StatusBadRequest, protocol.CodeInvalidRequest)

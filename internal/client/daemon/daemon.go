@@ -332,6 +332,13 @@ type Config struct {
 	BootTime func() (time.Duration, error)
 	BootID   func() string
 
+	// NetworkUp reports whether the network link of this device is up
+	// (story 6.2: the Wi-Fi of a handheld, read from the kernel, never by
+	// probing the storage nor the Service, AD-17). When it goes from down to
+	// up between two Ticks, the catch-up of the queue runs at once, without
+	// waiting for the retry period (E06-REQ-38). nil: no such trigger.
+	NetworkUp func() bool
+
 	// StorageHTTPClient reaches the storage of the Player and the Nextcloud
 	// Login Flow (story 8.1); nil means the default client of the WebDAV
 	// package. Tests give the client of their test server.
@@ -489,6 +496,11 @@ type Ops struct {
 	// the first synchronisation (story 4.5, telemetry.go), under mu: a
 	// refused send is tried again by the next process only.
 	telemetryTried bool
+
+	// Fields of story 6.2. netUp is the last reading of Config.NetworkUp,
+	// netKnown false before the first one; read and written under mu.
+	netUp    bool
+	netKnown bool
 }
 
 var _ Executor = (*Ops)(nil)

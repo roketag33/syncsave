@@ -35,6 +35,29 @@ func sampleModel(s Screen, lang, layout string) Model {
 		}
 	case ScreenWifi:
 		m.Wifi = false
+	case ScreenConflict:
+		// Story 6.2: a version of this console not sent, and one of a PC
+		// whose clock is doubtful, with the date it gave.
+		m.Err = ""
+		m.Conflict = &ConflictView{Game: "A game with a rather long name for the title", Options: []VersionOption{
+			{VersionID: "sha256:here", ThisDevice: true, SessionMS: ptr(int64(3900000))},
+			{VersionID: "sha256:pc", Device: "Desktop PC", Sent: true, SavedAt: "2026-11-12 23:02", ClockDoubtful: true},
+		}}
+		m.Hold = HoldConfirm / 2
+	case ScreenConflictDone:
+		m.Err = ""
+		m.DoneDevice = "Desktop PC"
+	case ScreenShutdown:
+		m.Err = ""
+		m.Pending = 2
+	case ScreenOffline:
+		m.Err = ""
+	}
+	if s == ScreenHome {
+		// Story 6.2: Conflicts to decide and a failure with its cause.
+		m.ToDecide = 2
+		m.Global = "console.global.failed"
+		m.Cause = "desktop.cause.storage_error"
 	}
 	return m
 }

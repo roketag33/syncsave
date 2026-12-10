@@ -42,6 +42,8 @@ var (
 	initScript []byte
 	//go:embed hooks/retroarch-wrapper.sh
 	retroarchWrapper []byte
+	//go:embed hooks/halt-wrapper.sh
+	haltWrapper []byte
 	//go:embed syncsave.conf.tmpl
 	confTemplate string
 )
@@ -111,6 +113,7 @@ func Files(o Options) ([]File, error) {
 		{Name: AppDir + "/syncsave", Mode: 0o755, Data: o.Binary},
 		{Name: AppDir + "/syncsave.conf", Mode: 0o644, Data: conf.Bytes()},
 		{Name: AppDir + "/hooks/retroarch-wrapper.sh", Mode: 0o755, Data: []byte(lf(string(retroarchWrapper)))},
+		{Name: AppDir + "/hooks/halt-wrapper.sh", Mode: 0o755, Data: []byte(lf(string(haltWrapper)))},
 		{Name: AppDir + "/VERSION", Mode: 0o644, Data: []byte(version + "\n")},
 		{Name: InitScript, Mode: 0o755, Data: []byte(lf(string(initScript)))},
 	}, nil

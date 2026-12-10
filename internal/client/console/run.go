@@ -12,8 +12,12 @@ import (
 const (
 	// tickEvery is the delay between two App.Tick calls.
 	tickEvery = 250 * time.Millisecond
-	// inputWait is how long Input.Next waits for a press before it returns
-	// ButtonNone.
+	// holdTickEvery is the delay between two App.Tick calls while the
+	// player holds the confirm button (story 6.2): the gauge fills
+	// smoothly and the choice comes close to 800 ms.
+	holdTickEvery = 50 * time.Millisecond
+	// inputWait is how long Input.Next waits at most for an event before
+	// it returns the zero Event.
 	inputWait = 250 * time.Millisecond
 )
 
@@ -23,16 +27,17 @@ type Display interface {
 	Close() error
 }
 
-// Input reads the buttons. Next returns the next press, or ButtonNone when
-// none came within a short wait, so that the caller can tick.
+// Input reads the buttons. Next returns the next press or release, or the
+// zero Event when none came within wait, so that the caller can tick.
 type Input interface {
-	Next(ctx context.Context) (Button, error)
+	Next(ctx context.Context, wait time.Duration) (Event, error)
 	Close() error
 }
 
-// Run drives app with d and in until ctx ends or the player quits. It
-// shows the loading screen, starts the application, then applies every
-// press and ticks every 250 ms on clock, and shows each new model.
+// Run drives app with d and in until ctx ends or the application is done.
+// It shows the loading screen, starts the application, then applies every
+// press and release and ticks every 250 ms on clock (every 50 ms while a
+// button is held to confirm), and shows each new model.
 func Run(ctx context.Context, app *App, cat *i18n.Catalog, d Display, in Input, clock Clock) error {
 	if clock == nil {
 		clock = SystemClock()
@@ -56,20 +61,32 @@ func Run(ctx context.Context, app *App, cat *i18n.Catalog, d Display, in Input, 
 		if ctx.Err() != nil {
 			return nil
 		}
-		b, err := in.Next(ctx)
+		every := tickEvery
+		if app.Holding() {
+			every = holdTickEvery
+			nextTick = min(nextTick, clock.Now()+every)
+		}
+		wait := min(inputWait, max(nextTick-clock.Now(), time.Millisecond))
+		e, err := in.Next(ctx, wait)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
 			return err
 		}
-		if b != ButtonNone {
-			if err := show(app.Press(ctx, b)); err != nil {
+		if e.Button != ButtonNone {
+			var m Model
+			if e.Down {
+				m = app.Press(ctx, e.Button)
+			} else {
+				m = app.Release(ctx, e.Button)
+			}
+			if err := show(m); err != nil {
 				return err
 			}
 		}
 		if now := clock.Now(); now >= nextTick && !app.Done() {
-			nextTick = now + tickEvery
+			nextTick = now + every
 			if err := show(app.Tick(ctx)); err != nil {
 				return err
 			}

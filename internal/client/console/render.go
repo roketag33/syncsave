@@ -59,6 +59,9 @@ type DrawnText struct {
 	PX      int
 	Rect    image.Rectangle
 	Focused bool
+	// Color is the colour of the text (story 6.2: the two versions of a
+	// Conflict are drawn alike, E06-REQ-44).
+	Color color.RGBA
 }
 
 // Frame is a rendered screen: the image and what was drawn on it.
@@ -91,9 +94,20 @@ const (
 	ScreenGate
 	// ScreenLoading waits for the Daemon.
 	ScreenLoading
+	// ScreenConflict shows the two versions of a Conflict (ECR-43, story
+	// 6.2).
+	ScreenConflict
+	// ScreenConflictDone confirms the version taken (CONF-8).
+	ScreenConflictDone
+	// ScreenOffline is the launch gate without the Service (ECR-42,
+	// E06-REQ-32): the game starts after 3 s unless B cancels it.
+	ScreenOffline
+	// ScreenShutdown is the message of the shutdown hook (ECR-45).
+	ScreenShutdown
 )
 
-var allScreens = []Screen{ScreenWelcome, ScreenPairing, ScreenWifi, ScreenLinked, ScreenHome, ScreenGate, ScreenLoading}
+var allScreens = []Screen{ScreenWelcome, ScreenPairing, ScreenWifi, ScreenLinked, ScreenHome, ScreenGate, ScreenLoading,
+	ScreenConflict, ScreenConflictDone, ScreenOffline, ScreenShutdown}
 
 // Model is everything a screen shows.
 type Model struct {
@@ -115,7 +129,67 @@ type Model struct {
 	Syncing bool
 	// Err is the i18n key of an error to show, "" when none.
 	Err string
+
+	// Fields of story 6.2.
+
+	// ToDecide counts the open Conflicts: the home screen then shows "To
+	// decide ({n})" first (E06-REQ-49), at Focus 0, and "Sync now" and
+	// the games move down by one.
+	ToDecide int
+	// Cause is the i18n key of the cause of a failure, shown under the
+	// global state "Failed" (E06-REQ-51); "" when none.
+	Cause string
+	// Conflict is the Conflict shown by ScreenConflict; Focus is the
+	// focused version. Hold is how long the confirm button has been held,
+	// 0 when it is not (the gauge of hold-to-confirm).
+	Conflict *ConflictView
+	Hold     time.Duration
+	// DoneDevice names the device whose version was taken, for
+	// ScreenConflictDone; DoneHere is true when it is this device.
+	DoneDevice string
+	DoneHere   bool
+	// Pending counts the Versions the shutdown hook sends; ShutdownOffline
+	// is true when it cannot send them (ECR-45).
+	Pending         int
+	ShutdownOffline bool
 }
+
+// ConflictView is a Conflict as ECR-43 shows it: the name of the game and
+// its versions, never ranked nor recommended (INV-5, CONF-2). Offline is
+// true when no version can be chosen until the Service is reachable.
+type ConflictView struct {
+	Game    string
+	Options []VersionOption
+	Offline bool
+}
+
+// VersionOption is a version of a Conflict: where it comes from, how long
+// its session lasted, whether the Service received it, and the date its
+// device gave, as information only (CONF-3), with a warning when that
+// device's clock is doubtful (CONF-4).
+type VersionOption struct {
+	VersionID     string
+	ThisDevice    bool
+	Device        string
+	SessionMS     *int64
+	Sent          bool
+	SavedAt       string
+	ClockDoubtful bool
+}
+
+// firstGame is the focus of the first game line of the home screen.
+func (m Model) firstGame() int {
+	if m.ToDecide > 0 {
+		return 2
+	}
+	return 1
+}
+
+// syncFocus is the focus of "Sync now".
+func (m Model) syncFocus() int { return m.firstGame() - 1 }
+
+// visibleGames is the number of game lines the home screen has room for.
+func (m Model) visibleGames() int { return VisibleGames }
 
 // GameLine is a game of the home screen and the i18n key of its state.
 type GameLine struct {
@@ -150,6 +224,14 @@ func Render(cat *i18n.Catalog, m Model) Frame {
 		c.home(m)
 	case ScreenGate:
 		c.gate()
+	case ScreenConflict:
+		c.conflict(m)
+	case ScreenConflictDone:
+		c.conflictDone(m)
+	case ScreenOffline:
+		c.offline()
+	case ScreenShutdown:
+		c.shutdown(m)
 	default:
 		c.loading(m)
 	}
@@ -342,6 +424,8 @@ func globalColor(key string) color.RGBA {
 		return colOK
 	case "console.global.attention":
 		return colAttention
+	case "console.global.failed":
+		return colError
 	case "state.syncing":
 		return colAccent
 	}
@@ -374,27 +458,47 @@ func (c *canvas) home(m Model) {
 	if m.Err != "" {
 		global, col = m.Err, colError
 	}
+	// ECR-41 keeps six games in every case: the global state and the Wi-Fi
+	// share a line, and the rows are tight.
+	wkey, wcol := wifiLine(m.Wifi)
+	wr := c.line(wkey, c.t(wkey), style{px: bodyPX, col: wcol}, margin, y, contentWidth, alignRight)
 	if global != "" {
-		c.line(global, c.t(global), style{px: bodyPX, col: col}, margin, y, contentWidth, alignLeft)
+		c.line(global, c.t(global), style{px: bodyPX, col: col}, margin, y, wr.Min.X-16-margin, alignLeft)
+	}
+	y += pitch(bodyStyle)
+	// E06-REQ-51: the cause of the failure stays under "Failed" until a
+	// synchronisation succeeds.
+	if m.Cause != "" && m.Err == "" {
+		c.line(m.Cause, c.t(m.Cause), style{px: bodyPX, col: colInk2}, margin, y, contentWidth, alignLeft)
 		y += pitch(bodyStyle)
 	}
-	wkey, wcol := wifiLine(m.Wifi)
-	c.line(wkey, c.t(wkey), style{px: bodyPX, col: wcol}, margin, y, contentWidth, alignLeft)
-	y += pitch(bodyStyle) + 8
-	row := pitch(bodyStyle) + 2
-	c.row(m.Focus == 0, y, row, func(st style) {
-		c.line("console.home.sync_now", c.t("console.home.sync_now"), st, margin+indent, y, contentWidth-indent, alignLeft)
+	row := pitch(bodyStyle)
+	// E06-REQ-49: the Conflicts to decide come first, as one entry.
+	if m.ToDecide > 0 {
+		top := y
+		c.row(m.Focus == 0, top, row, func(st style) {
+			st.col = colAttention
+			if m.Focus == 0 {
+				st.col = colAccent
+			}
+			c.line("console.home.to_decide", c.t("console.home.to_decide", "n", fmt.Sprint(m.ToDecide)), st, margin+indent, top, contentWidth-indent, alignLeft)
+		})
+		y += row
+	}
+	top := y
+	c.row(m.Focus == m.syncFocus(), top, row, func(st style) {
+		c.line("console.home.sync_now", c.t("console.home.sync_now"), st, margin+indent, top, contentWidth-indent, alignLeft)
 	})
-	y += row + 4
+	y += row
 	if len(m.Games) == 0 {
 		c.paragraph("console.home.empty", c.t("console.home.empty"), style{px: bodyPX, col: colInk2}, margin+indent, y, contentWidth-indent, alignLeft)
 		return
 	}
-	end := min(len(m.Games), max(m.Scroll, 0)+VisibleGames)
+	end := min(len(m.Games), max(m.Scroll, 0)+m.visibleGames())
 	for i := max(m.Scroll, 0); i < end; i++ {
 		g := m.Games[i]
 		top := y
-		c.row(m.Focus == i+1, top, row, func(st style) {
+		c.row(m.Focus == i+m.firstGame(), top, row, func(st style) {
 			state := c.t(g.StateKey)
 			sst := style{px: bodyPX, col: stateColor(g.StateKey)}
 			sr := c.line(g.StateKey, state, sst, margin+indent, top, contentWidth-indent, alignRight)
@@ -429,4 +533,175 @@ func (c *canvas) loading(m Model) {
 	bottom := c.help(c.item("console.help.quit", ActionBack))
 	y := c.centered("console.loading", c.t("console.loading"), bodyStyle, margin, bottom)
 	c.errLine(m.Err, y+8)
+}
+
+// Colours of DESIGN.md for ECR-43: the background of the focused version
+// (accent-dim) and the track of the hold gauge (border-subtle).
+var (
+	colAccentDim = color.RGBA{0x22, 0x32, 0x4F, 0xFF}
+	colTrack     = color.RGBA{0x2C, 0x31, 0x3A, 0xFF}
+)
+
+// HoldConfirm is how long the confirm button must be held to choose a
+// version (CONF-6, DESIGN.md hold-to-confirm). [HYPOTHÈSE : 800 ms]
+const HoldConfirm = 800 * time.Millisecond
+
+// formatSession writes the length of a session, measured on a monotonic
+// clock: "1 h 05", "45 min", "< 1 min".
+func formatSession(ms int64) string {
+	m := ms / 60000
+	switch {
+	case m < 1:
+		return "< 1 min"
+	case m < 60:
+		return fmt.Sprintf("%d min", m)
+	}
+	return fmt.Sprintf("%d h %02d", m/60, m%60)
+}
+
+// conflict is ECR-43: one column, the two versions stacked with the same
+// sizes and colours, without badge nor preselection (E06-REQ-44, CONF-2);
+// the focus shows by a bar and a background only. Each version names its
+// origin, its session and whether it was sent; the date of its device is
+// information only, with the warning of CONF-4 next to it (E06-REQ-48).
+// conflict.reassure is always shown (E06-REQ-47). Holding A fills the
+// gauge (E06-REQ-45); B decides later (E06-REQ-46).
+func (c *canvas) conflict(m Model) {
+	v := m.Conflict
+	if v == nil {
+		v = &ConflictView{}
+	}
+	y := c.paragraph("conflict.title", c.t("conflict.title", "game", v.Game), titleStyle, margin, margin, contentWidth, alignLeft) + 4
+	var bottom int
+	if v.Offline {
+		bottom = c.help(c.item("console.help.later", ActionBack))
+	} else {
+		bottom = c.help(c.item("console.help.hold_take", ActionConfirm), c.item("console.help.later", ActionBack))
+	}
+	y = c.paragraph("console.conflict.safe", c.t("console.conflict.safe"), style{px: bodyPX, col: colInk2}, margin, y, contentWidth, alignLeft) + 8
+	label := style{px: bodyPX, bold: true, col: colInk}
+	detail := style{px: bodyPX, col: colInk2}
+	warn := style{px: bodyPX, col: colAttention}
+	for i, o := range v.Options {
+		focused := m.Focus == i
+		top := y
+		from := len(c.texts)
+		// The block is measured first, then its background is painted
+		// under it: the texts are drawn once more on top.
+		lines := c.versionLines(o)
+		height := 0
+		for range lines {
+			height += pitch(bodyStyle)
+		}
+		if focused {
+			c.fill(image.Rect(margin, top-2, Width-margin, top+height+2), colAccentDim)
+			c.fill(image.Rect(margin, top-2, margin+focusBarW, top+height+2), colAccent)
+		}
+		for j, l := range lines {
+			st := detail
+			switch {
+			case j == 0:
+				st = label
+			case l.key == "conflict.clock_warning":
+				st = warn
+			}
+			x := margin + indent
+			if j > 0 {
+				x += indent
+			}
+			c.line(l.key, l.text, st, x, y, Width-margin-x, alignLeft)
+			y += pitch(bodyStyle)
+		}
+		if focused {
+			c.focusFrom(from)
+		}
+		y += 8
+	}
+	if v.Offline {
+		y = c.paragraph("desktop.conflict.offline", c.t("desktop.conflict.offline"), warn, margin, y, contentWidth, alignLeft)
+	}
+	if m.Err != "" {
+		y = c.paragraph(m.Err, c.t(m.Err), style{px: bodyPX, col: colError}, margin, y, contentWidth, alignLeft)
+	}
+	gauge := bottom - 14
+	reassureTop := gauge - 8 - len(wrap(detail, c.t("conflict.reassure"), contentWidth))*pitch(detail)
+	c.paragraph("conflict.reassure", c.t("conflict.reassure"), detail, margin, max(y, reassureTop), contentWidth, alignLeft)
+	if m.Hold > 0 {
+		c.fill(image.Rect(margin, gauge, Width-margin, gauge+8), colTrack)
+		w := int(int64(contentWidth) * int64(min(m.Hold, HoldConfirm)) / int64(HoldConfirm))
+		c.fill(image.Rect(margin, gauge, margin+w, gauge+8), colAccent)
+	}
+}
+
+type textLine struct{ key, text string }
+
+// versionLines are the lines of a version: its origin, then its session
+// and whether it was sent, then the date of its device and the warning of
+// CONF-4 when they apply. The same facts give the same lines on both
+// versions; none ranks them.
+func (c *canvas) versionLines(o VersionOption) []textLine {
+	var out []textLine
+	if o.ThisDevice {
+		out = append(out, textLine{"conflict.this_device", c.t("conflict.this_device")})
+	} else {
+		name := o.Device
+		if name == "" {
+			name = c.t("desktop.card.other_device")
+		}
+		out = append(out, textLine{"conflict.from_device", c.t("conflict.from_device", "device", name)})
+	}
+	sent := c.t("console.conflict.not_sent")
+	if o.Sent {
+		sent = c.t("console.conflict.sent")
+	}
+	if o.SessionMS != nil {
+		out = append(out, textLine{"conflict.session", c.t("conflict.session", "duration", formatSession(*o.SessionMS)) + " · " + sent})
+	} else {
+		out = append(out, textLine{"desktop.card.session_unknown", c.t("desktop.card.session_unknown") + " · " + sent})
+	}
+	if o.SavedAt != "" {
+		out = append(out, textLine{"console.conflict.saved", c.t("console.conflict.saved", "date", o.SavedAt)})
+	}
+	if o.ClockDoubtful {
+		out = append(out, textLine{"conflict.clock_warning", c.t("conflict.clock_warning")})
+	}
+	return out
+}
+
+// conflictDone confirms the version taken; the other one stays in the
+// history (CONF-8).
+func (c *canvas) conflictDone(m Model) {
+	bottom := c.help(c.item("console.help.continue", ActionConfirm))
+	device := m.DoneDevice
+	switch {
+	case m.DoneHere:
+		device = c.t("desktop.card.this_device_name")
+	case device == "":
+		device = c.t("desktop.card.other_device")
+	}
+	c.centered("conflict.done", c.t("conflict.done", "device", device), style{px: bodyPX, bold: true, col: colOK}, margin, bottom)
+}
+
+// offline is the launch gate without the Service (E06-REQ-32): the game
+// starts with the save of this device after 3 s unless B cancels the
+// launch (E06-REQ-33).
+func (c *canvas) offline() {
+	bottom := c.help(c.item("console.help.cancel_launch", ActionBack))
+	c.centered("gate.offline", c.t("gate.offline"), bodyStyle, margin, bottom)
+}
+
+// shutdown is the message of the shutdown hook (ECR-45, E06-REQ-35,
+// E06-REQ-37): the Versions being sent, or the queue left for the next
+// start with Wi-Fi.
+func (c *canvas) shutdown(m Model) {
+	bottom := c.help(helpItem{key: "console.help.wait"})
+	if m.ShutdownOffline {
+		c.centered("console.shutdown.offline", c.t("console.shutdown.offline"), bodyStyle, margin, bottom)
+		return
+	}
+	key := "console.shutdown.sending_other"
+	if m.Pending == 1 {
+		key = "console.shutdown.sending_one"
+	}
+	c.centered(key, c.t(key, "n", fmt.Sprint(m.Pending)), bodyStyle, margin, bottom)
 }

@@ -393,6 +393,9 @@ func (o *Ops) openSession(st *state.State, key string, members []string, res Syn
 	st.OpenSessions[key] = fetch
 	o.sessionStarts[key] = start
 	delete(st.ClosedSessions, key)
+	// Story 6.2, OKR-3: a new session starts without the manual mark of an
+	// earlier one.
+	delete(st.ManualSessions, key)
 }
 
 // expireSessions drops, without counting them, the sessions opened in this
@@ -402,6 +405,7 @@ func (o *Ops) expireSessions(st *state.State, now time.Duration) {
 		if now >= start && now-start > maxSessionAge {
 			delete(o.sessionStarts, a)
 			delete(st.OpenSessions, a)
+			delete(st.ManualSessions, a)
 			o.cfg.Logger.Info("a game session opened by a prepare and never closed was dropped", "adapter", a)
 		}
 	}
@@ -436,6 +440,7 @@ func (o *Ops) AbandonOrphanSessions(_ context.Context) (int, error) {
 			Adapter: a, Fetch: st.OpenSessions[a], Upload: state.UploadNothing, Interrupted: true,
 		})
 		delete(st.OpenSessions, a)
+		delete(st.ManualSessions, a)
 	}
 	if len(st.Sessions) > state.MaxSessions {
 		st.Sessions = slices.Clone(st.Sessions[len(st.Sessions)-state.MaxSessions:])
@@ -551,8 +556,12 @@ func (o *Ops) closeSession(st *state.State, key string, members []string, res Sy
 	if start, ok := o.sessionStarts[a]; ok && open && mark >= start && mark-start <= maxSessionAge {
 		s.DurationMS = ptrInt((mark - start).Milliseconds())
 	}
-	s.Unattended = fetch == state.FetchOK && (upload == state.UploadSent || upload == state.UploadNothing)
+	// Story 6.2, OKR-3 (E06-REQ-53): a session during which the player
+	// synchronised by hand needed the player.
+	manual := st.ManualSessions[a]
+	s.Unattended = fetch == state.FetchOK && (upload == state.UploadSent || upload == state.UploadNothing) && !manual
 	st.Sessions = append(st.Sessions, s)
 	delete(st.OpenSessions, a)
+	delete(st.ManualSessions, a)
 	delete(o.sessionStarts, a)
 }

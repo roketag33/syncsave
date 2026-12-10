@@ -1,6 +1,6 @@
 // Command syncsave is the SyncSave Daemon and its command line.
 //
-//	syncsave daemon [--listen 127.0.0.1:0]       serve the local API
+//	syncsave daemon [--listen 127.0.0.1:0] [--if-enrolled] serve the local API
 //	syncsave scan                                find Eden, Lichii and their saves
 //	syncsave profile <emulator> <profile>        choose the profile of an emulator
 //	syncsave link <emulator> <folder>            link the root folder of an emulator
@@ -26,6 +26,7 @@
 //	syncsave run [--emulator ID] -- <command>    fetch, run the command, send (story 4.3)
 //	syncsave console [gate <emulator>]           the screens of a handheld (story 6.1, Linux)
 //	syncsave setup [status|consent on|off|storage <kind>|launch|done] the setup of the application (story 4.5)
+//	syncsave shutdown                            send the queue before a handheld powers off (story 6.2)
 //
 // prepare and finish take the alias retroarch: every Adapter of RetroArch,
 // for the hook of a firmware that does not know which core runs.
@@ -61,9 +62,11 @@ import (
 	"time"
 
 	"github.com/roketag33/syncsave/internal/buildinfo"
+	"github.com/roketag33/syncsave/internal/client/console"
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/client/localapi"
 	"github.com/roketag33/syncsave/internal/client/lock"
+	"github.com/roketag33/syncsave/internal/client/netstate"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/protocol"
@@ -75,7 +78,9 @@ const LockFile = "syncsave.lock"
 const usage = `SyncSave synchronises the in-game saves of emulators between your devices.
 
 Usage:
-  syncsave daemon [--listen 127.0.0.1:0]        serve the local API (loopback only; free port by default)
+  syncsave daemon [--listen 127.0.0.1:0] [--if-enrolled]
+                                                serve the local API (loopback only; free port by default);
+                                                --if-enrolled exits at once on a device without an account
   syncsave scan                                 find Eden, Lichii and their saves
   syncsave profile <emulator> <profile>         choose the profile of an emulator
   syncsave link <emulator> <folder>             link the root folder of an emulator
@@ -129,7 +134,10 @@ Usage:
                                                 fetch the saves (10 s at most), run the command as it is,
                                                 send the saves when it ends; exits with its code
   syncsave console                              the screens of a handheld, with its buttons (Linux)
-  syncsave console gate <emulator>              fetch the saves before a game, on the screen of a handheld
+  syncsave console gate <emulator>              fetch the saves before a game, on the screen of a handheld;
+                                                exits with 3 when the player cancels the launch (B)
+  syncsave shutdown                             send the saves waiting before a handheld powers off
+                                                (20 s at most; always exits with 0)
   syncsave shortcut <game-id>                   the emulator a non-Steam shortcut runs (Steam Deck),
                                                 read from the shortcuts of Steam without changing them
   syncsave help                                 show this help
@@ -179,6 +187,16 @@ type deps struct {
 	// them.
 	RunGate time.Duration
 	RunPoll time.Duration
+	// Fields of story 6.2. NetworkUp reports whether the Wi-Fi is up (the
+	// Daemon and syncsave shutdown); nil means the Wi-Fi of a Linux device
+	// from sysfs, never up elsewhere. Display and Input show the screens of
+	// the launch gate and of the shutdown hook and read the buttons; nil
+	// means the framebuffer and evdev of a Linux handheld. Tests inject
+	// fakes. ShutdownLimit bounds syncsave shutdown; 0 means 20 s.
+	NetworkUp     func() bool
+	Display       func() (console.Display, error)
+	Input         func(keys map[string]uint16) (console.Input, error)
+	ShutdownLimit time.Duration
 }
 
 func main() {
@@ -237,6 +255,8 @@ func run(args []string, d deps) int {
 		return runShortcut(args[1:], d)
 	case "console":
 		return runConsole(args[1:], d)
+	case "shutdown":
+		return runShutdown(args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
 		return 2
@@ -250,6 +270,7 @@ func runDaemon(args []string, d deps) int {
 	fs.SetOutput(d.Stderr)
 	stateFlag := fs.String("state-dir", "", "state folder")
 	listen := fs.String("listen", localapi.DefaultAddr, "loopback address of the local API")
+	ifEnrolled := fs.Bool("if-enrolled", false, "start only if this device is linked to an account; exit 0 otherwise")
 	if code, ok := parse(fs, args, 0, 0, d); !ok {
 		return code
 	}
@@ -261,6 +282,21 @@ func runDaemon(args []string, d deps) int {
 	if err != nil {
 		fmt.Fprintf(d.Stderr, "syncsave daemon: %v\n", err)
 		return 1
+	}
+	// Story 6.2, E06-REQ-39: the boot script of a handheld starts the
+	// Daemon only once the device has an account. Before the pairing there
+	// is nothing to send, and the first launch of the application must
+	// start the measure of OKR-5 (MarkFirstLaunch). Nothing is taken: no
+	// lock, no loop.
+	if *ifEnrolled {
+		st, err := state.Load(dir)
+		if err != nil {
+			fmt.Fprintf(d.Stderr, "syncsave daemon: %v\n", err)
+			return 1
+		}
+		if !st.Enrolled() {
+			return 0
+		}
 	}
 	l, err := lock.Acquire(filepath.Join(dir, LockFile))
 	if errors.Is(err, lock.ErrLocked) {
@@ -281,6 +317,13 @@ func runDaemon(args []string, d deps) int {
 	daemonCtx, stopDaemon := context.WithCancel(d.Context)
 	defer stopDaemon()
 	cfg := opsConfig(dir, d, logger)
+	// Story 6.2, E06-REQ-38: the Wi-Fi coming back makes the catch-up due
+	// at once; it is read from the kernel, never by probing the storage
+	// (AD-17).
+	cfg.NetworkUp = d.NetworkUp
+	if cfg.NetworkUp == nil && d.GOOS == "linux" {
+		cfg.NetworkUp = netstate.WifiUp
+	}
 	cfg.Restart = func() {
 		logger.Info("daemon stopping to run the installed update")
 		stopDaemon()
@@ -351,7 +394,8 @@ func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, logger *
 	if every <= 0 {
 		every = 5 * time.Second
 	}
-	res, err := ops.Sync(ctx)
+	// The catch-up is the Daemon's own: it marks no session manual (OKR-3).
+	res, err := ops.CatchUp(ctx)
 	var opErr *daemon.OpError
 	switch {
 	case errors.As(err, &opErr):

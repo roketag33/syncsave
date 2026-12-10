@@ -17,6 +17,11 @@ type API interface {
 	JoinStatus(ctx context.Context) (daemon.JoinStatus, error)
 	CancelJoin(ctx context.Context) (daemon.JoinStatus, error)
 	CreateAccount(ctx context.Context, req daemon.AccountRequest) (daemon.AccountResult, error)
+	// Story 6.2: the Conflicts of ECR-43, chosen by a hold of A (Resolve)
+	// or postponed by B (Later).
+	Conflicts(ctx context.Context) (daemon.ConflictsResult, error)
+	Resolve(ctx context.Context, ref string) (daemon.ResolveResult, error)
+	Later(ctx context.Context, ref string) (daemon.LaterResult, error)
 }
 
 // Clock is a monotonic clock (INV-16): Now is the time elapsed since a

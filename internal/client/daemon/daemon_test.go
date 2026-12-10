@@ -75,6 +75,9 @@ type fixture struct {
 	// defaultServer is the address of the Service by default at the next
 	// reopen (story 4.5); "" means none.
 	defaultServer string
+	// networkUp is the reading of the network at the next reopen (story
+	// 6.2); nil: none.
+	networkUp func() bool
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -197,7 +200,7 @@ func (f *fixture) reopen() {
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
 		LicenceKeys: f.licenceKeys, WallClock: f.wallClock, BuildTime: f.buildTime,
-		HTTPClient: f.httpClient, DefaultServerURL: f.defaultServer,
+		HTTPClient: f.httpClient, DefaultServerURL: f.defaultServer, NetworkUp: f.networkUp,
 	})
 	if err != nil {
 		f.t.Fatal(err)

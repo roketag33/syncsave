@@ -34,6 +34,29 @@ type fakeAPI struct {
 	joinReqs   []daemon.AccountRequest
 	accounts   []daemon.AccountRequest
 	accountErr error
+	// Story 6.2: the Conflicts, and the choices and postponements made.
+	conflicts    daemon.ConflictsResult
+	conflictsErr error
+	resolveErr   error
+	resolved     []string
+	laters       []string
+}
+
+func (f *fakeAPI) Conflicts(context.Context) (daemon.ConflictsResult, error) {
+	f.calls = append(f.calls, "Conflicts")
+	return f.conflicts, f.conflictsErr
+}
+
+func (f *fakeAPI) Resolve(_ context.Context, ref string) (daemon.ResolveResult, error) {
+	f.calls = append(f.calls, "Resolve")
+	f.resolved = append(f.resolved, ref)
+	return daemon.ResolveResult{Chosen: ref}, f.resolveErr
+}
+
+func (f *fakeAPI) Later(_ context.Context, ref string) (daemon.LaterResult, error) {
+	f.calls = append(f.calls, "Later")
+	f.laters = append(f.laters, ref)
+	return daemon.LaterResult{}, nil
 }
 
 func waiting(code string, ms int64) daemon.JoinStatus {
