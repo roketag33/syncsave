@@ -94,6 +94,7 @@ var routes = []Route{
 	{http.MethodPost, "/v1/storage/connect"},
 	{http.MethodGet, "/v1/storage"},
 	{http.MethodPost, "/v1/storage/reconnect"},
+	{http.MethodPost, "/v1/purchases"},
 }
 
 // Routes returns the routes of the local API.
@@ -256,6 +257,7 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/storage/connect", s.method(http.MethodPost, s.connectStorage))
 	mux.HandleFunc("/v1/storage", s.method(http.MethodGet, s.storageStatus))
 	mux.HandleFunc("/v1/storage/reconnect", s.method(http.MethodPost, s.reconnectStorage))
+	mux.HandleFunc("/v1/purchases", s.method(http.MethodPost, s.purchaseLink))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, CodeNotFound, "")
 	})
@@ -629,6 +631,9 @@ func statusOf(code string) int {
 		return http.StatusServiceUnavailable
 	case daemon.CodeStorageLoginExpired:
 		return http.StatusGone
+	// Code of story 7.4.
+	case daemon.CodePurchaseUnavailable:
+		return http.StatusServiceUnavailable
 	default:
 		return http.StatusBadRequest
 	}

@@ -1,0 +1,57 @@
+{{define "title"}}{{if .Buy.Gone}}{{.T "buy.gone_title"}}{{else}}{{.T "buy.title"}}{{end}} · {{.T "product.name"}}{{end}}
+
+{{define "content"}}
+<section class="container narrow page" data-section="buy" aria-labelledby="page-title">
+  {{- if .Buy.Gone}}
+  <h1 id="page-title">{{.T "buy.gone_title"}}</h1>
+  <p data-buy="gone">{{.T "buy.gone_body"}}</p>
+  <p><a href="{{.Link "/buy"}}">{{.T "buy.gone_link"}}</a></p>
+  {{- else}}
+  <h1 id="page-title">{{.T "buy.title"}}</h1>
+  <p>{{.T "buy.intro"}}</p>
+  <p>{{.T "buy.same_price"}}</p>
+  {{- if .Buy.ProviderError}}
+  <div class="notice notice-error" role="alert" data-buy="provider-error">
+    <h2>{{.T "buy.provider_error_title"}}</h2>
+    <p>{{.T "buy.provider_error_body"}}</p>
+  </div>
+  {{- end}}
+  <div class="card-grid">
+    {{- range .BuyCards}}
+    <div class="price-card" data-product="{{.Product}}">
+      <h2>{{$.T .TitleKey}}</h2>
+      {{- if .Yearly}}
+      <p class="price"><span class="price-amount">{{$.Price .Amount}}</span> {{$.T "buy.per_year"}}</p>
+      {{- else}}
+      <p class="price"><span class="price-amount">{{$.Price .Amount}}</span> {{$.T "buy.once"}}</p>
+      {{- end}}
+      <p class="item-body">{{$.T .BodyKey}}</p>
+      {{- if .NeedsDevice}}
+      <p class="note" data-buy="needs-device">{{$.T "buy.needs_device"}}</p>
+      {{- else}}
+      <form method="post" action="{{$.Link "/buy/checkout"}}">
+        <input type="hidden" name="product" value="{{.Product}}">
+        {{- if $.Buy.Ref}}
+        <input type="hidden" name="ref" value="{{$.Buy.Ref}}">
+        {{- end}}
+        <button class="button button-primary" type="submit">{{$.T "buy.action"}}</button>
+      </form>
+      {{- end}}
+    </div>
+    {{- end}}
+  </div>
+  <p class="note">{{.T "buy.no_card"}}</p>
+  <p class="note">{{.T "buy.saves_kept"}}</p>
+  <section class="info-section" data-buy="terms">
+    <h2>{{.T "buy.terms_title"}}</h2>
+    <p class="to-provide" data-to-provide="terms">{{.T "buy.terms_to_provide"}}</p>
+    {{- if .PublisherName}}
+    <p>{{.PublisherName}}</p>
+    {{- else}}
+    <p class="to-provide" data-to-provide="publisher">{{.T "legal.to_provide_publisher"}}</p>
+    {{- end}}
+  </section>
+  {{- end}}
+  <p><a href="{{.Link ""}}">{{.T "back.home"}}</a></p>
+</section>
+{{end}}

@@ -120,6 +120,12 @@ type Options struct {
 	// /v1/storage answer 503 storage_encryption_unavailable; the rest of
 	// /v1 is unaffected.
 	Sealer *credentials.Sealer
+
+	// Purchases records the purchase references of the Devices (story
+	// 7.4). Nil (no payment provider configured): POST /v1/purchases
+	// answers 503 purchase_unavailable; the rest of /v1 is unaffected
+	// (E07-REQ-46).
+	Purchases PurchaseStore
 }
 
 // CatalogStore is the part of the database that serves the signed
@@ -157,6 +163,7 @@ var routes = []Route{
 	{http.MethodGet, "/v1/licence"},
 	{http.MethodGet, "/v1/storage"},
 	{http.MethodPut, "/v1/storage"},
+	{http.MethodPost, "/v1/purchases"},
 }
 
 // publicRoutes need no device token: a Device without an account creates
@@ -198,6 +205,9 @@ type server struct {
 	// passwords; either nil disables GET and PUT /v1/storage.
 	storage StorageStore
 	sealer  *credentials.Sealer
+	// purchases records the purchase references; nil without a payment
+	// provider.
+	purchases PurchaseStore
 }
 
 type deviceHandler func(w http.ResponseWriter, r *http.Request, dev store.Device)
@@ -231,6 +241,7 @@ func New(opts Options) (http.Handler, error) {
 		licenceKey: slices.Clone(opts.LicenceKey),
 		storage:    opts.Storage,
 		sealer:     opts.Sealer,
+		purchases:  opts.Purchases,
 	}
 	if s.max == 0 {
 		s.max = DefaultMaxVersionBytes
@@ -265,6 +276,7 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodGet, "/v1/licence"}:                             s.handleLicence,
 		{http.MethodGet, "/v1/storage"}:                             s.handleGetStorage,
 		{http.MethodPut, "/v1/storage"}:                             s.handlePutStorage,
+		{http.MethodPost, "/v1/purchases"}:                          s.handlePurchase,
 	}
 	if len(handlers) != len(routes) {
 		return nil, errors.New("api: the handlers do not match the routes")

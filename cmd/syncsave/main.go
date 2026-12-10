@@ -102,6 +102,7 @@ Usage:
   syncsave storage status                       state of the storage of the account
   syncsave storage reconnect [--url URL --user N | --nextcloud URL]
                                                 test the storage again, or give a new app password on stdin
+  syncsave licence buy                          print a link to buy the licence or the hosted option
   syncsave help                                 show this help
 
 A <version> is a Version id, or its first 8 hex characters or more, as
@@ -184,6 +185,8 @@ func run(args []string, d deps) int {
 		return runExport(args[1:], d)
 	case "storage":
 		return runStorage(args[1:], d)
+	case "licence":
+		return runLicence(args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
 		return 2

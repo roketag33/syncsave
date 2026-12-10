@@ -182,6 +182,9 @@ type Service struct {
 	// lic is the licence of the fake Player and its upload refusals (story
 	// 7.2), guarded by mu: see licence.go.
 	lic licenceState
+	// purchase is the purchase links of the fake Service (story 7.4),
+	// guarded by mu: see purchase.go.
+	purchase purchaseState
 
 	// failNextGameBinding is the answer of the next PUT /v1/game-bindings,
 	// refuseGameBindings the answer of every request on /v1/game-bindings
@@ -231,6 +234,7 @@ func New(t testing.TB) *Service {
 	mux.HandleFunc("GET /v1/game-bindings", s.auth(s.listGameBindings))
 	mux.HandleFunc("PUT /v1/game-bindings", s.auth(s.putGameBinding))
 	mux.HandleFunc("GET /v1/licence", s.auth(s.getLicence))
+	mux.HandleFunc("POST /v1/purchases", s.auth(s.createPurchase))
 	srv := httptest.NewServer(s.reachable(mux))
 	t.Cleanup(srv.Close)
 	// Cleanups run last in, first out: the waits of Hang end before Close

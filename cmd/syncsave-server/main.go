@@ -13,6 +13,7 @@
 //	                               set the licence of a Player
 //	syncsave-server admin licence keygen --out FILE
 //	                               create a licence signing key (no database)
+//	syncsave-server admin stats    print the sales counters
 package main
 
 import (
@@ -38,6 +39,7 @@ import (
 	"github.com/roketag33/syncsave/i18n"
 	"github.com/roketag33/syncsave/internal/core/catalogsign"
 	"github.com/roketag33/syncsave/internal/server/api"
+	"github.com/roketag33/syncsave/internal/server/billing"
 	"github.com/roketag33/syncsave/internal/server/blob"
 	"github.com/roketag33/syncsave/internal/server/blob/fsblob"
 	servercatalog "github.com/roketag33/syncsave/internal/server/catalog"
@@ -59,6 +61,7 @@ const usage = `Usage:
                                  set the licence of a Player and print it
   syncsave-server admin licence keygen --out FILE
                                  create a licence signing key (no database)
+  syncsave-server admin stats    print the sales counters (licences, options, refunds)
 
 Configuration (environment):
   SYNCSAVE_DATABASE_URL or SYNCSAVE_DATABASE_URL_FILE  Postgres connection (required)
@@ -76,6 +79,12 @@ Configuration (environment):
   SYNCSAVE_STORAGE_KEY_FILE  file holding the key that seals the storage credentials of
                           the Players (standard base64 of 32 bytes); empty or invalid
                           disables the storage of the Players (optional)
+  SYNCSAVE_BILLING_PROVIDER  payment provider: paddle, polar or empty (no purchase)
+  SYNCSAVE_BILLING_API_KEY_FILE, SYNCSAVE_BILLING_WEBHOOK_SECRET_FILE
+                          paths of the Docker secrets of the provider; unreadable: no purchase
+  SYNCSAVE_BILLING_PRICE_LICENCE, SYNCSAVE_BILLING_PRICE_HOSTING, SYNCSAVE_BILLING_PRICE_PREORDER
+                          ids of the products at the provider (preorder optional)
+  SYNCSAVE_BILLING_SANDBOX  true uses the sandbox of the provider (default false)
 `
 
 const adminUsage = `Usage:
@@ -93,6 +102,9 @@ const adminUsage = `Usage:
   syncsave-server admin licence keygen --out FILE
       create a licence signing key in FILE (mode 0600, never overwritten)
       and print its key id and public key; no database
+  syncsave-server admin stats
+      print the sales counters: licences paid, preorders, years of the
+      hosted option paid and refunds
 `
 
 // catalogKeys returns the public keys that publish-catalog trusts: the keys
@@ -174,6 +186,18 @@ func serve(logOut io.Writer) int {
 	}
 	log.Info("migrations applied")
 
+	// The payment provider is optional: without it nothing is sold and
+	// everything else works (E07-REQ-46).
+	provider := billingProvider(cfg.Billing, os.ReadFile, log)
+	var webBilling *web.Billing
+	var purchases api.PurchaseStore
+	var webhook http.Handler
+	if provider != nil {
+		webBilling = &web.Billing{Provider: provider, Refs: st}
+		purchases = st
+		webhook = billing.NewWebhookHandler(provider, st, nil, web.NewLogger(logOut))
+	}
+
 	page, err := web.New(web.Options{
 		Store:              st,
 		Catalog:            catalog,
@@ -184,6 +208,7 @@ func serve(logOut io.Writer) int {
 		HostingProvider:    cfg.HostingProvider,
 		SignupLimitPerHour: cfg.SignupLimitPerHour,
 		TrustedProxies:     cfg.TrustedProxies,
+		Billing:            webBilling,
 	})
 	if err != nil {
 		log.Error("cannot build the HTTP handler", "error", err.Error())
@@ -215,6 +240,7 @@ func serve(logOut io.Writer) int {
 		LicenceKey:      licenceKey,
 		Storage:         st,
 		Sealer:          sealer,
+		Purchases:       purchases,
 	})
 	// The API keeps its own copy of the key.
 	clear(licenceKey)
@@ -225,7 +251,7 @@ func serve(logOut io.Writer) int {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           rootHandler(sync, page),
+		Handler:           rootHandler(sync, page, webhook),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -298,12 +324,17 @@ func storageSealer(path string, log *slog.Logger) *credentials.Sealer {
 	return sealer
 }
 
-// rootHandler routes /v1/ to the API and the rest to the page. The body
-// limit and the cross-origin protection of the page do not apply to /v1;
-// the HTML answers of the page do not change.
-func rootHandler(sync, page http.Handler) http.Handler {
+// rootHandler routes /v1/ to the API, POST /webhooks/billing to the
+// webhooks of the payment provider when one is configured (webhook non-nil),
+// and the rest to the page. The body limit and the cross-origin protection
+// of the page do not apply to /v1 nor to the webhooks, which the provider
+// sends from its own servers; the HTML answers of the page do not change.
+func rootHandler(sync, page, webhook http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/v1/", sync)
+	if webhook != nil {
+		mux.Handle(billing.WebhookPath, webhook)
+	}
 	mux.Handle("/", page)
 	return mux
 }
@@ -348,6 +379,8 @@ func admin(args []string, stdout, stderr io.Writer) int {
 		return adminPublishCatalog(args[1:], stdout, stderr)
 	case "licence":
 		return adminLicence(args[1:], stdout, stderr)
+	case "stats":
+		return adminStats(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, adminUsage)
 		return 0

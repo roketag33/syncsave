@@ -231,6 +231,11 @@ describe('typed client', () => {
         options: { body: { nextcloud: 'https://cloud.example.test' } },
       },
     },
+    {
+      name: 'purchaseLink',
+      run: (a) => a.purchaseLink(),
+      want: { method: 'POST', path: '/v1/purchases', options: {} },
+    },
   ];
 
   it('has one function per operation of the contract', () => {

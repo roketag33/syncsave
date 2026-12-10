@@ -55,6 +55,9 @@ type Options struct {
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
 	// believed when they are the TCP peer. Empty: the peer is the client.
 	TrustedProxies []netip.Prefix
+	// Billing is the payment provider and the purchase references (story
+	// 7.4). Nil: no purchase page (E07-REQ-46).
+	Billing *Billing
 
 	// limiterMaxKeys overrides the bound of the signup limiter table; tests
 	// only, zero keeps maxTrackedKeys.
@@ -81,6 +84,7 @@ type server struct {
 	secureCookie    bool
 	pages           map[string]*template.Template
 	stylesheetURL   string
+	billing         *Billing
 }
 
 // New returns the HTTP handler of the Service.
@@ -90,6 +94,9 @@ func New(opts Options) (http.Handler, error) {
 	}
 	if opts.Catalog == nil {
 		return nil, errors.New("web: a message catalogue is required")
+	}
+	if opts.Billing != nil && (opts.Billing.Provider == nil || opts.Billing.Refs == nil) {
+		return nil, errors.New("web: billing needs a provider and the purchase references")
 	}
 	logger := opts.Logger
 	if logger == nil {
@@ -127,6 +134,7 @@ func New(opts Options) (http.Handler, error) {
 		forwardWarning:  UntrustedForwardWarning(),
 		secureCookie:    strings.HasPrefix(opts.PublicURL, "https://"),
 		pages:           pages,
+		billing:         opts.Billing,
 	}
 	if opts.limiterMaxKeys > 0 {
 		s.limiter.maxKeys = opts.limiterMaxKeys
@@ -147,6 +155,7 @@ func New(opts Options) (http.Handler, error) {
 	mux.HandleFunc("POST /{lang}/waitlist/survey", s.handleSurvey)
 	mux.HandleFunc("GET /{lang}/waitlist", s.handleFormAddress)
 	mux.HandleFunc("GET /{lang}/waitlist/survey", s.handleFormAddress)
+	s.registerBuy(mux)
 	for path, page := range infoPages {
 		mux.HandleFunc("GET /{lang}"+path, s.handleInfo(path, page))
 	}

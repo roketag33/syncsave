@@ -2019,6 +2019,59 @@ paths:
                         const: 503
                       code:
                         enum: [sync_disabled, storage_encryption_unavailable]
+  /v1/purchases:
+    post:
+      operationId: createPurchase
+      summary: Get a purchase link for the Player of the Device
+      description: |
+        Issues a single-use purchase reference for the Player of the Device
+        (story 7.4, E07-REQ-47) and returns the path of the purchase page of
+        the Service that carries it. The reference is 32 random bytes that
+        name no Player and hold no personal data; the Service keeps only its
+        SHA-256 digest. It is valid 24 hours by the Service clock (INV-16)
+        and is consumed by the first confirmed purchase that carries it; the
+        purchase page refuses it afterwards. Every call issues a new
+        reference. No body. The Service never receives a card number nor any
+        means of payment: the buyer pays at the payment provider
+        (E07-REQ-50).
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      responses:
+        '200':
+          description: The path of the purchase page and the expiry of its reference.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseResponse'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: |
+            - `sync_disabled`: synchronisation is not configured on this
+              Service (SYNCSAVE_BLOB_DIR is empty); answered before the device
+              token is checked;
+            - `purchase_unavailable`: the Service has no payment provider
+              configured (SYNCSAVE_BILLING_PROVIDER empty, or its secrets
+              unreadable). Nothing can be bought; the rest of the API is
+              unaffected (E07-REQ-46).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 503
+                      code:
+                        enum: [sync_disabled, purchase_unavailable]
 components:
   securitySchemes:
     deviceToken:
@@ -2353,7 +2406,10 @@ components:
             licence_unavailable, storage_not_connected, storage_url_insecure,
             storage_url_invalid, storage_encryption_unavailable,
             player_storage_connected, blob_in_player_storage,
-            storage_change_unsupported.
+            storage_change_unsupported, purchase_unavailable.
+            `POST /webhooks/billing`, outside /v1, answers the same problem
+            with webhook_signature_invalid (400) for a webhook of the payment
+            provider whose signature is wrong or too old.
             `syncsave-server admin publish-catalog` writes the same problem on
             its standard error when it refuses an envelope: invalid_envelope
             (400); no_trusted_key, untrusted_key, invalid_signature,
@@ -3164,6 +3220,23 @@ components:
             never logged, never in a URL.
         licence:
           $ref: '#/components/schemas/LicenceClaims'
+    PurchaseResponse:
+      type: object
+      description: Answer of `POST /v1/purchases`.
+      required: [path, expires_at]
+      properties:
+        path:
+          type: string
+          pattern: '^/buy\?ref=spr_[A-Za-z0-9_-]{43}$'
+          description: |
+            Path of the purchase page on the Service, with the single-use
+            purchase reference in its query. The client joins it to the
+            address of the Service it knows.
+          examples: ['/buy?ref=spr_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA']
+        expires_at:
+          type: string
+          format: date-time
+          description: RFC 3339 in UTC, by the Service clock; the reference is refused after it, or once a confirmed purchase used it.
     GameBinding:
       type: object
       description: |
