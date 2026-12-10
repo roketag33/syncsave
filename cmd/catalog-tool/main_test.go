@@ -405,12 +405,49 @@ func TestGameNamesNeedANewerDaemon(t *testing.T) {
 	if r := runTool("", "verify", "--in", env, "--public-key", b64); r.code != 0 {
 		t.Errorf("verify at %s: code %d, stderr %s", adapters.GameNamesMinDaemon, r.code, r.stderr)
 	}
-	// Without game_names, an older min_daemon_version stays allowed.
-	plain := writeCatalog(t, dir, "plain.json", catalogtest.Catalog(t, 2, func(m map[string]any) { m["min_daemon_version"] = "0.0.9" }))
-	if r := runTool("", "sign", "--key", keyFile, "--in", plain, "--out", "-"); r.code != 0 {
-		t.Errorf("sign without game_names: code %d, stderr %s", r.code, r.stderr)
-	}
 	if help := runTool("", "help").stdout; !strings.Contains(help, "game_names") {
 		t.Errorf("help does not tell about game_names:\n%s", help)
+	}
+}
+
+// Story 3.6: a catalogue that uses a strategy, a key family or
+// alt_save_layout read only by a newer Daemon than its min_daemon_version
+// is refused by sign and by verify (feature_needs_newer_daemon). The
+// embedded catalogue already uses retroarch_rom, so the catalogue of the
+// tests at 0.0.9 is refused even without game_names.
+func TestFeaturesNeedANewerDaemon(t *testing.T) {
+	dir := keyDir(t)
+	keyFile := filepath.Join(dir, "k.pem")
+	keygenAt(t, keyFile)
+
+	old := func(m map[string]any) { m["min_daemon_version"] = "0.0.9" }
+	plain := writeCatalog(t, dir, "plain.json", catalogtest.Catalog(t, 2, old))
+	out := filepath.Join(dir, "plain-signed.json")
+	r := runTool("", "sign", "--key", keyFile, "--in", plain, "--out", out)
+	if r.code != 1 || !strings.Contains(r.stderr, codeFeatureNeedsNewerDaemon) || !strings.Contains(r.stderr, "0.1.0") {
+		t.Errorf("sign: code %d, stderr %s", r.code, r.stderr)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Error("sign wrote an envelope")
+	}
+	otherPub, priv := catalogtest.NewKey(t)
+	signed := writeCatalog(t, dir, "signed-plain.json", catalogtest.Sign(t, catalogtest.Catalog(t, 2, old), priv))
+	r = runTool("", "verify", "--in", signed, "--public-key", base64.StdEncoding.EncodeToString(otherPub))
+	if r.code != 1 || !strings.HasPrefix(r.stderr, "catalog-tool verify: "+codeFeatureNeedsNewerDaemon+": ") {
+		t.Errorf("verify: code %d, stderr %s", r.code, r.stderr)
+	}
+	// With game_names too, the code of game_names comes first.
+	both := writeCatalog(t, dir, "both.json", catalogtest.Catalog(t, 2, withGameNames("0.0.9")))
+	if r := runTool("", "sign", "--key", keyFile, "--in", both, "--out", "-"); r.code != 1 || !strings.Contains(r.stderr, codeGameNamesNeedNewerDaemon) {
+		t.Errorf("sign with game_names: code %d, stderr %s", r.code, r.stderr)
+	}
+	// At 0.1.0 the catalogue of the tests, with the strategies of story 3.6,
+	// is signed.
+	fresh := writeCatalog(t, dir, "fresh.json", catalogtest.Catalog(t, 2, func(m map[string]any) { m["min_daemon_version"] = "0.1.0" }))
+	if r := runTool("", "sign", "--key", keyFile, "--in", fresh, "--out", "-"); r.code != 0 {
+		t.Errorf("sign at 0.1.0: code %d, stderr %s", r.code, r.stderr)
+	}
+	if help := runTool("", "help").stdout; !strings.Contains(help, codeFeatureNeedsNewerDaemon) {
+		t.Errorf("help does not tell about %s:\n%s", codeFeatureNeedsNewerDaemon, help)
 	}
 }

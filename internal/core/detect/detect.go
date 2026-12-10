@@ -93,6 +93,11 @@ type Emulator struct {
 	// folder of its root, or savefile_directory of retroarch.cfg), as found;
 	// "" for any other emulator.
 	SavesDir string
+	// FileDirs are, for a memory_card_file or dolphin_gci Adapter (story
+	// 3.6), the folders of its save files that detection read, as found
+	// (under a link): the Daemon undoes there what an interrupted write of a
+	// Save of one file left. Empty for any other emulator.
+	FileDirs []string
 	// IndexFailure is, for a Ryujinx fork whose imkvdb index cannot be used,
 	// why (IndexUnreadable or IndexUnknownFormat): the emulator then has no
 	// profile, no Save and no Parent (E03-REQ-25). "" otherwise, an absent
@@ -175,6 +180,12 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 			emu, err = scanRetroArch(c, a, root, rootEnd, method, env, roots)
 		case adapters.StrategyRyujinxIMKVDB:
 			emu = scanIndex(a, root, rootEnd, method, env.Logger)
+		case adapters.StrategyTitleFolder:
+			emu, err = scanTitleFolder(a, root, rootEnd, method, env.Logger)
+		case adapters.StrategyMemoryCardFile:
+			emu, err = scanCardFiles(a, root, rootEnd, method, env.Logger)
+		case adapters.StrategyDolphinGCI:
+			emu, err = scanGCI(a, root, rootEnd, method, env.Logger)
 		default:
 			emu, err = scanLayouts(a, root, rootEnd, method, env.Logger)
 		}

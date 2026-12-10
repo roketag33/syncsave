@@ -73,6 +73,24 @@ func TestResolveNames(t *testing.T) {
 	}
 }
 
+// E03-REQ-49, E03-REQ-50, story 3.6: a disc serial is an internal id; a
+// memory card keeps its level and is neither held nor to confirm.
+func TestResolveDiscEvidence(t *testing.T) {
+	card := identity.Resolve(identity.Evidence{Ref: identity.Ref{System: "ps2", Ref: "Mcd001.ps2"}, KeyFamily: "memory-card", InternalID: "Mcd001.ps2", Container: true}, nil, nil)
+	if card.GameID != "Mcd001.ps2" || card.Level != identity.LevelInternalID || card.Held || card.ToConfirm || card.Name != "" {
+		t.Errorf("memory card: %+v", card)
+	}
+	serial := identity.Resolve(identity.Evidence{Ref: identity.Ref{System: "psp", Ref: "ULUS10041DATA00"}, KeyFamily: "disc-serial", InternalID: "ULUS10041DATA00"}, nil, nil)
+	if serial.GameID != "ULUS10041DATA00" || serial.Level != identity.LevelInternalID || serial.Held || !serial.ToConfirm {
+		t.Errorf("disc serial without a name: %+v", serial)
+	}
+	named := identity.Resolve(identity.Evidence{Ref: identity.Ref{System: "gc", Ref: "GALE01"}, KeyFamily: "disc-serial", InternalID: "GALE01"},
+		names{"disc-serial": {"GALE01": "Synthetic Melee"}}, nil)
+	if named.Name != "Synthetic Melee" || named.ToConfirm {
+		t.Errorf("disc serial named by the catalogue: %+v", named)
+	}
+}
+
 func TestResolveToConfirm(t *testing.T) {
 	catalog := names{family: {"0400000000AB1000": "Catalogue Name"}}
 	known := identity.Evidence{Ref: ref, KeyFamily: family, InternalID: "0400000000AB1000"}
@@ -90,6 +108,9 @@ func TestResolveToConfirm(t *testing.T) {
 		{"unknown title confirmed without a name", unknown, &identity.Binding{Ref: ref, GameID: "0400000000CD2000"}, false},
 		{"proposed", proposed, nil, true},
 		{"proposed then confirmed", proposed, &identity.Binding{Ref: ref, GameID: "0400000000CD2000"}, false},
+		// E03-REQ-50, story 3.6: a shared memory card names no Game, it is
+		// never to confirm.
+		{"memory card", identity.Evidence{Ref: ref, KeyFamily: "memory-card", InternalID: "Mcd001.ps2", Container: true}, nil, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1,0 +1,77 @@
+package adapters
+
+import (
+	"strings"
+	"testing"
+)
+
+// Story 3.6: a catalogue that uses a strategy, a key family or
+// alt_save_layout with a min_daemon_version older than the Daemons that
+// read them is refused, naming the first feature in a stable order; at that
+// version or later, it passes.
+func TestCheckFeaturesDaemon(t *testing.T) {
+	c, err := Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.CheckFeaturesDaemon(); err != nil {
+		t.Errorf("embedded catalogue: %v", err)
+	}
+	at := func(version string, change func(m map[string]any)) *Catalog {
+		t.Helper()
+		parsed, err := Parse(mutate(t, func(m map[string]any) {
+			m["min_daemon_version"] = version
+			if change != nil {
+				change(m)
+			}
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parsed
+	}
+	// The embedded catalogue at 0.0.9: retroarch_rom comes first.
+	err = at("0.0.9", nil).CheckFeaturesDaemon()
+	if err == nil || !strings.Contains(err.Error(), StrategyRetroArchROM) || !strings.Contains(err.Error(), "0.1.0") {
+		t.Errorf("embedded at 0.0.9: %v", err)
+	}
+	// Only the Adapters of one feature left: that feature is named.
+	only := func(ids ...string) func(m map[string]any) {
+		return func(m map[string]any) {
+			var kept []any
+			for _, a := range m["adapters"].([]any) {
+				for _, id := range ids {
+					if a.(map[string]any)["id"] == id {
+						kept = append(kept, a)
+					}
+				}
+			}
+			m["adapters"] = kept
+			delete(m, "compatible_format_families")
+		}
+	}
+	cases := []struct {
+		name   string
+		change func(m map[string]any)
+		want   string
+	}{
+		{"ryujinx", only("ryujinx"), StrategyRyujinxIMKVDB},
+		{"ppsspp", only("ppsspp"), StrategyTitleFolder},
+		{"pcsx2", only("pcsx2"), StrategyMemoryCardFile},
+		{"dolphin-gc", only("dolphin-gc"), StrategyDolphinGCI},
+		{"eden", only("eden"), "alt_save_layout"},
+	}
+	for _, w := range cases {
+		err := at("0.0.9", w.change).CheckFeaturesDaemon()
+		if err == nil || !strings.Contains(err.Error(), w.want) {
+			t.Errorf("%s at 0.0.9: %v, want %q named", w.name, err, w.want)
+		}
+		if err := at("0.1.0", w.change).CheckFeaturesDaemon(); err != nil {
+			t.Errorf("%s at 0.1.0: %v", w.name, err)
+		}
+	}
+	// Lichii uses none of them: an old min_daemon_version stays allowed.
+	if err := at("0.0.1", only("lichii")).CheckFeaturesDaemon(); err != nil {
+		t.Errorf("lichii at 0.0.1: %v", err)
+	}
+}

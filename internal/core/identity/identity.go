@@ -36,6 +36,10 @@ type Evidence struct {
 	InternalID string
 	ROMHash    string
 	Proposed   string
+	// Container is true for a Save that holds the saves of several Games, a
+	// shared memory card (story 3.6): it names no Game, so it is never to
+	// confirm; its level stays the one of its evidence.
+	Container bool
 }
 
 // Binding is a Game the player confirmed for a Ref, with the name the player
@@ -91,6 +95,6 @@ func Resolve(e Evidence, names Names, confirmed *Binding) Identity {
 			id.Name, id.NameSource = name, NameSourceCatalog
 		}
 	}
-	id.ToConfirm = id.Held || (id.Name == "" && confirmed == nil)
+	id.ToConfirm = !e.Container && (id.Held || (id.Name == "" && confirmed == nil))
 	return id
 }

@@ -34,6 +34,8 @@ func TestEmbeddedRetroArch(t *testing.T) {
 		"retroarch-mgba", "retroarch-gambatte", "retroarch-genesis-plus-gx", "retroarch",
 		// The fork of Ryujinx of story 3.2 comes after them.
 		"ryujinx",
+		// The emulators of disc systems of story 3.6 come last.
+		"dolphin-gc", "dolphin-gc-card", "dolphin-wii", "pcsx2", "pcsx2-folder", "ppsspp",
 	}
 	if !slices.Equal(ids, wantIDs) {
 		t.Fatalf("adapters %v, want %v", ids, wantIDs)

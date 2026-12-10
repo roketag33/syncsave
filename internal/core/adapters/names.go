@@ -35,6 +35,9 @@ func (c *Catalog) CheckGameNamesDaemon() error {
 var gameIDPatterns = map[string]*regexp.Regexp{
 	KeyFamilySwitchTitleID: regexp.MustCompile(`^[0-9A-F]{16}$`),
 	KeyFamilyROMHash:       regexp.MustCompile(`^[0-9a-f]{32}$`),
+	// Story 3.6: a serial read in a path, upper case. A memory card has no
+	// pattern: it names no Game, game_names refuses it.
+	KeyFamilyDiscSerial: regexp.MustCompile(`^[0-9A-Z._-]{1,64}$`),
 }
 
 // Name returns the name the catalogue gives to the Game of a canonical id in

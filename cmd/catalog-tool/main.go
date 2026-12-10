@@ -19,7 +19,9 @@
 // A catalogue that carries game_names must ask min_daemon_version
 // adapters.GameNamesMinDaemon or newer: an older Daemon refuses it as a
 // whole with invalid_catalog, not daemon_too_old. sign and verify refuse
-// such a catalogue (game_names_need_newer_daemon).
+// such a catalogue (game_names_need_newer_daemon). Likewise for a
+// translation strategy, a key family or alt_save_layout that only a newer
+// Daemon reads (adapters.CheckFeaturesDaemon, feature_needs_newer_daemon).
 //
 // Exit codes: 0 success, 1 refusal or failure, 2 usage error. Messages name
 // no path other than the ones given on the command line.
@@ -65,7 +67,8 @@ const usage = `Usage:
 
 A catalogue that carries game_names must set min_daemon_version to ` + adapters.GameNamesMinDaemon + ` or
 newer: an older Daemon refuses it whole (invalid_catalog); sign and verify
-refuse it otherwise.
+refuse it otherwise. The same holds for a translation strategy, a key family
+or alt_save_layout read only by a newer Daemon (feature_needs_newer_daemon).
 
 Publish a signed catalogue with: syncsave-server admin publish-catalog --file FILE
 `
@@ -77,6 +80,11 @@ const codeSchemaViolation = "schema_violation"
 // codeGameNamesNeedNewerDaemon: the catalogue carries game_names while its
 // min_daemon_version is older than adapters.GameNamesMinDaemon.
 const codeGameNamesNeedNewerDaemon = "game_names_need_newer_daemon"
+
+// codeFeatureNeedsNewerDaemon: the catalogue uses a translation strategy, a
+// key family or a field (alt_save_layout) that a Daemon reads only from a
+// version newer than its min_daemon_version (adapters.CheckFeaturesDaemon).
+const codeFeatureNeedsNewerDaemon = "feature_needs_newer_daemon"
 
 // pemType is the PEM block type of a PKCS#8 private key.
 const pemType = "PRIVATE KEY"
@@ -340,6 +348,9 @@ func verify(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err := c.CheckGameNamesDaemon(); err != nil {
 		return refuse(codeGameNamesNeedNewerDaemon, err.Error())
 	}
+	if err := c.CheckFeaturesDaemon(); err != nil {
+		return refuse(codeFeatureNeedsNewerDaemon, err.Error())
+	}
 	fmt.Fprintf(stdout, "catalog_version: %d\nformat_version: %d\nmin_daemon_version: %s\nkey_id: %s\nadapters: %d\n",
 		c.CatalogVersion, c.FormatVersion, c.MinDaemonVersion, checked.KeyID, len(c.Adapters))
 	return 0
@@ -365,6 +376,9 @@ func validateCatalog(cat []byte) (*adapters.Catalog, *catalogsign.Error) {
 	}
 	if err := c.CheckGameNamesDaemon(); err != nil {
 		return nil, &catalogsign.Error{Code: codeGameNamesNeedNewerDaemon, Detail: err.Error()}
+	}
+	if err := c.CheckFeaturesDaemon(); err != nil {
+		return nil, &catalogsign.Error{Code: codeFeatureNeedsNewerDaemon, Detail: err.Error()}
 	}
 	return c, nil
 }
