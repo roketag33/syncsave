@@ -8,6 +8,8 @@ func TestDenied(t *testing.T) {
 		"prod.keys", "PROD.KEYS", "title.keys", "dev.keys", "console.keys",
 		"keys/anything.bin", "sub/Keys/x.dat", "firmware/a.nca", "registered/000/x",
 		"nand/system/save/8000000000000010", "a/NAND/System/b",
+		// The system partition of the Ryujinx forks, its imkvdb index included.
+		"bis/system/save/8000000000000000/0/imkvdb.arc", "Ryujinx/BIS/System/x", "bis/system. /x",
 		"game.nsp", "game.NSZ", "game.xci", "dir/game.xcz", "x.nca", "x.ncz", "x.nro", "x.nso", "x.kip",
 		"disc.iso", "disc.cso", "disc.chd", "disc.cue", "disc.gdi", "disc.rvz", "disc.gcm", "disc.gcz",
 		"disc.wbfs", "disc.wia", "x.wad", "x.3ds", "x.cia", "x.nds", "x.gba", "x.gbc", "x.gb",
@@ -31,7 +33,7 @@ func TestDenied(t *testing.T) {
 	allowed := []string{
 		"save.bin", "data.dat", "0000000000000001/save.dat", "system.bin", "nand.bin",
 		"keyset.txt", "mykeys/x.bin", "biosave.dat", "a.st", "a.sta", "statement.txt",
-		"nand/user/save/x.bin",
+		"nand/user/save/x.bin", "bis/user/save/0000000000000001/0/x.bin", "bis.bin", "system/bis/x",
 		// "bios" inside a name is not a BIOS.
 		"symbiosis.bin", "Symbiosis.BIN", "mybios.bin", "save/symbiosis/x.bin", "bios.dat",
 		"save.bin.", "data.dat ",

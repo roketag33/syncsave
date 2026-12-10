@@ -32,6 +32,8 @@ func TestEmbeddedRetroArch(t *testing.T) {
 		"eden", "lichii",
 		"retroarch-snes9x", "retroarch-bsnes", "retroarch-fceumm", "retroarch-nestopia",
 		"retroarch-mgba", "retroarch-gambatte", "retroarch-genesis-plus-gx", "retroarch",
+		// The fork of Ryujinx of story 3.2 comes after them.
+		"ryujinx",
 	}
 	if !slices.Equal(ids, wantIDs) {
 		t.Fatalf("adapters %v, want %v", ids, wantIDs)

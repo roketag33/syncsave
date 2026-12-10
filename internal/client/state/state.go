@@ -244,6 +244,16 @@ type State struct {
 	// file whose core or ROM is no longer found keeps its Adapter and the
 	// hash of its ROM. It holds no date (INV-6).
 	RetroArchFiles []RetroArchFile `json:"retroarch_files,omitempty"`
+
+	// AccountSaves comes with story 3.2: the keys of the Saves the Service
+	// holds for the Player, as the changes feed last gave them (a full list
+	// replaces them, a partial one adds to them), sorted. A Ryujinx fork
+	// without an entry of its index for one of them asks the player to
+	// launch that game once (E03-REQ-23).
+	AccountSaves []protocol.SaveKey `json:"account_saves,omitempty"`
+	// AccountSavesListed reports that a full list of the changes feed filled
+	// AccountSaves; until then a synchronisation asks for the full list.
+	AccountSavesListed bool `json:"account_saves_listed,omitempty"`
 }
 
 // RetroArchFile is what the Daemon knows of a RetroArch save file: its

@@ -358,7 +358,7 @@ func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration)
 	// an error. A Save followed for the first time, or one the Service has
 	// not listed to this device yet (followed during an offline run), asks
 	// for every Save: its Head may have moved before the cursor.
-	unlisted := slices.ContainsFunc(st.Saves, func(sv state.SaveState) bool { return sv.SaveID == "" })
+	unlisted := slices.ContainsFunc(st.Saves, func(sv state.SaveState) bool { return sv.SaveID == "" }) || !st.AccountSavesListed
 	online, reached, serviceCause := o.refresh(sctx, c, st, ws, unlisted)
 	o.fresh = online && serviceCause == ""
 	// Offline is a Service out of reach only: one that answers, even busy
@@ -453,7 +453,7 @@ func (o *Ops) collect(st *state.State, found detect.Result, only string) []*work
 		}
 		sp, ok := spotOf(found, *w.b)
 		if !ok {
-			w.fail(CauseSaveAbsent, "the save folder is not on this device; nothing is sent nor written for it")
+			w.fail(absentFailure(found, w.b.Adapter))
 			continue
 		}
 		w.dir, w.file = sp.dir, sp.file
@@ -520,6 +520,7 @@ func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, w
 	case err != nil:
 		return false, false, "" // unreachable: offline, the queue waits
 	}
+	noteAccountSaves(st, out)
 	infos := map[protocol.SaveKey]protocol.SaveInfo{}
 	for _, si := range out.Saves {
 		infos[si.Key] = si
@@ -1626,6 +1627,7 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 		}
 		res.Saves[i].Bindings = append(res.Saves[i].Bindings, sb)
 	}
+	res.Saves = o.launchNeeded(st, found, res.Saves)
 	slices.SortStableFunc(res.Saves, func(a, b StatusSave) int {
 		if c := strings.Compare(a.Key.TitleID, b.Key.TitleID); c != 0 {
 			return c
@@ -1642,7 +1644,7 @@ func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, 
 	sv := saveState(st, key)
 	sp, ok := spotOf(found, b)
 	if !ok {
-		sb.State, sb.Cause = StateFailed, CauseSaveAbsent
+		sb.State, sb.Cause = StateFailed, absentCause(found, b.Adapter)
 		return
 	}
 	m, err := manifestOf(sp, a)
