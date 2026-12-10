@@ -106,7 +106,8 @@ func (s *Store) EnrollDevice(ctx context.Context, in NewDevice) (Device, error) 
 }
 
 // DeviceByToken returns the Device whose token has this digest. The token
-// of a removed Device is unknown (E07-REQ-17). It stamps the last activity
+// of a removed Device is unknown (E07-REQ-17), and so is the token of a web
+// session (story 7.3): a session never acts as a Device on /v1. It stamps the last activity
 // of the Device with the Service time (INV-16) when it is unset or older
 // than a minute, with one conditional write. The stamp is bookkeeping only:
 // its failure does not refuse the request (a read keeps working on a
@@ -116,7 +117,7 @@ func (s *Store) DeviceByToken(ctx context.Context, tokenSHA256 []byte) (Device, 
 	var lastSeen *time.Time
 	err := s.pool.QueryRow(ctx, `
 		SELECT id::text, player_id::text, name, type, last_seen_at FROM devices
-		WHERE token_sha256 = $1 AND removed_at IS NULL`, tokenSHA256,
+		WHERE token_sha256 = $1 AND removed_at IS NULL AND type <> 'web'`, tokenSHA256,
 	).Scan(&d.ID, &d.PlayerID, &d.Name, &d.Type, &lastSeen)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Device{}, ErrUnknownToken

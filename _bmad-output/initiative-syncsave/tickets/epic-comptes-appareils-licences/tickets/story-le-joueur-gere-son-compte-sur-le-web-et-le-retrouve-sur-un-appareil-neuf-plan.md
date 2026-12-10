@@ -30,9 +30,9 @@ deferred:
       apps/desktop/src/api/generated
     severity: medium
   - summary: >-
-      Les lignes de session web (devices de type web) ne sont jamais purgées, et la connexion avec une clé valide n'est pas limitée.
+      (Résolu par la revue de suivi du 2026-12-10.) Les lignes de session web n'étaient jamais purgées, et la connexion avec une clé valide n'était pas limitée.
     evidence: |-
-      insertWebSession crée une ligne par connexion ; elle n'est fermée qu'à la relecture après 24 h ou à la déconnexion, jamais supprimée ; seules les clés inconnues comptent dans l'AttemptLimiter. Croissance lente, réservée au détenteur d'une clé valide.
+      insertWebSession supprime désormais les sessions fermées ou expirées du Joueur que nul code d'appairage ne nomme, et ferme les plus anciennes au-delà de 10 sessions ouvertes (store.MaxWebSessions).
     location: >-
       internal/server/store/accountweb.go
     severity: low
@@ -201,3 +201,47 @@ Status: in-review
 **Manual checks (if no CLI):**
 - Relire chaque test : horloge simulée, aucun `time.Sleep`, aucun appel réseau sortant, clés et secrets de test seulement ; chaque ligne de la matrice a au moins un test.
 - Relire chaque gabarit : aucun `<script>`, aucun texte en dur hors catalogue, aucun jeton dans un `href`.
+
+## Revue de suivi (2026-12-10)
+
+Revue critique de la 7.3 après fusion (66fa74f), sécurité d'abord, par lecture du code et des tests ; aucun test lancé sur ce poste (règle Defender), la CI les lance.
+
+### Constats vérifiés sans défaut
+
+- Session : jeton `sws_` neuf à chaque ouverture (pas de fixation), cookie `HttpOnly`, `SameSite=Strict`, `Path=/`, `Max-Age` 24 h ; `Secure` déduit de `SYNCSAVE_PUBLIC_URL` en https, jamais de `X-Forwarded-Proto` : fiable derrière Traefik. Expiration 10 min et 24 h par `store.now` seulement. La déconnexion ferme la ligne côté Service.
+- Anti-falsification : jeton de session = HMAC du jeton de session (lié à la session), jeton d'entrée en double cookie ; comparaison `hmac.Equal` ; `http.CrossOriginProtection` vérifie l'origine (`Sec-Fetch-Site`, `Origin`) avant tout formulaire.
+- Lien d'accès à usage unique : `SELECT … FOR UPDATE` puis `used_at` dans la même transaction ; deux clics simultanés : le second relit la ligne verrouillée et reçoit 410. Le GET de confirmation ne consomme rien.
+- Aucune redirection ouverte : pas de paramètre `next=`, `Location` toujours construit depuis la langue validée et un chemin fixe ; `done=` passe par une liste fermée.
+- En-têtes : CSP `default-src 'self'; form-action 'self'; frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` et `Cache-Control: no-store` sur l'espace compte ; journal d'accès au chemin seul (jamais `?t=`).
+- Limite des clés : adresse cliente par `X-Forwarded-For` lu seulement depuis un mandataire de `SYNCSAVE_TRUSTED_PROXIES`, de droite à gauche ; IPv6 regroupé par /64 ; compteur commun au web et à `/v1` ; table bornée à 100 000 adresses avec éviction LRU ; place réservée pendant la requête (pas de dépassement concurrent).
+- Clé de licence : jamais dans une URL, un journal, un détail d'erreur ni la ligne de commande (lue sur l'entrée standard) ; jamais réaffichée dans le formulaire ; seule l'empreinte de la clé normalisée est gardée et cherchée (index `purchases_licence_key`).
+- INV-15 : aucune vérification de licence sur l'espace compte, la connexion par la clé, la récupération ni l'export ; une clé rattachée retrouve son compte même remboursé (test existant).
+- Règle de remboursement d'une précommande convertie (changée après la revue) : juste ; l'ordre remboursement/rattachement est sérialisé par les verrous de ligne (`UPDATE` du remboursement contre `FOR UPDATE` de la clé) ; `TestRefundOfAConvertedPreorder` est correct.
+- Limite de créations de la récupération (changée après la revue) : juste ; seule une création est refusée et comptée, une place admise est toujours soldée ; `TestRecoveryJoinsAtTheCreationLimit` attend `Retry-After: 3600` sur une horloge figée, ce qui correspond au blocage d'une heure posé par la cinquième création.
+- Export : chemins du manifeste validés par `version.ValidPath` (ni `..`, ni absolu, ni `\`), dossier tiré d'une `SaveKey` validée : pas de zip slip ; seules les Têtes du Joueur (`Saves`, `Blob`, `BlobKey` par Joueur) ; chaque Version bornée à 512 Mio et vérifiée en flux ; une erreur coupe la réponse.
+- Migration 0011 : additive (une table, deux colonnes nulles), compatible avec les données existantes et avec un retour à l'image précédente ; numéro contigu après 0010. Le projet n'a pas de migration descendante : la réversibilité tient au caractère additif.
+
+### Corrections
+
+- `[medium]` Une session web ouverte par le lien d'un Appareil survivait 24 h au retrait de cet Appareil : un Appareil perdu ou volé, retiré par le joueur, gardait par sa session web l'export et le retrait des autres Appareils. Nouvelle migration `0012_web_session_issuer.sql` (`devices.issuer_device_id`, additive) ; `OpenAccountLink` range l'Appareil émetteur ; `RemoveDevice` ferme les sessions web ouvertes par les liens de l'Appareil retiré, sauf la session qui le retire. Tests : `TestRemovingADeviceClosesItsWebSessions` (store) ; `TestE2EWebAccountSpace` vérifie que les autres sessions ouvertes par le PC retiré sont fermées.
+- `[low → fait, différé de la construction]` Sessions web jamais purgées, connexion par clé valide sans borne : l'ouverture d'une session supprime les sessions fermées ou expirées du Joueur qu'aucun code d'appairage ne nomme (dans un point de sauvegarde : une ligne encore nommée reste sans refuser la connexion) et ferme les plus anciennes au-delà de `store.MaxWebSessions` (10). Test : `TestWebSessionsArePurgedAndBounded`.
+- `[low]` Défense en profondeur : `DeviceByToken` exclut `type = 'web'` ; une session ne s'authentifie jamais sur `/v1`, même si le préfixe `ssd_` cessait d'être vérifié. Test : `TestWebSessionTokenIsNoDeviceToken`.
+- `[test]` Usage unique sous concurrence : `TestAccountLinkSingleUseUnderConcurrency` (huit ouvertures simultanées, une seule session).
+- `[doc]` `deploy/roketlab/.env.example` : `SYNCSAVE_TRUSTED_PROXIES` sert aussi aux clés de licence et à l'espace compte ; sans lui, derrière Traefik, dix clés fausses d'un seul client bloquent les clés de tous pendant une heure.
+
+Aucun contrat (`contracts/`) ni texte i18n changé : le client de bureau n'a pas à être régénéré pour cette revue.
+
+### Hypothèses à soumettre
+
+- `[HYPOTHÈSE : retirer un Appareil ferme les sessions web ouvertes par ses liens d'accès, sauf la session qui fait le retrait ; une session ouverte par la clé de licence n'est liée à aucun Appareil et reste ouverte]`
+- `[HYPOTHÈSE : dix sessions web ouvertes au plus par compte ; en ouvrir une onzième ferme la plus ancienne]`
+
+### Restes (non corrigés)
+
+- `[low]` Le code d'appairage saisi sur le web a son propre limiteur (10 faux par heure) distinct de celui de `/v1` : une adresse a 20 essais par heure au lieu de 10 (E07-REQ-11). Sans portée pratique (8 signes sur 32, 10 min de vie) ; partager le limiteur demande d'unifier les types de limiteur de `api` et `web`.
+- `[low]` Les deux places d'export sont globales : un compte qui lit lentement deux exports volumineux les tient jusqu'à 30 min pour tous. Piste : une place par Joueur en plus de la borne globale.
+- `[low]` Dossier d'export `<title_id>--<slot>` ambigu si un `title_id` contient `--` (permis par le motif) : deux Sauvegardes pourraient partager un dossier. Piste : `<title_id>/<slot>/`, à décider (format présenté au joueur).
+- `[low]` Connexion par « don de lien » : un lien d'accès envoyé par un tiers ouvre son compte dans le navigateur de la victime, qui pourrait y saisir sa clé ou un Code d'appairage. La page de confirmation et la liste des Appareils limitent le risque ; sans identité de compte (ni e-mail, ni mot de passe), pas de parade complète.
+- `[low]` Différences de temps de réponse entre clé inconnue (aucune ligne) et clé connue : mesurables en théorie, sans portée vu l'entropie des clés du fournisseur et la limite de 10 par heure.
+- `[info]` Numéro de migration `0012` : à renuméroter si une autre branche en cours ajoute aussi une `0012`.
+- `[info]` Le journal d'accès de Traefik, s'il est activé, garde la requête `?t=` du lien d'accès : à usage unique et 10 min, risque faible ; à vérifier dans la pile roketlab (story 1.3).

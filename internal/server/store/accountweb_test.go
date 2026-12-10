@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -107,6 +108,200 @@ func TestWebSessionClosesAfterADay(t *testing.T) {
 	}
 	if _, err := st.DeviceByToken(ctx, tokenDigest("ssd_session_desk")); err != nil {
 		t.Errorf("closing the session touched the desk: %v", err)
+	}
+}
+
+// Follow-up review, E07-REQ-62: two clicks at once on one access link open
+// one web session only.
+func TestAccountLinkSingleUseUnderConcurrency(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	newTestClock(st, accountsStart)
+	acc := newAccount(t, st, "Desk", "pc", "ssd_race_desk")
+	if _, err := st.CreateAccountLink(ctx, acc.Device, digest32("sal_race")); err != nil {
+		t.Fatal(err)
+	}
+	const clicks = 8
+	errs := make(chan error, clicks)
+	start := make(chan struct{})
+	for i := 0; i < clicks; i++ {
+		go func() {
+			<-start
+			_, err := st.OpenAccountLink(ctx, digest32("sal_race"), digest32(fmt.Sprintf("sws_race_%d", i)))
+			errs <- err
+		}()
+	}
+	close(start)
+	opened := 0
+	for i := 0; i < clicks; i++ {
+		switch err := <-errs; {
+		case err == nil:
+			opened++
+		case !errors.Is(err, store.ErrAccountLinkInvalid):
+			t.Errorf("click: %v", err)
+		}
+	}
+	if opened != 1 {
+		t.Errorf("%d sessions opened by one link, want 1", opened)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM devices WHERE player_id = $1 AND type = 'web'`, acc.Device.PlayerID).Scan(&n); err != nil || n != 1 {
+		t.Errorf("web session rows = %d, %v; want 1", n, err)
+	}
+}
+
+// Follow-up review: the token of a web session never authenticates a
+// Device on /v1, even with the shape of a device token.
+func TestWebSessionTokenIsNoDeviceToken(t *testing.T) {
+	st, _ := setup(t)
+	ctx := context.Background()
+	newTestClock(st, accountsStart)
+	acc := newAccount(t, st, "Desk", "pc", "ssd_v1_desk")
+	if _, err := st.CreateAccountLink(ctx, acc.Device, digest32("sal_v1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.OpenAccountLink(ctx, digest32("sal_v1"), digest32("ssd_looks_like_a_device")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.WebSession(ctx, digest32("ssd_looks_like_a_device")); err != nil {
+		t.Fatalf("the web session is not open: %v", err)
+	}
+	if d, err := st.DeviceByToken(ctx, tokenDigest("ssd_looks_like_a_device")); !errors.Is(err, store.ErrUnknownToken) {
+		t.Errorf("DeviceByToken of a web session = %+v, %v; want ErrUnknownToken", d, err)
+	}
+}
+
+// Follow-up review: removing a Device closes the web sessions its access
+// links opened, but the session that removes it; the sessions of the other
+// Devices stay open.
+func TestRemovingADeviceClosesItsWebSessions(t *testing.T) {
+	st, _ := setup(t)
+	ctx := context.Background()
+	newTestClock(st, accountsStart)
+	acc := newAccount(t, st, "Desk", "pc", "ssd_rm_desk")
+	lost := enroll(t, st, acc.Device.PlayerID, "Lost")
+	open := func(issuer store.Device, name string) store.WebSession {
+		t.Helper()
+		if _, err := st.CreateAccountLink(ctx, issuer, digest32("sal_"+name)); err != nil {
+			t.Fatal(err)
+		}
+		s, err := st.OpenAccountLink(ctx, digest32("sal_"+name), digest32("sws_"+name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	isOpen := func(name string) bool {
+		t.Helper()
+		_, err := st.WebSession(ctx, digest32("sws_"+name))
+		if err != nil && !errors.Is(err, store.ErrUnknownToken) {
+			t.Fatal(err)
+		}
+		return err == nil
+	}
+	open(acc.Device, "desk")
+	open(lost, "thief1")
+	open(lost, "thief2")
+
+	if _, err := st.RemoveDevice(ctx, acc.Device.PlayerID, lost.ID, acc.Device.ID); err != nil {
+		t.Fatal(err)
+	}
+	if isOpen("thief1") || isOpen("thief2") {
+		t.Error("a web session opened by the removed Device is still open")
+	}
+	if !isOpen("desk") {
+		t.Error("the web session of another Device was closed")
+	}
+
+	// The session that removes the Device which opened it stays open; the
+	// other sessions of that Device close.
+	third := enroll(t, st, acc.Device.PlayerID, "Third")
+	asking := open(third, "asking")
+	open(third, "sibling")
+	if _, err := st.RemoveDevice(ctx, acc.Device.PlayerID, third.ID, asking.Device.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !isOpen("asking") || isOpen("sibling") {
+		t.Errorf("asking open %v, sibling open %v; want true, false", isOpen("asking"), isOpen("sibling"))
+	}
+}
+
+// Follow-up review: opening a web session deletes the closed and expired
+// sessions of the Player that no pairing code names, and keeps at most
+// MaxWebSessions open.
+func TestWebSessionsArePurgedAndBounded(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	clock := newTestClock(st, accountsStart)
+	acc := newAccount(t, st, "Desk", "pc", "ssd_purge_desk")
+	n := 0
+	open := func() string {
+		t.Helper()
+		n++
+		name := fmt.Sprintf("p%02d", n)
+		if _, err := st.CreateAccountLink(ctx, acc.Device, digest32("sal_"+name)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.OpenAccountLink(ctx, digest32("sal_"+name), digest32("sws_"+name)); err != nil {
+			t.Fatal(err)
+		}
+		return name
+	}
+	rows := func() int {
+		t.Helper()
+		var c int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM devices WHERE player_id = $1 AND type = 'web'`, acc.Device.PlayerID).Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	// A closed session that approved a pairing code stays; another closed
+	// session and an expired one go at the next opening.
+	approver := open()
+	sess, err := st.WebSession(ctx, digest32("sws_"+approver))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newPairing(t, st, "PURGE234", "ssw_purge", "Deck")
+	if _, err := st.ApprovePairing(ctx, tokenDigest("PURGE234"), sess.Device, approvalLeft); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CloseWebSession(ctx, sess.Device.ID); err != nil {
+		t.Fatal(err)
+	}
+	closed := open()
+	closedSess, err := st.WebSession(ctx, digest32("sws_"+closed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.CloseWebSession(ctx, closedSess.Device.ID); err != nil {
+		t.Fatal(err)
+	}
+	open() // expires below
+	clock.Add(24 * time.Hour)
+	open()
+	if got := rows(); got != 2 {
+		t.Errorf("%d web session rows after the purge, want 2 (the approver and the new one)", got)
+	}
+
+	// Beyond MaxWebSessions open, the oldest closes.
+	var names []string
+	for i := 0; i < store.MaxWebSessions+1; i++ {
+		names = append(names, open())
+	}
+	if _, err := st.WebSession(ctx, digest32("sws_"+names[0])); !errors.Is(err, store.ErrUnknownToken) {
+		t.Errorf("the oldest session is still open: %v", err)
+	}
+	if _, err := st.WebSession(ctx, digest32("sws_"+names[len(names)-1])); err != nil {
+		t.Errorf("the newest session: %v", err)
+	}
+	var openCount int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM devices WHERE player_id = $1 AND type = 'web' AND removed_at IS NULL`, acc.Device.PlayerID).Scan(&openCount); err != nil {
+		t.Fatal(err)
+	}
+	if openCount != store.MaxWebSessions {
+		t.Errorf("%d web sessions open, want %d", openCount, store.MaxWebSessions)
 	}
 }
 

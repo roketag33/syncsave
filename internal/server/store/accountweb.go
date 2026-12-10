@@ -29,6 +29,9 @@ const (
 	WebSessionTTL = 24 * time.Hour
 	// WebDeviceName names every web session.
 	WebDeviceName = "web"
+	// MaxWebSessions is the number of web sessions of a Player open at
+	// once: opening one more closes the oldest.
+	MaxWebSessions = 10
 	// accountLinkRetention is how long an expired access link is kept
 	// before CreateAccountLink deletes it.
 	accountLinkRetention = 24 * time.Hour
@@ -108,20 +111,65 @@ func (s *Store) CreateAccountLink(ctx context.Context, issuer Device, digest [32
 }
 
 // insertWebSession creates the web session of the Player, whose token
-// digest is session, at now.
-func insertWebSession(ctx context.Context, tx pgx.Tx, playerID string, session [32]byte, now time.Time) (WebSession, error) {
+// digest is session, at now; issuer is the Device whose access link opened
+// it, or nil for a licence key. It first deletes the closed and expired web
+// sessions of the Player that nothing names any more, and afterwards
+// closes the oldest open ones beyond MaxWebSessions, so that the rows of
+// the web sessions of a Player stay bounded.
+func insertWebSession(ctx context.Context, tx pgx.Tx, playerID string, issuer *string, session [32]byte, now time.Time) (WebSession, error) {
+	if err := purgeWebSessions(ctx, tx, playerID, now); err != nil {
+		return WebSession{}, err
+	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return WebSession{}, err
 	}
 	d := Device{ID: id.String(), PlayerID: playerID, Name: WebDeviceName, Type: protocol.DeviceTypeWeb}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO devices (id, player_id, name, token_sha256, created_at, type, last_seen_at)
-		VALUES ($1, $2, $3, $4, $5, 'web', $5)`,
-		d.ID, d.PlayerID, d.Name, session[:], now); err != nil {
+		INSERT INTO devices (id, player_id, name, token_sha256, created_at, type, last_seen_at, issuer_device_id)
+		VALUES ($1, $2, $3, $4, $5, 'web', $5, $6)`,
+		d.ID, d.PlayerID, d.Name, session[:], now, issuer); err != nil {
 		return WebSession{}, fmt.Errorf("insert web session: %w", err)
 	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE devices SET removed_at = $2
+		WHERE id IN (
+			SELECT id FROM devices
+			WHERE player_id = $1 AND type = 'web' AND removed_at IS NULL
+			ORDER BY created_at DESC, id DESC
+			OFFSET $3)`,
+		playerID, now, MaxWebSessions); err != nil {
+		return WebSession{}, fmt.Errorf("close old web sessions: %w", err)
+	}
 	return WebSession{Device: d, ExpiresAt: now.Add(WebSessionTTL)}, nil
+}
+
+// purgeWebSessions deletes the web sessions of the Player closed, or
+// expired at now, that no pairing code names (a web session may approve
+// one). It runs in a savepoint: a row some other table still names stays,
+// and the session being opened is not refused for it.
+func purgeWebSessions(ctx context.Context, tx pgx.Tx, playerID string, now time.Time) error {
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("purge web sessions: %w", err)
+	}
+	if _, err := sp.Exec(ctx, `
+		DELETE FROM devices d
+		WHERE d.player_id = $1 AND d.type = 'web'
+		  AND (d.removed_at IS NOT NULL OR d.created_at <= $2)
+		  AND NOT EXISTS (
+			SELECT 1 FROM pairing_codes p
+			WHERE p.approved_by_device_id = d.id OR p.device_id = d.id)`,
+		playerID, now.Add(-WebSessionTTL)); err != nil {
+		if rbErr := sp.Rollback(ctx); rbErr != nil {
+			return fmt.Errorf("purge web sessions: %w", rbErr)
+		}
+		return nil
+	}
+	if err := sp.Commit(ctx); err != nil {
+		return fmt.Errorf("purge web sessions: %w", err)
+	}
+	return nil
 }
 
 // OpenAccountLink consumes the access link whose digest is link, in one
@@ -133,15 +181,15 @@ func (s *Store) OpenAccountLink(ctx context.Context, link, session [32]byte) (We
 	now := s.now().UTC()
 	var out WebSession
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var player string
+		var player, issuer string
 		var expires time.Time
 		var used, removed *time.Time
 		err := tx.QueryRow(ctx, `
-			SELECT l.player_id::text, l.expires_at, l.used_at, d.removed_at
+			SELECT l.player_id::text, l.device_id::text, l.expires_at, l.used_at, d.removed_at
 			FROM account_links l JOIN devices d ON d.id = l.device_id
 			WHERE l.link_sha256 = $1
 			FOR UPDATE OF l`, link[:],
-		).Scan(&player, &expires, &used, &removed)
+		).Scan(&player, &issuer, &expires, &used, &removed)
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return ErrAccountLinkInvalid
@@ -153,7 +201,7 @@ func (s *Store) OpenAccountLink(ctx context.Context, link, session [32]byte) (We
 		if _, err := tx.Exec(ctx, `UPDATE account_links SET used_at = $2 WHERE link_sha256 = $1`, link[:], now); err != nil {
 			return fmt.Errorf("use access link: %w", err)
 		}
-		out, err = insertWebSession(ctx, tx, player, session, now)
+		out, err = insertWebSession(ctx, tx, player, &issuer, session, now)
 		return err
 	})
 	if err != nil {
@@ -422,7 +470,7 @@ func (s *Store) WebSessionByKey(ctx context.Context, key string, session [32]byt
 		}
 		switch {
 		case attached != nil:
-			out, err = insertWebSession(ctx, tx, *attached.player, session, now)
+			out, err = insertWebSession(ctx, tx, *attached.player, nil, session, now)
 			return err
 		case usable != nil:
 			return ErrLicenceKeyNotAttached
