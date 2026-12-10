@@ -1325,7 +1325,10 @@ paths:
         Those Heads are the ones the Service gave, never chosen by a date of
         the Device (INV-16). Without that credential, an export while the
         Service cannot be reached answers 503 `service_unreachable` and
-        creates nothing.
+        creates nothing. Since the follow-up review of story 8.3, an answer
+        5xx (an intermediary such as Traefik for a stopped Service, or a
+        Service whose database is down) and a 404 whose body is not a
+        problem of the Service count as a Service that cannot be reached.
       requestBody:
         required: true
         content:

@@ -59,6 +59,10 @@ type request struct {
 type requestLog struct {
 	mu   sync.Mutex
 	list []request
+	// before, when set, runs before the Service answers a request: a test
+	// changes the world at that moment, or answers in place of the Service
+	// (it then returns true).
+	before func(w http.ResponseWriter, r *http.Request) bool
 }
 
 func (l *requestLog) wrap(h http.Handler) http.Handler {
@@ -66,9 +70,21 @@ func (l *requestLog) wrap(h http.Handler) http.Handler {
 		token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		l.mu.Lock()
 		l.list = append(l.list, request{method: r.Method, path: r.URL.Path, query: r.URL.RawQuery, token: token})
+		before := l.before
 		l.mu.Unlock()
+		if before != nil && before(w, r) {
+			return
+		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+// setBefore sets the hook that runs before the Service answers; nil
+// removes it.
+func (l *requestLog) setBefore(f func(w http.ResponseWriter, r *http.Request) bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.before = f
 }
 
 // of returns the requests with this method and path that the device of

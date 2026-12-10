@@ -501,7 +501,10 @@ var errSweepSkipped = errors.New("store: archive no longer swept")
 // sends the archive again; a commit in progress makes the record skipped
 // (SKIP LOCKED). del failing keeps the record, which is tried again at the
 // next pass (E08-REQ-29); its errors are joined and returned. A foreign key
-// violation on the deletion of the record keeps it without an error.
+// violation on the deletion of the record keeps it and is returned as an
+// error: the archive is already gone from the storage. A commit that
+// clears the mark of the record after the candidates were listed makes the
+// locking SELECT skip it (its WHERE is checked again on the updated row).
 // Archives at the Service are never given to del (SweepBlobs sweeps them).
 func (s *Store) SweepPlayerBlobs(ctx context.Context, grace time.Duration, del func(context.Context, SweptBlob) error) (PlayerSweepStats, error) {
 	var stats PlayerSweepStats
@@ -571,7 +574,13 @@ func (s *Store) SweepPlayerBlobs(ctx context.Context, grace time.Duration, del f
 			stats.Failed++
 			errs = append(errs, fmt.Errorf("delete player blob %s: %w", c.VersionID, delErr))
 		case errors.As(err, &pe) && pe.Code == foreignKeyViolation:
-			// A Version row names the archive again: its record stays.
+			// A Version row names the archive again although its record was
+			// locked: the record stays, but the archive is already deleted
+			// from the storage. The lock makes it unreachable (a commit takes
+			// a key share lock on the record, and its UPDATE of the mark makes
+			// the locking SELECT skip it); should it happen, it is reported,
+			// not hidden (INV-9, follow-up review of story 8.3).
+			errs = append(errs, fmt.Errorf("sweep player blob %s: named again by a version after its deletion from the storage: %w", c.VersionID, err))
 		default:
 			errs = append(errs, fmt.Errorf("sweep player blob %s: %w", c.VersionID, err))
 		}

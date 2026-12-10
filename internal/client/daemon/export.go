@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
@@ -67,7 +69,8 @@ type exportHeadOf struct {
 // that cannot be read is listed in Missing and the export goes on with the
 // others (E08-REQ-35); a local write error or the end of ctx stops it.
 //
-// When the Service cannot be reached and this Device keeps the credential
+// When the Service does not answer (serviceDown: out of reach, or a 5xx
+// answer, or the 404 of an intermediary) and this Device keeps the credential
 // of the storage of the Player, the export writes the last Head this
 // Device knows of every Save (the one of SaveState, then the one the
 // changes feed gave), read from that storage without any call to the
@@ -117,7 +120,7 @@ func (o *Ops) Export(ctx context.Context, out string) (ExportResult, error) {
 	list, err := c.Saves(ctx)
 	if err != nil {
 		e := serviceError(err, "list the Saves")
-		if oe := (*OpError)(nil); !errors.As(e, &oe) || oe.Code != CodeServiceUnreachable || st.Storage == nil || ctx.Err() != nil {
+		if !serviceDown(err) || st.Storage == nil || ctx.Err() != nil {
 			return ExportResult{}, e
 		}
 		offline = true
@@ -173,6 +176,24 @@ func (o *Ops) Export(ctx context.Context, out string) (ExportResult, error) {
 		return res, err
 	}
 	return res, nil
+}
+
+// serviceDown reports whether the error of a call to the Service tells that
+// the Service does not answer, so that an export falls back on the storage
+// of the Player (E08-REQ-34): out of reach, or an answer 5xx (an
+// intermediary such as Traefik answers 502 or 504 for a Service that
+// stopped, and a Service whose database is down answers 500), or a 404
+// whose body is not a problem of the Service (Traefik answers it once the
+// container of the Service is gone). Any other answer comes from the
+// Service itself and keeps its error (follow-up review of story 8.3).
+// [HYPOTHÈSE : an answer 5xx counts as a Service that does not answer.]
+func serviceDown(err error) bool {
+	var pe *service.ProblemError
+	if !errors.As(err, &pe) {
+		return true
+	}
+	return pe.Status >= 500 ||
+		(pe.Status == http.StatusNotFound && strings.HasPrefix(pe.Problem.Code, "http_"))
 }
 
 // knownHeads are the last Heads this Device knows of the Saves of the

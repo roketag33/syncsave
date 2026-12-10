@@ -1288,10 +1288,18 @@ func (o *Ops) send(ctx context.Context, c *service.Client, st *state.State, e st
 	req.Blob = blob
 	resp, err := c.Commit(ctx, req)
 	if err == nil {
+		if blob != nil {
+			o.recheckPlayerBlob(ctx, st, e, f)
+		}
 		return sentOK, "", resp, protocol.Problem{}
 	}
 	var pe *service.ProblemError
 	if errors.As(err, &pe) && pe.Status == 409 && pe.Problem.Code == protocol.CodeHeadChanged {
+		if blob != nil {
+			// The Version is kept in a Conflict: its archive must be there
+			// as well.
+			o.recheckPlayerBlob(ctx, st, e, f)
+		}
 		return sentConflict, "", protocol.CommitResponse{}, pe.Problem
 	}
 	if code := licenceRefusal(err); code != "" {

@@ -3,7 +3,7 @@ title: "Les sauvegardes de Dolphin, PCSX2 et PPSSPP sont trouvées seules"
 type: feature
 ticket: '6'
 created: '2026-12-10'
-status: in-review
+status: built
 baseline_revision: 'f56d1e4bb3cdbdfcc982204debad420148bbc71a'
 route: full
 route_source: auto
