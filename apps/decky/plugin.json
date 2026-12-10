@@ -1,0 +1,11 @@
+{
+  "name": "SyncSave",
+  "author": "SyncSave",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["saves", "sync"],
+    "description": "Syncs your emulator save files with your own SyncSave server when a game starts and stops.",
+    "image": ""
+  }
+}

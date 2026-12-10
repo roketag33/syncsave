@@ -1,0 +1,11 @@
+{
+  "decky.toast.daemon_unreachable": "{product} no responde en este dispositivo. Tus partidas guardadas se quedan en este dispositivo por ahora.",
+  "decky.toast.upload_failed": "No se pudo sincronizar tu partida. Tu partida local no se ha modificado.",
+  "decky.toast.upload_pending": "Sin conexión: tu partida se sincronizará en cuanto vuelvas a tener conexión.",
+  "decky.toast.conflict_next_launch": "Dos versiones de {game}. Elegirás en el próximo inicio.",
+  "decky.game_fallback": "este juego",
+  "decky.toast.uploaded": "Tu partida está sincronizada.",
+  "decky.toast.catchup_one": "{n} partida guardada subida",
+  "decky.toast.catchup_other": "{n} partidas guardadas subidas",
+  "decky.toast.catchup_failed": "Algunas partidas no se pudieron sincronizar. Siguen en este dispositivo y se volverá a intentar."
+}

@@ -3,6 +3,7 @@
   "account.start": "Commencer sur cet appareil",
   "pairing.show": "Sur votre PC ou sur {url}, saisissez ce code :",
   "gate.fetching": "Récupération de votre sauvegarde…",
+  "gate.offline": "Hors ligne : impossible de vérifier votre sauvegarde. Le jeu démarre avec celle de cet appareil.",
   "console.welcome.title": "Bienvenue dans {product}",
   "console.pairing.title": "Relier cette console",
   "console.pairing.expires": "Expire dans {time}",

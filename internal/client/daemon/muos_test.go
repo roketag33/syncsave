@@ -87,8 +87,8 @@ func TestMuOSScanNamesTheFirmware(t *testing.T) {
 
 // E06-REQ-09, E06-REQ-20: the hook of muOS prepares the alias retroarch:
 // the progress of the PC is written into the file of the console, under its
-// own name; the prepare of the alias opens no session, and its finish
-// records one session, for the Adapter that sent the game (OKR-3).
+// own name; since story 5.1 the prepare of the alias opens one session
+// under the alias, and its finish records it once (OKR-3).
 func TestPrepareRetroArchAliasOnMuOS(t *testing.T) {
 	_, console, save, _ := muosPair(t)
 	k := "retroarch-snes9x/" + retroHash(retroROM)
@@ -99,8 +99,8 @@ func TestPrepareRetroArchAliasOnMuOS(t *testing.T) {
 	if got, _ := os.ReadFile(save); !bytes.Equal(got, []byte("progress of the PC")) {
 		t.Errorf("console save %q", got)
 	}
-	if open := console.state().OpenSessions; len(open) != 0 {
-		t.Errorf("open sessions %v after a prepare of the alias, want none", open)
+	if open := console.state().OpenSessions; len(open) != 1 || open["retroarch"] == "" {
+		t.Errorf("open sessions %v after a prepare of the alias, want one for retroarch", open)
 	}
 	before := len(console.state().Sessions)
 
@@ -112,8 +112,8 @@ func TestPrepareRetroArchAliasOnMuOS(t *testing.T) {
 	if len(st.OpenSessions) != 0 {
 		t.Errorf("open sessions after finish: %v", st.OpenSessions)
 	}
-	if added := st.Sessions[before:]; len(added) != 1 || added[0].Adapter != "retroarch-snes9x" {
-		t.Errorf("sessions recorded by the finish of the alias: %+v, want one for retroarch-snes9x", added)
+	if added := st.Sessions[before:]; len(added) != 1 || added[0].Adapter != "retroarch" {
+		t.Errorf("sessions recorded by the finish of the alias: %+v, want one for retroarch", added)
 	}
 
 	if _, err := console.ops.Prepare(context.Background(), "not-an-emulator"); codeOf(err) != daemon.CodeUnknownAdapter {
@@ -123,8 +123,8 @@ func TestPrepareRetroArchAliasOnMuOS(t *testing.T) {
 
 // Followup review of story 6.1: syncsave run --emulator retroarch (a launch)
 // takes the alias as a prepare does: every Adapter of RetroArch, the Save of
-// the core that runs included, and no session for the generic Adapter whose
-// id is the alias.
+// the core that runs included, and (since story 5.1) one session under the
+// alias, as for a prepare.
 func TestLaunchRetroArchAliasOnMuOS(t *testing.T) {
 	_, console, save, _ := muosPair(t)
 	k := "retroarch-snes9x/" + retroHash(retroROM)
@@ -144,8 +144,8 @@ func TestLaunchRetroArchAliasOnMuOS(t *testing.T) {
 	if got, _ := os.ReadFile(save); !bytes.Equal(got, []byte("progress of the PC")) {
 		t.Errorf("console save %q", got)
 	}
-	if open := console.state().OpenSessions; len(open) != 0 {
-		t.Errorf("open sessions %v after a launch of the alias, want none", open)
+	if open := console.state().OpenSessions; len(open) != 1 || open["retroarch"] == "" {
+		t.Errorf("open sessions %v after a launch of the alias, want one for retroarch", open)
 	}
 }
 

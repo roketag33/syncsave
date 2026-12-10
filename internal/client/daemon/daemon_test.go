@@ -69,6 +69,9 @@ type fixture struct {
 	// PCSX2 and PPSSPP, story 3.6), read at the next reopen; they also
 	// apply over the getenv of a device of story 6.1.
 	vars map[string]string
+	// sleepClock is the clock that counts the sleep of the device at the
+	// next reopen (story 5.1); nil: none, no sleep is detected.
+	sleepClock *fakeClock
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -178,8 +181,13 @@ func (f *fixture) reopen() {
 			return base(k)
 		}
 	}
+	var sleepClock daemon.Clock
+	if f.sleepClock != nil {
+		sleepClock = f.sleepClock
+	}
 	ops, err := daemon.New(daemon.Config{
-		StateDir: f.stateDir, GOOS: goos, Getenv: getenv,
+		SleepClock: sleepClock,
+		StateDir:   f.stateDir, GOOS: goos, Getenv: getenv,
 		BootTime: f.bootTime, BootID: f.bootID,
 		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,

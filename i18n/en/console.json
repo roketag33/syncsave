@@ -3,6 +3,7 @@
   "account.start": "Start on this device",
   "pairing.show": "On your PC or at {url}, enter this code:",
   "gate.fetching": "Getting your latest save…",
+  "gate.offline": "Offline: couldn't check your save. The game will start with this device's save.",
   "console.welcome.title": "Welcome to {product}",
   "console.pairing.title": "Link this console",
   "console.pairing.expires": "Expires in {time}",

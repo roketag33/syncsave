@@ -208,5 +208,10 @@
     "method": "POST",
     "path": "/v1/launches/release",
     "operationId": "releaseLaunch"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/shortcuts/resolve",
+    "operationId": "resolveShortcut"
   }
 ]

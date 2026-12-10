@@ -327,6 +327,92 @@ jobs:
           SYNCSAVE_NEXTCLOUD_USER: syncsave-ci
         run: go test -count=1 -tags nextcloud -run Nextcloud ./internal/client/blobtargets/webdav/
 
+  # Story 5.1, Steam Deck in game mode: the Decky plugin (TypeScript front,
+  # Python backend with the standard library only), the systemd user unit
+  # of SteamOS (E05-REQ-01 to E05-REQ-03) and the zip of the manual install
+  # of Decky, with the Daemon for linux/amd64 (E05-REQ-08). The backend is
+  # tested under Python 3.11, the one of Decky Loader.
+  decky:
+    name: Steam Deck plugin (Decky)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: apps/decky/.node-version
+          cache: npm
+          cache-dependency-path: apps/decky/package-lock.json
+
+      - uses: actions/setup-python@v6
+        id: python
+        with:
+          python-version: '3.11'
+
+      - name: npm version
+        run: npm install -g npm@11.21.3
+
+      - name: Daemon for linux/amd64
+        env:
+          CGO_ENABLED: "0"
+          GOOS: linux
+          GOARCH: amd64
+        run: go build -o apps/decky/bin/syncsave ./cmd/syncsave
+
+      - name: npm ci
+        working-directory: apps/decky
+        run: npm ci
+
+      - name: typecheck
+        working-directory: apps/decky
+        run: npm run typecheck
+
+      - name: lint
+        working-directory: apps/decky
+        run: npm run lint
+
+      - name: tests
+        working-directory: apps/decky
+        run: npm test
+
+      - name: build
+        working-directory: apps/decky
+        run: npm run build
+
+      - name: Python backend tests
+        env:
+          PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          "$PYTHON" --version
+          "$PYTHON" -m unittest discover -s apps/decky/tests -t apps/decky
+
+      - name: systemd user unit
+        run: sh packaging/steamos/test-unit.sh
+
+      - name: plugin zip
+        run: |
+          sh packaging/steamos/build-plugin.sh dist/syncsave-decky.zip
+          listing="$(unzip -Z1 dist/syncsave-decky.zip)"
+          echo "$listing"
+          for f in SyncSave/plugin.json SyncSave/package.json SyncSave/main.py \
+            SyncSave/py_modules/syncsave_decky/__init__.py SyncSave/py_modules/syncsave_decky/localapi.py \
+            SyncSave/py_modules/syncsave_decky/setup.py SyncSave/dist/index.js \
+            SyncSave/bin/syncsave SyncSave/bin/syncsave.service; do
+            echo "$listing" | grep -qx "$f" || { echo "the zip lacks $f"; exit 1; }
+          done
+          unzip -p dist/syncsave-decky.zip SyncSave/bin/syncsave | head -c 4 | od -An -c | grep -q 'E   L   F' \
+            || { echo "bin/syncsave is not a Linux executable"; exit 1; }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: syncsave-decky
+          path: dist/syncsave-decky.zip
+          if-no-files-found: error
+
   # Story 4.1, Linux packages: the AppImage of the application and its Daemon
   # (E04-REQ-24), the Daemon alone with its systemd user unit and its install
   # then uninstall test (E04-REQ-25, E04-REQ-27), and the keys the Daemon

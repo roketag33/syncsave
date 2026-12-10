@@ -80,6 +80,7 @@ type NewEmulator struct {
 func (o *Ops) loadCatalog() {
 	o.embedded = o.cfg.Catalog
 	o.cat, o.origin = o.embedded, OriginEmbedded
+	o.catView.Store(o.cat)
 	raw, err := os.ReadFile(filepath.Join(o.cfg.StateDir, CatalogFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return
@@ -105,6 +106,7 @@ func (o *Ops) loadCatalog() {
 		return
 	}
 	o.cat, o.origin = checked.Catalog, OriginReceived
+	o.catView.Store(o.cat)
 }
 
 // Catalog describes the catalogue in use (E03-REQ-16, E03-REQ-17).
@@ -330,6 +332,7 @@ func (o *Ops) receiveCatalog(st *state.State, raw []byte) (check state.CatalogCh
 		return check, nil, false, errors.New("the received catalogue cannot be kept in the state folder: it is not applied")
 	}
 	o.cat, o.origin = next, OriginReceived
+	o.catView.Store(o.cat)
 	o.cfg.Logger.Info("received catalogue accepted", "catalog_version", v, "key_id", checked.KeyID)
 	check = state.CatalogCheck{Outcome: state.CatalogAccepted, CatalogVersion: v}
 	accepted = []state.NewEmulator{}

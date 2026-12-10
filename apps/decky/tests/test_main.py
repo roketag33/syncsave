@@ -1,0 +1,89 @@
+import asyncio
+import functools
+import importlib.util
+import os
+import unittest
+from unittest import mock
+
+from syncsave_decky import setup
+
+from .support import TOKEN, FakeDaemon, TempHome, capture_logger
+from .test_setup import FakeRun
+
+_MAIN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "main.py")
+
+
+def load_main():
+    spec = importlib.util.spec_from_file_location("syncsave_decky_main", _MAIN)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class PluginTest(unittest.TestCase):
+    """The callables of the frontend: ok or a code, never an exception."""
+
+    def setUp(self):
+        self.main = load_main()
+        self.t = TempHome()
+        self.addCleanup(self.t.cleanup)
+        self.log, self.capture = capture_logger("syncsave-test-main-%s" % self.id())
+        patches = [
+            mock.patch.object(self.main, "_home", lambda: self.t.home),
+            mock.patch.object(self.main, "_plugin_dir", lambda: self.t.plugin),
+            mock.patch.object(self.main, "_logger", lambda: self.log),
+            mock.patch.dict(os.environ, {"XDG_STATE_HOME": "", "XDG_CONFIG_HOME": ""}),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.plugin = self.main.Plugin()
+
+    def test_unreachable_without_daemon(self):
+        for call in (
+            self.plugin.link_shortcut("12345678901234567890"),
+            self.plugin.prepare("dolphin-emu"),
+            self.plugin.finish("dolphin-emu"),
+            self.plugin.sync(),
+        ):
+            self.assertEqual(asyncio.run(call), {"ok": False, "code": "unreachable"})
+
+    def test_ok_with_daemon(self):
+        daemon = FakeDaemon({("POST", "/v1/finish"): (200, {"items": [{"adapter": "dolphin", "state": "up_to_date"}]})})
+        self.addCleanup(daemon.close)
+        self.t.write_endpoint(daemon.addr)
+        answer = asyncio.run(self.plugin.finish("dolphin-emu"))
+        self.assertEqual(answer, {"ok": True, "result": {"items": [{"adapter": "dolphin", "state": "up_to_date"}]}})
+
+    def test_prepare_passes_the_time_left(self):
+        with mock.patch.object(self.main.localapi, "prepare", return_value={"ok": True, "result": None}) as prepare:
+            asyncio.run(self.plugin.prepare("dolphin-emu", 6.5))
+        self.assertEqual(prepare.call_args.args[1:], ("dolphin-emu", 6.5))
+
+    def test_a_crash_never_reaches_the_frontend(self):
+        with mock.patch.object(self.main.localapi, "prepare", side_effect=RuntimeError(self.t.home)):
+            self.assertEqual(asyncio.run(self.plugin.prepare("x")), {"ok": False, "code": "unreachable"})
+        self.assert_logs_clean()
+
+    def test_main_logs_hold_no_token_nor_home(self):
+        daemon = FakeDaemon({("GET", "/v1/status"): (200, {"queue_length": 0})})
+        self.addCleanup(daemon.close)
+        real = setup.ensure_daemon
+        run = FakeRun()
+        with mock.patch.object(self.main.setup, "ensure_daemon", functools.partial(real, run=run)):
+            asyncio.run(self.plugin._main())  # no Daemon: installs
+            self.t.write_endpoint(daemon.addr)
+            asyncio.run(self.plugin._main())  # Daemon answers
+            asyncio.run(self.plugin._unload())
+        self.assertEqual(len(run.calls), 2)
+        self.assertTrue(self.capture.lines)
+        self.assert_logs_clean()
+
+    def assert_logs_clean(self):
+        for line in self.capture.lines:
+            self.assertNotIn(TOKEN, line)
+            self.assertNotIn(self.t.root, line)
+
+
+if __name__ == "__main__":
+    unittest.main()

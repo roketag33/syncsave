@@ -124,9 +124,13 @@ Usage:
                                                 send the saves when it ends; exits with its code
   syncsave console                              the screens of a handheld, with its buttons (Linux)
   syncsave console gate <emulator>              fetch the saves before a game, on the screen of a handheld
+  syncsave shortcut <game-id>                   the emulator a non-Steam shortcut runs (Steam Deck),
+                                                read from the shortcuts of Steam without changing them
   syncsave help                                 show this help
 
-prepare, finish and console gate take retroarch for every core of RetroArch.
+prepare, finish and console gate take retroarch for every core of RetroArch;
+prepare and finish also take the name syncsave shortcut prints, such as
+dolphin-emu for every Adapter of Dolphin.
 
 A <version> is a Version id, or its first 8 hex characters or more, as
 syncsave conflicts and syncsave history print it.
@@ -221,6 +225,8 @@ func run(args []string, d deps) int {
 		return runUpdate(args[1:], d)
 	case "run":
 		return runRun(args[1:], d)
+	case "shortcut":
+		return runShortcut(args[1:], d)
 	case "console":
 		return runConsole(args[1:], d)
 	default:
