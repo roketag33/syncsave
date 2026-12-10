@@ -717,8 +717,22 @@ export interface paths {
          *     E07-REQ-39). `out` is absolute and absent or empty: the export never
          *     writes into a folder that holds anything. Writes nothing into the
          *     emulator folders nor the state folder. Whatever the licence: a
-         *     suspended upload never holds the saves back (INV-15). Needs the
-         *     Service.
+         *     suspended upload never holds the saves back (INV-15).
+         *
+         *     Since story 8.3, a Head kept in the storage of the Player is read
+         *     there (E08-REQ-33). A Head that cannot be read does not stop the
+         *     export: it is listed in `missing` with a stable code
+         *     (`storage_blob_missing`, `storage_unavailable`,
+         *     `storage_auth_failed`…) and the others are written; the answer is
+         *     still 200 and the export is partial (E08-REQ-35, INV-9). When the
+         *     Service cannot be reached and this Device keeps the credential of
+         *     the storage of the Player, the export writes the last Head this
+         *     Device knows of every Save, read from that storage, and answers
+         *     `offline: true`: the account may hold newer Heads (E08-REQ-34).
+         *     Those Heads are the ones the Service gave, never chosen by a date of
+         *     the Device (INV-16). Without that credential, an export while the
+         *     Service cannot be reached answers 503 `service_unreachable` and
+         *     creates nothing.
          */
         post: operations["export"];
         delete?: never;
@@ -1595,6 +1609,22 @@ export interface components {
             out: string;
             /** @description The Saves whose Head was written, sorted by key; never null. */
             saves: components["schemas"]["ExportedSave"][];
+            /** @description Since story 8.3: true when the Service could not be reached and the export wrote the last Heads this Device knows, read from the storage of the Player; the account may hold newer ones (E08-REQ-34). */
+            offline: boolean;
+            /** @description Since story 8.3: the Saves whose Head could not be read, sorted by key; never null. Not empty: the export is partial (E08-REQ-35). */
+            missing: components["schemas"]["ExportMissing"][];
+        };
+        ExportMissing: {
+            key: components["schemas"]["SaveKey"];
+            /** @description The Head that could not be read. */
+            version_id: string;
+            /**
+             * @description Stable code of the failure, an operation error code of the Daemon; among others: `storage_blob_missing` (the archive is missing from the storage of the Player; in an offline export, the Head may also be kept at the Service, which cannot be reached), `storage_unavailable`, `storage_auth_failed`, `storage_refused`, `storage_url_invalid`, `service_unreachable`, `service_error`, `version_gone`…
+             * @example storage_blob_missing
+             */
+            code: string;
+            /** @description Message for the player; never a path, an address nor a credential. */
+            message: string;
         };
         ExportedSave: {
             key: components["schemas"]["SaveKey"];
@@ -2640,7 +2670,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `version_gone`: the Service no longer keeps the archive of this Version. */
+            /** @description `version_gone`: the Service no longer keeps the archive of this Version; since story 8.3, `storage_blob_missing`: the archive of this Version, kept in the storage of the Player, is missing there (E08-REQ-32); nothing is committed at the Service and the files of the Device are unchanged. */
             410: {
                 headers: {
                     [name: string]: unknown;

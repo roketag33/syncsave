@@ -559,6 +559,7 @@ func TestCode(t *testing.T) {
 		{fmt.Errorf("op: %w: %w", webdav.ErrUnavailable, context.Canceled), webdav.CodeUnavailable},
 		{fmt.Errorf("op: %w", webdav.ErrTestFailed), webdav.CodeTestFailed},
 		{fmt.Errorf("op: %w", webdav.ErrRefused), webdav.CodeRefused},
+		{fmt.Errorf("op: %w: %w", webdav.ErrUnavailable, webdav.ErrAddressForbidden), webdav.CodeAddressForbidden},
 		{fmt.Errorf("op: %w", protocol.ErrStorageURLInsecure), protocol.CodeStorageURLInsecure},
 		{fmt.Errorf("op: %w", protocol.ErrStorageURLInvalid), protocol.CodeStorageURLInvalid},
 		{fmt.Errorf("op: %w", blob.ErrInvalidKey), webdav.CodeTestFailed},

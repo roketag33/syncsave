@@ -81,7 +81,9 @@ info:
     `storage_unavailable` and `storage_encryption_unavailable` (503),
     `storage_login_expired` (410), `storage_url_insecure` and
     `storage_url_invalid` (400). An executor without these operations
-    answers 404 `not_found`.
+    answers 404 `not_found`. Code since story 8.3: `storage_blob_missing`
+    (410: the archive of a Version the Service keeps is missing from the
+    storage of the Player; nothing was written on the Device).
 
     **Purchase (story 7.4).** `POST /v1/purchases` gives a single-use link
     to buy the licence or the hosted option in a browser. Code since story
@@ -710,7 +712,7 @@ paths:
               schema:
                 $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
         '410':
-          description: '`version_gone`: the Service no longer keeps the archive of this Version.'
+          description: '`version_gone`: the Service no longer keeps the archive of this Version; since story 8.3, `storage_blob_missing`: the archive of this Version, kept in the storage of the Player, is missing there (E08-REQ-32); nothing is committed at the Service and the files of the Device are unchanged.'
           content:
             application/problem+json:
               schema:
@@ -1291,8 +1293,22 @@ paths:
         E07-REQ-39). `out` is absolute and absent or empty: the export never
         writes into a folder that holds anything. Writes nothing into the
         emulator folders nor the state folder. Whatever the licence: a
-        suspended upload never holds the saves back (INV-15). Needs the
-        Service.
+        suspended upload never holds the saves back (INV-15).
+
+        Since story 8.3, a Head kept in the storage of the Player is read
+        there (E08-REQ-33). A Head that cannot be read does not stop the
+        export: it is listed in `missing` with a stable code
+        (`storage_blob_missing`, `storage_unavailable`,
+        `storage_auth_failed`…) and the others are written; the answer is
+        still 200 and the export is partial (E08-REQ-35, INV-9). When the
+        Service cannot be reached and this Device keeps the credential of
+        the storage of the Player, the export writes the last Head this
+        Device knows of every Save, read from that storage, and answers
+        `offline: true`: the account may hold newer Heads (E08-REQ-34).
+        Those Heads are the ones the Service gave, never chosen by a date of
+        the Device (INV-16). Without that credential, an export while the
+        Service cannot be reached answers 503 `service_unreachable` and
+        creates nothing.
       requestBody:
         required: true
         content:
@@ -2705,7 +2721,7 @@ components:
           examples: ['/home/deck/syncsave-export']
     ExportResult:
       type: object
-      required: [out, saves]
+      required: [out, saves, offline, missing]
       properties:
         out:
           type: string
@@ -2715,6 +2731,31 @@ components:
           description: The Saves whose Head was written, sorted by key; never null.
           items:
             $ref: '#/components/schemas/ExportedSave'
+        offline:
+          type: boolean
+          description: 'Since story 8.3: true when the Service could not be reached and the export wrote the last Heads this Device knows, read from the storage of the Player; the account may hold newer ones (E08-REQ-34).'
+        missing:
+          type: array
+          description: 'Since story 8.3: the Saves whose Head could not be read, sorted by key; never null. Not empty: the export is partial (E08-REQ-35).'
+          items:
+            $ref: '#/components/schemas/ExportMissing'
+    ExportMissing:
+      type: object
+      required: [key, version_id, code, message]
+      properties:
+        key:
+          $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
+        version_id:
+          type: string
+          pattern: '^sha256:[0-9a-f]{64}$'
+          description: The Head that could not be read.
+        code:
+          type: string
+          description: 'Stable code of the failure, an operation error code of the Daemon; among others: `storage_blob_missing` (the archive is missing from the storage of the Player; in an offline export, the Head may also be kept at the Service, which cannot be reached), `storage_unavailable`, `storage_auth_failed`, `storage_refused`, `storage_url_invalid`, `service_unreachable`, `service_error`, `version_gone`…'
+          examples: ['storage_blob_missing']
+        message:
+          type: string
+          description: Message for the player; never a path, an address nor a credential.
     ExportedSave:
       type: object
       required: [key, version_id, folder]

@@ -79,6 +79,38 @@ func TestExportCommand(t *testing.T) {
 	}
 }
 
+// E08-REQ-34, E08-REQ-35: syncsave export says it ran offline from the last
+// Heads known to this device, read in the storage of the player, and names
+// each Save whose Head could not be read with its code; a partial export
+// exits 1, a whole offline one 0.
+func TestExportCommandOfflineAndPartial(t *testing.T) {
+	dv := newDevice(t)
+	out := filepath.Join(t.TempDir(), "export")
+	folder := filepath.Join(out, "switch", "switch-save-fs", synthtest.TitleA+"--account")
+	idA, idB := "sha256:"+strings.Repeat("1a", 32), "sha256:"+strings.Repeat("2b", 32)
+	f := &exportExec{res: daemon.ExportResult{Out: out, Offline: true, Missing: []daemon.ExportMissing{},
+		Saves: []daemon.ExportedSave{{Key: keyA, VersionID: idA, Folder: folder}}}}
+	r := dv.runWith(f, "export", "--out", out)
+	if r.code != 0 || !strings.Contains(r.stdout, "exported offline, the last Heads known to this device, read from your storage; the account may hold more recent ones") ||
+		!strings.Contains(r.stdout, "1 save exported into "+out+":") || strings.Contains(r.stdout, "could not be exported") {
+		t.Errorf("offline export (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+
+	f.res.Missing = []daemon.ExportMissing{{Key: keyB, VersionID: idB, Code: daemon.CodeStorageBlobMissing,
+		Message: "the archive of the Head sha256:2b2b2b2b2b2b is missing from the storage of the player"}}
+	r = dv.runWith(f, "export", "--out", out)
+	if r.code != 1 || !strings.Contains(r.stdout, "1 save could not be exported:") ||
+		!strings.Contains(r.stdout, synthtest.TitleB+" (switch, switch-save-fs, account): Version sha256:2b2b2b2b2b2b (storage_blob_missing): the archive of the Head") ||
+		!strings.Contains(r.stdout, "1 save exported into") {
+		t.Errorf("partial export (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+
+	f.res = daemon.ExportResult{Out: out, Saves: []daemon.ExportedSave{}, Missing: f.res.Missing}
+	if r := dv.runWith(f, "export", "--out", out); r.code != 1 || !strings.Contains(r.stdout, "No save could be exported") {
+		t.Errorf("export with every Head missing (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
+}
+
 // E07-REQ-39, INV-15: on a real state folder, export writes the Head of
 // both Saves of the account under <out>/<system>/<format_family>/
 // <title_id>--<slot>, byte for byte, into a folder that did not exist.

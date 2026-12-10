@@ -656,6 +656,9 @@ func statusOf(code string) int {
 		return http.StatusServiceUnavailable
 	case daemon.CodeStorageLoginExpired:
 		return http.StatusGone
+	// Code of story 8.3.
+	case daemon.CodeStorageBlobMissing:
+		return http.StatusGone
 	// Code of story 7.4.
 	case daemon.CodePurchaseUnavailable:
 		return http.StatusServiceUnavailable

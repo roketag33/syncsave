@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/roketag33/syncsave/internal/protocol"
 )
 
 func TestLoadMissingIsEmpty(t *testing.T) {
@@ -490,5 +492,63 @@ func TestLoadReadsAStateOfStory71(t *testing.T) {
 	}
 	if again.LicenceToken != s.LicenceToken || again.LastServiceTime != s.LastServiceTime || again.LicenceRefusal != s.LicenceRefusal {
 		t.Errorf("round trip lost the licence fields: %+v", again)
+	}
+}
+
+// E08-REQ-34, INV-16: the last known Heads of the Saves are kept by key,
+// replaced by the next one the Service gives, forgotten with nil, and
+// survive a round trip; a state without them does not write the field.
+func TestKnownHeads(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyA := protocol.SaveKey{System: "switch", TitleID: "0100000000010000", FormatFamily: "switch-save-fs", Slot: "account"}
+	keyB := keyA
+	keyB.TitleID = "0100000000020000"
+	h1, h2, h3 := "sha256:"+strings.Repeat("1", 64), "sha256:"+strings.Repeat("2", 64), "sha256:"+strings.Repeat("3", 64)
+	if _, ok := s.KnownHeadOf(keyA); ok {
+		t.Fatal("an empty state knows a Head")
+	}
+	s.SetKnownHead(keyA, &h1)
+	s.SetKnownHead(keyB, &h2)
+	s.SetKnownHead(keyA, &h3)
+	if got, ok := s.KnownHeadOf(keyA); !ok || got != h3 {
+		t.Errorf("Head of A = %q, %v; want %q", got, ok, h3)
+	}
+	if len(s.KnownHeads) != 2 {
+		t.Errorf("known Heads = %+v, want two", s.KnownHeads)
+	}
+	s.KnownHeadsComplete = true
+	if err := Save(dir, s); err != nil {
+		t.Fatal(err)
+	}
+	again, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !again.KnownHeadsComplete {
+		t.Error("after a round trip, the known Heads are no longer complete")
+	}
+	if got, ok := again.KnownHeadOf(keyB); !ok || got != h2 {
+		t.Errorf("after a round trip, Head of B = %q, %v; want %q", got, ok, h2)
+	}
+	again.SetKnownHead(keyB, nil)
+	again.SetKnownHead(keyB, nil)
+	if _, ok := again.KnownHeadOf(keyB); ok || len(again.KnownHeads) != 1 {
+		t.Errorf("after forgetting B: %+v", again.KnownHeads)
+	}
+
+	empty := t.TempDir()
+	if err := Save(empty, &State{}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(empty, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "known_heads") {
+		t.Errorf("a state without known Heads writes the field:\n%s", raw)
 	}
 }

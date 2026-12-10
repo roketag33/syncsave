@@ -10,7 +10,9 @@ import (
 	"testing"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/version"
+	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/synthtest"
 )
 
@@ -72,6 +74,105 @@ func TestExportWritesEveryHead(t *testing.T) {
 	empty := t.TempDir()
 	if res, err := f.ops.Export(ctx, empty); err != nil || len(res.Saves) != 2 {
 		t.Errorf("export into an empty folder: %+v, %v", res, err)
+	}
+}
+
+// E08-REQ-34, E08-REQ-35, INV-15, INV-16: a synchronisation keeps the Head
+// the Service gave for every Save; with the Service down and a storage
+// credential on the Device, the export runs offline from those Heads and
+// reads the storage only. A storage that refused the credential is not
+// asked: each Head is missing with storage_auth_failed; a storage out of
+// reach gives storage_unavailable. The export never fails for a missing
+// Head and writes nothing into the state folder.
+func TestExportOfflineFromKnownHeads(t *testing.T) {
+	f, svc := synced(t)
+	ctx := context.Background()
+	// The first sync read the changes feed before its commits: the next one
+	// learns their Heads.
+	f.sync()
+	st, err := state.Load(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []protocol.SaveKey
+	for _, h := range st.KnownHeads {
+		head, ok := svc.Head(h.Key)
+		if !ok || head != h.VersionID {
+			t.Errorf("known Head %+v, the Service has %s", h, head)
+		}
+		keys = append(keys, h.Key)
+	}
+	if len(keys) != 2 {
+		t.Fatalf("known Heads after a sync: %+v, want both Saves", st.KnownHeads)
+	}
+	// A storage credential that points nowhere reachable.
+	st.Storage = &state.StorageState{Kind: protocol.StorageKindWebDAV, URL: "https://127.0.0.1:9/dav/", Username: "u", Password: "p", Error: daemon.CauseStorageAuthFailed}
+	if err := state.Save(f.stateDir, st); err != nil {
+		t.Fatal(err)
+	}
+	svc.Down()
+	for _, tc := range []struct {
+		errState, want string
+	}{
+		{daemon.CauseStorageAuthFailed, daemon.CodeStorageAuthFailed},
+		{"", daemon.CodeStorageUnavailable},
+	} {
+		st.Storage.Error = tc.errState
+		if err := state.Save(f.stateDir, st); err != nil {
+			t.Fatal(err)
+		}
+		before := snapshot(t, f.stateDir)
+		out := filepath.Join(t.TempDir(), "export")
+		res, err := f.ops.Export(ctx, out)
+		if err != nil {
+			t.Fatalf("offline export (%q): %v", tc.errState, err)
+		}
+		if !res.Offline || len(res.Saves) != 0 || len(res.Missing) != 2 {
+			t.Fatalf("offline export (%q): %+v", tc.errState, res)
+		}
+		for i, m := range res.Missing {
+			head, _ := svc.Head(m.Key)
+			if m.Code != tc.want || m.VersionID != head || m.Message == "" {
+				t.Errorf("offline export (%q): missing %d = %+v, want %s for the Head %s", tc.errState, i, m, tc.want, head)
+			}
+			if strings.Contains(m.Message, "127.0.0.1") || strings.Contains(m.Message, "dav") {
+				t.Errorf("the message names the storage: %s", m.Message)
+			}
+		}
+		sameTree(t, before, snapshot(t, f.stateDir))
+	}
+}
+
+// E08-REQ-34: a state written before story 8.3 keeps its changes cursor
+// and knows no Head of the Saves; the next synchronisation asks for the
+// full list once, learns every Head and marks them complete.
+func TestKnownHeadsLearnedAfterAnUpgrade(t *testing.T) {
+	f, svc := synced(t)
+	f.sync()
+	st, err := state.Load(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.KnownHeadsComplete || st.ChangesCursor == "" {
+		t.Fatalf("after a sync: complete %v, cursor %q", st.KnownHeadsComplete, st.ChangesCursor)
+	}
+	// As a Daemon of story 8.2 left it: a cursor, no known Head.
+	st.KnownHeads, st.KnownHeadsComplete = nil, false
+	if err := state.Save(f.stateDir, st); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	st, err = state.Load(f.stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.KnownHeadsComplete || len(st.KnownHeads) != 2 {
+		t.Fatalf("after the upgrade sync: complete %v, known Heads %+v", st.KnownHeadsComplete, st.KnownHeads)
+	}
+	for _, h := range st.KnownHeads {
+		if head, ok := svc.Head(h.Key); !ok || head != h.VersionID {
+			t.Errorf("known Head %+v, the Service has %s", h, head)
+		}
 	}
 }
 

@@ -53,15 +53,31 @@ func runExport(args []string, d deps) int {
 		return fail(d, "export", err)
 	}
 	printExport(d.Stdout, res)
+	if len(res.Missing) > 0 {
+		// A partial export exits 1, so that a script notices it
+		// (E08-REQ-35).
+		return 1
+	}
 	return 0
 }
 
-// printExport lists the Saves an export wrote and where.
+// printExport lists the Saves an export wrote and where, says when it ran
+// without the Service (E08-REQ-34), and names the Saves whose Head could
+// not be read (E08-REQ-35).
 func printExport(w io.Writer, res daemon.ExportResult) {
+	if res.Offline {
+		fmt.Fprintln(w, "The Service cannot be reached: exported offline, the last Heads known to this device, read from your storage; the account may hold more recent ones.")
+	}
 	switch len(res.Saves) {
 	case 0:
-		fmt.Fprintf(w, "The account holds no save yet; %s stays empty.\n", res.Out)
-		return
+		switch {
+		case len(res.Missing) > 0:
+			fmt.Fprintf(w, "No save could be exported; %s stays empty.\n", res.Out)
+		case res.Offline:
+			fmt.Fprintf(w, "This device knows no Head of a save yet; %s stays empty.\n", res.Out)
+		default:
+			fmt.Fprintf(w, "The account holds no save yet; %s stays empty.\n", res.Out)
+		}
 	case 1:
 		fmt.Fprintf(w, "1 save exported into %s:\n", res.Out)
 	default:
@@ -73,6 +89,17 @@ func printExport(w io.Writer, res daemon.ExportResult) {
 			rel = s.Folder
 		}
 		fmt.Fprintf(w, "  %s: Version %s in %s\n", describeKey(s.Key), shortID(s.VersionID), rel)
+	}
+	if len(res.Missing) == 0 {
+		return
+	}
+	if len(res.Missing) == 1 {
+		fmt.Fprintln(w, "1 save could not be exported:")
+	} else {
+		fmt.Fprintf(w, "%d saves could not be exported:\n", len(res.Missing))
+	}
+	for _, m := range res.Missing {
+		fmt.Fprintf(w, "  %s: Version %s (%s): %s\n", describeKey(m.Key), shortID(m.VersionID), m.Code, m.Message)
 	}
 }
 
