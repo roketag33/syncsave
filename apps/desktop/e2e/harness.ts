@@ -129,8 +129,9 @@ function stop(child: ChildProcess | undefined): Promise<void> {
  * every request, and answers 502 Bad Gateway in plain text when the Service
  * refuses the connection.
  */
-function startGateway(port: number, upstreamPort: number): Promise<Server> {
+function startGateway(port: number, upstreamPort: number, seen: (path: string) => void = () => undefined): Promise<Server> {
   const server = createHttpServer((req, res) => {
+    seen(new URL(req.url ?? '/', 'http://gateway.invalid').pathname);
     const upstream = httpRequest(
       { host: '127.0.0.1', port: upstreamPort, method: req.method, path: req.url, headers: req.headers },
       (up) => {
@@ -174,6 +175,8 @@ export class Harness {
   readonly deviceEdenDir: string;
   readonly deviceSaveFile: string;
   appUrl = '';
+  /** Requests the gateway relayed to the telemetry relay of the Service (story 4.5, INV-19). */
+  telemetryRequests = 0;
   private servicePort = 0;
   private gatewayPort = 0;
   private service: ChildProcess | undefined;
@@ -240,7 +243,9 @@ export class Harness {
     mkdirSync(path.join(this.dir, 'blobs'), { recursive: true });
     await run(this.prereq.serverBin, ['admin', 'licence', 'keygen', '--out', path.join(this.dir, 'licence.pem')], this.serviceEnv());
     await this.startService();
-    this.gateway = await startGateway(this.gatewayPort, this.servicePort);
+    this.gateway = await startGateway(this.gatewayPort, this.servicePort, (pathname) => {
+      if (pathname === '/v1/telemetry') this.telemetryRequests++;
+    });
 
     // A synthetic save, then the Device: link, enrolment, Daemon.
     mkdirSync(path.dirname(this.saveFile), { recursive: true });

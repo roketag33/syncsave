@@ -194,3 +194,28 @@ Status: built
 
 **Manual checks (if no CLI):**
 - Relire le diff : aucun `input` de chemin, aucun `type=password`/`email` sur le chemin du Service ; aucune requête `/v1/telemetry` sans `ReportsConsent`.
+
+## Revue de suivi (2026-12-10)
+
+Relecture critique après fusion (884deeb) : tests Go (`daemon` setup/telemetry, `localapi`, `cmd/syncsave`), commande Rust `pick_folder`, test Playwright `onboarding.spec.ts` et mode « Démon neuf » du harnais relus contre le code, aucun n'ayant jamais tourné ; vie privée (INV-19), INV-3, adresse du Service posée à la construction, client généré.
+
+**Constats corrigés**
+
+- `[moyen]` INV-19 : l'événement anonyme partait avec l'en-tête `SyncSave-Client` complet (version et système de l'appareil), au-delà des deux informations promises par le texte de l'accord ; et `SendTelemetry` aurait joint le jeton si on l'appelait sur un client authentifié. Correction : `service.SendTelemetry` envoie toujours sans jeton, avec l'en-tête nu `syncsave` (`TelemetryClientHeader`), quel que soit le client. Tests : `internal/client/service/telemetry_test.go` (client authentifié et anonyme, refus 404) ; `servicetest` relève l'en-tête et `TestFirstSyncReportedOnceWithTheAgreement` le vérifie.
+- `[moyen]` Construction : `-X …buildinfo.ServiceURL=${{ vars.SYNCSAVE_SERVICE_URL }}` collait la variable telle quelle dans la ligne de commande (une espace ou un guillemet cassait ou étendait les `-ldflags`) sans vérifier le https. Correction : la variable passe par l'environnement (`SERVICE_URL`) et `packaging/service-url.sh` l'accepte vide (avertissement, construction poursuivie, la mise en route répond `invalid_server_url`) ou comme une seule adresse `https://` sans espace ni guillemet, sinon échec ; auto-test `--test` lancé dans `package-linux`. Le Démon la revalide avant usage (`ValidateServerURL`) ; test Go `TestDefaultServerURLMustBeHTTPS`.
+- `[moyen]` OKR-5 : l'accueil envoyait `POST /v1/setup/launch` sans l'attendre ; un « Commencer » rapide créait le compte avant l'enregistrement du premier lancement, que le Démon refuse alors (appareil relié) : première synchro jamais mesurée, et test e2e non déterministe sur ce point. Correction : la création et le rattachement attendent l'enregistrement (`beforeAccount`). Test : `onboarding.test.tsx` (lancement lent, compte créé après) ; le faux transport n'enregistre plus le lancement d'un appareil relié, comme le Démon.
+- `[moyen]` Rust, `rfd = "0.15"` sans fonctionnalités : sur Linux, le dorsal GTK aurait appelé GTK depuis le fil asynchrone de la commande alors que la fenêtre Tauri le tient sur le fil principal (risque de plantage). Correction : `default-features = false, features = ["xdg-portal", "tokio"]` (portail XDG par D-Bus, pur Rust : rien à installer dans le job CI, aucun appel GTK hors du fil principal) ; Windows inchangé (dialogue système). `[HYPOTHÈSE : le portail XDG (xdg-desktop-portal) est présent sur les bureaux Linux visés, mode bureau du Steam Deck compris ; sinon le sélecteur ne s'ouvre pas et le joueur ne peut pas montrer un dossier à la main]`.
+- `[moyen]` Playwright : les onglets étaient cherchés par nom partiel (« Jeux » trouve aussi « Voir mes jeux », la casse étant ignorée) et le contrôle INV-19 écoutait les requêtes de la page, qui ne joint jamais le relais (assertion toujours vraie). Correction : noms exacts ; la passerelle de test compte les requêtes vers `/v1/telemetry` (attendu 0) et `state.json` est relu (pas d'accord, rien de marqué envoyé, première synchro constatée).
+- Tests ajoutés pour les priorités de la revue : `TestNoReportBeforeAGame` (première synchro atteinte pendant un `prepare` : mesurée, rien envoyé ; envoi unique après le jeu) ; `TestSetupJoinKeepsBothVersions` (INV-3/4/17 : un appareil relié par code dont la sauvegarde diffère garde la sienne intacte, le Service ouvre un Conflit avec les deux Versions, la tête du compte ne bouge pas).
+
+Aucun contrat d'API ni fichier i18n touché ; `npm run generate` sans écart.
+
+**Relus sans défaut trouvé** : tests `localapi` (cinq routes, 405, 404 `not_found`, codes `storage_not_offered` 400 et `not_enrolled` 409) et `cmd/syncsave` (sous-commandes, erreurs d'usage, Démon ancien) ; schéma `events.schema.json` et sa compilation (même patron que `adapter.schema.json`) ; envoi unique et retenté au processus suivant ; aucun envoi sans accord ; `client.test.ts` liste chaque opération (vérifié par vitest) ; mode « Démon neuf » (dossier Eden sous `XDG_DATA_HOME`, `SYNCSAVE_SERVER_URL` vers la passerelle en boucle locale).
+
+**Restes (gravité basse)**
+
+- L'envoi du rapport (borné à 5 s) se fait sous le verrou des opérations à la fin d'une synchro ; un `prepare` arrivé pendant ce temps attend jusqu'à 5 s. Sortir l'envoi du verrou demanderait un envoi asynchrone et un crochet d'attente dans les tests.
+- Le relais voit l'adresse IP de l'appareil (inhérent à toute requête) ; à mentionner dans la politique de confidentialité.
+- `rfd` sans fenêtre parente : le sélecteur peut s'ouvrir derrière la fenêtre ; `Cargo.lock` toujours non commité.
+- Un Démon relancé par le proxy de développement (`/native/daemon/restart`) ne reçoit pas l'environnement « Démon neuf » du harnais ; sans effet sur le test actuel.
+- Tests Go, Rust et Playwright toujours non exécutés sur ce poste (règle Defender) : à vérifier en CI. Vérifié ici : `gofmt`, `go vet` (linux, windows), `go mod tidy -diff`, `go build`, `npm run generate` sans écart, `tsc`, `eslint`, `vitest` 314/314, `sh packaging/service-url.sh --test`.

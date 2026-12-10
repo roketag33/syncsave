@@ -218,6 +218,8 @@ export class FakeTransport implements Transport {
     this.setup = { ...this.setup, storage_chosen: true, storage_needed: false };
     return this.setup;
   };
+  /** Runs before POST /v1/setup/launch answers (a slow Daemon). */
+  onLaunch: () => Promise<void> = async () => undefined;
   onFinishSetup: () => Promise<unknown> = async () => {
     this.setup = { ...this.setup, setup_pending: false };
     return this.setup;
@@ -310,7 +312,9 @@ export class FakeTransport implements Transport {
       case 'POST /v1/setup/storage':
         return structuredClone(await this.onChooseStorage(options.body)) as T;
       case 'POST /v1/setup/launch':
-        this.setup = { ...this.setup, first_launch_recorded: true };
+        await this.onLaunch();
+        // As the Daemon: recorded only on a Device without an account.
+        if (!this.setup.enrolled) this.setup = { ...this.setup, first_launch_recorded: true };
         return structuredClone(this.setup) as T;
       case 'POST /v1/setup/done':
         return structuredClone(await this.onFinishSetup()) as T;
