@@ -42,6 +42,8 @@ var passedCodes = map[string]bool{
 	CodePairingCodeInvalid: true, CodePairingCodeExpired: true, CodePairingCodeUsed: true,
 	CodeTooManyCodeAttempts: true, CodeTooManyAccounts: true, CodeTooManyPairings: true,
 	CodeCurrentDevice: true, CodeDeviceNotFound: true,
+	// Codes of story 7.3 (accountweb.go).
+	CodeLicenceKeyInvalid: true, CodeLicenceKeyOtherAccount: true, CodeTooManyKeyAttempts: true,
 }
 
 // DefaultDeviceName names a Device whose host name is empty or unreadable.
@@ -264,6 +266,12 @@ func describeRefusal(code string, retry time.Duration) string {
 		return "this device cannot remove itself; remove it from another device"
 	case CodeDeviceNotFound:
 		return "no such device in this account"
+	case CodeLicenceKeyInvalid:
+		return "this key isn't recognized; check the seller's email"
+	case CodeLicenceKeyOtherAccount:
+		return "this licence key belongs to another account"
+	case CodeTooManyKeyAttempts:
+		return "too many unknown licence keys from this network; " + tryAgain(retry)
 	}
 	return code
 }

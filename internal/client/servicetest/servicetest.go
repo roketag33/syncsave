@@ -11,6 +11,10 @@
 // anti-abuse limits: the real API covers them. Its Saves stay common to
 // every Player it knows: a test that needs Saves kept apart per Player
 // runs the real Service (internal/e2e).
+//
+// Since story 7.3 it also gives access links to the web account space and
+// takes licence keys, from a linked Device or from a Device without an
+// account (AddLicenceKey), without the limit on unknown keys.
 package servicetest
 
 import (
@@ -168,6 +172,12 @@ type Service struct {
 	pairings []*pairing
 	clock    time.Time
 	idSeq    int
+	// keys are the licence keys the fake Service knows, by their normal
+	// form, and accountLinks the tokens of the access links to the web
+	// account space issued so far (story 7.3), guarded by devMu: see
+	// accountweb.go.
+	keys         map[string]*licenceKey
+	accountLinks []string
 	// catalog is the envelope served by GET /v1/catalog, with its version
 	// for the ETag; nil answers 404 catalog_not_found. failNextCatalog is
 	// the answer of the next GET /v1/catalog, when set.
@@ -244,6 +254,9 @@ func New(t testing.TB) *Service {
 	mux.HandleFunc("PUT /v1/game-bindings", s.auth(s.putGameBinding))
 	mux.HandleFunc("GET /v1/licence", s.auth(s.getLicence))
 	mux.HandleFunc("POST /v1/purchases", s.auth(s.createPurchase))
+	mux.HandleFunc("POST /v1/account-links", s.auth(s.createAccountLink))
+	mux.HandleFunc("POST /v1/licence/key", s.auth(s.enterLicenceKey))
+	mux.HandleFunc("POST /v1/accounts/recovery", s.recoverByKey)
 	mux.HandleFunc("GET /v1/releases/manifest", s.getReleaseManifest)
 	mux.HandleFunc("GET /v1/releases/files/{name}", s.getReleaseFile)
 	srv := httptest.NewServer(s.reachable(mux))

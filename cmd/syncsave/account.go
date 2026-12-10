@@ -1,15 +1,21 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/protocol"
 )
 
 // joinPollEvery is the period at which account join asks whether its code
@@ -21,8 +27,10 @@ const joinPollEvery = 2 * time.Second
 const cancelTimeout = 5 * time.Second
 
 // runAccount runs the commands of story 7.1: account start, account join,
-// pair, devices, devices rename and devices remove. Every argument is read
-// before the state folder is created. No output holds a token nor a path.
+// pair, devices, devices rename and devices remove; and those of story
+// 7.3: account web and account key. Every argument, the licence key
+// included, is read before the state folder is created. No output holds a
+// token, a licence key nor a path.
 func runAccount(name string, args []string, d deps) int {
 	sub := ""
 	if (name == "account" || name == "devices") && len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -30,8 +38,8 @@ func runAccount(name string, args []string, d deps) int {
 	}
 	label := strings.TrimSpace(name + " " + sub)
 	switch {
-	case name == "account" && sub != "start" && sub != "join":
-		fmt.Fprintf(d.Stderr, "syncsave account: give start or join\n\n%s", usage)
+	case name == "account" && sub != "start" && sub != "join" && sub != "web" && sub != "key":
+		fmt.Fprintf(d.Stderr, "syncsave account: give start, join, web or key\n\n%s", usage)
 		return 2
 	case name == "devices" && sub != "" && sub != "rename" && sub != "remove":
 		fmt.Fprintf(d.Stderr, "syncsave devices: unknown subcommand %q\n\n%s", sub, usage)
@@ -41,7 +49,7 @@ func runAccount(name string, args []string, d deps) int {
 	fs.SetOutput(d.Stderr)
 	stateFlag := fs.String("state-dir", "", "state folder")
 	var req daemon.AccountRequest
-	if name == "account" {
+	if name == "account" && sub != "web" {
 		fs.StringVar(&req.ServerURL, "server", "", "address of the Service, https://… (http only towards a loopback address)")
 		fs.StringVar(&req.DeviceName, "name", "", "name of this device (default: its host name)")
 		fs.StringVar(&req.DeviceType, "device-type", "", "type of this device: pc, steam_deck, handheld or android (default: pc)")
@@ -57,14 +65,23 @@ func runAccount(name string, args []string, d deps) int {
 		return code
 	}
 	pos := fs.Args()
-	if name == "account" && strings.TrimSpace(req.ServerURL) == "" {
+	if name == "account" && sub != "web" && strings.TrimSpace(req.ServerURL) == "" {
 		// E06-REQ-05: a handheld package carries the address of the
 		// Service in its syncsave.conf.
 		req.ServerURL = configServer(d)
 	}
-	if name == "account" && strings.TrimSpace(req.ServerURL) == "" {
+	if (label == "account start" || label == "account join") && strings.TrimSpace(req.ServerURL) == "" {
 		fmt.Fprintf(d.Stderr, "syncsave %s: --server is required\n", label)
 		return 2
+	}
+	var licenceKey string
+	if label == "account key" {
+		key, err := readLicenceKey(d)
+		if err != nil {
+			fmt.Fprintf(d.Stderr, "syncsave %s: %v\n", label, err)
+			return 1
+		}
+		licenceKey = key
 	}
 
 	dir, err := stateDir(*stateFlag, d)
@@ -95,6 +112,20 @@ func runAccount(name string, args []string, d deps) int {
 		fmt.Fprintf(d.Stdout, "To add another device, run on it: syncsave account join --server %s\n", res.ServerURL)
 	case "account join":
 		return join(ctx, exec, req, d)
+	case "account web":
+		link, err := exec.AccountLink(ctx)
+		if err != nil {
+			return fail(d, label, err)
+		}
+		fmt.Fprintf(d.Stdout, "Open this link in a browser to manage your account:\n%s\nThe link works once and expires at %s.\n", link.URL, link.ExpiresAt)
+	case "account key":
+		res, err := exec.EnterLicenceKey(ctx, daemon.LicenceKeyRequest{
+			ServerURL: req.ServerURL, DeviceName: req.DeviceName, DeviceType: req.DeviceType, LicenceKey: licenceKey,
+		})
+		if err != nil {
+			return fail(d, label, err)
+		}
+		printLicenceKey(d.Stdout, res)
 	case "pair":
 		res, err := exec.Pair(ctx, pos[0])
 		if err != nil {
@@ -222,6 +253,58 @@ func pairingDuration(ms int64) string {
 		return fmt.Sprintf("%d s", s)
 	}
 	return fmt.Sprintf("%d min %d s", s/60, s%60)
+}
+
+// readLicenceKey reads the licence key: hidden after a prompt on a
+// terminal, else one line of standard input without its line end. The key
+// is never echoed nor quoted in an error.
+func readLicenceKey(d deps) (string, error) {
+	var raw []byte
+	if f, ok := d.Stdin.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		fmt.Fprint(d.Stderr, "Licence key: ")
+		typed, err := term.ReadPassword(int(f.Fd()))
+		fmt.Fprintln(d.Stderr)
+		if err != nil {
+			return "", errors.New("cannot read the licence key")
+		}
+		raw = typed
+	} else {
+		if d.Stdin == nil {
+			return "", errors.New("give the licence key on standard input")
+		}
+		// The key, a line end of two bytes, and one byte to tell a longer
+		// line apart.
+		r := bufio.NewReader(io.LimitReader(d.Stdin, protocol.MaxLicenceKeyLength+3))
+		line, err := r.ReadBytes('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return "", errors.New("cannot read the licence key on standard input")
+		}
+		raw = bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
+	}
+	key := strings.TrimSpace(string(raw))
+	switch {
+	case key == "":
+		return "", errors.New("the licence key is empty: give the key of the seller's email on standard input")
+	case len(key) > protocol.MaxLicenceKeyLength:
+		return "", fmt.Errorf("the licence key is longer than %d bytes", protocol.MaxLicenceKeyLength)
+	}
+	return key, nil
+}
+
+// printLicenceKey tells what the licence key did.
+func printLicenceKey(w io.Writer, res daemon.LicenceKeyResult) {
+	switch res.Outcome {
+	case protocol.KeyJoined:
+		fmt.Fprintf(w, "Licence key accepted: this device joined the account of player %s on %s.\n", res.PlayerID, res.ServerURL)
+	case protocol.KeyCreated:
+		fmt.Fprintf(w, "Licence key accepted: account created for player %s on %s, licence active, no trial.\n", res.PlayerID, res.ServerURL)
+	case protocol.KeyAttached:
+		fmt.Fprintf(w, "Licence key attached to your account: licence %s.\n", res.LicenceState)
+	case protocol.KeyAlreadyAttached:
+		fmt.Fprintf(w, "This licence key is already attached to your account: licence %s.\n", res.LicenceState)
+	default:
+		fmt.Fprintf(w, "Licence key accepted: licence %s.\n", res.LicenceState)
+	}
 }
 
 // printDevices writes one line per Device: id, name, type, last activity

@@ -58,6 +58,8 @@ type Options struct {
 	// Billing is the payment provider and the purchase references (story
 	// 7.4). Nil: no purchase page (E07-REQ-46).
 	Billing *Billing
+	// Account is the web account space (story 7.3). Nil: no account space.
+	Account *Account
 
 	// limiterMaxKeys overrides the bound of the signup limiter table; tests
 	// only, zero keeps maxTrackedKeys.
@@ -91,6 +93,8 @@ type server struct {
 	// checkoutLimiter caps the payment links per client address; set
 	// with billing.
 	checkoutLimiter *signupLimiter
+	// account serves the web account space; nil without one.
+	account *accountServer
 }
 
 // New returns the HTTP handler of the Service.
@@ -103,6 +107,9 @@ func New(opts Options) (http.Handler, error) {
 	}
 	if opts.Billing != nil && (opts.Billing.Provider == nil || opts.Billing.Refs == nil) {
 		return nil, errors.New("web: billing needs a provider and the purchase references")
+	}
+	if opts.Account != nil && opts.Account.Store == nil {
+		return nil, errors.New("web: the account space needs a store")
 	}
 	logger := opts.Logger
 	if logger == nil {
@@ -155,6 +162,9 @@ func New(opts Options) (http.Handler, error) {
 	if opts.forwardWarning != nil {
 		s.forwardWarning = opts.forwardWarning
 	}
+	if opts.Account != nil {
+		s.account = newAccountServer(opts.Account)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.handleRoot)
@@ -169,6 +179,7 @@ func New(opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /{lang}/waitlist", s.handleFormAddress)
 	mux.HandleFunc("GET /{lang}/waitlist/survey", s.handleFormAddress)
 	s.registerBuy(mux)
+	s.registerAccount(mux)
 	for path, page := range infoPages {
 		mux.HandleFunc("GET /{lang}"+path, s.handleInfo(path, page))
 	}

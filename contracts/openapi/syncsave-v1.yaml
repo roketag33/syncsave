@@ -1025,6 +1025,296 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/SyncDisabled'
+  /v1/accounts/recovery:
+    post:
+      operationId: recoverAccountByKey
+      summary: Join or create an account with a licence key
+      description: |
+        Public operation: no device token (E07-REQ-69, E07-REQ-70). A new
+        Device without an account gives the licence key the seller sent by
+        email; no password and no email address (INV-20). The key is read
+        without spaces, dashes or case and compared by its SHA-256 digest
+        only; it is never logged nor echoed.
+
+        - The key is attached to an account (even with a refunded licence):
+          the Device joins that account (`outcome` = `joined`), as a pairing
+          would; the licence keeps its state.
+        - The key is paid and attached to no account: a new account is
+          created with an `active` licence and no trial (`outcome` =
+          `created`), and the key is attached to it. A preorder key counts
+          as converted.
+
+        The device token is returned once, in this answer; the Service
+        stores only its SHA-256 digest.
+
+        Two limits apply per client address, counted as for
+        `POST /v1/accounts`: 10 unknown keys in a sliding hour block the
+        address for one hour (429 `too_many_key_attempts`, shared with
+        `POST /v1/licence/key` and the account space of the web), checked
+        first; an account created here counts in the limit of 5 account
+        creations an hour (429 `too_many_accounts`), which refuses only a
+        creation: a key attached to an account joins it from any address.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: |
+          One JSON object, at most 64 KiB (65536 bytes). Unknown fields are
+          ignored; data after the object is refused.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KeyRecoveryRequest'
+      responses:
+        '200':
+          description: The Device joined an account or created one; `device_token` is shown only in this answer.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KeyRecoveryResponse'
+        '400':
+          description: |
+            `invalid_request`: the body is not a JSON recovery request,
+            `device_name` breaks the rule of `AccountRequest`, or
+            `device_type` is not `pc`, `steam_deck`, `handheld` or `android`.
+            Nothing is created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 400
+                      code:
+                        const: invalid_request
+        '404':
+          description: |
+            `licence_key_invalid`: no paid licence or preorder holds this
+            key. It counts as an unknown key. Nothing is created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        const: licence_key_invalid
+        '413':
+          description: '`request_too_large`: the body is larger than 64 KiB. Nothing is created.'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 413
+                      code:
+                        const: request_too_large
+        '429':
+          description: |
+            - `too_many_key_attempts`: 10 unknown keys came from this client
+              address within an hour;
+            - `too_many_accounts`: 5 accounts were created from this client
+              address within an hour.
+
+            `Retry-After` gives the seconds until the block ends. Nothing is
+            created.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Retry-After:
+              $ref: '#/components/headers/Retry-After'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 429
+                      code:
+                        enum: [too_many_key_attempts, too_many_accounts]
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/account-links:
+    post:
+      operationId: createAccountLink
+      summary: Get a single-use access link to the web account space
+      description: |
+        Issues, for the account of the Device, an access link to the web
+        account space (E07-REQ-61): a path on the Service whose `t` query
+        holds a random token that names neither the Player nor the Device.
+        It is valid 10 minutes by the Service clock (INV-16) and opens one
+        web session only; it is refused once used, after its expiry, or
+        when the Device that asked for it was removed. The Service stores
+        only its SHA-256 digest. A web session cannot ask for a link. No
+        body is read.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      responses:
+        '200':
+          description: The path of the access link and its expiry.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountLinkResponse'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/licence/key:
+    post:
+      operationId: enterLicenceKey
+      summary: Attach a licence key to the account of the Device
+      description: |
+        A linked Device gives the licence key the seller sent by email
+        (E07-REQ-71 to E07-REQ-74). The key is read without spaces, dashes
+        or case and compared by its SHA-256 digest only; it is never logged
+        nor echoed.
+
+        - A paid key attached to no account is attached to this account,
+          whose licence becomes `active` (`outcome` = `attached`); a
+          preorder key counts as converted.
+        - A key already attached to this account changes nothing
+          (`outcome` = `already_attached`).
+
+        10 unknown keys from one client address in a sliding hour block it
+        for one hour (429 `too_many_key_attempts`), a count shared with
+        `POST /v1/accounts/recovery` and the account space of the web.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: One JSON object, at most 64 KiB (65536 bytes).
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LicenceKeyRequest'
+      responses:
+        '200':
+          description: The key is attached to the account.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenceKeyResponse'
+        '400':
+          description: '`invalid_request`: the body is not a JSON licence key request. Nothing changes.'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 400
+                      code:
+                        const: invalid_request
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '404':
+          description: |
+            `licence_key_invalid`: no paid licence or preorder holds this
+            key, or it was refunded before being attached. It counts as an
+            unknown key. Nothing changes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        const: licence_key_invalid
+        '409':
+          description: |
+            `licence_key_other_account`: the key is attached to another
+            account. Nothing changes; the other account is not named.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 409
+                      code:
+                        const: licence_key_other_account
+        '413':
+          description: '`request_too_large`: the body is larger than 64 KiB. Nothing changes.'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 413
+                      code:
+                        const: request_too_large
+        '429':
+          description: |
+            `too_many_key_attempts`: 10 unknown keys came from this client
+            address within an hour; `Retry-After` gives the seconds until the
+            block ends. Nothing is read.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+            Retry-After:
+              $ref: '#/components/headers/Retry-After'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 429
+                      code:
+                        const: too_many_key_attempts
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
   /v1/pairings:
     post:
       operationId: createPairing
@@ -3066,6 +3356,96 @@ components:
           type: string
           format: date-time
           description: End of the trial, 14 days after its start.
+    LicenceKey:
+      type: string
+      minLength: 1
+      maxLength: 256
+      description: |
+        A licence key as the seller sent it. Spaces, dashes and case do not
+        matter. A secret of the player: never logged, never in a URL.
+    KeyRecoveryRequest:
+      type: object
+      description: |
+        Body of `POST /v1/accounts/recovery`: the licence key and the new
+        Device. No password and no email address (INV-20).
+      required: [licence_key, device_name]
+      properties:
+        licence_key:
+          $ref: '#/components/schemas/LicenceKey'
+        device_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Name of the Device, by the rule of `AccountRequest`.
+        device_type:
+          type: string
+          enum: ['', pc, steam_deck, handheld, android]
+          description: Type of the Device; absent or empty means `pc`. `web` is refused.
+    KeyRecoveryResponse:
+      type: object
+      description: |
+        Answer of `POST /v1/accounts/recovery`. `device_token` is shown only
+        here; the Service stores only its SHA-256 digest.
+      required: [outcome, player_id, device_id, device_name, device_type, device_token, licence_state]
+      properties:
+        outcome:
+          type: string
+          enum: [joined, created]
+          description: '`joined`: the Device joined the account of the key; `created`: a new account was created for the key.'
+        player_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        device_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        device_type:
+          type: string
+          enum: [pc, steam_deck, handheld, android]
+        device_token:
+          type: string
+          pattern: '^ssd_[A-Za-z0-9_-]{43}$'
+        licence_state:
+          type: string
+          enum: [trial, trial_ended, preordered, active, refunded]
+    LicenceKeyRequest:
+      type: object
+      description: Body of `POST /v1/licence/key`.
+      required: [licence_key]
+      properties:
+        licence_key:
+          $ref: '#/components/schemas/LicenceKey'
+    LicenceKeyResponse:
+      type: object
+      description: Answer of `POST /v1/licence/key`.
+      required: [outcome, licence_state]
+      properties:
+        outcome:
+          type: string
+          enum: [attached, already_attached]
+        licence_state:
+          type: string
+          enum: [trial, trial_ended, preordered, active, refunded]
+    AccountLinkResponse:
+      type: object
+      description: Answer of `POST /v1/account-links`.
+      required: [path, expires_at]
+      properties:
+        path:
+          type: string
+          pattern: '^/account/open\?t=sal_[A-Za-z0-9_-]{43}$'
+          description: |
+            Path of the access link on the Service. The client joins it to
+            the address of the Service it knows and opens it in the browser.
+            The token is a secret: never logged.
+          examples: ['/account/open?t=sal_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA']
+        expires_at:
+          type: string
+          format: date-time
+          description: RFC 3339 in UTC, by the Service clock; the link is refused after it.
     PairingRequest:
       type: object
       description: |

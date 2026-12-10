@@ -276,15 +276,16 @@ func applyRefund(ctx context.Context, tx pgx.Tx, provider, orderID string, now t
 			continue
 		}
 		switch billing.Product(x.product) {
-		case billing.ProductLicence:
-			// The licence stays active while another paid licence of the
-			// Player is not refunded.
+		case billing.ProductLicence, billing.ProductPreorder:
+			// An attached preorder is the licence of the Player too (story
+			// 7.3). The licence stays while another attached licence or
+			// preorder of the Player is not refunded.
 			if _, err := tx.Exec(ctx, `
 				UPDATE players SET licence_state = $2, licence_changed_at = $3
 				WHERE id = $1 AND licence_state <> $2
 				  AND NOT EXISTS (
 					SELECT 1 FROM purchases
-					WHERE player_id = $1 AND product = 'licence' AND state = 'active')`,
+					WHERE player_id = $1 AND product IN ('licence', 'preorder') AND state = 'active')`,
 				*x.player, protocol.LicenceRefunded, now); err != nil {
 				return fmt.Errorf("refund licence: %w", err)
 			}
@@ -314,6 +315,9 @@ type SalesCounters struct {
 	HostingYears int64
 	// Refunds are the purchases refunded, of any product.
 	Refunds int64
+	// Conversions are the preorders converted into an active licence by
+	// their licence key (E07-REQ-78, OKR-2).
+	Conversions int64
 }
 
 // SalesCounters reads the counters of the purchases.
@@ -324,8 +328,9 @@ func (s *Store) SalesCounters(ctx context.Context) (SalesCounters, error) {
 			count(*) FILTER (WHERE product = 'licence'),
 			count(*) FILTER (WHERE product = 'preorder'),
 			count(*) FILTER (WHERE product = 'hosting'),
-			count(*) FILTER (WHERE state = 'refunded')
-		FROM purchases`).Scan(&c.Licences, &c.Preorders, &c.HostingYears, &c.Refunds)
+			count(*) FILTER (WHERE state = 'refunded'),
+			count(*) FILTER (WHERE product = 'preorder' AND converted_at IS NOT NULL)
+		FROM purchases`).Scan(&c.Licences, &c.Preorders, &c.HostingYears, &c.Refunds, &c.Conversions)
 	if err != nil {
 		return SalesCounters{}, fmt.Errorf("read sales counters: %w", err)
 	}

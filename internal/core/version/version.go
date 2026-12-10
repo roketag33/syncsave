@@ -498,6 +498,18 @@ func Extract(r io.Reader, id string, maxSize int64, dst string) (Info, error) {
 	return info, nil
 }
 
+// Walk checks r exactly as VerifyArchive does and copies the content of each
+// file of the manifest, in manifest order, to the writer open returns for
+// it, which Walk closes. The content is hashed on the way: when Walk fails,
+// a writer may already hold bytes that do not match, and the caller must
+// drop everything it wrote (the web export cuts its answer).
+func Walk(r io.Reader, id string, maxSize int64, open func(File) (io.WriteCloser, error)) (Info, error) {
+	if open == nil {
+		return Info{}, errors.New("version: Walk needs an open function")
+	}
+	return verify(r, id, maxSize, open)
+}
+
 // syncedFile flushes the file to disk before closing it.
 type syncedFile struct{ f *os.File }
 

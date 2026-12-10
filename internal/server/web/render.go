@@ -20,9 +20,10 @@ const (
 	pageInfo         = "info"
 	pageError        = "error"
 	pageBuy          = "buy"
+	pageAccount      = "account"
 )
 
-var pageNames = []string{pageLanding, pageSurvey, pageConfirmation, pageInfo, pageError, pageBuy}
+var pageNames = []string{pageLanding, pageSurvey, pageConfirmation, pageInfo, pageError, pageBuy, pageAccount}
 
 func parseTemplates() (map[string]*template.Template, error) {
 	fsys := landing.Templates()
@@ -69,6 +70,7 @@ type view struct {
 	Info            *infoPage
 	Err             *errorPage
 	Buy             *buyPage
+	Account         *accountPage
 }
 
 type formState struct {

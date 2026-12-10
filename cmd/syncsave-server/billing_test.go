@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -119,7 +121,7 @@ func TestAdminStats(t *testing.T) {
 	if code := run([]string{"admin", "stats"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("empty: exit code %d; stderr %s", code, stderr.String())
 	}
-	if stdout.String() != "licences_paid: 0\npreorders_paid: 0\nhosting_years_paid: 0\nrefunds: 0\n" {
+	if stdout.String() != "licences_paid: 0\npreorders_paid: 0\nhosting_years_paid: 0\nrefunds: 0\npreorders_converted: 0\n" {
 		t.Errorf("empty: %q", stdout.String())
 	}
 
@@ -148,8 +150,27 @@ func TestAdminStats(t *testing.T) {
 	if code := run([]string{"admin", "stats"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code %d; stderr %s", code, stderr.String())
 	}
-	if stdout.String() != "licences_paid: 2\npreorders_paid: 1\nhosting_years_paid: 1\nrefunds: 1\n" {
+	if stdout.String() != "licences_paid: 2\npreorders_paid: 1\nhosting_years_paid: 1\nrefunds: 1\npreorders_converted: 0\n" {
 		t.Errorf("stats: %q", stdout.String())
+	}
+
+	// E07-REQ-78: two preorders converted by their keys (story 7.3).
+	if _, err := st.ApplyBillingEvent(ctx, "paddle", billing.Event{ID: "e6", Kind: billing.KindPaid, OrderID: "o6", Products: []billing.Product{billing.ProductPreorder}, LicenceKey: "K-4"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, key := range []string{"K-3", "K-4"} {
+		digest := sha256.Sum256([]byte(fmt.Sprintf("ssd_stats_%d", i)))
+		if _, err := st.RecoverByKey(ctx, key, store.NewAccount{Name: "PC", TokenSHA256: digest[:]}); err != nil {
+			t.Fatalf("RecoverByKey %s: %v", key, err)
+		}
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"admin", "stats"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code %d; stderr %s", code, stderr.String())
+	}
+	if stdout.String() != "licences_paid: 2\npreorders_paid: 2\nhosting_years_paid: 1\nrefunds: 1\npreorders_converted: 2\n" {
+		t.Errorf("stats after two conversions: %q", stdout.String())
 	}
 	if code := run([]string{"admin", "stats", "extra"}, &stdout, &stderr); code != 2 {
 		t.Errorf("extra argument: exit code %d, want 2", code)

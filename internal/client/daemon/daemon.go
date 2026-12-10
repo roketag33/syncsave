@@ -164,6 +164,16 @@ type Executor interface {
 	// Device, to open in a browser.
 	PurchaseLink(ctx context.Context) (PurchaseLink, error)
 
+	// Operations of story 7.3 (accountweb.go).
+
+	// AccountLink asks the Service for a single-use access link to the web
+	// account space, to open in a browser.
+	AccountLink(ctx context.Context) (AccountLink, error)
+	// EnterLicenceKey attaches a licence key to the account of this Device,
+	// or links a Device without an account by it (E07-REQ-69 to
+	// E07-REQ-75).
+	EnterLicenceKey(ctx context.Context, req LicenceKeyRequest) (LicenceKeyResult, error)
+
 	// Operations of story 4.1 (update.go).
 
 	// UpdateCheck checks the signed manifest of the client binaries on the
