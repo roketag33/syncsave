@@ -12,7 +12,8 @@
       "translation_strategy": "eden_profile_uuid",
       "slot": "account",
       "roots": {
-        "windows": ["{APPDATA}/eden"]
+        "windows": ["{APPDATA}/eden"],
+        "linux": ["{XDG_DATA_HOME}/eden", "{HOME}/.local/share/eden", "{HOME}/.var/app/dev.eden_emu.eden/data/eden"]
       },
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
       "alt_save_layout": "nand/user/save/account/{profile}/{title_id}/0",
@@ -20,7 +21,8 @@
       "title_pattern": "^[0-9A-Fa-f]{16}$",
       "save_patterns": ["**"],
       "processes": {
-        "windows": ["eden.exe"]
+        "windows": ["eden.exe"],
+        "linux": ["eden"]
       },
       "stability_seconds": 10
     },
@@ -33,14 +35,16 @@
       "translation_strategy": "eden_profile_uuid",
       "slot": "account",
       "roots": {
-        "windows": ["{APPDATA}/lichii"]
+        "windows": ["{APPDATA}/lichii"],
+        "linux": ["{XDG_DATA_HOME}/lichii", "{HOME}/.local/share/lichii"]
       },
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
       "profile_pattern": "^[0-9A-Fa-f]{32}$",
       "title_pattern": "^[0-9A-Fa-f]{16}$",
       "save_patterns": ["**"],
       "processes": {
-        "windows": ["lichii.exe"]
+        "windows": ["lichii.exe"],
+        "linux": ["lichii"]
       },
       "stability_seconds": 10
     },
@@ -395,6 +399,78 @@
         "linux": ["PPSSPPSDL", "PPSSPPQt"]
       },
       "stability_seconds": 5
+    },
+    {
+      "id": "ship-of-harkinian",
+      "display_name": "Ship of Harkinian",
+      "system": "n64",
+      "format_family": "n64-soh-save",
+      "key_family": "port",
+      "translation_strategy": "port_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{USERPROFILE}/Documents/Ship of Harkinian", "{LOCALAPPDATA}/soh"],
+        "linux": ["{XDG_DATA_HOME}/soh", "{HOME}/.local/share/soh", "{HOME}/.var/app/com.shipofharkinian.ShipOfHarkinian/data/soh"]
+      },
+      "save_layout": "Save",
+      "profile_pattern": "^device$",
+      "title_pattern": "^SOH$",
+      "save_patterns": ["*.sav"],
+      "processes": {
+        "windows": ["soh.exe"],
+        "linux": ["soh"]
+      },
+      "stability_seconds": 5,
+      "game_id": "SOH",
+      "game_name": "The Legend of Zelda: Ocarina of Time (Ship of Harkinian)"
+    },
+    {
+      "id": "2-ship-2-harkinian",
+      "display_name": "2 Ship 2 Harkinian",
+      "system": "n64",
+      "format_family": "n64-2s2h-save",
+      "key_family": "port",
+      "translation_strategy": "port_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{USERPROFILE}/Documents/2 Ship 2 Harkinian", "{LOCALAPPDATA}/2s2h"],
+        "linux": ["{XDG_DATA_HOME}/2s2h", "{HOME}/.local/share/2s2h", "{HOME}/.var/app/io.github.harbourmasters.2s2h/data/2s2h"]
+      },
+      "save_layout": "saves",
+      "profile_pattern": "^device$",
+      "title_pattern": "^2S2H$",
+      "save_patterns": ["*.sav"],
+      "processes": {
+        "windows": ["2ship.exe"],
+        "linux": ["2ship"]
+      },
+      "stability_seconds": 5,
+      "game_id": "2S2H",
+      "game_name": "The Legend of Zelda: Majora's Mask (2 Ship 2 Harkinian)"
+    },
+    {
+      "id": "zelda64recomp",
+      "display_name": "Zelda64Recomp",
+      "system": "n64",
+      "format_family": "n64-zelda64recomp-save",
+      "key_family": "port",
+      "translation_strategy": "port_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{LOCALAPPDATA}/Zelda64Recompiled"],
+        "linux": ["{XDG_CONFIG_HOME}/Zelda64Recompiled", "{HOME}/.config/Zelda64Recompiled", "{HOME}/.var/app/io.github.zelda64recomp.zelda64recomp/config/Zelda64Recompiled"]
+      },
+      "save_layout": "saves",
+      "profile_pattern": "^device$",
+      "title_pattern": "^ZELDA64RECOMP$",
+      "save_patterns": ["*.bin"],
+      "processes": {
+        "windows": ["Zelda64Recompiled.exe"],
+        "linux": ["Zelda64Recompiled"]
+      },
+      "stability_seconds": 5,
+      "game_id": "ZELDA64RECOMP",
+      "game_name": "The Legend of Zelda: Majora's Mask (Zelda64Recomp)"
     }
   ],
   "compatible_format_families": [

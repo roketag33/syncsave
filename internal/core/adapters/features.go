@@ -26,6 +26,8 @@ var featuresMinDaemon = []feature{
 	{"key_family " + KeyFamilyDiscSerial, "0.1.0", familyIs(KeyFamilyDiscSerial)},
 	{"key_family " + KeyFamilyMemoryCard, "0.1.0", familyIs(KeyFamilyMemoryCard)},
 	{"alt_save_layout", "0.1.0", func(a *Adapter) bool { return a.AltSaveLayout != "" }},
+	{"translation_strategy " + StrategyPortFolder, "0.1.0", strategyIs(StrategyPortFolder)},
+	{"key_family " + KeyFamilyPort, "0.1.0", familyIs(KeyFamilyPort)},
 }
 
 func strategyIs(s string) func(*Adapter) bool {

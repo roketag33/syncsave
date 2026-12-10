@@ -159,8 +159,9 @@ const (
 func (o *Ops) evidence(a *adapters.Adapter, s detect.Save) identity.Evidence {
 	ev := identity.Evidence{Ref: identity.Ref{System: a.System, Ref: s.TitleID}, KeyFamily: a.KeyFamily}
 	switch {
-	case a.KeyFamily == adapters.KeyFamilySwitchTitleID, a.KeyFamily == adapters.KeyFamilyDiscSerial:
-		// A disc serial read from the path is an internal id (story 3.6).
+	case a.KeyFamily == adapters.KeyFamilySwitchTitleID, a.KeyFamily == adapters.KeyFamilyDiscSerial, a.KeyFamily == adapters.KeyFamilyPort:
+		// A disc serial read from the path is an internal id (story 3.6), as
+		// the game_id a port Adapter declares is (story 3.4).
 		ev.InternalID = s.TitleID
 	case a.KeyFamily == adapters.KeyFamilyMemoryCard:
 		// A shared memory card holds several Games: one Save named by its

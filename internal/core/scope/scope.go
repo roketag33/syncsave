@@ -93,6 +93,10 @@ var deniedExtensions = map[string]bool{
 	// executables.
 	".rom0": true, ".rom1": true, ".rom2": true, ".erom": true, ".nvm": true, ".mec": true,
 	".pbp": true, ".dol": true,
+	// Story 3.4: the asset archives that the PC ports build from a ROM
+	// (Ship of Harkinian .otr, 2 Ship 2 Harkinian .o2r) and the executables
+	// that lie in the folder of a portable port.
+	".otr": true, ".o2r": true, ".exe": true, ".dll": true, ".appimage": true,
 }
 
 // saveStatePattern matches save state extensions: .state, .state1, .ss0 to

@@ -60,6 +60,9 @@ func TestCheckFeaturesDaemon(t *testing.T) {
 		{"pcsx2", only("pcsx2"), StrategyMemoryCardFile},
 		{"dolphin-gc", only("dolphin-gc"), StrategyDolphinGCI},
 		{"eden", only("eden"), "alt_save_layout"},
+		// Story 3.4: the ports.
+		{"ship-of-harkinian", only("ship-of-harkinian"), StrategyPortFolder},
+		{"zelda64recomp", only("zelda64recomp"), StrategyPortFolder},
 	}
 	for _, w := range cases {
 		err := at("0.0.9", w.change).CheckFeaturesDaemon()

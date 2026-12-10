@@ -49,6 +49,12 @@
           "type": "object",
           "propertyNames": { "pattern": "^[0-9A-Z._-]{1,64}$" },
           "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 128 }
+        },
+        "port": {
+          "description": "Games of PC ports by the game_id of their Adapter, upper case (story 3.4). A name here takes precedence over the game_name of the Adapter.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[0-9A-Z][0-9A-Z._-]{0,63}$" },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 128 }
         }
       }
     }
@@ -68,12 +74,12 @@
         "system": { "type": "string", "pattern": "^[a-z0-9]{1,32}$" },
         "format_family": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)+$", "maxLength": 64 },
         "key_family": {
-          "description": "switch-title-id: a Switch TitleID; rom-hash: the rcheevos hash of a ROM (story 3.5); disc-serial: the internal id read in the path of a save of a disc system, upper case (story 3.6); memory-card: a memory card shared by several Games, named by its file or folder, never to confirm (story 3.6).",
-          "enum": ["switch-title-id", "rom-hash", "disc-serial", "memory-card"]
+          "description": "switch-title-id: a Switch TitleID; rom-hash: the rcheevos hash of a ROM (story 3.5); disc-serial: the internal id read in the path of a save of a disc system, upper case (story 3.6); memory-card: a memory card shared by several Games, named by its file or folder, never to confirm (story 3.6); port: the one Game of a PC port or recompilation, named by the game_id of its Adapter (story 3.4).",
+          "enum": ["switch-title-id", "rom-hash", "disc-serial", "memory-card", "port"]
         },
         "translation_strategy": {
-          "description": "eden_profile_uuid: save folders under profile and TitleID folders; retroarch_rom: one save file per ROM (story 3.5); ryujinx_imkvdb: save folders named by a SaveDataId that the read-only imkvdb index of the fork ties to a TitleID and a profile (story 3.2); title_folder: one save folder per id under a fixed path (PPSSPP, Wii, PCSX2 folder card); memory_card_file: the memory card files of one folder (PCSX2 .ps2, GameCube .raw), each written whole; dolphin_gci: one GCI file per game in the folders of the memory cards of Dolphin (story 3.6). The strategies of story 3.6 have no profile folder: their profile_pattern accepts device. A Daemon that does not know a strategy refuses the catalogue.",
-          "enum": ["eden_profile_uuid", "retroarch_rom", "ryujinx_imkvdb", "title_folder", "memory_card_file", "dolphin_gci"]
+          "description": "eden_profile_uuid: save folders under profile and TitleID folders; retroarch_rom: one save file per ROM (story 3.5); ryujinx_imkvdb: save folders named by a SaveDataId that the read-only imkvdb index of the fork ties to a TitleID and a profile (story 3.2); title_folder: one save folder per id under a fixed path (PPSSPP, Wii, PCSX2 folder card); memory_card_file: the memory card files of one folder (PCSX2 .ps2, GameCube .raw), each written whole; dolphin_gci: one GCI file per game in the folders of the memory cards of Dolphin (story 3.6). The strategies of story 3.6 have no profile folder: their profile_pattern accepts device. port_folder: the save folder of a PC port or recompilation, one Save of the Game of its Adapter, profile device (story 3.4). A Daemon that does not know a strategy refuses the catalogue.",
+          "enum": ["eden_profile_uuid", "retroarch_rom", "ryujinx_imkvdb", "title_folder", "memory_card_file", "dolphin_gci", "port_folder"]
         },
         "slot": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" },
         "roots": {
@@ -128,6 +134,17 @@
         "rom_hash": {
           "description": "retroarch_rom only: the hash rule of the ROMs (rcheevos rules): plain, nes (iNES and FDS header skipped) or snes (512-byte copier header skipped).",
           "enum": ["plain", "nes", "snes"]
+        },
+        "game_id": {
+          "description": "port_folder only (story 3.4): the canonical id of the one Game of the port, upper case, accepted by title_pattern. A received catalogue never changes it for an Adapter of the catalogue in use: it is the game id in the key of the Save.",
+          "type": "string",
+          "pattern": "^[0-9A-Z][0-9A-Z._-]{0,63}$"
+        },
+        "game_name": {
+          "description": "port_folder only (story 3.4): the name of the Game of the port, shown when game_names does not name it. The Core checks it as a name of game_names.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
         }
       },
       "allOf": [
@@ -230,6 +247,33 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "translation_strategy": { "const": "port_folder" } },
+            "required": ["translation_strategy"]
+          },
+          "then": {
+            "required": ["game_id", "game_name"],
+            "properties": {
+              "key_family": { "const": "port" },
+              "save_layout": { "pattern": "^[^/{}]+(/[^/{}]+)*$" },
+              "save_patterns": {
+                "items": { "pattern": "^([^/\\\\*]*(\\*[^/\\\\*]+)*\\*?/)*[^/\\\\*]*(\\*[^/\\\\*]+)*\\*?\\.[a-z0-9]{1,8}$" }
+              },
+              "alt_save_layout": false,
+              "core_names": false,
+              "rom_extensions": false,
+              "rom_hash": false
+            }
+          },
+          "else": {
+            "properties": {
+              "key_family": { "not": { "const": "port" } },
+              "game_id": false,
+              "game_name": false
             }
           }
         },

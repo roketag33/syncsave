@@ -36,6 +36,8 @@ func TestEmbeddedRetroArch(t *testing.T) {
 		"ryujinx",
 		// The emulators of disc systems of story 3.6 come last.
 		"dolphin-gc", "dolphin-gc-card", "dolphin-wii", "pcsx2", "pcsx2-folder", "ppsspp",
+		// The ports of story 3.4 come after them.
+		"ship-of-harkinian", "2-ship-2-harkinian", "zelda64recomp",
 	}
 	if !slices.Equal(ids, wantIDs) {
 		t.Fatalf("adapters %v, want %v", ids, wantIDs)

@@ -186,6 +186,8 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 			emu, err = scanCardFiles(a, root, rootEnd, method, env.Logger)
 		case adapters.StrategyDolphinGCI:
 			emu, err = scanGCI(a, root, rootEnd, method, env.Logger)
+		case adapters.StrategyPortFolder:
+			emu, err = scanPortFolder(a, root, rootEnd, method, env.Logger)
 		default:
 			emu, err = scanLayouts(a, root, rootEnd, method, env.Logger)
 		}

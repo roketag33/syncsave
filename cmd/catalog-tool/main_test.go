@@ -447,6 +447,30 @@ func TestFeaturesNeedANewerDaemon(t *testing.T) {
 	if r := runTool("", "sign", "--key", keyFile, "--in", fresh, "--out", "-"); r.code != 0 {
 		t.Errorf("sign at 0.1.0: code %d, stderr %s", r.code, r.stderr)
 	}
+	// Story 3.4: a catalogue whose only Adapter is a port asks a Daemon that
+	// reads port_folder.
+	portOnly := func(version string) func(m map[string]any) {
+		return func(m map[string]any) {
+			m["min_daemon_version"] = version
+			var kept []any
+			for _, a := range m["adapters"].([]any) {
+				if a.(map[string]any)["id"] == "ship-of-harkinian" {
+					kept = append(kept, a)
+				}
+			}
+			m["adapters"] = kept
+			delete(m, "compatible_format_families")
+		}
+	}
+	port := writeCatalog(t, dir, "port.json", catalogtest.Catalog(t, 2, portOnly("0.0.9")))
+	if r := runTool("", "sign", "--key", keyFile, "--in", port, "--out", "-"); r.code != 1 ||
+		!strings.Contains(r.stderr, codeFeatureNeedsNewerDaemon) || !strings.Contains(r.stderr, "port_folder") {
+		t.Errorf("sign of a port at 0.0.9: code %d, stderr %s", r.code, r.stderr)
+	}
+	portFresh := writeCatalog(t, dir, "port-fresh.json", catalogtest.Catalog(t, 2, portOnly("0.1.0")))
+	if r := runTool("", "sign", "--key", keyFile, "--in", portFresh, "--out", "-"); r.code != 0 {
+		t.Errorf("sign of a port at 0.1.0: code %d, stderr %s", r.code, r.stderr)
+	}
 	if help := runTool("", "help").stdout; !strings.Contains(help, codeFeatureNeedsNewerDaemon) {
 		t.Errorf("help does not tell about %s:\n%s", codeFeatureNeedsNewerDaemon, help)
 	}
