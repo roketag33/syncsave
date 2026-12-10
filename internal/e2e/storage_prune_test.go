@@ -304,8 +304,16 @@ func TestE2EStorageExportOfflineBehindProxy(t *testing.T) {
 		if err != nil {
 			t.Fatalf("export while a proxy answers %d: %v", answer.status, err)
 		}
-		if !res.Offline || len(res.Missing) != 0 {
+		if !res.Offline {
 			t.Errorf("export while a proxy answers %d: %+v, want offline", answer.status, res)
+		}
+		// Only game A was changed after the storage was connected: a Save
+		// whose Head is still kept at the Service is missing offline, as the
+		// contract says; game A never is.
+		for _, m := range res.Missing {
+			if m.Key == switchKey(synthtest.TitleA) || m.Code != daemon.CodeStorageBlobMissing {
+				t.Errorf("export while a proxy answers %d: missing %+v", answer.status, m)
+			}
 		}
 		checkExported(t, res, synthtest.TitleA, versionA)
 	}

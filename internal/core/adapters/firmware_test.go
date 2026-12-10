@@ -68,8 +68,8 @@ func TestEmbeddedCatalogDeclaresMuOS(t *testing.T) {
 			t.Errorf("%s: roots without a firmware", a.ID)
 		}
 	}
-	if len(c.Group(RetroArchGroup)) != 9 {
-		t.Errorf("group retroarch holds %d Adapters, want 9", len(c.Group(RetroArchGroup)))
+	if len(c.Group(RetroArchGroup)) != 8 {
+		t.Errorf("group retroarch holds %d Adapters, want 8 (seven cores and the generic one)", len(c.Group(RetroArchGroup)))
 	}
 	if g := c.Group("eden"); len(g) != 1 || g[0].ID != "eden" {
 		t.Errorf("group eden %v", g)
