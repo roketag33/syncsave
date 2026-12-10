@@ -178,6 +178,19 @@ func pruneCode(err error) string {
 	return webdav.Code(err)
 }
 
+// pruneError is a failed deletion in the storage of a Player, as
+// PrunePlayerStorage logs and returns it: its text is only its stable code,
+// since the error of a transport may name the host of the storage (a TLS
+// certificate valid for another name, follow-up review of story 8.3); its
+// cause stays reachable by errors.Is and errors.As.
+type pruneError struct {
+	code string
+	err  error
+}
+
+func (e *pruneError) Error() string { return "player storage: " + e.code }
+func (e *pruneError) Unwrap() error { return e.err }
+
 // PrunePlayerStorage runs one pass over the storage of the Players
 // (E08-REQ-27 to E08-REQ-31): every archive of a pruned Version kept in the
 // storage of its Player and unreferenced for BlobGrace is deleted there,
@@ -233,10 +246,12 @@ func PrunePlayerStorage(ctx context.Context, ps PlayerStorage, log *slog.Logger)
 	del := func(ctx context.Context, b store.SweptBlob) (err error) {
 		defer func() {
 			if err != nil {
+				code := pruneCode(err)
 				log.LogAttrs(ctx, level(), "player archive not deleted",
 					slog.String("version_id", b.VersionID),
-					slog.String("code", pruneCode(err)),
+					slog.String("code", code),
 				)
+				err = &pruneError{code: code, err: err}
 			}
 		}()
 		if err, ok := broken[b.PlayerID]; ok {

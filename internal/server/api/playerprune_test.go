@@ -9,7 +9,9 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -351,6 +353,72 @@ func TestPrunePlayerStorageRefusesInternalAddress(t *testing.T) {
 	}
 	if !strings.Contains(p.logs.String(), `"code":"storage_address_forbidden"`) {
 		t.Errorf("log:\n%s", p.logs.String())
+	}
+	p.noSecret()
+}
+
+// loopbackResolver resolves every name to 127.0.0.1, where the WebDAV
+// test server listens.
+type loopbackResolver struct{}
+
+func (loopbackResolver) LookupIPAddr(context.Context, string) ([]net.IPAddr, error) {
+	return []net.IPAddr{{IP: net.IPv4(127, 0, 0, 1)}}, nil
+}
+
+// Follow-up review of story 8.3: the error of a transport may name the
+// host of the storage (here a TLS certificate valid for other names than
+// the host of its address). Neither the log of the pruner nor the error of
+// the pass holds that host; the record and the archive stay.
+func TestPrunePlayerStorageHidesHostOfTransportError(t *testing.T) {
+	ctx := context.Background()
+	sealer := testSealer(t)
+	e, _ := newStorageEnv(t, 0, sealer)
+	wd := webdavtest.New(t)
+	const host = "secret-storage-host.example"
+	u, err := url.Parse(wd.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storageURL := "https://" + host + ":" + u.Port() + u.Path
+	decode[protocol.StorageInfo](t, e.send(http.MethodPut, "/v1/storage", e.token, webdavRequest(storageURL, wd.User, wd.Password)), http.StatusOK)
+	hc := webdav.NewGuardedHTTPClient(webdav.GuardOptions{
+		Resolver:      loopbackResolver{},
+		AllowLoopback: true,
+		TLSConfig:     wd.Client().Transport.(*http.Transport).TLSClientConfig,
+	})
+	logs := &lockedBuffer{}
+	p := &playerPruneEnv{
+		env:  e,
+		wd:   wd,
+		ps:   api.PlayerStorage{Store: e.st, Sealer: sealer, HTTPClient: hc},
+		logs: logs,
+		log:  slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	}
+	ids := p.chain("progress", 11, nil)
+	p.age(time.Now().Add(-31*24*time.Hour), ids...)
+	if err := api.Prune(ctx, p.st, p.blobs, nil); err != nil {
+		t.Fatalf("Prune: %v", err)
+	}
+	p.aDayLater()
+
+	err = api.PrunePlayerStorage(ctx, p.ps, p.log)
+	if err == nil {
+		t.Fatal("pass towards a storage whose certificate names another host: no error")
+	}
+	if webdav.Code(err) != webdav.CodeUnavailable {
+		t.Errorf("error code %q, want %s", webdav.Code(err), webdav.CodeUnavailable)
+	}
+	if strings.Contains(err.Error(), host) {
+		t.Errorf("the error of the pass names the host of the storage: %v", err)
+	}
+	if text := logs.String(); strings.Contains(text, host) || !strings.Contains(text, `"code":"storage_unavailable"`) {
+		t.Errorf("log of the pass (it must not name the host of the storage):\n%s", text)
+	}
+	if p.records(ids[0]) != 1 || !p.inStorage(ids[0]) {
+		t.Error("the archive or its record went although the storage could not be reached")
+	}
+	if n := wd.Requests(http.MethodDelete); n != 0 {
+		t.Errorf("%d DELETE reached the storage", n)
 	}
 	p.noSecret()
 }

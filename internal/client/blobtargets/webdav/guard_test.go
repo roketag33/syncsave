@@ -72,6 +72,33 @@ func TestForbiddenIP(t *testing.T) {
 		{"::ffff:127.0.0.1", true},
 		{"93.184.216.34", false},
 		{"2606:2800:220:1:248:1893:25c8:1946", false},
+		// Follow-up review of story 8.3: special-purpose ranges that name
+		// no public host, and IPv4 addresses embedded in IPv6.
+		{"100.64.0.1", true},
+		{"100.127.255.254", true},
+		{"::ffff:100.64.0.1", true},
+		{"100.63.255.255", false},
+		{"100.128.0.0", false},
+		{"0.1.2.3", true},
+		{"192.0.0.8", true},
+		{"198.18.0.1", true},
+		{"198.19.255.255", true},
+		{"198.20.0.0", false},
+		{"240.0.0.1", true},
+		{"255.255.255.255", true},
+		{"fec0::1", true},
+		{"100::1", true},
+		{"2001:0:4136:e378:8000:63bf:3fff:fdd2", true},
+		{"64:ff9b:1::a00:5", true},
+		{"64:ff9b::a00:5", true},
+		{"64:ff9b::7f00:1", true},
+		{"64:ff9b::5db8:d822", false},
+		{"2002:a00:5::1", true},
+		{"2002:a9fe:a9fe::1", true},
+		{"2002:5db8:d822::1", false},
+		{"::a00:5", true},
+		{"::7f00:1", true},
+		{"2001:db8::1", false},
 	} {
 		if got := webdav.ForbiddenIP(net.ParseIP(tc.ip)); got != tc.want {
 			t.Errorf("ForbiddenIP(%s) = %v, want %v", tc.ip, got, tc.want)
@@ -102,6 +129,8 @@ func TestGuardedClientRefusesInternalAddresses(t *testing.T) {
 		"mapped.example":       {"::ffff:192.168.0.1"},
 		"unspecified.example":  {"0.0.0.0"},
 		"link-local-6.example": {"fe80::1"},
+		"cgnat.example":        {"100.64.0.1"},
+		"nat64.example":        {"64:ff9b::a00:5"},
 	}}
 	tlsConf := tlsOf(wd).TLSClientConfig
 	guarded := webdav.NewGuardedHTTPClient(webdav.GuardOptions{Resolver: res, TLSConfig: tlsConf})
@@ -114,7 +143,8 @@ func TestGuardedClientRefusesInternalAddresses(t *testing.T) {
 
 	hosts := []string{"example.com", "private.example", "metadata.example", "mixed.example",
 		"loopback-v6.example", "mapped.example", "unspecified.example", "link-local-6.example",
-		"127.0.0.1", "10.0.0.5", "169.254.169.254", "192.168.1.10", "[::1]", "[fd00::1]"}
+		"cgnat.example", "nat64.example",
+		"127.0.0.1", "10.0.0.5", "169.254.169.254", "192.168.1.10", "[::1]", "[fd00::1]", "100.100.100.100"}
 	for _, host := range hosts {
 		base := "https://" + host + ":" + port + "/remote.php/dav/files/" + wd.User + "/"
 		s, err := webdav.New(webdav.Config{URL: base, Username: wd.User, Password: wd.Password, HTTPClient: guarded})

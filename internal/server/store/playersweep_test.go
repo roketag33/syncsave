@@ -233,6 +233,52 @@ func TestSweepPlayerBlobsKeepsAnArchiveNamedAgain(t *testing.T) {
 	}
 }
 
+// Follow-up review of story 8.3: an archive listed as a candidate and
+// committed again while the pass deletes another one is not handed to del:
+// its locking SELECT sees the commit, and the record stays, its mark
+// cleared.
+func TestSweepPlayerBlobsSkipsAnArchiveCommittedDuringThePass(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
+	clock := newTestClock(st, t0)
+	pc := enroll(t, st, "", "PC")
+	ids := []string{vid("first candidate"), vid("second candidate")}
+	slices.Sort(ids) // the order of the pass
+	for _, id := range ids {
+		recordPlayerBlob(t, st, pc.PlayerID, id)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE blobs SET unreferenced_since = $1 WHERE version_id = ANY($2)`, t0, ids); err != nil {
+		t.Fatal(err)
+	}
+	clock.Add(48 * time.Hour)
+	var calls []string
+	del := func(_ context.Context, b store.SweptBlob) error {
+		calls = append(calls, b.VersionID)
+		if b.VersionID == ids[0] {
+			// The same content as the second candidate comes back meanwhile.
+			if _, err := pushPlayer(t, st, pc, testKey, ids[1], nil); err != nil {
+				t.Errorf("commit during the pass: %v", err)
+			}
+		}
+		return nil
+	}
+	stats, err := st.SweepPlayerBlobs(ctx, 24*time.Hour, del)
+	if err != nil || stats != (store.PlayerSweepStats{Deleted: 1}) {
+		t.Errorf("pass = %+v, %v; want one archive deleted", stats, err)
+	}
+	if !slices.Equal(calls, ids[:1]) {
+		t.Errorf("del was given %v, want only %s", calls, ids[0])
+	}
+	var marked *time.Time
+	if err := pool.QueryRow(ctx, `SELECT unreferenced_since FROM blobs WHERE version_id = $1`, ids[1]).Scan(&marked); err != nil {
+		t.Fatalf("record of the archive committed again: %v", err)
+	}
+	if marked != nil {
+		t.Errorf("the archive committed again is still marked: %v", marked)
+	}
+}
+
 // protectedVersions is what pruning must keep of a Save now (AD-04, INV-8):
 // the 10 latest Versions, those received or made the Head less than 30
 // days ago, the Head and the Versions of an open Conflict.
