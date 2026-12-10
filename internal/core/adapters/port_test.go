@@ -156,15 +156,22 @@ func TestParseRejectsPortMistakes(t *testing.T) {
 		"pattern appimage":           func(m map[string]any) { soh(m)["save_patterns"] = []any{"*.appimage"} },
 		"pattern ROM":                func(m map[string]any) { adapterOf(t, m, "zelda64recomp")["save_patterns"] = []any{"*.z64"} },
 		"pattern save state":         func(m map[string]any) { soh(m)["save_patterns"] = []any{"*.state"} },
-		"layout placeholder":         func(m map[string]any) { soh(m)["save_layout"] = "Save/{title_id}" },
-		"layout profile":             func(m map[string]any) { soh(m)["save_layout"] = "{profile}" },
-		"layout keys":                func(m map[string]any) { soh(m)["save_layout"] = "keys" },
-		"layout bios":                func(m map[string]any) { soh(m)["save_layout"] = "bios" },
-		"layout absolute":            func(m map[string]any) { soh(m)["save_layout"] = "/Save" },
-		"layout parent":              func(m map[string]any) { soh(m)["save_layout"] = "../Save" },
-		"alt layout on port":         func(m map[string]any) { soh(m)["alt_save_layout"] = "Save" },
-		"core names on port":         func(m map[string]any) { soh(m)["core_names"] = []any{"Snes9x2"} },
-		"rom hash on port":           func(m map[string]any) { soh(m)["rom_hash"] = "plain" },
+		"pattern in a folder":        func(m map[string]any) { soh(m)["save_patterns"] = []any{"*.sav", "backup/*.sav"} },
+		"pattern in any folder":      func(m map[string]any) { soh(m)["save_patterns"] = []any{"*/*.sav"} },
+		"pattern parent":             func(m map[string]any) { soh(m)["save_patterns"] = []any{"../*.sav"} },
+		"pattern backslash":          func(m map[string]any) { soh(m)["save_patterns"] = []any{"logs\\*.sav"} },
+		"firmware roots on port": func(m map[string]any) {
+			soh(m)["firmware_roots"] = map[string]any{"muos": []any{map[string]any{"root": "{SYNCSAVE_ROOTFS}/mnt/soh", "save_layout": "Save"}}}
+		},
+		"layout placeholder": func(m map[string]any) { soh(m)["save_layout"] = "Save/{title_id}" },
+		"layout profile":     func(m map[string]any) { soh(m)["save_layout"] = "{profile}" },
+		"layout keys":        func(m map[string]any) { soh(m)["save_layout"] = "keys" },
+		"layout bios":        func(m map[string]any) { soh(m)["save_layout"] = "bios" },
+		"layout absolute":    func(m map[string]any) { soh(m)["save_layout"] = "/Save" },
+		"layout parent":      func(m map[string]any) { soh(m)["save_layout"] = "../Save" },
+		"alt layout on port": func(m map[string]any) { soh(m)["alt_save_layout"] = "Save" },
+		"core names on port": func(m map[string]any) { soh(m)["core_names"] = []any{"Snes9x2"} },
+		"rom hash on port":   func(m map[string]any) { soh(m)["rom_hash"] = "plain" },
 		"root through bios": func(m map[string]any) {
 			soh(m)["roots"] = map[string]any{"windows": []any{"{LOCALAPPDATA}/soh/bios"}}
 		},
@@ -189,13 +196,14 @@ func TestParseRejectsPortMistakes(t *testing.T) {
 		"game_id on eden", "game_name on ppsspp", "pattern **", "pattern **/*.sav", "pattern *", "pattern no extension",
 		"pattern extension glob", "pattern extension star", "pattern upper extension", "layout placeholder", "layout profile",
 		"layout absolute", "alt layout on port", "core names on port", "rom hash on port",
+		"pattern in a folder", "pattern in any folder", "pattern parent", "pattern backslash", "firmware roots on port",
 	} {
 		if err := validateAgainstSchema(t, sch, mutate(t, cases[name])); err == nil {
 			t.Errorf("%s: the schema must refuse it", name)
 		}
 	}
 	allowed := map[string]func(m map[string]any){
-		"two patterns":        func(m map[string]any) { soh(m)["save_patterns"] = []any{"*.sav", "backup/*.sav"} },
+		"two patterns":        func(m map[string]any) { soh(m)["save_patterns"] = []any{"*.sav", "*.bak"} },
 		"pattern with a name": func(m map[string]any) { soh(m)["save_patterns"] = []any{"file*.sav", "global.sav"} },
 		"deeper layout":       func(m map[string]any) { soh(m)["save_layout"] = "data/Save" },
 		"device or other":     func(m map[string]any) { soh(m)["profile_pattern"] = "^(device|other)$" },

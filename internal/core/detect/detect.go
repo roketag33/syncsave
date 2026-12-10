@@ -199,6 +199,7 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 		}
 		res.Emulators = append(res.Emulators, emu)
 	}
+	isolatePortSaves(res.Emulators, env.Logger)
 	return res, nil
 }
 

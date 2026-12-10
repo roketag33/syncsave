@@ -80,12 +80,78 @@ func (a *Adapter) validatePortFields() error {
 		if strings.Contains(p, "**") {
 			return fmt.Errorf("save_patterns of %s: %q must not hold \"**\"", StrategyPortFolder, p)
 		}
+		// The saves of a port lie in its save folder itself: a pattern with
+		// a folder could reach its logs, mods or a backup of its settings
+		// (follow-up review of story 3.4).
+		// [HYPOTHÈSE : the save files of a port are not in sub-folders of
+		// its save folder.]
+		if strings.ContainsAny(p, "/\\") {
+			return fmt.Errorf("save_patterns of %s: %q must name files of the save folder itself, without a folder", StrategyPortFolder, p)
+		}
 		ext := path.Ext(p)
 		if !portExtensionPattern.MatchString(ext) {
 			return fmt.Errorf("save_patterns of %s: %q must end in a literal lower-case extension", StrategyPortFolder, p)
 		}
 		if scope.Denied("save" + ext) {
 			return fmt.Errorf("save_patterns of %s: the extension %q is on the deny list of the Core", StrategyPortFolder, ext)
+		}
+	}
+	return nil
+}
+
+// validatePortGames checks that the game_id of a port names one Game
+// (follow-up review of story 3.4): two port_folder Adapters of one game_id
+// share their system and the family that names their Save (SaveFamily),
+// else two Games of two formats would share a reference and a name; and no
+// other Adapter of the system of a port gives its game_id as a game id
+// (accepted by its title_pattern, unchanged by CanonicalTitle: a ROM hash or
+// a RetroArch reference is lower case), else a save of that emulator and
+// the port would be one Game. It runs once every Adapter is valid.
+// [HYPOTHÈSE : a port is its own Game, never the Game of a disc or a ROM of
+// its system; two Adapters of one port share its game_id and its saves.]
+func (c *Catalog) validatePortGames() error {
+	first := map[string]*Adapter{}
+	for i := range c.Adapters {
+		a := &c.Adapters[i]
+		if a.TranslationStrategy != StrategyPortFolder {
+			continue
+		}
+		if f, ok := first[a.GameID]; ok {
+			if f.System != a.System || c.SaveFamily(f.FormatFamily) != c.SaveFamily(a.FormatFamily) {
+				return fmt.Errorf("adapters %q and %q declare the game_id %q with another system or another family of Save", f.ID, a.ID, a.GameID)
+			}
+		} else {
+			first[a.GameID] = a
+		}
+		for j := range c.Adapters {
+			o := &c.Adapters[j]
+			if o.TranslationStrategy != StrategyPortFolder && o.System == a.System && o.MatchTitle(a.GameID) && o.CanonicalTitle(a.GameID) == a.GameID {
+				return fmt.Errorf("adapter %q: the game_id %q is a game id of adapter %q of the same system", a.ID, a.GameID, o.ID)
+			}
+		}
+	}
+	return nil
+}
+
+// keepsPortGamesOf checks that c names the Saves of each family of a port
+// of prev by the game_id prev gives them, whatever the Adapter: a port
+// Adapter removed and another one of its family added must not rename its
+// Saves (AD-09, follow-up review of story 3.4).
+func (c *Catalog) keepsPortGamesOf(prev *Catalog) error {
+	games := map[string]string{}
+	for i := range prev.Adapters {
+		p := &prev.Adapters[i]
+		if p.TranslationStrategy == StrategyPortFolder {
+			games[prev.SaveFamily(p.FormatFamily)] = p.GameID
+		}
+	}
+	for i := range c.Adapters {
+		a := &c.Adapters[i]
+		if a.TranslationStrategy != StrategyPortFolder {
+			continue
+		}
+		if g, ok := games[c.SaveFamily(a.FormatFamily)]; ok && g != a.GameID {
+			return fmt.Errorf("adapter %q names the Saves of the family %q by the game_id %q, the catalogue in use by %q", a.ID, c.SaveFamily(a.FormatFamily), a.GameID, g)
 		}
 	}
 	return nil
