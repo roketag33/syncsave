@@ -21,6 +21,7 @@
 //	syncsave pair <code>                         approve the code of a joining device
 //	syncsave devices [rename <device> <name> | remove <device>] manage the devices
 //	syncsave update check|apply|keys             signed updates of the client (story 4.1)
+//	syncsave run [--emulator ID] -- <command>    fetch, run the command, send (story 4.3)
 //
 // Every command takes --state-dir (default: SYNCSAVE_STATE_DIR, then
 // %LOCALAPPDATA%\SyncSave on Windows, $XDG_STATE_HOME/syncsave or
@@ -106,6 +107,9 @@ Usage:
   syncsave update check                         check the Service for a newer signed version
   syncsave update apply                         download, verify and install it
   syncsave update keys                          print the public keys embedded in this binary
+  syncsave run [--emulator ID] -- <command> [args...]
+                                                fetch the saves (10 s at most), run the command as it is,
+                                                send the saves when it ends; exits with its code
   syncsave help                                 show this help
 
 A <version> is a Version id, or its first 8 hex characters or more, as
@@ -142,6 +146,12 @@ type deps struct {
 	// the operations of the state folder (in this process or through the
 	// local API of a running Daemon). Tests inject a fake.
 	Executor daemon.Executor
+	// RunGate bounds the prepare of syncsave run (story 4.3); 0 means
+	// daemon.DefaultGateTimeout (10 s). RunPoll is the period of its poll of
+	// a launch that waits for the player; 0 means 500 ms. Tests shorten
+	// them.
+	RunGate time.Duration
+	RunPoll time.Duration
 }
 
 func main() {
@@ -190,6 +200,8 @@ func run(args []string, d deps) int {
 		return runStorage(args[1:], d)
 	case "update":
 		return runUpdate(args[1:], d)
+	case "run":
+		return runRun(args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
 		return 2
@@ -244,12 +256,13 @@ func runDaemon(args []string, d deps) int {
 		return 1
 	}
 	// OKR-3: the sessions a prepare of an earlier process left open have no
-	// start in this process: they are dropped, never counted. A failure is
-	// logged without its error text, which may hold a personal path.
+	// start in this process: they are recorded interrupted, never counted
+	// (AD-16). A failure is logged without its error text, which may hold a
+	// personal path.
 	if n, err := ops.AbandonOrphanSessions(d.Context); err != nil {
-		logger.Warn("open game sessions of an earlier process could not be dropped")
+		logger.Warn("open game sessions of an earlier process could not be closed")
 	} else if n > 0 {
-		logger.Info("open game sessions of an earlier process dropped", "sessions", n)
+		logger.Info("open game sessions of an earlier process recorded as interrupted", "sessions", n)
 	}
 	ln, err := localapi.Listen(*listen)
 	if err != nil {
@@ -959,14 +972,24 @@ func printStatus(w io.Writer, res daemon.StatusResult) bool {
 		fmt.Fprintf(w, "Last upload delays after an emulator closed: %s.\n", strings.Join(parts, ", "))
 	}
 	// OKR-3: the sessions from prepare to finish, and those that needed
-	// nothing from the player.
-	unattended := 0
+	// nothing from the player. A session a restart cut is counted apart,
+	// out of both numbers (story 4.3, AD-16).
+	counted, unattended, interrupted := 0, 0, 0
 	for _, s := range res.Sessions {
-		if s.Unattended {
+		switch {
+		case s.Interrupted:
+			interrupted++
+		case s.Unattended:
+			counted++
 			unattended++
+		default:
+			counted++
 		}
 	}
-	fmt.Fprintf(w, "%s, %d without intervention.\n", sessionCount(len(res.Sessions)), unattended)
+	fmt.Fprintf(w, "%s, %d without intervention.\n", sessionCount(counted), unattended)
+	if interrupted > 0 {
+		fmt.Fprintf(w, "%s interrupted by a restart of the daemon, left out of the count.\n", sessionCount(interrupted))
+	}
 	// E03-REQ-16, E03-REQ-17: the catalogue of Adapters in use.
 	if res.Catalog.Version > 0 {
 		fmt.Fprintf(w, "Catalogue version %d (%s).\n", res.Catalog.Version, res.Catalog.Origin)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,6 +57,9 @@ type fixture struct {
 	licenceKeys *licence.KeySet
 	wallClock   func() time.Time
 	buildTime   time.Time
+	// httpClient goes to the next reopen (nil: the client of package
+	// service).
+	httpClient *http.Client
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -159,6 +163,7 @@ func (f *fixture) reopen() {
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
 		LicenceKeys: f.licenceKeys, WallClock: f.wallClock, BuildTime: f.buildTime,
+		HTTPClient: f.httpClient,
 	})
 	if err != nil {
 		f.t.Fatal(err)

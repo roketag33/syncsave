@@ -233,6 +233,22 @@ describe('typed client', () => {
     },
     { name: 'updateCheck', run: (a) => a.updateCheck(), want: { method: 'POST', path: '/v1/update/check', options: { body: undefined } } },
     { name: 'updateApply', run: (a) => a.updateApply({}), want: { method: 'POST', path: '/v1/update/apply', options: { body: {} } } },
+    {
+      name: 'startLaunch',
+      run: (a) => a.startLaunch({ executable: 'eden.exe' }),
+      want: { method: 'POST', path: '/v1/launches', options: { body: { executable: 'eden.exe' } } },
+    },
+    { name: 'launches', run: (a) => a.launches(), want: { method: 'GET', path: '/v1/launches', options: {} } },
+    {
+      name: 'launchState',
+      run: (a) => a.launchState({ launch_id: 'fedcba9876543210fedcba9876543210' }),
+      want: { method: 'GET', path: '/v1/launches/state', options: { query: { launch_id: 'fedcba9876543210fedcba9876543210' } } },
+    },
+    {
+      name: 'releaseLaunch',
+      run: (a) => a.releaseLaunch({ launch_id: 'fedcba9876543210fedcba9876543210' }),
+      want: { method: 'POST', path: '/v1/launches/release', options: { body: { launch_id: 'fedcba9876543210fedcba9876543210' } } },
+    },
   ];
 
   it('has one function per operation of the contract', () => {

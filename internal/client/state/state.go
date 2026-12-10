@@ -154,13 +154,18 @@ const (
 // syncsave finish (OKR-3). DurationMS is measured on a monotonic clock, nil
 // when the session did not start in this process. Unattended means the
 // session needed nothing from the player: the fetch was ok and the upload
-// was sent or had nothing to send.
+// was sent or had nothing to send. Interrupted (story 4.3) marks a session
+// that a restart of the Daemon cut: its start is not in the memory of the
+// process that found it, its length and outcome are unknown, and it is
+// left out of the count of sessions without intervention (AD-16); it is
+// never Unattended.
 type Session struct {
-	Adapter    string `json:"adapter"`
-	Fetch      string `json:"fetch"`
-	Upload     string `json:"upload"`
-	DurationMS *int64 `json:"duration_ms"`
-	Unattended bool   `json:"unattended"`
+	Adapter     string `json:"adapter"`
+	Fetch       string `json:"fetch"`
+	Upload      string `json:"upload"`
+	DurationMS  *int64 `json:"duration_ms"`
+	Unattended  bool   `json:"unattended"`
+	Interrupted bool   `json:"interrupted,omitempty"`
 }
 
 // MaxSessions bounds the sessions kept in the state.

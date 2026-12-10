@@ -303,6 +303,27 @@ export class Harness {
     await run(this.prereq.daemonBin, ['sync'], this.deviceEnv());
   }
 
+  /**
+   * Starts a game on the first Device through `syncsave run` (story 4.3),
+   * as a launcher would: the game is Node itself, which writes the witness
+   * file as soon as it starts. Resolves with the exit code of syncsave run
+   * and what it printed on stderr.
+   */
+  runGame(witness: string): Promise<{ code: number | null; stderr: string }> {
+    const game = "require('node:fs').writeFileSync(process.argv[1], 'played\\n')";
+    return new Promise((resolve, reject) => {
+      const child = spawn(
+        this.prereq.daemonBin,
+        ['run', '--state-dir', this.stateDir, '--emulator', 'eden', '--', process.execPath, '-e', game, witness],
+        { env: this.daemonEnv(), stdio: ['ignore', 'ignore', 'pipe'] },
+      );
+      let stderr = '';
+      child.stderr?.on('data', (b: Buffer) => (stderr += b.toString('utf8')));
+      child.on('error', reject);
+      child.on('close', (code) => resolve({ code, stderr }));
+    });
+  }
+
   /** Logs of the Service and the Daemon, for a failed run (no token is ever logged). */
   logs(): string {
     const read = (name: string) => {

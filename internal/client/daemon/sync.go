@@ -278,6 +278,11 @@ const (
 	// Binding whose emulator runs sends nothing (local_changes,
 	// emulator_running).
 	modePoll
+	// modeStarted (story 4.3, E04-REQ-96, E04-REQ-97): the loop saw the
+	// emulator start: fetch its Heads, write nothing while it runs, send
+	// nothing of it. It is modePoll with the emulator as the only source,
+	// and it opens the session of the emulator when none is open (OKR-3).
+	modeStarted
 )
 
 func (m mode) finish() bool { return m == modeFinish || m == modeClosed }
@@ -397,6 +402,11 @@ func (o *Ops) run(ctx context.Context, only string, md mode, mark time.Duration)
 	switch md {
 	case modePrepare:
 		if only != "" {
+			o.openSessions(st, only, res, mark)
+		}
+	case modeStarted:
+		// A session opened by a prepare (syncsave run) stays as it is.
+		if _, open := st.OpenSessions[only]; !open && only != "" {
 			o.openSessions(st, only, res, mark)
 		}
 	case modeFinish, modeClosed:
@@ -729,14 +739,15 @@ func holder(ws []*work, key protocol.SaveKey, id string) string {
 // emulator_running): it is then sent by the finish. A run the loop starts
 // by itself (modePoll) sends nothing of a game in progress either: the
 // close or the finish sends it, with the length of its session
-// (E02-REQ-49, E02-REQ-56).
+// (E02-REQ-49, E02-REQ-56). The run of an emulator the loop saw start
+// (modeStarted) is treated as modePoll.
 func (o *Ops) stabilize(ctx context.Context, st *state.State, ws []*work, md mode) error {
 	var cands []*work
 	for _, w := range ws {
 		if !isCandidate(st, w) {
 			continue
 		}
-		if md == modePrepare || md == modePoll {
+		if md == modePrepare || md == modePoll || md == modeStarted {
 			if running := o.isRunning(w.a); running != nil {
 				// A prepare also waits when the process list cannot be read.
 				if on, err := running(); on || (err != nil && md == modePrepare) {
@@ -1730,7 +1741,10 @@ func (o *Ops) ConfirmShrink(_ context.Context, adapter, titleID string) (Confirm
 
 // Tick is one turn of the Daemon loop (E02-REQ-36, E02-REQ-38), every few
 // seconds: an emulator that ran at the previous turn and runs no more gets
-// a finish; else a Binding whose pending write may now happen gets a sync;
+// a finish, and one that runs now and did not run then gets its Heads
+// fetched without any write while it runs (story 4.3, E04-REQ-96,
+// E04-REQ-97), unless a prepare opened its session; else a Binding whose
+// pending write may now happen gets a sync;
 // else, retryEvery after the last synchronisation, a sync is run again for
 // a queue that waits, a save that was not stable yet (it is sent once
 // stable) or a failure that may pass (retryable); else, PollEvery after
@@ -1757,19 +1771,32 @@ func (o *Ops) Tick(ctx context.Context) error {
 				}
 			}
 		}
-		var closed []string
+		var closed, started []string
 		for id := range o.running {
 			if !running[id] {
 				closed = append(closed, id)
+			}
+		}
+		// Story 4.3, E04-REQ-96: an emulator that runs now and did not run
+		// at the previous tick has started. The first tick of the process
+		// knows no previous list: an emulator already running then is not
+		// a start.
+		if o.running != nil {
+			for id := range running {
+				if !o.running[id] {
+					started = append(started, id)
+				}
 			}
 		}
 		o.running = running
 		for id := range running {
 			o.seen[id] = now
 		}
-		if len(closed) > 0 {
+		if len(closed) > 0 || len(started) > 0 {
 			slices.Sort(closed)
+			slices.Sort(started)
 			var errs []error
+			ran := false
 			for _, id := range closed {
 				// OKR-4: the emulator exited after the last tick that saw it
 				// run. That tick is the mark: the delay is never under-estimated
@@ -1780,11 +1807,31 @@ func (o *Ops) Tick(ctx context.Context) error {
 					mark = now
 				}
 				delete(o.seen, id)
+				ran = true
 				if _, err := o.run(ctx, id, modeClosed, mark); err != nil {
 					errs = append(errs, err)
 				}
 			}
-			return errors.Join(errs...)
+			if ran {
+				// The runs of the closes changed the state: read it again.
+				if st, err = state.Load(o.cfg.StateDir); err != nil {
+					return errors.Join(append(errs, err)...)
+				}
+			}
+			for _, id := range started {
+				// A session opened by a prepare (syncsave run) already fetched
+				// the Heads of this game: nothing to do.
+				if _, open := st.OpenSessions[id]; open {
+					continue
+				}
+				ran = true
+				if _, err := o.run(ctx, id, modeStarted, now); err != nil {
+					errs = append(errs, err)
+				}
+			}
+			if ran {
+				return errors.Join(errs...)
+			}
 		}
 		for _, b := range st.Bindings {
 			if b.PendingWrite != nil && !running[b.Adapter] {

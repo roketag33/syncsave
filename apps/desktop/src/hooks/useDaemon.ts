@@ -8,11 +8,17 @@
 // save, restarts a stopped Daemon, and keeps the failed requests and their
 // toasts (a toast never carries a failure alone, E04-REQ-14). It leaves
 // every decision on a Conflict or a restoration to the Daemon.
+//
+// Story 4.3: each poll ends with GET /v1/launches, the games that syncsave
+// run holds until the player chooses a version (E04-REQ-103); the read
+// itself tells the Daemon the application is open. A new launch shows the
+// window once.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ConflictEntry,
   ConflictsResult,
   HistoryResult,
+  LaunchState,
   LocalApi,
   ResolveResult,
   RestoreResult,
@@ -120,6 +126,11 @@ export interface DaemonView {
   /** Code of the last failed GET /v1/conflicts, until one succeeds. */
   conflictsError: string | null;
   conflictsLoading: boolean;
+  /**
+   * The launches of syncsave run that wait for a choice (story 4.3), oldest
+   * first; empty when none waits or the Daemon cannot say (an older one).
+   */
+  launches: LaunchState[];
 }
 
 export interface DaemonActions {
@@ -138,6 +149,8 @@ export interface DaemonActions {
   restore(target: RestoreTarget): Promise<Outcome<RestoreResult>>;
   /** Shows an information toast. */
   notify(messageKey: string, args?: Readonly<Record<string, ToastArg>>): void;
+  /** Lets a waiting game start with the save of this Device, when its Conflict cannot be shown. */
+  releaseLaunch(launchId: string): Promise<void>;
 }
 
 export function errorCode(err: unknown): string {
@@ -160,6 +173,7 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
     conflicts: null,
     conflictsError: null,
     conflictsLoading: false,
+    launches: [],
   });
   const inFlight = useRef(false);
   const syncing = useRef(false);
@@ -193,6 +207,12 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
    * number of statuses that may still bring it: no second toast for them.
    */
   const announced = useRef(new Map<string, number>());
+  /** The last list of open Conflicts read, for the reads outside a render. */
+  const conflictsRef = useRef<ConflictsResult | null>(null);
+  /** The launches already seen: the window shows itself once for each. */
+  const seenLaunches = useRef(new Set<string>());
+  /** A GET /v1/launches in flight outside a poll. */
+  const launchesInFlight = useRef<Promise<void> | null>(null);
 
   const schedule = useCallback((delay?: number) => {
     if (timer.current !== null) clearTimeout(timer.current);
@@ -234,8 +254,10 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
         conflictsReadAt.current = now();
         try {
           const conflicts = await api.conflicts();
+          conflictsRef.current = conflicts;
           if (mounted.current) setView((v) => ({ ...v, conflicts, conflictsError: null }));
         } catch (err) {
+          conflictsRef.current = null;
           // A stopped Daemon is the business of the status poll; any other
           // failure leaves the count to the status and the list says so.
           if (!(err instanceof DaemonUnreachableError) && mounted.current) {
@@ -315,6 +337,46 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
     [runConflicts, pushToast, now],
   );
 
+  /**
+   * Runs GET /v1/launches (story 4.3); the callers make sure no other read
+   * is in flight. A launch never seen shows the window once, and reads the
+   * Conflicts when one of its Saves is not in the last list. A failure (an
+   * older Daemon answers 404) means nothing waits, without a toast or a
+   * problem.
+   */
+  const readLaunches = useCallback(async () => {
+    let launches: LaunchState[];
+    try {
+      launches = ((await api.launches()).launches ?? []).filter((l) => l.waiting);
+    } catch {
+      launches = [];
+    }
+    if (!mounted.current) return;
+    setView((v) => ({ ...v, launches }));
+    const fresh = launches.filter((l) => !seenLaunches.current.has(l.launch_id));
+    if (fresh.length === 0) return;
+    for (const l of fresh) seenLaunches.current.add(l.launch_id);
+    void transport.showWindow().catch(() => undefined);
+    const known = new Set((conflictsRef.current?.conflicts ?? []).map((c) => saveKeyId(c.key)));
+    if (fresh.some((l) => l.conflicts.some((key) => !known.has(saveKeyId(key))))) await runConflicts();
+  }, [api, transport, runConflicts]);
+
+  /**
+   * Reads the launches again after a decision; a poll in flight reads them
+   * at its end, and a read already in flight is enough.
+   */
+  const refreshLaunches = useCallback(async () => {
+    if (inFlight.current) return;
+    if (conflictsInFlight.current) await conflictsInFlight.current;
+    if (inFlight.current || !mounted.current) return;
+    if (launchesInFlight.current) return launchesInFlight.current;
+    const running = readLaunches().finally(() => {
+      launchesInFlight.current = null;
+    });
+    launchesInFlight.current = running;
+    return running;
+  }, [readLaunches]);
+
   const poll = useCallback(async () => {
     if (!mounted.current) return;
     if (inFlight.current) return; // never two requests of status in flight
@@ -323,9 +385,10 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
     pollDone.current = new Promise<void>((resolve) => {
       finish = resolve;
     });
-    // A read of the Conflicts asked by a decision ends before the status
-    // starts (readConflicts never rejects).
+    // A read of the Conflicts or of the launches asked by a decision ends
+    // before the status starts (neither ever rejects).
     if (conflictsInFlight.current) await conflictsInFlight.current;
+    if (launchesInFlight.current) await launchesInFlight.current;
     if (!mounted.current) {
       inFlight.current = false;
       finish();
@@ -357,6 +420,7 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
         // names first so that a new Conflict is told by the name of its game.
         await refreshNames(status);
         if (mounted.current) await followConflicts(status);
+        if (mounted.current) await readLaunches();
       }
     } catch (err) {
       if (err instanceof DaemonUnreachableError) {
@@ -374,7 +438,7 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
       finish();
       if (mounted.current) schedule();
     }
-  }, [api, now, schedule, refreshNames, followConflicts]);
+  }, [api, now, schedule, refreshNames, followConflicts, readLaunches]);
 
   useEffect(() => {
     pollRef.current = () => void poll();
@@ -490,8 +554,10 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
         }
       }
       await loadConflicts();
+      // The Daemon released the launch that waited for this Conflict.
+      await refreshLaunches();
     },
-    [api, loadConflicts, pushToast, markUnreachable],
+    [api, loadConflicts, pushToast, markUnreachable, refreshLaunches],
   );
 
   const resolve = useCallback(
@@ -502,17 +568,18 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
           entry.key,
           entry.versions.filter((v) => v.version_id !== versionId).map((v) => v.version_id),
         );
-        void loadConflicts();
+        // The read of the launches after that of the Conflicts, one at a time.
+        void loadConflicts().then(refreshLaunches);
         if (mounted.current) schedule(0);
         return { ok: true, value };
       } catch (err) {
         if (err instanceof DaemonUnreachableError) markUnreachable();
         // A Conflict closed meanwhile leaves the list.
-        else void loadConflicts();
+        else void loadConflicts().then(refreshLaunches);
         return { ok: false, code: errorCode(err) };
       }
     },
-    [api, loadConflicts, schedule, markUnreachable],
+    [api, loadConflicts, schedule, markUnreachable, refreshLaunches],
   );
 
   const history = useCallback((adapter: string, titleId: string) => api.history({ adapter, title_id: titleId }), [api]);
@@ -538,8 +605,34 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
     [pushToast],
   );
 
+  const releaseLaunch = useCallback(
+    async (launchId: string) => {
+      // The launch leaves the list at once: the dialog does not open again.
+      setView((v) => ({ ...v, launches: v.launches.filter((l) => l.launch_id !== launchId) }));
+      try {
+        await api.releaseLaunch({ launch_id: launchId });
+      } catch {
+        // The Daemon releases it anyway once the application stops reading.
+      }
+    },
+    [api],
+  );
+
   return [
     view,
-    { syncNow, sendAnyway, restartDaemon, dismissToast, refresh, loadConflicts, later, resolve, history, restore, notify },
+    {
+      syncNow,
+      sendAnyway,
+      restartDaemon,
+      dismissToast,
+      refresh,
+      loadConflicts,
+      later,
+      resolve,
+      history,
+      restore,
+      notify,
+      releaseLaunch,
+    },
   ];
 }

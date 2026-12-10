@@ -19,6 +19,8 @@ export type HistoryResult = components['schemas']['HistoryResult'];
 export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type ResolveResult = components['schemas']['ResolveResult'];
 export type RestoreResult = components['schemas']['RestoreResult'];
+export type LaunchState = components['schemas']['LaunchState'];
+export type LaunchesResult = components['schemas']['LaunchesResult'];
 
 export type { LocalApi };
 

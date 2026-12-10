@@ -5,6 +5,7 @@ import type {
   ConflictsResult,
   ConflictVersions,
   HistoryEntry,
+  LaunchState,
   SaveKey,
   StateCode,
   StatusBinding,
@@ -183,6 +184,17 @@ export class FakeTransport implements Transport {
     const b = body as { title_id: string; version: string };
     return { key: saveKey(b.title_id), version_id: b.version, head: b.version, sync: { items: [] } };
   };
+  /** What GET /v1/launches answers (story 4.3); when set, it fails with launchesFailure. */
+  launches: LaunchState[] = [];
+  launchesFailure: unknown = null;
+  /** POST /v1/launches/release; by default it drops the launch from `launches`. */
+  onReleaseLaunch: (body: unknown) => Promise<unknown> = async (body) => {
+    const id = (body as { launch_id: string }).launch_id;
+    this.launches = this.launches.filter((l) => l.launch_id !== id);
+    return { launch_id: id, waiting: false, conflicts: [] };
+  };
+  /** How many times the window was asked to show itself. */
+  windowShown = 0;
   onRestart: () => Promise<DaemonStatus> = async () => {
     this.unreachable = false;
     return { state: 'connected', launched_by_app: true };
@@ -215,6 +227,11 @@ export class FakeTransport implements Transport {
         return (await this.onHistory(options.query ?? {})) as T;
       case 'POST /v1/restorations':
         return (await this.onRestore(options.body)) as T;
+      case 'GET /v1/launches':
+        if (this.launchesFailure) throw this.launchesFailure;
+        return { launches: structuredClone(this.launches) } as T;
+      case 'POST /v1/launches/release':
+        return (await this.onReleaseLaunch(options.body)) as T;
       default:
         throw new Error(`unexpected call ${method} ${path}`);
     }
@@ -265,4 +282,13 @@ export class FakeTransport implements Transport {
     this.titles.push(title);
     document.title = title;
   }
+
+  async showWindow(): Promise<void> {
+    this.windowShown++;
+  }
+}
+
+/** A launch of syncsave run that waits for the choice on the Save of titleId. */
+export function waitingLaunch(id: string, titleId: string): LaunchState {
+  return { launch_id: id, waiting: true, conflicts: [saveKey(titleId)] };
 }
