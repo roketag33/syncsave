@@ -301,7 +301,7 @@ func TestRetroArchPlaylist(t *testing.T) {
 	if s := snes["jeu.srm"]; s.Ref != "jeu" {
 		t.Errorf("the reference of a save with a ROM: %q", s.Ref)
 	}
-	if nes := titles("retroarch-nestopia"); len(nes) != 1 || nes["nes.srm"].TitleID != "900150983cd24fb0d6963f7d28e17f72" {
+	if nes := titles("retroarch-nestopia"); len(nes) != 1 || nes["nes.srm"].TitleID != romhash.Sum(romhash.RuleNES, romNES) {
 		t.Errorf("nestopia %+v", nes)
 	}
 	if md := titles("retroarch-genesis-plus-gx"); len(md) != 1 || md["sonic.srm"].TitleID != romhash.Sum(romhash.RulePlain, romMD) {
