@@ -515,7 +515,14 @@ func (e *accountEnv) writeVersion(key protocol.SaveKey, files map[string]string,
 			e.t.Fatal(err)
 		}
 	}
-	if _, err := e.st.RecordBlob(ctx, e.player, store.BlobRecord{VersionID: id, FileCount: len(files), Location: location}); err != nil {
+	var size int64
+	for _, content := range files {
+		size += int64(len(content))
+	}
+	// The table checks compressed_bytes > 0: the sizes are those of the
+	// files, the test reads no size back.
+	rec := store.BlobRecord{VersionID: id, CompressedBytes: size, SizeBytes: size, FileCount: len(files), Location: location}
+	if _, err := e.st.RecordBlob(ctx, e.player, rec); err != nil {
 		e.t.Fatal(err)
 	}
 	if _, err := e.st.Commit(ctx, store.CommitInput{PlayerID: e.player, DeviceID: e.desk.ID, Key: key, VersionID: id}); err != nil {
@@ -612,6 +619,10 @@ func TestAccountExportBusy(t *testing.T) {
 	}
 }
 
+// untranslatedKey matches a catalogue key left in a page (account.title,
+// licence.key_invalid), not a sentence that ends with "account.".
+var untranslatedKey = regexp.MustCompile(`(account|licence).[a-z_]`)
+
 // E07-REQ-77, INV-13: the account space speaks English, French and
 // Spanish; an unknown language answers 404.
 func TestAccountLanguages(t *testing.T) {
@@ -621,12 +632,12 @@ func TestAccountLanguages(t *testing.T) {
 		if rec.Code != http.StatusOK || !strings.Contains(text(rec), title) {
 			t.Errorf("%s: %d", lang, rec.Code)
 		}
-		if strings.Contains(rec.Body.String(), "account.") || strings.Contains(rec.Body.String(), "licence.key") {
+		if untranslatedKey.MatchString(rec.Body.String()) {
 			t.Errorf("%s: an untranslated key in the page:\n%s", lang, rec.Body.String())
 		}
 		sess := e.open(lang)
 		board := e.get("/"+lang+"/account", sess)
-		if strings.Contains(board.Body.String(), "account.") {
+		if untranslatedKey.MatchString(board.Body.String()) {
 			t.Errorf("%s: an untranslated key in the dashboard:\n%s", lang, board.Body.String())
 		}
 	}
