@@ -79,7 +79,9 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
   );
   const names = useMemo(() => emulatorNames(view.status), [view.status]);
   const requestError = view.requestError ?? view.statusError;
-  const problems = useMemo(() => allProblems(rows, requestError), [rows, requestError]);
+  // The last refused update, until one succeeds (story 4.1, INV-9).
+  const updateFailure = view.status?.update_failure ?? null;
+  const problems = useMemo(() => allProblems(rows, requestError, updateFailure), [rows, requestError, updateFailure]);
   // A toast of a failure leaves with its entry in Problems (E04-REQ-14); an
   // information toast stays its time.
   const toasts = withActiveProblem(view.toasts, problems);
@@ -158,6 +160,12 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
         onRetry={() => void syncNow()}
         onSendAnyway={(targets) => void actions.sendAnyway(targets)}
         busy={view.syncInFlight}
+        onCheckUpdate={() =>
+          void api
+            .updateCheck()
+            .catch(() => undefined)
+            .finally(() => actions.refresh())
+        }
       />
     );
   } else if (screen === 'conflicts') {

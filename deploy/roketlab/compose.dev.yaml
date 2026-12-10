@@ -1,5 +1,6 @@
 # Development stack: the Service and Postgres, in containers only (INV-10).
-# Version archives live in the blobs volume (file driver, no MinIO).
+# Version archives live in the blobs volume (file driver, no MinIO); the
+# signed client binaries in the releases volume, mounted read-only.
 # Every service declares CPU and memory limits; CPU limits add up to 1 core
 # at most (INV-12, checked by compose_test.go).
 #
@@ -69,6 +70,9 @@ services:
       # Key that seals the storage credentials of the players (story 8.1),
       # read from a Docker secret, never from the image nor the environment.
       SYNCSAVE_STORAGE_KEY_FILE: /run/secrets/syncsave_storage_key
+      # Signed client binaries written by release-tool sign, served on
+      # /v1/releases (story 4.1); the folder is read-only for the Service.
+      SYNCSAVE_RELEASES_DIR: /var/lib/syncsave/releases
     secrets:
       - licence_signing_key
       - syncsave_storage_key
@@ -79,6 +83,7 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - blobs:/var/lib/syncsave/blobs
+      - releases:/var/lib/syncsave/releases:ro
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -98,6 +103,8 @@ services:
 volumes:
   pgdata:
   blobs:
+  # Filled by the founder with the output of release-tool sign; see .env.example.
+  releases:
 
 secrets:
   # Standard base64 of 32 random bytes (AES-256-GCM). The default file is a
