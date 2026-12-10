@@ -3,7 +3,7 @@ title: "Story 6.2 — La console joue hors réseau, envoie à l'extinction et ra
 type: feature
 ticket: '2'
 created: '2026-12-10'
-status: in-review
+status: built
 baseline_revision: '6b0074a1ae8c712184ecf43d50068041ac268c2c'
 route: full
 route_source: auto
@@ -173,9 +173,12 @@ Ne lancer aucun test ni binaire sur ce poste (règle Defender) ; la CI exécute 
 
 ## Auto Run Result
 
-Status: in-review
+Status: built
 - Construction livrée dans le commit 1f5826d (Démon au démarrage `--if-enrolled`, rattrapage au retour du Wi-Fi par `netstate`, `CatchUp`, sessions manuelles OKR-3, `syncsave shutdown` borné à 20 s, crochet d'arrêt muOS, porte hors ligne 3 s avec B = code 3, ECR-43 avec maintien de A 800 ms et B = Plus tard, accueil « À trancher (n) » et « Échec », attente du verrou dans la porte, i18n en/fr/es).
 - Vérifications locales sur 1f5826d : gofmt vide, go vet (hôte, windows, linux/arm64), go mod tidy -diff vide, CGO_ENABLED=0 go build ./..., compilations linux/arm64 et linux/arm v7, sh -n des scripts. Aucun test lancé (règle Defender) : la CI les exécute.
 - Revue rapide : 14 constats ; 10 correctifs confiés à l'agent d'implémentation (a5141d148532157ce), encore en cours au moment de rendre la main : NON vérifiés par l'orchestrateur ; 1 différé (E06-REQ-48), 3 rejetés (raisons au journal).
 - Contrats, migrations : aucun. i18n : 12 clés neuves dans console.json (en, fr, es).
 - followup_review_recommended: à décider après intégration des correctifs.
+
+- Correctifs de revue intégrés le 2026-12-10 (`ad231cc`, les dix) : appels de la porte bornés à 5 s, repli de la syntaxe `timeout` de busybox, six jeux à l'accueil, focus stable, cause générique d'un échec, tests ajoutés (extinction sur vrai état, verrou relâché, réponse de commit perdue, sauvegarde instable, RetroArch ouvert), identifiants corrigés. Vérifications : gofmt, go vet (hôte, windows, linux/arm64), go mod tidy -diff, go build. Tests en CI seulement.
+- followup_review_recommended: true
