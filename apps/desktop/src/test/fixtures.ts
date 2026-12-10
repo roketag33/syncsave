@@ -164,6 +164,8 @@ export class FakeTransport implements Transport {
   /** What GET /v1/games answers. */
   games: GameInfo[] = [];
   onSync: () => Promise<unknown> = async () => ({ items: [] });
+  /** Whether a sync reaches the Service: then GET /v1/setup says first_sync_done, as the Daemon would. */
+  syncReaches = true;
   onConfirm: (body: unknown) => Promise<unknown> = async (body) => body;
   /**
    * What GET /v1/conflicts answers; when null, one entry without Versions
@@ -277,8 +279,11 @@ export class FakeTransport implements Transport {
         return structuredClone(this.status) as T;
       case 'GET /v1/games':
         return { games: structuredClone(this.games) } as T;
-      case 'POST /v1/sync':
-        return (await this.onSync()) as T;
+      case 'POST /v1/sync': {
+        const result = await this.onSync();
+        if (this.syncReaches) this.setup = { ...this.setup, first_sync_done: true };
+        return result as T;
+      }
       case 'POST /v1/confirmations':
         return (await this.onConfirm(options.body)) as T;
       case 'GET /v1/conflicts':

@@ -23,7 +23,8 @@ export function ConflictList({
   t: Translate;
   /** Names of the games the Daemon knows (GET /v1/games). */
   gameNames?: GameNames;
-  onBack: () => void;
+  /** Back to the previous view; without it, no Back button. */
+  onBack?: () => void;
   onRetry: () => void;
   onDecide: (entry: ConflictEntry) => void;
 }) {
@@ -75,9 +76,11 @@ export function ConflictList({
   return (
     <section className="conflicts" aria-labelledby="conflicts-title">
       <div className="problems__head">
-        <button type="button" className="button button--secondary" onClick={onBack}>
-          {t('desktop.action.back')}
-        </button>
+        {onBack ? (
+          <button type="button" className="button button--secondary" onClick={onBack}>
+            {t('desktop.action.back')}
+          </button>
+        ) : null}
         <h2 id="conflicts-title" tabIndex={-1} ref={title} data-view-title>{t('desktop.conflicts.title')}</h2>
       </div>
       <p className="conflicts__reassure">{t('conflict.reassure')}</p>

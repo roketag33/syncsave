@@ -835,6 +835,7 @@ export function FirstSyncStep({
   }, []);
   const [result, setResult] = useState<SyncResult | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [reached, setReached] = useState(false);
   const [conflicts, setConflicts] = useState<ConflictsResult | null>(null);
   const [conflictsError, setConflictsError] = useState<string | null>(null);
   const [postponed, setPostponed] = useState<readonly string[]>([]);
@@ -862,8 +863,21 @@ export function FirstSyncStep({
     try {
       const res = await api.sync();
       if (!mounted.current) return;
+      // Success only once the Daemon records the Service reached
+      // (first_sync_done): an offline run leaves the saves on the device.
+      const state = await api.setup();
+      if (!mounted.current) return;
+      setReached(state.first_sync_done);
       setResult(res);
       await loadConflicts();
+    } catch (err) {
+      if (err instanceof DaemonUnreachableError) onUnreachable();
+      else if (mounted.current) setSyncError(errorCode(err));
+      return;
+    }
+    // The trial hint and emulator names are extras: a failed read is not a
+    // failed upload.
+    try {
       const status = await api.status();
       if (mounted.current) {
         setTrial(status.licence?.licence_state === 'trial');
@@ -871,7 +885,6 @@ export function FirstSyncStep({
       }
     } catch (err) {
       if (err instanceof DaemonUnreachableError) onUnreachable();
-      else if (mounted.current) setSyncError(errorCode(err));
     }
   }, [api, loadConflicts, onUnreachable]);
 
@@ -883,12 +896,13 @@ export function FirstSyncStep({
   }, [run]);
 
   const keyId = (key: { system: string; title_id: string }) => `${key.system}/${key.title_id}`;
-  const entryId = (e: ConflictEntry) => e.conflict_id ?? keyId(e.key);
+  // A local-only Conflict has an empty conflict_id: fall back to its key.
+  const entryId = (e: ConflictEntry) => e.conflict_id || keyId(e.key);
   // The Conflicts still to decide before success (E04-REQ-78): "Later"
   // keeps a Conflict open and lets the setup end.
   const pending = (conflicts?.conflicts ?? []).filter((e) => !e.postponed && !postponed.includes(entryId(e)));
   const saved = new Set(
-    (result?.items ?? []).filter((i) => i.state !== 'failed' && i.key).map((i) => keyId(i.key as { system: string; title_id: string })),
+    (result?.items ?? []).filter((i) => i.state === 'up_to_date' && i.key).map((i) => keyId(i.key as { system: string; title_id: string })),
   ).size;
   const done = result !== null && conflicts !== null && pending.length === 0;
 
@@ -949,10 +963,25 @@ export function FirstSyncStep({
           loading={false}
           t={t}
           gameNames={names}
-          onBack={() => undefined}
           onRetry={() => void loadConflicts()}
           onDecide={(entry) => setOpen(entry)}
         />
+      </div>
+    );
+  } else if (!reached) {
+    body = (
+      <div data-testid="first-sync-not-reached">
+        <p role="alert">{t('desktop.setup.not_reached')}</p>
+        <button
+          type="button"
+          className="button button--secondary"
+          onClick={() => {
+            setResult(null);
+            void run();
+          }}
+        >
+          {t('desktop.action.retry')}
+        </button>
       </div>
     );
   } else {

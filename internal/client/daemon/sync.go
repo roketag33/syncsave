@@ -403,7 +403,11 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 		// its anonymous report, with the agreement of the player only
 		// (story 4.5, INV-19).
 		o.measureFirstSync(st)
-		o.reportFirstSync(ctx, st)
+		// Not before or while a game starts (prepare, started): the report
+		// must not delay the launch.
+		if md != modePrepare && md != modeStarted {
+			o.reportFirstSync(ctx, st)
+		}
 	}
 	o.gc(st)
 	switch md {

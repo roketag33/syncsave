@@ -370,6 +370,48 @@ describe('first upload (ECR-14, ECR-15)', () => {
     await user.click(within(failed).getByRole('button', { name: t('desktop.action.retry') }));
     expect(await screen.findByTestId('first-sync-done')).toBeInTheDocument();
   });
+
+  it('"Later" on one local-only Conflict keeps the other one shown', async () => {
+    const user = userEvent.setup();
+    const fake = pendingDevice();
+    fake.games = [game(titleA, 'Synthetic Quest'), game(titleB, 'Second Quest')];
+    const versions = [conflictVersion({ version_id: versionA, this_device: true }), conflictVersion({ version_id: versionB })];
+    fake.conflicts = {
+      conflicts: [conflictEntry(titleA, versions, { conflict_id: '' }), conflictEntry(titleB, versions, { conflict_id: '' })],
+      offline: false,
+    };
+    start(fake);
+    await user.click(await screen.findByRole('button', { name: t('desktop.setup.continue') }));
+    const list = await screen.findByTestId('first-sync-conflicts');
+    expect(within(list).getAllByRole('button', { name: t('desktop.action.decide') })).toHaveLength(2);
+    // The setup has no previous view: no Back button.
+    expect(within(list).queryByRole('button', { name: t('desktop.action.back') })).toBeNull();
+    const [first] = within(list).getAllByRole('button', { name: t('desktop.action.decide') });
+    await user.click(first as HTMLElement);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: t('conflict.later') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const still = screen.getByTestId('first-sync-conflicts');
+    expect(within(still).getAllByRole('button', { name: t('desktop.action.decide') })).toHaveLength(1);
+    expect(screen.queryByTestId('first-sync-done')).toBeNull();
+  });
+
+  it('does not claim success while the sync service was not reached, and tries again', async () => {
+    const user = userEvent.setup();
+    const fake = pendingDevice();
+    fake.syncReaches = false;
+    fake.statusFailure = new LocalApiError(500, 'internal');
+    start(fake);
+    await user.click(await screen.findByRole('button', { name: t('desktop.setup.continue') }));
+    const offline = await screen.findByTestId('first-sync-not-reached');
+    expect(offline).toHaveTextContent(t('desktop.setup.not_reached'));
+    // A failed status read is not a failed upload.
+    expect(screen.queryByTestId('first-sync-failed')).toBeNull();
+    expect(screen.queryByTestId('first-sync-done')).toBeNull();
+    fake.syncReaches = true;
+    await user.click(within(offline).getByRole('button', { name: t('desktop.action.retry') }));
+    expect(await screen.findByTestId('first-sync-done')).toHaveTextContent(t('first_sync.done'));
+    expect(fake.callsTo('POST', '/v1/sync')).toHaveLength(2);
+  });
 });
 
 describe('the gate', () => {
@@ -381,6 +423,21 @@ describe('the gate', () => {
     old.setupFailure = new LocalApiError(404, 'not_found');
     render(<App transport={old} lang="fr" />);
     await waitFor(() => expect(screen.getAllByTestId('games-empty')).toHaveLength(2));
+  });
+
+  it('shows an error with Retry, and no tab, when the setup cannot be read for another reason', async () => {
+    const user = userEvent.setup();
+    const fake = newDevice();
+    fake.setupFailure = new LocalApiError(500, 'internal');
+    start(fake);
+    const failed = await screen.findByTestId('setup-read-failed');
+    expect(failed).toHaveTextContent(t('desktop.setup.load_failed'));
+    expect(screen.queryByRole('button', { name: t('desktop.tab.games') })).toBeNull();
+    expect(screen.queryByRole('button', { name: t('desktop.action.sync_now') })).toBeNull();
+    fake.setupFailure = null;
+    await user.click(within(failed).getByRole('button', { name: t('desktop.action.retry') }));
+    expect(await screen.findByRole('heading', { name: t('desktop.setup.welcome_title') })).toBeInTheDocument();
+    expect(fake.callsTo('GET', '/v1/setup')).toHaveLength(2);
   });
 
   it('opens the setup once a Daemon that did not answer at first answers', async () => {

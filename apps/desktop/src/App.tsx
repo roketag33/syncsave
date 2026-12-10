@@ -7,7 +7,7 @@
 // (ECR-21) beside the Games tab.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createClient, type ConflictEntry, type HistoryEntry, type LocalApi, type SaveKey } from './api/client';
-import { DaemonUnreachableError, type Transport } from './api/transport';
+import { DaemonUnreachableError, LocalApiError, type Transport } from './api/transport';
 import { Banners } from './components/Banners';
 import { ConflictDialog } from './components/ConflictDialog';
 import { ConflictList } from './components/ConflictList';
@@ -398,12 +398,22 @@ function MainWindow({
 }
 
 /**
+ * A setup read that failed for a reason other than a stopped Daemon or an
+ * older Daemon without the setup (404 not_found, which shows the main window).
+ */
+function setupReadFailed(err: unknown): boolean {
+  if (err instanceof DaemonUnreachableError) return false;
+  return !(err instanceof LocalApiError && err.status === 404 && err.code === 'not_found');
+}
+
+/**
  * The application (story 4.5): the setup while this Device has no account
  * or has not ended its setup (E04-REQ-55: nothing else shows, no tab, no
- * Sync now), else the main window. A Daemon that does not answer, or that
- * does not manage the setup, opens the main window (and its stopped screen);
+ * Sync now), else the main window. A Daemon that does not answer, or an older
+ * one without the setup (404 not_found), opens the main window (and its stopped screen);
  * the setup is read again when the local API answers. A Daemon that stops
  * during the setup shows the stopped screen at once, then the setup again.
+ * Any other failed read shows an error with Retry, and nothing else.
  */
 export function App({ transport, lang: initialLang }: { transport: Transport; lang: Lang }) {
   const api = useMemo(() => createClient(transport), [transport]);
@@ -414,6 +424,8 @@ export function App({ transport, lang: initialLang }: { transport: Transport; la
   // The setup could not be read because the Daemon did not answer: read it
   // again once the main window reaches the Daemon.
   const [setupMissed, setSetupMissed] = useState(false);
+  // The setup read failed for another reason: an error with Retry, no tabs.
+  const [setupFailed, setSetupFailed] = useState(false);
   const [tab, setTab] = useState<'games' | 'devices'>('games');
   // A Daemon that stopped during the setup: the stopped screen, then the setup.
   const [stopped, setStopped] = useState(false);
@@ -427,10 +439,12 @@ export function App({ transport, lang: initialLang }: { transport: Transport; la
       setSetup(next);
       setStopped(false);
       setSetupMissed(false);
+      setSetupFailed(false);
     } catch (err) {
-      // A stopped Daemon (or one without the setup): the main window shows.
+      // A stopped Daemon (or an older one without the setup): the main window shows.
       setSetup(null);
       setSetupMissed(err instanceof DaemonUnreachableError);
+      setSetupFailed(setupReadFailed(err));
     } finally {
       setSetupRead(true);
     }
@@ -446,7 +460,9 @@ export function App({ transport, lang: initialLang }: { transport: Transport; la
           if (live) setSetup(next);
         },
         (err: unknown) => {
-          if (live) setSetupMissed(err instanceof DaemonUnreachableError);
+          if (!live) return;
+          setSetupMissed(err instanceof DaemonUnreachableError);
+          setSetupFailed(setupReadFailed(err));
         },
       )
       .finally(() => {
@@ -506,6 +522,20 @@ export function App({ transport, lang: initialLang }: { transport: Transport; la
       <div className="app">
         <main className="app__main">
           <DaemonStopped t={t} restart={restart} onRestart={() => void restartDaemon()} onQuit={onQuit} />
+        </main>
+      </div>
+    );
+  }
+  if (setupFailed) {
+    return (
+      <div className="app">
+        <main className="app__main">
+          <section className="stopped" data-testid="setup-read-failed">
+            <p role="alert">{t('desktop.setup.load_failed')}</p>
+            <button type="button" className="button button--primary" onClick={() => void readSetup()}>
+              {t('desktop.action.retry')}
+            </button>
+          </section>
         </main>
       </div>
     );

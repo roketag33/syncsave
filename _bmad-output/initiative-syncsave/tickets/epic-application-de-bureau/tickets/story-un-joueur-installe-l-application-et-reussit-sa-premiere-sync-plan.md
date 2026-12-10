@@ -3,7 +3,7 @@ title: "4.5 — Un joueur installe l'application et réussit sa première synchr
 type: feature
 ticket: '5'
 created: '2026-12-10'
-status: in-review
+status: built
 baseline_revision: '6321b9f5b7ece62739a9dad2c39ac921268f161f'
 route: full
 route_source: auto
@@ -135,6 +135,8 @@ deferred: []
 - `[HYPOTHÈSE : la liste « Quel émulateur ? » du lien manuel vient du catalogue embarqué (catalog/v0/catalog.json, importé à la construction) complété par les new_emulators de GET /v1/catalog, ce dernier ne listant pas tous les Adaptateurs]`.
 - `[HYPOTHÈSE : le texte storage_notice renvoyé par le Démon (anglais) n'est pas affiché tel quel ; l'onglet Appareils affiche à sa place la clé traduite desktop.devices.storage_notice]`.
 - `[HYPOTHÈSE : l'envoi de l'événement est borné à 5 s ; un Démon arrêté pendant la mise en route affiche aussitôt l'écran « synchro arrêtée », puis reprend la mise en route une fois relancé ; un Démon qui ne répond pas au premier affichage ouvre la fenêtre principale et la mise en route s'ouvre dès qu'il répond]`.
+- `[HYPOTHÈSE : l'utilisateur doit poser dans le dépôt GitHub la variable SYNCSAVE_SERVICE_URL (adresse publique du Service sur roketlab) ; la CI l'injecte par ldflag dans buildinfo.ServiceURL des Démons de bureau Linux et Windows ; sans elle, une version installée répond invalid_server_url à la création du compte]`.
+- Revue de suivi : le succès du premier envoi n'est affiché que si GET /v1/setup dit `first_sync_done` (Service joint) ; sinon « service pas encore joint » avec Réessayer. Seules les sauvegardes `up_to_date` sont comptées. Le rapport anonyme n'est pas envoyé sur les chemins d'avant-jeu (prepare, started). Une lecture de la mise en route refusée autrement que par 404 `not_found` (Démon ancien) affiche une erreur avec Réessayer, sans onglets.
 - Non exécuté sur ce poste (règle Defender) : `go test`, `cargo fmt/clippy/test`, `vite build`, Playwright ; à vérifier en CI.
 
 ## Plan Change Log
@@ -156,13 +158,14 @@ deferred: []
 
 ## Auto Run Result
 
-Status: in-review
+Status: built
 
 - Résumé : mise en route du bureau en 4 étapes (Compte, Stockage, Détection, Premier envoi), onglet Appareils, état `/v1/setup*` du Démon et sous-commande `syncsave setup`, adresse du Service par défaut, accord des rapports et envoi anonyme unique de l'événement `first_sync` (contrat `contracts/telemetry/events.schema.json`), sélecteur de dossier natif (`rfd`).
 - Commit : l'état vérifié et relu avant les correctifs de revue. Les huit correctifs ci-dessus ont été envoyés à l'agent d'implémentation, qui les appliquait quand le run a dû rendre la main : ils ne sont pas dans ce commit, ni vérifiés.
 - Vérification : `gofmt -l .` vide ; `go vet ./...` et `GOOS=windows go vet ./...` sans message ; `go mod tidy -diff` vide ; `CGO_ENABLED=0 go build ./...` ; `npm run generate` sans écart ; `tsc`, `eslint` propres ; `vitest` 309/309 sur trois passes, après correction d'un test instable (attente des options d'émulateur). Les tests Go, Rust et Playwright n'ont pas tourné (règle Defender) : ils tourneront en CI.
 - Risques : e2e Playwright jamais lancé ; `rfd` jamais compilé ; tests Go jamais lancés.
-- Revue de suivi recommandée : true (un correctif `high` et quatre `medium` en attente).
+- Correctifs de revue intégrés le 2026-12-10 (les huit) : adresse du Service posée à la construction par la variable de dépôt `SYNCSAVE_SERVICE_URL` (à créer par l'utilisateur) ; « Plus tard » sur un Conflit local ne cache plus les autres ; succès du premier envoi seulement si `first_sync_done` ; texte de l'accord des rapports ; erreur de `GET /v1/setup` autre que 404 ou Démon injoignable affichée avec Réessayer ; bouton Retour mort retiré ; lecture d'état en échec distinguée ; événement `first_sync` jamais envoyé avant un jeu. Vérifications après correctifs : gofmt, go vet (linux et windows), go mod tidy -diff, go build ; tsc, eslint, vitest 312/312.
+- Revue de suivi recommandée : true (Go, Rust et Playwright jamais exécutés).
 
 ## Design Notes
 
