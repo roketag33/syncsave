@@ -10,6 +10,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/protocol"
+	"github.com/roketag33/syncsave/internal/server/blob"
 )
 
 // ConflictsResult lists the open Conflicts of the Player (E02-REQ-49).
@@ -281,6 +282,25 @@ func serviceError(err error, what string) error {
 	default:
 		return opErr(CodeServiceUnreachable, "the Service cannot be reached, so it cannot %s now; try again when it is reachable", what)
 	}
+}
+
+// restoreBlobError tells why a Version whose archive is in the storage of
+// the Player cannot be restored; the text never holds the address, the
+// user name nor the password.
+func restoreBlobError(err error) error {
+	switch {
+	case errors.Is(err, blob.ErrNotFound):
+		return opErr(CodeStorageBlobMissing, "the archive of this Version is missing from the storage of the player (removed there by hand or by its provider): nothing was restored and the files of this device are unchanged")
+	case errors.Is(err, errStorageCredential):
+		return opErr(CodeServiceUnreachable, "the archive of this Version is in the storage of the player, whose credential the Service could not give now; try again when it is reachable")
+	case errors.Is(err, errStorageBlocked):
+		return opErr(CodeStorageAuthFailed, "the archive of this Version is in the storage of the player, which refused its credential: run syncsave storage reconnect")
+	}
+	if oe := storageError(err).(*OpError); oe.Code != CodeStorageTestFailed {
+		oe.Message = "the archive of this Version is in the storage of the player: " + oe.Message
+		return oe
+	}
+	return opErr(CodeStorageUnavailable, "the archive of this Version could not be checked in the storage of the player; try again")
 }
 
 // Resolve closes the open Conflict that holds the Version ref, with that
@@ -653,6 +673,18 @@ func (o *Ops) Restore(ctx context.Context, adapter, titleID, ref string) (Restor
 	id, err := matchVersion(prefix, ids, "the history of this save")
 	if err != nil {
 		return RestoreResult{}, err
+	}
+	for _, v := range h.Versions {
+		if v.VersionID == id && v.BlobLocation == protocol.BlobLocationPlayer {
+			// The Service keeps the Version, but its archive is in the storage
+			// of the Player, where the player or their provider may have
+			// removed it: committing it would make a Head no Device can read
+			// (E08-REQ-32, INV-9).
+			if err := o.checkPlayerBlob(ctx, c, st, id); err != nil {
+				_ = o.save(st) // a refused credential is kept
+				return RestoreResult{}, restoreBlobError(err)
+			}
+		}
 	}
 	resp, err := c.Commit(ctx, protocol.CommitRequest{Key: key, VersionID: id, BaseVersionID: copyID(h.Head)})
 	var pe *service.ProblemError

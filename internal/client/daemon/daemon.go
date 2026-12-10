@@ -62,6 +62,10 @@ const (
 
 	// Codes of story 7.2.
 	CodeExportTargetNotEmpty = "export_target_not_empty"
+
+	// Code of story 8.3: the archive of a Version the Service keeps is
+	// missing from the storage of the Player (E08-REQ-32, INV-9).
+	CodeStorageBlobMissing = "storage_blob_missing"
 )
 
 // OpError is an error the player can act on. Its message is meant for the

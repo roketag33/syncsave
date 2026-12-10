@@ -75,6 +75,9 @@ func Code(err error) string {
 	switch {
 	case err == nil:
 		return ""
+	case errors.Is(err, ErrAddressForbidden):
+		// First: a refused address is also wrapped in ErrUnavailable.
+		return CodeAddressForbidden
 	case errors.Is(err, ErrUnauthorized):
 		return CodeAuthFailed
 	case errors.Is(err, ErrUnavailable):

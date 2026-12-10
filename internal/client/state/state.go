@@ -259,6 +259,52 @@ type State struct {
 	// AccountSavesListed reports that a full list of the changes feed filled
 	// AccountSaves; until then a synchronisation asks for the full list.
 	AccountSavesListed bool `json:"account_saves_listed,omitempty"`
+	// KnownHeads comes with story 8.3: the last Head the changes feed of the
+	// Service gave for every Save of the account, those this Device does not
+	// follow included, so that an export without the Service writes them
+	// from the storage of the Player (E08-REQ-34). Only the Service chooses
+	// a Head: no date of this Device is kept nor used (INV-16).
+	KnownHeads []KnownHead `json:"known_heads,omitempty"`
+	// KnownHeadsComplete is true once a full answer of the changes feed was
+	// applied: KnownHeads then lists every Save of the account. A state
+	// written before story 8.3 keeps its cursor; the next refresh asks for
+	// the full list.
+	KnownHeadsComplete bool `json:"known_heads_complete,omitempty"`
+}
+
+// KnownHead is the last Head the Service gave for the Save of Key.
+type KnownHead struct {
+	Key       protocol.SaveKey `json:"key"`
+	VersionID string           `json:"version_id"`
+}
+
+// SetKnownHead records head as the last known Head of the Save of key; nil
+// forgets the Save.
+func (s *State) SetKnownHead(key protocol.SaveKey, head *string) {
+	for i := range s.KnownHeads {
+		if s.KnownHeads[i].Key == key {
+			if head == nil {
+				s.KnownHeads = slices.Delete(s.KnownHeads, i, i+1)
+			} else {
+				s.KnownHeads[i].VersionID = *head
+			}
+			return
+		}
+	}
+	if head != nil {
+		s.KnownHeads = append(s.KnownHeads, KnownHead{Key: key, VersionID: *head})
+	}
+}
+
+// KnownHeadOf returns the last known Head of the Save of key, or "" and
+// false.
+func (s *State) KnownHeadOf(key protocol.SaveKey) (string, bool) {
+	for _, h := range s.KnownHeads {
+		if h.Key == key {
+			return h.VersionID, true
+		}
+	}
+	return "", false
 }
 
 // RetroArchFile is what the Daemon knows of a RetroArch save file: its

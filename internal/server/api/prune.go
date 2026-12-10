@@ -3,12 +3,17 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/client/blobtargets/webdav"
 	"github.com/roketag33/syncsave/internal/core/version"
+	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/blob"
+	"github.com/roketag33/syncsave/internal/server/credentials"
 	"github.com/roketag33/syncsave/internal/server/store"
 )
 
@@ -97,13 +102,26 @@ func Prune(ctx context.Context, st PruneStore, blobs blob.Store, log *slog.Logge
 // means DefaultPruneEvery), until ctx ends. A failed pass is logged by Prune
 // and never stops the Service; the next pass tries again.
 func RunPruner(ctx context.Context, st PruneStore, blobs blob.Store, log *slog.Logger, every time.Duration) {
+	RunPrunerWith(ctx, st, blobs, nil, log, every)
+}
+
+// RunPrunerWith is RunPruner that also deletes, at every pass, the archives
+// of pruned Versions kept in the storage of their Player
+// (PrunePlayerStorage), when player is not nil.
+func RunPrunerWith(ctx context.Context, st PruneStore, blobs blob.Store, player *PlayerStorage, log *slog.Logger, every time.Duration) {
 	if every <= 0 {
 		every = DefaultPruneEvery
 	}
 	if ctx.Err() != nil {
 		return
 	}
-	_ = Prune(ctx, st, blobs, log)
+	pass := func() {
+		_ = Prune(ctx, st, blobs, log)
+		if player != nil && ctx.Err() == nil {
+			_ = PrunePlayerStorage(ctx, *player, log)
+		}
+	}
+	pass()
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
@@ -111,7 +129,149 @@ func RunPruner(ctx context.Context, st PruneStore, blobs blob.Store, log *slog.L
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = Prune(ctx, st, blobs, log)
+			pass()
 		}
 	}
+}
+
+// PlayerDeleteTimeout bounds the deletion of one archive from the storage
+// of a Player.
+const PlayerDeleteTimeout = time.Minute
+
+// PlayerPruneStore is the part of the database the pruning of the storage
+// of the Players uses.
+type PlayerPruneStore interface {
+	SweepPlayerBlobs(ctx context.Context, grace time.Duration, del func(context.Context, store.SweptBlob) error) (store.PlayerSweepStats, error)
+	StorageConnection(ctx context.Context, playerID string) (store.StorageConnection, error)
+}
+
+// PlayerStorage is what the Service needs to delete archives from the
+// storage of the Players: the records and the sealed credentials, the key
+// that opens them, and the HTTP client that reaches the storage (nil means
+// webdav.NewGuardedHTTPClient with no option: no loopback, private nor
+// link-local address, E08-REQ-31).
+type PlayerStorage struct {
+	Store      PlayerPruneStore
+	Sealer     *credentials.Sealer
+	HTTPClient *http.Client
+}
+
+// Errors of the opening of the storage of a Player during pruning.
+var (
+	errPruneSealOpen   = errors.New("api: the storage credential cannot be unsealed")
+	errPruneStorageBad = errors.New("api: the storage credential cannot be used")
+)
+
+// pruneCode is the stable code of a failed deletion in the storage of a
+// Player, for the log.
+func pruneCode(err error) string {
+	switch {
+	case errors.Is(err, store.ErrStorageNotConnected):
+		return protocol.CodeStorageNotConnected
+	case errors.Is(err, errPruneSealOpen):
+		return protocol.CodeStorageEncryptionUnavailable
+	case errors.Is(err, errPruneStorageBad):
+		return protocol.CodeStorageURLInvalid
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return webdav.CodeUnavailable
+	}
+	return webdav.Code(err)
+}
+
+// PrunePlayerStorage runs one pass over the storage of the Players
+// (E08-REQ-27 to E08-REQ-31): every archive of a pruned Version kept in the
+// storage of its Player and unreferenced for BlobGrace is deleted there,
+// with the credential the Service keeps, by store.SweepPlayerBlobs, which
+// removes its record only once the deletion succeeded or the file was
+// already missing. Only version.BlobKey(player, version) of such a record
+// is deleted: never a file of another Player nor another file. A Store is
+// opened once per Player and pass; after a failure of the storage of a
+// Player, the other archives of that Player fail in this pass without a
+// request, and are tried again at the next one with the others (E08-REQ-29).
+// The log holds counts, Version ids and stable codes: never an address, a
+// user name, a password nor a path.
+func PrunePlayerStorage(ctx context.Context, ps PlayerStorage, log *slog.Logger) error {
+	if ps.Store == nil || ps.Sealer == nil {
+		return errors.New("api: pruning the storage of the players needs a store and a sealer")
+	}
+	if log == nil {
+		log = slog.New(slog.NewJSONHandler(io.Discard, nil))
+	}
+	log = log.With("component", "pruner")
+	level := func() slog.Level {
+		if ctx.Err() != nil {
+			return slog.LevelWarn // the Service is stopping
+		}
+		return slog.LevelError
+	}
+	hc := ps.HTTPClient
+	if hc == nil {
+		hc = webdav.NewGuardedHTTPClient(webdav.GuardOptions{})
+	}
+	stores := map[string]*webdav.Store{}
+	broken := map[string]error{}
+	open := func(ctx context.Context, playerID string) (*webdav.Store, error) {
+		conn, err := ps.Store.StorageConnection(ctx, playerID)
+		if err != nil {
+			return nil, err
+		}
+		if conn.Kind != protocol.StorageKindWebDAV {
+			return nil, errPruneStorageBad
+		}
+		plain, err := ps.Sealer.Open(conn.PasswordSealed, storageAAD(playerID, conn.Kind, conn.URL, conn.Username))
+		if err != nil {
+			return nil, errPruneSealOpen
+		}
+		password := string(plain)
+		clear(plain)
+		s, err := webdav.New(webdav.Config{URL: conn.URL, Username: conn.Username, Password: password, HTTPClient: hc})
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", errPruneStorageBad, err)
+		}
+		return s, nil
+	}
+	del := func(ctx context.Context, b store.SweptBlob) (err error) {
+		defer func() {
+			if err != nil {
+				log.LogAttrs(ctx, level(), "player archive not deleted",
+					slog.String("version_id", b.VersionID),
+					slog.String("code", pruneCode(err)),
+				)
+			}
+		}()
+		if err, ok := broken[b.PlayerID]; ok {
+			return err
+		}
+		s, ok := stores[b.PlayerID]
+		if !ok {
+			s, err = open(ctx, b.PlayerID)
+			if err != nil {
+				broken[b.PlayerID] = err
+				return err
+			}
+			stores[b.PlayerID] = s
+		}
+		key, err := version.BlobKey(b.PlayerID, b.VersionID)
+		if err != nil {
+			return err
+		}
+		dctx, cancel := context.WithTimeout(ctx, PlayerDeleteTimeout)
+		defer cancel()
+		if err := s.Delete(dctx, key); err != nil {
+			// The storage of this Player failed: its other archives wait for
+			// the next pass.
+			broken[b.PlayerID] = err
+			return err
+		}
+		return nil
+	}
+	stats, err := ps.Store.SweepPlayerBlobs(ctx, BlobGrace, del)
+	if err != nil {
+		log.LogAttrs(ctx, level(), "player archive sweep failed", slog.String("error", errorWithoutPath(err)))
+	}
+	log.LogAttrs(ctx, slog.LevelInfo, "player storage pruning pass done",
+		slog.Int("player_archives_deleted", stats.Deleted),
+		slog.Int("player_archives_failed", stats.Failed),
+	)
+	return err
 }

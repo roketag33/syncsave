@@ -517,7 +517,9 @@ func (o *Ops) measure(w *work) bool {
 // cause of its refusal when it answered with an error.
 func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, ws []*work, all bool) (online, reached bool, cause string) {
 	cursor := st.ChangesCursor
-	if all || !validCursor(cursor) {
+	// A state written before story 8.3 does not know the Heads of the Saves
+	// this Device does not follow: the full list teaches them once.
+	if all || !validCursor(cursor) || !st.KnownHeadsComplete {
 		cursor = ""
 	}
 	out, err := c.Changes(ctx, cursor)
@@ -534,6 +536,19 @@ func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, w
 	infos := map[protocol.SaveKey]protocol.SaveInfo{}
 	for _, si := range out.Saves {
 		infos[si.Key] = si
+		// The last Head of every Save of the account, for an export without
+		// the Service (E08-REQ-34): only the Service chooses it (INV-16).
+		st.SetKnownHead(si.Key, si.Head)
+	}
+	if out.Full {
+		kept := st.KnownHeads[:0]
+		for _, h := range st.KnownHeads {
+			if _, ok := infos[h.Key]; ok {
+				kept = append(kept, h)
+			}
+		}
+		st.KnownHeads = kept
+		st.KnownHeadsComplete = true
 	}
 	for i := range st.Saves {
 		key := st.Saves[i].Key
