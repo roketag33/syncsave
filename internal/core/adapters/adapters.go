@@ -7,8 +7,9 @@
 // contracts/catalog/adapter.schema.json. Parse also checks what a schema
 // cannot express: regular expressions compile, the layout holds {profile}
 // and {title_id} once each (none for retroarch_rom, {save_data_id} alone for
-// ryujinx_imkvdb; alt_save_layout follows the rules of save_layout and is for
-// eden_profile_uuid only), and no root, layout or
+// ryujinx_imkvdb, {title_id} alone for title_folder, none for
+// memory_card_file and dolphin_gci, disc.go; alt_save_layout follows the
+// rules of save_layout and is for eden_profile_uuid only), and no root, layout or
 // save pattern, nor a root joined to the layout, reaches a folder or a file
 // of the deny list of the Core (keys, firmware, installed content,
 // nand/system, ROMs: INV-2); every ROM extension a retroarch_rom Adapter
@@ -81,8 +82,14 @@ const RetroArchTitlePattern = `^[0-9A-Za-z._-]{1,64}$`
 const RetroArchSavePattern = "*.srm"
 
 var (
-	knownKeyFamilies = map[string]bool{KeyFamilySwitchTitleID: true, KeyFamilyROMHash: true}
-	knownStrategies  = map[string]bool{StrategyEdenProfileUUID: true, StrategyRetroArchROM: true, StrategyRyujinxIMKVDB: true}
+	knownKeyFamilies = map[string]bool{
+		KeyFamilySwitchTitleID: true, KeyFamilyROMHash: true,
+		KeyFamilyDiscSerial: true, KeyFamilyMemoryCard: true,
+	}
+	knownStrategies = map[string]bool{
+		StrategyEdenProfileUUID: true, StrategyRetroArchROM: true, StrategyRyujinxIMKVDB: true,
+		StrategyTitleFolder: true, StrategyMemoryCardFile: true, StrategyDolphinGCI: true,
+	}
 
 	romExtensionPattern = regexp.MustCompile(`^\.[a-z0-9]{1,8}$`)
 
@@ -232,26 +239,21 @@ func (c *Catalog) validate() error {
 	return c.validateCores()
 }
 
-// validateGroupStrategies refuses a group of compatible families that mixes
-// a family of a retroarch_rom Adapter with a family of an Adapter of save
-// folders: a Version of one file (save.srm) and a Version of a folder never
-// name the same Save.
+// validateGroupStrategies refuses a group of compatible families whose
+// Adapters do not all give their Versions the same shape (VersionFile): a
+// Version of one file (save.srm, card.ps2, save.gci) and a Version of a
+// folder, or of another file, never name the same Save.
 func (c *Catalog) validateGroupStrategies() error {
 	for i, group := range c.CompatibleFormatFamilies {
-		file, folder := false, false
+		files := map[string]bool{}
 		for j := range c.Adapters {
 			a := &c.Adapters[j]
-			if !slices.Contains(group, a.FormatFamily) {
-				continue
-			}
-			if a.TranslationStrategy == StrategyRetroArchROM {
-				file = true
-			} else {
-				folder = true
+			if slices.Contains(group, a.FormatFamily) {
+				files[a.VersionFile()] = true
 			}
 		}
-		if file && folder {
-			return fmt.Errorf("compatible_format_families[%d]: a group mixes families of retroarch_rom and of save folders", i)
+		if len(files) > 1 {
+			return fmt.Errorf("compatible_format_families[%d]: a group mixes families whose Versions differ (a file of another name, or a folder)", i)
 		}
 	}
 	return nil
@@ -339,6 +341,8 @@ func (a *Adapter) validate() error {
 		err = validateFolder(a.SaveLayout)
 	case StrategyRyujinxIMKVDB:
 		err = a.validateIndexFields()
+	case StrategyTitleFolder, StrategyMemoryCardFile, StrategyDolphinGCI:
+		err = a.validateDiscLayout()
 	default:
 		err = validateLayout(a.SaveLayout)
 	}
@@ -370,6 +374,9 @@ func (a *Adapter) validate() error {
 		}
 	}
 	if err := a.validateROMFields(); err != nil {
+		return err
+	}
+	if err := a.validateDiscFields(); err != nil {
 		return err
 	}
 	if err := a.validateReach(); err != nil {
@@ -618,7 +625,14 @@ var layoutProbe = strings.NewReplacer(ProfileSegment, "p", TitleSegment, "t")
 // denyProbes are the folder names that put a path on the deny list
 // (scope.Denied): a profile or game id that takes one of them reaches
 // protected content, as "nand" then "system" do together.
-var denyProbes = []string{"keys", "firmware", "registered", "nand", "system"}
+var denyProbes = []string{
+	"keys", "firmware", "registered", "nand", "system",
+	// Story 3.6: BIOS, PSP flash, save state folders, Wii system folders and
+	// system titles.
+	"bios", "flash0", "statesaves", "sstates", "ppsspp_state",
+	"sys", "ticket", "shared1", "shared2", "import", "meta",
+	"00000001", "00010002", "00010008",
+}
 
 // validateReach judges the whole path of the save folders, root and layout
 // joined, since they reach the deny list together: a root that ends in
@@ -864,11 +878,12 @@ func (a *Adapter) MatchProfile(name string) bool { return a.profileRE.MatchStrin
 func (a *Adapter) MatchTitle(name string) bool { return a.titleRE.MatchString(name) }
 
 // CanonicalTitle returns the canonical game id of a folder name, as the
-// key family requires: TitleIDs in upper case, ROM hashes (and the
-// references of ROM-less saves) in lower case.
+// key family requires: TitleIDs and disc serials in upper case, ROM hashes
+// (and the references of ROM-less saves) in lower case, memory cards as
+// they are named.
 func (a *Adapter) CanonicalTitle(name string) string {
 	switch a.KeyFamily {
-	case KeyFamilySwitchTitleID:
+	case KeyFamilySwitchTitleID, KeyFamilyDiscSerial:
 		return strings.ToUpper(name)
 	case KeyFamilyROMHash:
 		return strings.ToLower(name)

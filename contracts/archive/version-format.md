@@ -20,7 +20,7 @@ Forme canonique : JSON sans espace ni retour à la ligne final, sans échappemen
 
 Un manifeste sans fichier a pour forme `{"format":"syncsave-manifest-v1","files":[]}`. Le Démon n'envoie pas de Version vide, et le Service la refuse (`empty_version`).
 
-Une Sauvegarde d'un seul fichier (un `.srm` de RetroArch) tient dans une Version d'un seul fichier nommé `save.srm`, quel que soit son nom local. Le Démon la réécrit sous le nom local du fichier sur chaque Appareil.
+Une Sauvegarde d'un seul fichier tient dans une Version d'un seul fichier, au nom fixé par la stratégie de son Adaptateur, quel que soit son nom local : `save.srm` pour un `.srm` de RetroArch (`retroarch_rom`), `card` suivi de l'extension de son motif pour une carte mémoire (`memory_card_file` : `card.ps2` pour PCSX2, `card.raw` pour une carte GameCube de Dolphin), `save.gci` pour un fichier GCI de Dolphin (`dolphin_gci`). Le Démon la réécrit sous le nom local du fichier sur chaque Appareil, et refuse une Version reçue qui ne contient pas exactement ce fichier.
 
 ### Portabilité des chemins
 

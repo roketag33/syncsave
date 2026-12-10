@@ -60,6 +60,9 @@ type fixture struct {
 	// httpClient goes to the next reopen (nil: the client of package
 	// service).
 	httpClient *http.Client
+	// vars are variables of the device besides APPDATA (USERPROFILE for
+	// PCSX2 and PPSSPP, story 3.6), read at the next reopen.
+	vars map[string]string
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -156,8 +159,18 @@ func (f *fixture) reopen() {
 	if f.catalogClock != nil {
 		catalogClock = f.catalogClock
 	}
+	getenv := synthtest.Env(f.appdata)
+	if vars := f.vars; len(vars) > 0 {
+		base := getenv
+		getenv = func(k string) string {
+			if v, ok := vars[k]; ok {
+				return v
+			}
+			return base(k)
+		}
+	}
 	ops, err := daemon.New(daemon.Config{
-		StateDir: f.stateDir, GOOS: "windows", Getenv: synthtest.Env(f.appdata),
+		StateDir: f.stateDir, GOOS: "windows", Getenv: getenv,
 		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,

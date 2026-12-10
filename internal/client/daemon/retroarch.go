@@ -48,11 +48,12 @@ func spotOf(found detect.Result, b state.Binding) (spot, bool) {
 }
 
 // manifestOf builds the manifest of a Save: the one file of a Save of one
-// file, under its canonical name in a Version (version.FileName), or the
-// files of a save folder that the patterns of its Adapter accept.
+// file, under its canonical name in a Version (a.VersionFile: save.srm,
+// card.ps2, save.gci...), or the files of a save folder that the patterns of
+// its Adapter accept.
 func manifestOf(sp spot, a *adapters.Adapter) (version.Manifest, error) {
 	if sp.file != "" {
-		return version.BuildFile(sp.dir, sp.file, version.FileName)
+		return version.BuildFile(sp.dir, sp.file, a.VersionFile())
 	}
 	return version.Build(sp.dir, a.SavePatterns)
 }
@@ -197,24 +198,32 @@ func sameROM(prev, cur os.FileInfo) bool {
 
 // recoverFiles undoes what a crash during the write of a Save of one file
 // left (fsx.RecoverFile), in the saves folders of every RetroArch emulator
-// found and their folders per core. RetroArch has no Parents: without it, a
-// save file moved aside, whose file is then absent, would not be detected
-// again. The old file of a Save that detection found is removed only when
-// the file holds the known Head of its Save; otherwise it is kept as an
-// orphan. It reports whether a file was put back.
+// found and their folders per core, and in the folders of the save files of
+// the other Adapters of save files (emu.FileDirs: memory cards, GCI files,
+// story 3.6). Saves of one file have no Parents: without it, a save file
+// moved aside, whose file is then absent, would not be detected again. The
+// old file of a Save that detection found is removed only when the file
+// holds the known Head of its Save; otherwise it is kept as an orphan. It
+// reports whether a file was put back.
 func (o *Ops) recoverFiles(st *state.State, found detect.Result) bool {
 	restored := false
 	seen := map[string]bool{}
 	for _, emu := range found.Emulators {
 		a := emu.Adapter
-		if a.TranslationStrategy != adapters.StrategyRetroArchROM {
+		var dirs []string
+		switch {
+		case a.TranslationStrategy == adapters.StrategyRetroArchROM:
+			saves := emu.SavesDir
+			if saves == "" {
+				saves = filepath.Join(emu.Root, filepath.FromSlash(a.SaveLayout))
+			}
+			dirs = savesFolders(saves)
+		case a.SavesInFiles():
+			dirs = emu.FileDirs
+		default:
 			continue
 		}
-		saves := emu.SavesDir
-		if saves == "" {
-			saves = filepath.Join(emu.Root, filepath.FromSlash(a.SaveLayout))
-		}
-		for _, dir := range savesFolders(saves) {
+		for _, dir := range dirs {
 			if seen[dir] {
 				continue
 			}
@@ -226,10 +235,13 @@ func (o *Ops) recoverFiles(st *state.State, found detect.Result) bool {
 			}
 			for _, name := range names {
 				owner, title, target := o.fileHead(st, found, dir, name)
+				inVersion := a.VersionFile()
 				if owner == "" {
 					owner = a.ID
+				} else if oa, ok := o.cat.Lookup(owner); ok && oa.VersionFile() != "" {
+					inVersion = oa.VersionFile()
 				}
-				rec, err := fsx.RecoverFile(dir, name, version.FileName, target)
+				rec, err := fsx.RecoverFile(dir, name, inVersion, target)
 				o.logRecovered(owner, title, rec)
 				if err != nil {
 					o.cfg.Logger.Warn("an interrupted write could not be undone", "adapter", owner, "title_id", title)

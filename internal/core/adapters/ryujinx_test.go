@@ -134,8 +134,14 @@ func TestParseRejectsIndexMistakes(t *testing.T) {
 // before Eden or changing its strategy does not.
 func TestKeepsKeysOfRyujinx(t *testing.T) {
 	prev, err := Parse(mutate(t, func(m map[string]any) {
+		// The catalogue before story 3.2: the Adapters before the fork.
 		list := m["adapters"].([]any)
-		m["adapters"] = list[:len(list)-1]
+		for i, a := range list {
+			if a.(map[string]any)["id"] == "ryujinx" {
+				m["adapters"] = list[:i]
+				break
+			}
+		}
 		delete(adapterOf(t, m, "eden"), "alt_save_layout")
 	}))
 	if err != nil {

@@ -1042,7 +1042,7 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 			// A Save of one file (RetroArch): the file is replaced, behind the
 			// link its folder may be (E03-REQ-47).
 			res, err = fsx.ApplyFile(fsx.FileParams{
-				Dir: w.dir, File: w.file, Name: version.FileName, ArchivePath: archive, TargetID: *head,
+				Dir: w.dir, File: w.file, Name: w.a.VersionFile(), ArchivePath: archive, TargetID: *head,
 				ExpectID: b.BaseVersionID, VaultDir: vault, MaxSize: maxVersionBytes, IsRunning: o.isRunning(w.a),
 			})
 		} else {

@@ -263,6 +263,138 @@
         "linux": ["Ryujinx"]
       },
       "stability_seconds": 10
+    },
+    {
+      "id": "dolphin-gc",
+      "display_name": "Dolphin (GameCube, GCI)",
+      "system": "gc",
+      "format_family": "gc-gci",
+      "key_family": "disc-serial",
+      "translation_strategy": "dolphin_gci",
+      "slot": "save",
+      "roots": {
+        "windows": ["{APPDATA}/Dolphin Emulator", "{USERPROFILE}/Documents/Dolphin Emulator"],
+        "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"]
+      },
+      "save_layout": "GC",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9A-Z]{6}$",
+      "save_patterns": ["*.gci"],
+      "processes": {
+        "windows": ["Dolphin.exe"],
+        "linux": ["dolphin-emu"]
+      },
+      "stability_seconds": 5
+    },
+    {
+      "id": "dolphin-gc-card",
+      "display_name": "Dolphin (GameCube, memory card)",
+      "system": "gc",
+      "format_family": "gc-raw-card",
+      "key_family": "memory-card",
+      "translation_strategy": "memory_card_file",
+      "slot": "card",
+      "roots": {
+        "windows": ["{APPDATA}/Dolphin Emulator", "{USERPROFILE}/Documents/Dolphin Emulator"],
+        "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"]
+      },
+      "save_layout": "GC",
+      "profile_pattern": "^device$",
+      "title_pattern": "^MemoryCard[AB]\\.(USA|EUR|JAP)\\.raw$",
+      "save_patterns": ["*.raw"],
+      "processes": {
+        "windows": ["Dolphin.exe"],
+        "linux": ["dolphin-emu"]
+      },
+      "stability_seconds": 10
+    },
+    {
+      "id": "dolphin-wii",
+      "display_name": "Dolphin (Wii)",
+      "system": "wii",
+      "format_family": "wii-save-data",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{APPDATA}/Dolphin Emulator", "{USERPROFILE}/Documents/Dolphin Emulator"],
+        "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"]
+      },
+      "save_layout": "Wii/title/00010000/{title_id}/data",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9a-f]{8}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["Dolphin.exe"],
+        "linux": ["dolphin-emu"]
+      },
+      "stability_seconds": 5
+    },
+    {
+      "id": "pcsx2",
+      "display_name": "PCSX2 (memory card file)",
+      "system": "ps2",
+      "format_family": "ps2-memcard-file",
+      "key_family": "memory-card",
+      "translation_strategy": "memory_card_file",
+      "slot": "card",
+      "roots": {
+        "windows": ["{USERPROFILE}/Documents/PCSX2"],
+        "linux": ["{XDG_CONFIG_HOME}/PCSX2", "{HOME}/.config/PCSX2", "{HOME}/.var/app/net.pcsx2.PCSX2/config/PCSX2"]
+      },
+      "save_layout": "memcards",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,60}\\.ps2$",
+      "save_patterns": ["*.ps2"],
+      "processes": {
+        "windows": ["pcsx2-qt.exe", "pcsx2.exe"],
+        "linux": ["pcsx2-qt", "pcsx2"]
+      },
+      "stability_seconds": 10
+    },
+    {
+      "id": "pcsx2-folder",
+      "display_name": "PCSX2 (memory card folder)",
+      "system": "ps2",
+      "format_family": "ps2-memcard-folder",
+      "key_family": "memory-card",
+      "translation_strategy": "title_folder",
+      "slot": "card",
+      "roots": {
+        "windows": ["{USERPROFILE}/Documents/PCSX2"],
+        "linux": ["{XDG_CONFIG_HOME}/PCSX2", "{HOME}/.config/PCSX2", "{HOME}/.var/app/net.pcsx2.PCSX2/config/PCSX2"]
+      },
+      "save_layout": "memcards/{title_id}",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,60}\\.ps2$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["pcsx2-qt.exe", "pcsx2.exe"],
+        "linux": ["pcsx2-qt", "pcsx2"]
+      },
+      "stability_seconds": 10
+    },
+    {
+      "id": "ppsspp",
+      "display_name": "PPSSPP",
+      "system": "psp",
+      "format_family": "psp-savedata",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{USERPROFILE}/Documents/PPSSPP"],
+        "linux": ["{XDG_CONFIG_HOME}/ppsspp", "{HOME}/.config/ppsspp", "{HOME}/.var/app/org.ppsspp.PPSSPP/config/ppsspp"]
+      },
+      "save_layout": "PSP/SAVEDATA/{title_id}",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[A-Z]{4}[0-9]{5}[0-9A-Za-z._-]{0,55}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["PPSSPPWindows64.exe", "PPSSPPWindows.exe"],
+        "linux": ["PPSSPPSDL", "PPSSPPQt"]
+      },
+      "stability_seconds": 5
     }
   ],
   "compatible_format_families": [
