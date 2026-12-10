@@ -264,6 +264,11 @@ describe('typed client', () => {
       run: (a) => a.releaseLaunch({ launch_id: 'fedcba9876543210fedcba9876543210' }),
       want: { method: 'POST', path: '/v1/launches/release', options: { body: { launch_id: 'fedcba9876543210fedcba9876543210' } } },
     },
+    {
+      name: 'resolveShortcut',
+      run: (a) => a.resolveShortcut({ game_id: '11400291203571089408' }),
+      want: { method: 'POST', path: '/v1/shortcuts/resolve', options: { body: { game_id: '11400291203571089408' } } },
+    },
   ];
 
   it('has one function per operation of the contract', () => {
