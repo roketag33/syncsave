@@ -38,17 +38,23 @@ var gameIDPatterns = map[string]*regexp.Regexp{
 	// Story 3.6: a serial read in a path, upper case. A memory card has no
 	// pattern: it names no Game, game_names refuses it.
 	KeyFamilyDiscSerial: regexp.MustCompile(`^[0-9A-Z._-]{1,64}$`),
+	// Story 3.4: the game_id of a port, upper case.
+	KeyFamilyPort: portGameIDPattern,
 }
 
 // Name returns the name the catalogue gives to the Game of a canonical id in
-// a key family, without the spaces at both ends. A nil catalogue names
-// nothing.
+// a key family, without the spaces at both ends: from game_names, else, for
+// a port, the game_name of the first port_folder Adapter of that game_id
+// (story 3.4). A nil catalogue names nothing.
 func (c *Catalog) Name(keyFamily, gameID string) (string, bool) {
 	if c == nil {
 		return "", false
 	}
 	name, ok := c.GameNames[keyFamily][gameID]
 	if !ok {
+		if keyFamily == KeyFamilyPort {
+			return c.portName(gameID)
+		}
 		return "", false
 	}
 	return strings.TrimSpace(name), true

@@ -104,6 +104,34 @@ func TestDeniedDiscEmulators(t *testing.T) {
 	}
 }
 
+// E03-REQ-55, INV-2, story 3.4: the asset archives that the PC ports build
+// from a ROM and the executables next to them are refused, in any letter
+// case and wherever they lie; the save files of the ports are not.
+func TestDeniedPortAssets(t *testing.T) {
+	denied := []string{
+		"oot.otr", "soh.otr", "mm.o2r", "2ship.o2r", "Save/oot.otr", "saves/x.O2R", "OOT.OTR",
+		"soh.exe", "2ship.exe", "Zelda64Recompiled.exe", "SDL2.dll", "x/y.DLL",
+		"soh.appimage", "2ship.AppImage", "mm.n64.us.1.0.z64",
+	}
+	for _, rel := range denied {
+		if !Denied(rel) {
+			t.Errorf("Denied(%q) = false, want true", rel)
+		}
+	}
+	allowed := []string{
+		"Save/file1.sav", "Save/global.sav", "saves/file1.sav", "global.sav",
+		"saves/mm.n64.us.1.0.bin", "x.bin", "shipofharkinian.json", "imgui.ini",
+	}
+	for _, rel := range allowed {
+		if Denied(rel) {
+			t.Errorf("Denied(%q) = true, want false", rel)
+		}
+	}
+	if Included([]string{"*.sav", "**"}, "Save/oot.otr") || Included([]string{"**"}, "soh.exe") {
+		t.Error("a pattern of an Adapter must not let an asset archive or an executable in")
+	}
+}
+
 func TestValidPattern(t *testing.T) {
 	for _, p := range []string{"**", "*.bin", "**/*.bin", "save/**", "a/*/b", "file?.dat", "[ab].bin"} {
 		if err := ValidPattern(p); err != nil {

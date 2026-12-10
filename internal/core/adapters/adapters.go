@@ -8,8 +8,10 @@
 // cannot express: regular expressions compile, the layout holds {profile}
 // and {title_id} once each (none for retroarch_rom, {save_data_id} alone for
 // ryujinx_imkvdb, {title_id} alone for title_folder, none for
-// memory_card_file and dolphin_gci, disc.go; alt_save_layout follows the
-// rules of save_layout and is for eden_profile_uuid only), and no root, layout or
+// memory_card_file, dolphin_gci and port_folder, disc.go and port.go;
+// alt_save_layout follows the rules of save_layout and is for
+// eden_profile_uuid only; game_id and game_name are for port_folder only, the
+// one Game of a port), and no root, layout or
 // save pattern, nor a root joined to the layout, reaches a folder or a file
 // of the deny list of the Core (keys, firmware, installed content,
 // nand/system, ROMs: INV-2); every ROM extension a retroarch_rom Adapter
@@ -85,10 +87,12 @@ var (
 	knownKeyFamilies = map[string]bool{
 		KeyFamilySwitchTitleID: true, KeyFamilyROMHash: true,
 		KeyFamilyDiscSerial: true, KeyFamilyMemoryCard: true,
+		KeyFamilyPort: true,
 	}
 	knownStrategies = map[string]bool{
 		StrategyEdenProfileUUID: true, StrategyRetroArchROM: true, StrategyRyujinxIMKVDB: true,
 		StrategyTitleFolder: true, StrategyMemoryCardFile: true, StrategyDolphinGCI: true,
+		StrategyPortFolder: true,
 	}
 
 	romExtensionPattern = regexp.MustCompile(`^\.[a-z0-9]{1,8}$`)
@@ -186,7 +190,11 @@ type Adapter struct {
 	// writes them in reverse order). Each save folder is read and written
 	// where it exists; when both layouts hold a game of a profile, the second
 	// one is used, as Eden does (story 3.2, E03-REQ-27).
-	AltSaveLayout    string              `json:"alt_save_layout,omitempty"`
+	AltSaveLayout string `json:"alt_save_layout,omitempty"`
+	// GameID and GameName are for port_folder only (story 3.4, port.go): the
+	// canonical id of the one Game of the port, upper case, and its name.
+	GameID           string              `json:"game_id,omitempty"`
+	GameName         string              `json:"game_name,omitempty"`
 	ProfilePattern   string              `json:"profile_pattern"`
 	TitlePattern     string              `json:"title_pattern"`
 	SavePatterns     []string            `json:"save_patterns"`
@@ -487,6 +495,8 @@ func (a *Adapter) validate() error {
 		err = a.validateIndexFields()
 	case StrategyTitleFolder, StrategyMemoryCardFile, StrategyDolphinGCI:
 		err = a.validateDiscLayout()
+	case StrategyPortFolder:
+		err = validatePortLayout(a.SaveLayout)
 	default:
 		err = validateLayout(a.SaveLayout)
 	}
@@ -521,6 +531,9 @@ func (a *Adapter) validate() error {
 		return err
 	}
 	if err := a.validateDiscFields(); err != nil {
+		return err
+	}
+	if err := a.validatePortFields(); err != nil {
 		return err
 	}
 	if err := a.validateReach(); err != nil {
@@ -964,6 +977,10 @@ func (c *Catalog) KeepsKeysOf(prev *Catalog) error {
 		case a.ROMHash != p.ROMHash:
 			// The hash of a ROM is the game id in the key of its Save.
 			return fmt.Errorf("adapter %q changes its rom_hash from %q to %q", p.ID, p.ROMHash, a.ROMHash)
+		case a.GameID != p.GameID:
+			// The game_id of a port is the game id in the key of its Save
+			// (story 3.4).
+			return fmt.Errorf("adapter %q changes its game_id from %q to %q", p.ID, p.GameID, a.GameID)
 		}
 		for _, core := range p.CoreNames {
 			// The saves of a core its Adapter drops would go to another
@@ -1024,10 +1041,10 @@ func (a *Adapter) MatchTitle(name string) bool { return a.titleRE.MatchString(na
 // CanonicalTitle returns the canonical game id of a folder name, as the
 // key family requires: TitleIDs and disc serials in upper case, ROM hashes
 // (and the references of ROM-less saves) in lower case, memory cards as
-// they are named.
+// they are named; the game id of a port in upper case.
 func (a *Adapter) CanonicalTitle(name string) string {
 	switch a.KeyFamily {
-	case KeyFamilySwitchTitleID, KeyFamilyDiscSerial:
+	case KeyFamilySwitchTitleID, KeyFamilyDiscSerial, KeyFamilyPort:
 		return strings.ToUpper(name)
 	case KeyFamilyROMHash:
 		return strings.ToLower(name)

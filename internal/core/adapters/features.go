@@ -27,6 +27,8 @@ var featuresMinDaemon = []feature{
 	{"key_family " + KeyFamilyMemoryCard, "0.1.0", familyIs(KeyFamilyMemoryCard)},
 	{"alt_save_layout", "0.1.0", func(a *Adapter) bool { return a.AltSaveLayout != "" }},
 	{"firmware_roots", "0.1.0", func(a *Adapter) bool { return len(a.FirmwareRoots) > 0 }},
+	{"translation_strategy " + StrategyPortFolder, "0.1.0", strategyIs(StrategyPortFolder)},
+	{"key_family " + KeyFamilyPort, "0.1.0", familyIs(KeyFamilyPort)},
 }
 
 // firmwaresMinDaemon is the version from which a Daemon reads the firmwares
