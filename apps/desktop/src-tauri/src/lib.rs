@@ -141,6 +141,20 @@ fn quit(app: AppHandle) {
     quit_app(&app);
 }
 
+/// Opens the native folder picker of the system (story 4.5, E04-REQ-72):
+/// the player shows the save folder of an emulator that was not found.
+/// Resolves to the folder chosen, or `null` when the player cancels. The
+/// web view gets this string only; it passes it as it is to
+/// `POST /v1/links`, where the Daemon checks it (INV-14). No permission nor
+/// capability is added: the picker is the only effect.
+#[tauri::command]
+async fn pick_folder() -> Option<String> {
+    rfd::AsyncFileDialog::new()
+        .pick_folder()
+        .await
+        .map(|folder| folder.path().to_string_lossy().into_owned())
+}
+
 /// Shows and focuses the window, for a game that waits for the choice of
 /// the player on a Conflict (story 4.3, E04-REQ-103).
 #[tauri::command]
@@ -311,7 +325,8 @@ pub fn run() {
             update_tray,
             quit_in_window,
             quit,
-            show_window
+            show_window,
+            pick_folder
         ])
         .on_window_event(handle_window_event)
         .setup(move |app| {

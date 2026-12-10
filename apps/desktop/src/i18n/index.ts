@@ -1,16 +1,27 @@
 // Messages of the interface, read from the shared catalogue i18n/ (AD-22,
 // INV-13): common.json (product.name), desktop.json, and the conflict.*
 // messages that landing.json already defines for the page (a key is defined
-// in one file only). {name} arguments are replaced; {product} is always
+// in one file only); for the setup of story 4.5, account.start and
+// account.join of console.json, account.no_password of account.json and the
+// catalog.* messages of catalog.json. {name} arguments are replaced; {product} is always
 // product.name; a key with _one/_other forms is chosen by Intl.PluralRules
 // on the argument n.
+import enAccount from '../../../../i18n/en/account.json';
+import enCatalog from '../../../../i18n/en/catalog.json';
 import enCommon from '../../../../i18n/en/common.json';
+import enConsole from '../../../../i18n/en/console.json';
 import enDesktop from '../../../../i18n/en/desktop.json';
 import enLanding from '../../../../i18n/en/landing.json';
+import esAccount from '../../../../i18n/es/account.json';
+import esCatalog from '../../../../i18n/es/catalog.json';
 import esCommon from '../../../../i18n/es/common.json';
+import esConsole from '../../../../i18n/es/console.json';
 import esDesktop from '../../../../i18n/es/desktop.json';
 import esLanding from '../../../../i18n/es/landing.json';
+import frAccount from '../../../../i18n/fr/account.json';
+import frCatalog from '../../../../i18n/fr/catalog.json';
 import frCommon from '../../../../i18n/fr/common.json';
+import frConsole from '../../../../i18n/fr/console.json';
 import frDesktop from '../../../../i18n/fr/desktop.json';
 import frLanding from '../../../../i18n/fr/landing.json';
 
@@ -36,10 +47,32 @@ export const pageConflictMessages: Readonly<Record<Lang, Messages>> = {
   es: shared(esLanding),
 };
 
+/** The keys of other files the setup shows (story 4.5): defined there, shared as they are. */
+export const sharedSetupKeys: readonly string[] = ['account.start', 'account.join', 'account.no_password'];
+/** The prefix of the catalogue messages the setup shares (a game to confirm). */
+export const sharedCatalogPrefix = 'catalog.';
+
+function setupShared(...files: Messages[]): Messages {
+  const out: Record<string, string> = {};
+  for (const file of files) {
+    for (const [key, msg] of Object.entries(file)) {
+      if (sharedSetupKeys.includes(key) || key.startsWith(sharedCatalogPrefix)) out[key] = msg;
+    }
+  }
+  return out;
+}
+
+/** The messages of console.json, account.json and catalog.json the setup shares. */
+export const setupSharedMessages: Readonly<Record<Lang, Messages>> = {
+  en: setupShared(enConsole, enAccount, enCatalog),
+  fr: setupShared(frConsole, frAccount, frCatalog),
+  es: setupShared(esConsole, esAccount, esCatalog),
+};
+
 export const catalog: Readonly<Record<Lang, Messages>> = {
-  en: { ...enCommon, ...pageConflictMessages.en, ...enDesktop },
-  fr: { ...frCommon, ...pageConflictMessages.fr, ...frDesktop },
-  es: { ...esCommon, ...pageConflictMessages.es, ...esDesktop },
+  en: { ...enCommon, ...pageConflictMessages.en, ...setupSharedMessages.en, ...enDesktop },
+  fr: { ...frCommon, ...pageConflictMessages.fr, ...setupSharedMessages.fr, ...frDesktop },
+  es: { ...esCommon, ...pageConflictMessages.es, ...setupSharedMessages.es, ...esDesktop },
 };
 
 /** The desktop messages of each language, as in desktop.json. */

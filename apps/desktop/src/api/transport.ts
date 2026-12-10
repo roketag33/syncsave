@@ -65,6 +65,12 @@ export interface Transport extends CallTransport {
   setTitle(title: string): void;
   /** Shows and focuses the window, for a game that waits for a choice (story 4.3); never fails. */
   showWindow(): Promise<void>;
+  /**
+   * Opens the native folder picker (story 4.5, E04-REQ-72): the folder
+   * chosen, or null when the player cancels or no picker exists. The
+   * string goes as it is to `POST /v1/links`, where the Daemon checks it.
+   */
+  pickFolder(): Promise<string | null>;
 }
 
 /** Characters a query value may keep; everything else is percent-encoded. */
@@ -176,6 +182,10 @@ export function tauriTransport(): Transport {
     async showWindow() {
       await invoke('show_window').catch(() => undefined);
     },
+    async pickFolder() {
+      const folder = await invoke<string | null>('pick_folder').catch(() => null);
+      return typeof folder === 'string' && folder !== '' ? folder : null;
+    },
   };
 }
 
@@ -227,6 +237,17 @@ export function browserTransport(base = ''): Transport {
     },
     async showWindow() {
       // A browser tab cannot bring itself to the front.
+    },
+    async pickFolder() {
+      // The dev proxy plays the picker (a folder set for the end-to-end tests).
+      try {
+        const res = await fetch(`${base}/native/pick-folder`, { method: 'POST' });
+        if (!res.ok) return null;
+        const answer = (await res.json()) as { path?: unknown };
+        return typeof answer.path === 'string' && answer.path !== '' ? answer.path : null;
+      } catch {
+        return null;
+      }
     },
   };
 }

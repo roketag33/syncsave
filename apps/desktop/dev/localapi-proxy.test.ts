@@ -344,6 +344,26 @@ describe('relay', () => {
 });
 
 describe('native', () => {
+  it('plays the folder picker: the folder of SYNCSAVE_E2E_PICK_FOLDER, else a cancel', async () => {
+    const folder = path.join(stateDir, 'Eden saves');
+    const { base } = await serve({ env: { SYNCSAVE_E2E_PICK_FOLDER: folder } });
+    expect(await (await fetch(`${base}/native/pick-folder`, { method: 'POST' })).json()).toEqual({ path: folder });
+    expect((await fetch(`${base}/native/pick-folder`)).status).toBe(405);
+    await new Promise<void>((resolve) => proxyServer?.close(() => resolve()));
+    const none = await serve({ env: {} });
+    expect(await (await fetch(`${none.base}/native/pick-folder`, { method: 'POST' })).json()).toEqual({ path: null });
+    // Another site of the browser gets nothing.
+    const status = await new Promise<number>((resolve, reject) => {
+      const req = request(`${none.base}/native/pick-folder`, { method: 'POST', headers: { Origin: 'https://evil.example' } }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    expect(status).toBe(403);
+  });
+
   it('reports the Daemon connected only when the probe answers 405', async () => {
     const { base } = await serve();
     expect(await (await fetch(`${base}/native/daemon`)).json()).toEqual({ state: 'unreachable', launched_by_app: false });

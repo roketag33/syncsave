@@ -399,8 +399,11 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 	// 8. States; 9. archives no longer needed; 10. sessions.
 	res := o.settle(st, ws, serviceCause, md)
 	if o.fresh {
-		// OKR-5: the first synchronisation that reached the Service.
+		// OKR-5: the first synchronisation that reached the Service, then
+		// its anonymous report, with the agreement of the player only
+		// (story 4.5, INV-19).
 		o.measureFirstSync(st)
+		o.reportFirstSync(ctx, st)
 	}
 	o.gc(st)
 	switch md {

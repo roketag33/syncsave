@@ -26,6 +26,13 @@ var sourceDate = time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
 // the Daemon updates itself with the file of the same kind.
 var Packaging = ""
 
+// ServiceURL is the address of the Service this build talks to by default
+// (story 4.5): the desktop application creates or joins an account without
+// asking for it. Packaging sets it with
+// -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.ServiceURL=https://...";
+// SYNCSAVE_SERVER_URL overrides it, and "" leaves the Daemon without one.
+var ServiceURL = ""
+
 // Client returns the value of the SyncSave-Client header:
 // "syncsave/<version> (<goos>/<goarch>)".
 func Client(goos, goarch string) string {

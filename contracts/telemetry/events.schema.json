@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://syncsave.invalid/contracts/telemetry/events.schema.json",
+  "title": "SyncSave anonymous events, schema 1",
+  "description": "Anonymous events the clients send to the telemetry relay of the Service (POST /v1/telemetry, AD-21), only after the explicit agreement of the player, off by default (INV-19). An event never holds a device token, a path of the device, a name of a game nor a date: durations are whole milliseconds on the monotonic clock of the client (AD-16, INV-16). E02 creates this contract; E04 completes it (story 4.5: first_sync). The relay itself comes with story 2.4.",
+  "oneOf": [{ "$ref": "#/$defs/first_sync" }],
+  "$defs": {
+    "client": {
+      "description": "Kind of client that sent the event: the desktop application, a handheld console, or the Daemon alone.",
+      "enum": ["desktop", "console", "daemon"]
+    },
+    "first_sync": {
+      "description": "The first synchronisation of a device that reached the Service (OKR-5, E04-REQ-74 to E04-REQ-76): the time since the first launch of the application, measured, or interrupted when the device restarted in between (never completed with a date). Sent once.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "event", "outcome", "client"],
+      "properties": {
+        "schema": { "const": 1 },
+        "event": { "const": "first_sync" },
+        "outcome": { "enum": ["measured", "interrupted"] },
+        "duration_ms": {
+          "description": "Whole milliseconds on the monotonic clock, from the first launch to the first synchronisation; present only when outcome is measured.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "client": { "$ref": "#/$defs/client" }
+      },
+      "if": { "properties": { "outcome": { "const": "measured" } } },
+      "then": { "required": ["duration_ms"] },
+      "else": { "not": { "required": ["duration_ms"] } }
+    }
+  }
+}

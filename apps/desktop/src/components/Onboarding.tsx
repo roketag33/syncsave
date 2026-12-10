@@ -1,0 +1,1033 @@
+// The setup of the application (story 4.5, ECR-10 to ECR-15): account,
+// storage, detection and first upload, in four steps. Nothing asks for a
+// password, an email address nor a path (INV-20, E04-REQ-55): the account is
+// created or joined without input, the folder of an emulator comes from the
+// native picker only. The Daemon decides everything that touches a save; a
+// save that differs from the account is decided by the player in the cards
+// of story 4.2 (INV-3, INV-4, INV-17).
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import catalogFile from '../../../../catalog/v0/catalog.json';
+import type { ConflictEntry, ConflictsResult, LocalApi, SyncResult } from '../api/client';
+import type { components } from '../api/generated/schema';
+import { DaemonUnreachableError, type Transport } from '../api/transport';
+import { errorCode, type Outcome } from '../hooks/useDaemon';
+import { languages, type Lang, type Translate } from '../i18n';
+import { emulatorNames, findEntry, laterRef } from '../model/conflicts';
+import { gameLabel, gameNames as namesOfGames, pills, type GameInfo } from '../model/games';
+import { causeKey } from '../model/problems';
+import { ConflictDialog } from './ConflictDialog';
+import { ConflictList } from './ConflictList';
+
+export type SetupState = components['schemas']['SetupState'];
+type JoinStatus = components['schemas']['JoinStatus'];
+type ScanResult = components['schemas']['ScanResult'];
+
+/** The steps of the setup and their fixed numbers (E04-REQ-63). */
+export type SetupStep = 'welcome' | 'storage' | 'detection' | 'first_sync';
+export const stepNumbers: Readonly<Record<SetupStep, number>> = { welcome: 1, storage: 2, detection: 3, first_sync: 4 };
+const stepNameKeys: Readonly<Record<SetupStep, string>> = {
+  welcome: 'desktop.setup.step_account',
+  storage: 'desktop.setup.step_storage',
+  detection: 'desktop.setup.step_detection',
+  first_sync: 'desktop.setup.step_first_sync',
+};
+const stepCount = 4;
+
+/** Codes of a refused setup operation that have their own message. */
+export const setupErrorCodes = [
+  'invalid_server_url',
+  'service_unreachable',
+  'service_error',
+  'storage_not_offered',
+  'too_many_accounts',
+  'daemon_unreachable',
+  'invalid_path',
+] as const;
+
+export function setupErrorKey(code: string): string {
+  return (setupErrorCodes as readonly string[]).includes(code) ? `desktop.setup.error.${code}` : 'desktop.setup.error.generic';
+}
+
+/** Names of the languages, each in its own language (not translated). */
+const languageNames: Readonly<Record<Lang, string>> = { en: 'English', fr: 'Français', es: 'Español' };
+
+/** The step the setup opens at, from the state the Daemon keeps. */
+export function stepOf(setup: SetupState): SetupStep {
+  if (!setup.enrolled) return 'welcome';
+  if (setup.storage_needed) return 'storage';
+  return 'detection';
+}
+
+/** A countdown as m:ss. */
+export function countdown(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${String(seconds).padStart(2, '0')}`;
+}
+
+/** The emulators the player may point at by hand: those of the catalogue embedded, then those it received. */
+export function emulatorChoices(received: readonly { adapter: string; display_name: string }[]): { adapter: string; name: string }[] {
+  const out = catalogFile.adapters.map((a) => ({ adapter: a.id, name: a.display_name }));
+  for (const e of received) {
+    if (!out.some((o) => o.adapter === e.adapter)) out.push({ adapter: e.adapter, name: e.display_name });
+  }
+  return out;
+}
+
+/** The title of a step: it takes the keyboard focus when the step opens (E04-REQ-20). */
+function StepTitle({ id, children }: { id: string; children: string }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <h2 id={id} tabIndex={-1} ref={ref} className="setup__title">
+      {children}
+    </h2>
+  );
+}
+
+function ErrorLine({ code, t }: { code: string | null; t: Translate }) {
+  if (code === null) return null;
+  return (
+    <p className="setup__error" role="alert" data-testid="setup-error">
+      {t(setupErrorKey(code))}
+    </p>
+  );
+}
+
+export function Onboarding({
+  api,
+  transport,
+  setup,
+  t,
+  lang,
+  onLang,
+  onSetup,
+  onDone,
+  onUnreachable,
+  onQuit,
+}: {
+  api: LocalApi;
+  transport: Transport;
+  setup: SetupState;
+  t: Translate;
+  lang: Lang;
+  onLang: (lang: Lang) => void;
+  /** A new state of the setup, as the Daemon answered it. */
+  onSetup: (setup: SetupState) => void;
+  /** The setup ended (POST /v1/setup/done): the main window opens on this tab. */
+  onDone: (tab: 'devices' | 'games') => void;
+  /** The Daemon stopped answering: the window shows the stopped screen. */
+  onUnreachable: () => void;
+  onQuit?: () => void;
+}) {
+  const [step, setStep] = useState<SetupStep>(() => stepOf(setup));
+  const [games, setGames] = useState<GameInfo[]>([]);
+
+  // The first launch starts the measure of the first upload (E04-REQ-74);
+  // a later call changes nothing.
+  const launched = useRef(false);
+  useEffect(() => {
+    if (launched.current) return;
+    launched.current = true;
+    void api
+      .markFirstLaunch()
+      .then((next) => onSetup(next))
+      .catch((err: unknown) => {
+        if (err instanceof DaemonUnreachableError) onUnreachable();
+      });
+  }, [api, onSetup, onUnreachable]);
+
+  /** Reads the setup again after an operation that changed it. */
+  const reload = useCallback(async (): Promise<SetupState | null> => {
+    try {
+      const next = await api.setup();
+      onSetup(next);
+      return next;
+    } catch (err) {
+      if (err instanceof DaemonUnreachableError) onUnreachable();
+      return null;
+    }
+  }, [api, onSetup, onUnreachable]);
+
+  let content;
+  if (step === 'welcome') {
+    content = (
+      <WelcomeStep
+        api={api}
+        setup={setup}
+        t={t}
+        lang={lang}
+        onLang={onLang}
+        onSetup={onSetup}
+        onQuit={onQuit}
+        onUnreachable={onUnreachable}
+        onLinked={async (joined) => {
+          const next = await reload();
+          if (next === null) return;
+          // A Device joined by a code takes the storage of the account over (E04-REQ-66).
+          setStep(joined || !next.storage_needed ? 'detection' : 'storage');
+        }}
+      />
+    );
+  } else if (step === 'storage') {
+    content = (
+      <StorageStep
+        api={api}
+        setup={setup}
+        t={t}
+        onUnreachable={onUnreachable}
+        onChosen={(next) => {
+          onSetup(next);
+          setStep('detection');
+        }}
+      />
+    );
+  } else if (step === 'detection') {
+    content = (
+      <DetectionStep
+        api={api}
+        transport={transport}
+        t={t}
+        onUnreachable={onUnreachable}
+        onGames={setGames}
+        onNext={() => setStep('first_sync')}
+      />
+    );
+  } else {
+    content = (
+      <FirstSyncStep
+        api={api}
+        t={t}
+        lang={lang}
+        games={games}
+        onUnreachable={onUnreachable}
+        onFinish={async (tab) => {
+          try {
+            onSetup(await api.finishSetup());
+            onDone(tab);
+            return null;
+          } catch (err) {
+            if (err instanceof DaemonUnreachableError) onUnreachable();
+            return errorCode(err);
+          }
+        }}
+      />
+    );
+  }
+
+  return (
+    <main className="app__main setup" data-testid="onboarding" data-step={step}>
+      <p className="setup__progress" data-testid="setup-progress">
+        {t('desktop.setup.step', { step: stepNumbers[step], total: stepCount })} · {t(stepNameKeys[step])}
+      </p>
+      {content}
+    </main>
+  );
+}
+
+/** ECR-10: welcome, language, account created or joined without any input. */
+export function WelcomeStep({
+  api,
+  setup,
+  t,
+  lang,
+  onLang,
+  onSetup,
+  onLinked,
+  onUnreachable,
+  onQuit,
+}: {
+  api: LocalApi;
+  setup: SetupState;
+  t: Translate;
+  lang: Lang;
+  onLang: (lang: Lang) => void;
+  onSetup: (setup: SetupState) => void;
+  /** The Device is linked: joined by a code, or the first of a new account. */
+  onLinked: (joined: boolean) => Promise<void>;
+  onUnreachable: () => void;
+  onQuit?: () => void;
+}) {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [join, setJoin] = useState<JoinStatus | null>(null);
+  // The countdown runs on this window from the last expires_in_ms read.
+  const [left, setLeft] = useState(0);
+  const [consentBusy, setConsentBusy] = useState(false);
+
+  const fail = useCallback(
+    (err: unknown) => {
+      if (err instanceof DaemonUnreachableError) onUnreachable();
+      else if (mounted.current) setError(errorCode(err));
+    },
+    [onUnreachable],
+  );
+
+  const start = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.createAccount({});
+      if (mounted.current) await onLinked(false);
+    } catch (err) {
+      fail(err);
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+
+  const startJoin = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const status = await api.startJoin({});
+      if (!mounted.current) return;
+      setJoin(status);
+      setLeft(status.expires_in_ms);
+      if (status.state === 'linked') await onLinked(true);
+    } catch (err) {
+      fail(err);
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+
+  const cancelJoin = async () => {
+    setJoin(null);
+    setError(null);
+    try {
+      await api.cancelJoin();
+    } catch (err) {
+      fail(err);
+    }
+  };
+
+  // The wait: GET /v1/join every second; a new code shows alone when it changes.
+  const waiting = join?.state === 'waiting';
+  useEffect(() => {
+    if (!waiting) return;
+    let stopped = false;
+    const timer = setInterval(() => {
+      setLeft((ms) => Math.max(0, ms - 1000));
+      void api
+        .joinStatus()
+        .then(async (status) => {
+          if (stopped || !mounted.current) return;
+          if (status.state === 'none') {
+            setJoin(null);
+            return;
+          }
+          setJoin((current) => {
+            if (current?.pairing_code !== status.pairing_code) setLeft(status.expires_in_ms);
+            return status;
+          });
+          if (status.state === 'linked') {
+            stopped = true;
+            clearInterval(timer);
+            await onLinked(true);
+          }
+        })
+        .catch((err: unknown) => {
+          if (err instanceof DaemonUnreachableError) {
+            stopped = true;
+            clearInterval(timer);
+            onUnreachable();
+          }
+        });
+    }, 1000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [waiting, api, onLinked, onUnreachable]);
+
+  const setConsent = async (consent: boolean) => {
+    setConsentBusy(true);
+    try {
+      const next = await api.setReportsConsent({ consent });
+      if (mounted.current) onSetup(next);
+    } catch (err) {
+      fail(err);
+    } finally {
+      if (mounted.current) setConsentBusy(false);
+    }
+  };
+
+  if (waiting && join) {
+    return (
+      <section className="setup__step" aria-labelledby="setup-join-title">
+        <StepTitle id="setup-join-title">{t('desktop.setup.join_title')}</StepTitle>
+        <p>{t('desktop.setup.join_body')}</p>
+        <p className="setup__code" data-testid="pairing-code" aria-live="polite">
+          {join.pairing_code}
+        </p>
+        <p className="setup__secondary" data-testid="pairing-countdown">
+          {t('desktop.setup.join_expires', { time: countdown(left) })}
+        </p>
+        <p className="setup__secondary" role="status">
+          {t('desktop.setup.join_waiting')}
+        </p>
+        <ErrorLine code={error} t={t} />
+        <div className="setup__actions">
+          <button type="button" className="button button--secondary" onClick={() => void cancelJoin()}>
+            {t('desktop.action.cancel')}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="setup__step" aria-labelledby="setup-welcome-title">
+      <StepTitle id="setup-welcome-title">{t('desktop.setup.welcome_title')}</StepTitle>
+      <p>{t('desktop.setup.welcome_body')}</p>
+      <p className="setup__secondary">{t('account.no_password')}</p>
+      <label className="setup__field">
+        <span>{t('desktop.setup.language')}</span>
+        <select value={lang} onChange={(e) => onLang(e.target.value as Lang)} data-testid="setup-language">
+          {languages.map((l) => (
+            <option key={l} value={l} lang={l}>
+              {languageNames[l]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="setup__actions">
+        <button
+          type="button"
+          className="button button--primary"
+          onClick={() => void start()}
+          aria-disabled={busy || undefined}
+        >
+          {t('account.start')}
+        </button>
+        <button
+          type="button"
+          className="button button--secondary"
+          onClick={() => void startJoin()}
+          aria-disabled={busy || undefined}
+        >
+          {t('account.join')}
+        </button>
+      </div>
+      <p className="setup__secondary" role="status">
+        {busy ? t('desktop.setup.working') : ''}
+      </p>
+      <ErrorLine code={error} t={t} />
+      <label className="setup__consent">
+        <input
+          type="checkbox"
+          checked={setup.reports_consent}
+          disabled={consentBusy}
+          onChange={(e) => void setConsent(e.target.checked)}
+          data-testid="setup-consent"
+        />
+        <span>{t('desktop.setup.consent')}</span>
+      </label>
+      {onQuit ? (
+        <button type="button" className="button button--ghost" onClick={onQuit}>
+          {t('desktop.action.quit')}
+        </button>
+      ) : null}
+    </section>
+  );
+}
+
+/** ECR-11: where the saves are kept; only the storages the Daemon offers can be chosen. */
+export function StorageStep({
+  api,
+  setup,
+  t,
+  onChosen,
+  onUnreachable,
+}: {
+  api: LocalApi;
+  setup: SetupState;
+  t: Translate;
+  onChosen: (setup: SetupState) => void;
+  onUnreachable: () => void;
+}) {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const offered = (setup.storage_kinds as readonly string[]).includes('service');
+  const choose = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await api.chooseStorage({ kind: 'service' });
+      if (mounted.current) onChosen(next);
+    } catch (err) {
+      if (err instanceof DaemonUnreachableError) onUnreachable();
+      else if (mounted.current) setError(errorCode(err));
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+  // Assumption to confirm: until the connection screen of story 4.6 exists,
+  // "Your storage" stays inactive; Google Drive and Dropbox come later.
+  const inactive = [
+    { id: 'own', label: 'desktop.setup.storage_own', note: 'desktop.setup.storage_own_note' },
+    { id: 'gdrive', label: 'desktop.setup.storage_gdrive', note: 'storage.later' },
+    { id: 'dropbox', label: 'desktop.setup.storage_dropbox', note: 'storage.later' },
+  ];
+  return (
+    <section className="setup__step" aria-labelledby="setup-storage-title">
+      <StepTitle id="setup-storage-title">{t('desktop.setup.storage_title')}</StepTitle>
+      <ul className="setup__cards">
+        <li>
+          <button
+            type="button"
+            className="setup__card"
+            data-testid="storage-service"
+            disabled={!offered}
+            aria-disabled={busy || undefined}
+            onClick={() => void choose()}
+          >
+            <span className="setup__card-title">{t('desktop.setup.storage_service')}</span>
+            <span className="setup__secondary">{t('desktop.setup.storage_service_body')}</span>
+          </button>
+        </li>
+        {inactive.map((card) => (
+          <li key={card.id}>
+            <button type="button" className="setup__card" disabled data-testid={`storage-${card.id}`}>
+              <span className="setup__card-title">{t(card.label)}</span>
+              <span className="setup__secondary">{t(card.note)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="setup__secondary" role="status">
+        {busy ? t('desktop.setup.storage_testing') : ''}
+      </p>
+      <ErrorLine code={error} t={t} />
+    </section>
+  );
+}
+
+/** ECR-12, ECR-13, ECR-25: the emulators found, the games to confirm, an emulator shown by hand. */
+export function DetectionStep({
+  api,
+  transport,
+  t,
+  onGames,
+  onNext,
+  onUnreachable,
+}: {
+  api: LocalApi;
+  transport: Transport;
+  t: Translate;
+  onGames: (games: GameInfo[]) => void;
+  onNext: () => void;
+  onUnreachable: () => void;
+}) {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [scan, setScan] = useState<ScanResult | null>(null);
+  const [games, setGames] = useState<GameInfo[]>([]);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(true);
+  const [manual, setManual] = useState(false);
+  const [choices, setChoices] = useState<{ adapter: string; name: string }[] | null>(null);
+  const [adapter, setAdapter] = useState('');
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
+
+  const fail = useCallback(
+    (err: unknown, set: (code: string) => void) => {
+      if (err instanceof DaemonUnreachableError) onUnreachable();
+      else if (mounted.current) set(errorCode(err));
+    },
+    [onUnreachable],
+  );
+
+  const loadGames = useCallback(async () => {
+    const list = (await api.games()).games;
+    if (!mounted.current) return;
+    setGames(list);
+    onGames(list);
+  }, [api, onGames]);
+
+  const runScan = useCallback(async () => {
+    try {
+      const result = await api.scan();
+      if (!mounted.current) return;
+      setScan(result);
+      await loadGames();
+    } catch (err) {
+      fail(err, setScanError);
+    } finally {
+      if (mounted.current) setScanning(false);
+    }
+  }, [api, loadGames, fail]);
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void runScan();
+  }, [runScan]);
+
+  const noneFound = scan !== null && scan.emulators.length === 0;
+  const showPicker = noneFound || manual;
+  // The emulators to choose from, read once when the picker shows.
+  useEffect(() => {
+    if (!showPicker || choices !== null) return;
+    void api
+      .catalog()
+      .then((c) => {
+        if (mounted.current) setChoices(emulatorChoices(c.new_emulators));
+      })
+      .catch(() => {
+        if (mounted.current) setChoices(emulatorChoices([]));
+      });
+  }, [showPicker, choices, api]);
+
+  const pickFolder = async () => {
+    if (adapter === '' || linking) return;
+    setLinkError(null);
+    const folder = await transport.pickFolder();
+    // A cancelled picker changes nothing.
+    if (folder === null || !mounted.current) return;
+    setLinking(true);
+    try {
+      const result = await api.link({ adapter, path: folder });
+      if (!mounted.current) return;
+      setScan(result);
+      setManual(false);
+      await loadGames();
+    } catch (err) {
+      fail(err, setLinkError);
+    } finally {
+      if (mounted.current) setLinking(false);
+    }
+  };
+
+  const active = games.filter((g) => g.status !== 'ignored');
+  const toConfirm = active.filter((g) => g.status === 'to_confirm');
+  const gamesOf = (adapterId: string) => active.filter((g) => g.adapters.includes(adapterId)).length;
+
+  return (
+    <section className="setup__step" aria-labelledby="setup-detection-title">
+      <StepTitle id="setup-detection-title">{t('desktop.setup.detection_title')}</StepTitle>
+      <p className="setup__secondary">{t('detection.never')}</p>
+      {scanning ? (
+        <p role="status" data-testid="detection-scanning">
+          {t('desktop.setup.detecting')}
+        </p>
+      ) : null}
+      {scanError !== null ? (
+        <div>
+          <p role="alert">{t('desktop.setup.scan_failed')}</p>
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={() => {
+              setScanning(true);
+              setScanError(null);
+              void runScan();
+            }}
+          >
+            {t('desktop.action.retry')}
+          </button>
+        </div>
+      ) : null}
+      {scan !== null && scan.emulators.length > 0 ? (
+        <>
+          <p data-testid="detection-found">{t('detection.found', { n: scan.emulators.length, m: active.length })}</p>
+          <ul className="setup__list" data-testid="detection-emulators">
+            {scan.emulators.map((e) => (
+              <li key={e.adapter} data-adapter={e.adapter}>
+                {t('desktop.setup.emulator_games', { name: e.display_name, n: gamesOf(e.adapter) })}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {noneFound ? <p data-testid="detection-none">{t('desktop.setup.none_found')}</p> : null}
+      {toConfirm.length > 0 ? (
+        <div className="setup__confirm" data-testid="detection-to-confirm">
+          <p>{t('desktop.setup.to_confirm', { n: toConfirm.length })}</p>
+          <ul className="setup__list">
+            {toConfirm.map((g) => (
+              <ConfirmRow
+                key={`${g.system}/${g.ref}`}
+                game={g}
+                api={api}
+                t={t}
+                onDone={() => void loadGames().catch((err: unknown) => fail(err, setScanError))}
+                onUnreachable={onUnreachable}
+              />
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {showPicker ? (
+        <div className="setup__picker" data-testid="detection-picker">
+          <label className="setup__field">
+            <span>{t('desktop.setup.pick_emulator')}</span>
+            <select value={adapter} onChange={(e) => setAdapter(e.target.value)} data-testid="pick-emulator">
+              <option value="">{t('desktop.setup.pick_emulator_none')}</option>
+              {(choices ?? []).map((c) => (
+                <option key={c.adapter} value={c.adapter}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={() => void pickFolder()}
+            disabled={adapter === ''}
+            aria-disabled={linking || undefined}
+          >
+            {t('desktop.setup.pick_folder')}
+          </button>
+          {linkError !== null ? (
+            <p className="setup__error" role="alert" data-testid="link-error">
+              {t(linkError === 'invalid_path' ? 'desktop.setup.error.invalid_path' : setupErrorKey(linkError))}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+      {scan !== null && !showPicker ? (
+        <button type="button" className="link-button" onClick={() => setManual(true)}>
+          {t('desktop.setup.missing')}
+        </button>
+      ) : null}
+      <div className="setup__actions">
+        <button type="button" className="button button--primary" onClick={onNext} disabled={scan === null}>
+          {t('desktop.setup.continue')}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** A game to confirm (ECR-25): yes, another game named by the player, or ignore. */
+function ConfirmRow({
+  game,
+  api,
+  t,
+  onDone,
+  onUnreachable,
+}: {
+  game: GameInfo;
+  api: LocalApi;
+  t: Translate;
+  onDone: () => void;
+  onUnreachable: () => void;
+}) {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [other, setOther] = useState(false);
+  const [name, setName] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const act = async (call: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await call();
+      if (mounted.current) onDone();
+    } catch (err) {
+      if (err instanceof DaemonUnreachableError) onUnreachable();
+      else if (mounted.current) setError(errorCode(err));
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+  const ref = { system: game.system, ref: game.ref };
+  return (
+    <li className="setup__confirm-row" data-testid="confirm-row" data-ref={game.ref}>
+      <p>{game.name ? t('desktop.setup.is_it', { name: game.name }) : t('catalog.unknown_title', { titleid: game.ref })}</p>
+      <div className="setup__actions">
+        {game.name ? (
+          <button type="button" className="button button--secondary" onClick={() => void act(() => api.confirmGame(ref))}>
+            {t('desktop.setup.confirm_yes')}
+          </button>
+        ) : null}
+        <button type="button" className="button button--secondary" onClick={() => setOther(true)}>
+          {t('desktop.setup.confirm_other')}
+        </button>
+        <button type="button" className="button button--ghost" onClick={() => void act(() => api.ignoreGame(ref))}>
+          {t('desktop.setup.confirm_ignore')}
+        </button>
+      </div>
+      {other ? (
+        <form
+          className="setup__field"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim() !== '') void act(() => api.confirmGame({ ...ref, name: name.trim() }));
+          }}
+        >
+          <label>
+            <span>{t('desktop.setup.confirm_other_name')}</span>
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={128} autoComplete="off" />
+          </label>
+          <button type="submit" className="button button--secondary" disabled={name.trim() === ''}>
+            {t('desktop.setup.confirm_send')}
+          </button>
+        </form>
+      ) : null}
+      {error !== null ? (
+        <p className="setup__error" role="alert">
+          {t('desktop.setup.error.generic')}
+        </p>
+      ) : null}
+    </li>
+  );
+}
+
+/** ECR-14, ECR-15: the first upload, the saves to decide, then success. */
+export function FirstSyncStep({
+  api,
+  t,
+  lang,
+  games,
+  onFinish,
+  onUnreachable,
+}: {
+  api: LocalApi;
+  t: Translate;
+  lang: Lang;
+  games: readonly GameInfo[];
+  /** Ends the setup; resolves to the code of a refusal, or null. */
+  onFinish: (tab: 'devices' | 'games') => Promise<string | null>;
+  onUnreachable: () => void;
+}) {
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const [result, setResult] = useState<SyncResult | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [conflicts, setConflicts] = useState<ConflictsResult | null>(null);
+  const [conflictsError, setConflictsError] = useState<string | null>(null);
+  const [postponed, setPostponed] = useState<readonly string[]>([]);
+  const [open, setOpen] = useState<ConflictEntry | null>(null);
+  const [trial, setTrial] = useState(false);
+  const [emulators, setEmulators] = useState<ReadonlyMap<string, string>>(new Map());
+  const [finishError, setFinishError] = useState<string | null>(null);
+  const [finishing, setFinishing] = useState(false);
+  const names = useMemo(() => namesOfGames(games), [games]);
+
+  const loadConflicts = useCallback(async () => {
+    try {
+      const list = await api.conflicts();
+      if (mounted.current) {
+        setConflicts(list);
+        setConflictsError(null);
+      }
+    } catch (err) {
+      if (err instanceof DaemonUnreachableError) onUnreachable();
+      else if (mounted.current) setConflictsError(errorCode(err));
+    }
+  }, [api, onUnreachable]);
+
+  const run = useCallback(async () => {
+    try {
+      const res = await api.sync();
+      if (!mounted.current) return;
+      setResult(res);
+      await loadConflicts();
+      const status = await api.status();
+      if (mounted.current) {
+        setTrial(status.licence?.licence_state === 'trial');
+        setEmulators(emulatorNames(status));
+      }
+    } catch (err) {
+      if (err instanceof DaemonUnreachableError) onUnreachable();
+      else if (mounted.current) setSyncError(errorCode(err));
+    }
+  }, [api, loadConflicts, onUnreachable]);
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void run();
+  }, [run]);
+
+  const keyId = (key: { system: string; title_id: string }) => `${key.system}/${key.title_id}`;
+  const entryId = (e: ConflictEntry) => e.conflict_id ?? keyId(e.key);
+  // The Conflicts still to decide before success (E04-REQ-78): "Later"
+  // keeps a Conflict open and lets the setup end.
+  const pending = (conflicts?.conflicts ?? []).filter((e) => !e.postponed && !postponed.includes(entryId(e)));
+  const saved = new Set(
+    (result?.items ?? []).filter((i) => i.state !== 'failed' && i.key).map((i) => keyId(i.key as { system: string; title_id: string })),
+  ).size;
+  const done = result !== null && conflicts !== null && pending.length === 0;
+
+  const finish = async (tab: 'devices' | 'games') => {
+    if (finishing) return;
+    setFinishing(true);
+    setFinishError(null);
+    const code = await onFinish(tab);
+    if (mounted.current) {
+      setFinishing(false);
+      setFinishError(code);
+    }
+  };
+
+  let body;
+  if (syncError !== null) {
+    body = (
+      <div data-testid="first-sync-failed">
+        <p role="alert">{t('desktop.setup.sync_failed')}</p>
+        <p className="setup__secondary">{t(causeKey(syncError))}</p>
+        <button
+          type="button"
+          className="button button--secondary"
+          onClick={() => {
+            setSyncError(null);
+            setResult(null);
+            void run();
+          }}
+        >
+          {t('desktop.action.retry')}
+        </button>
+      </div>
+    );
+  } else if (result === null) {
+    body = (
+      <>
+        <p role="status" data-testid="first-sync-running">
+          {t('desktop.setup.syncing')}
+        </p>
+        <ul className="setup__list">
+          {games
+            .filter((g) => g.status !== 'ignored' && g.key)
+            .map((g) => (
+              <li key={`${g.system}/${g.ref}`} data-state="syncing">
+                {g.key ? gameLabel(names, g.key, t) : g.ref} · {t(pills.syncing.labelKey)}
+              </li>
+            ))}
+        </ul>
+      </>
+    );
+  } else if (!done) {
+    body = (
+      <div data-testid="first-sync-conflicts">
+        <p>{t('desktop.setup.conflicts')}</p>
+        <ConflictList
+          conflicts={conflicts === null ? null : { ...conflicts, conflicts: pending }}
+          error={conflictsError}
+          loading={false}
+          t={t}
+          gameNames={names}
+          onBack={() => undefined}
+          onRetry={() => void loadConflicts()}
+          onDecide={(entry) => setOpen(entry)}
+        />
+      </div>
+    );
+  } else {
+    body = (
+      <div data-testid="first-sync-done">
+        <p className="setup__done">{t('first_sync.done')}</p>
+        <p>{t('desktop.setup.saves_count', { n: saved })}</p>
+        <ul className="setup__list">
+          {result.items
+            .filter((i) => i.key)
+            .map((i) => (
+              <li key={`${i.adapter}/${i.key?.title_id ?? ''}`} data-state={i.state}>
+                {i.key ? gameLabel(names, i.key, t) : ''} · {t(pills[i.state].labelKey)}
+              </li>
+            ))}
+        </ul>
+        {trial ? <p className="setup__hint">{t('account.trial_hint')}</p> : null}
+        <div className="setup__actions">
+          <button type="button" className="button button--primary" onClick={() => void finish('devices')}>
+            {t('desktop.setup.add_device')}
+          </button>
+          <button type="button" className="button button--secondary" onClick={() => void finish('games')}>
+            {t('desktop.setup.view_games')}
+          </button>
+        </div>
+        <ErrorLine code={finishError} t={t} />
+      </div>
+    );
+  }
+
+  let dialog = null;
+  if (open) {
+    const entry = findEntry(conflicts?.conflicts, open.key) ?? open;
+    dialog = (
+      <ConflictDialog
+        entry={entry}
+        offline={conflicts?.offline ?? false}
+        t={t}
+        lang={lang}
+        names={emulators}
+        gameNames={names}
+        onLater={() => {
+          // "Later" keeps the Conflict open (INV-18).
+          setOpen(null);
+          setPostponed((list) => [...list, entryId(entry)]);
+          const ref = laterRef(entry);
+          if (ref !== null) void api.later({ ref }).catch(() => undefined);
+        }}
+        onClose={() => {
+          setOpen(null);
+          void loadConflicts();
+        }}
+        onResolve={async (versionId): Promise<Outcome<unknown>> => {
+          try {
+            const value = await api.resolve({ version: versionId });
+            if (mounted.current) {
+              setOpen(null);
+              await loadConflicts();
+            }
+            return { ok: true, value };
+          } catch (err) {
+            if (err instanceof DaemonUnreachableError) onUnreachable();
+            else void loadConflicts();
+            return { ok: false, code: errorCode(err) };
+          }
+        }}
+      />
+    );
+  }
+
+  return (
+    <section className="setup__step" aria-labelledby="setup-first-sync-title">
+      <StepTitle id="setup-first-sync-title">{t('desktop.setup.first_sync_title')}</StepTitle>
+      {body}
+      {dialog}
+    </section>
+  );
+}

@@ -61,7 +61,8 @@ const (
 )
 
 // AccountRequest asks to create or join an account on the Service at
-// ServerURL. An empty DeviceName is the host name of the device; an empty
+// ServerURL; an empty ServerURL is the address of the Service by default of
+// the Daemon (Config.DefaultServerURL, story 4.5). An empty DeviceName is the host name of the device; an empty
 // DeviceType is "pc".
 type AccountRequest struct {
 	ServerURL  string `json:"server_url"`
@@ -142,7 +143,15 @@ type joining struct {
 // deviceDefaults checks the address of the Service and picks the name and
 // the type of this Device.
 func (o *Ops) deviceDefaults(req AccountRequest) (base, name, typ string, err error) {
-	base, err = service.ValidateServerURL(req.ServerURL)
+	server := req.ServerURL
+	if strings.TrimSpace(server) == "" {
+		// Story 4.5: the desktop application never asks for the address.
+		server = o.cfg.DefaultServerURL
+		if strings.TrimSpace(server) == "" {
+			return "", "", "", opErr(CodeInvalidServerURL, "no Service address was given and this daemon has none by default; give one (--server)")
+		}
+	}
+	base, err = service.ValidateServerURL(server)
 	if err != nil {
 		return "", "", "", opErr(CodeInvalidServerURL, "invalid Service address: %v", err)
 	}
@@ -339,6 +348,9 @@ func (o *Ops) CreateAccount(ctx context.Context, req AccountRequest) (AccountRes
 		return AccountResult{}, opErr(CodeServiceError, "the Service answered without a valid device token")
 	}
 	adopt(st, base, acc.DeviceToken, acc.DeviceID, acc.PlayerID)
+	// Story 4.5: the setup of the desktop application goes on with the
+	// choice of the storage of this new account.
+	st.SetupPending, st.StorageChosen = true, false
 	if err := o.save(st); err != nil {
 		return AccountResult{}, err
 	}
@@ -468,6 +480,9 @@ func (o *Ops) JoinStatus(ctx context.Context) (JoinStatus, error) {
 		d = 0
 	}
 	st.PairingDurationMS = &d
+	// Story 4.5: the setup goes on with the detection; the storage of the
+	// account is taken over, never chosen again (E04-REQ-66).
+	st.SetupPending, st.StorageChosen = true, true
 	if err := o.save(st); err != nil {
 		return JoinStatus{}, err
 	}

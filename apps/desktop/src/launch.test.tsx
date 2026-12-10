@@ -201,7 +201,7 @@ describe('a game that cannot wait (E04-REQ-105)', () => {
     };
     start(fake);
     await screen.findByRole('dialog', {}, slow);
-    expect(fake.calls.slice(0, 4).map((c) => c.path)).toEqual(['/v1/status', '/v1/games', '/v1/conflicts', '/v1/launches']);
+    expect(fake.calls.filter((c) => c.path !== '/v1/setup').slice(0, 4).map((c) => c.path)).toEqual(['/v1/status', '/v1/games', '/v1/conflicts', '/v1/launches']);
     expect(most).toBe(1);
   });
 });

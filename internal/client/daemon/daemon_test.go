@@ -69,6 +69,9 @@ type fixture struct {
 	// PCSX2 and PPSSPP, story 3.6), read at the next reopen; they also
 	// apply over the getenv of a device of story 6.1.
 	vars map[string]string
+	// defaultServer is the address of the Service by default at the next
+	// reopen (story 4.5); "" means none.
+	defaultServer string
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -186,7 +189,7 @@ func (f *fixture) reopen() {
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
 		LicenceKeys: f.licenceKeys, WallClock: f.wallClock, BuildTime: f.buildTime,
-		HTTPClient: f.httpClient,
+		HTTPClient: f.httpClient, DefaultServerURL: f.defaultServer,
 	})
 	if err != nil {
 		f.t.Fatal(err)

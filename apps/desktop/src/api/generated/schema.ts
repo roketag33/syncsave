@@ -1085,6 +1085,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Give the setup of the application on this Device
+         * @description The application opens its setup while this Device has no account,
+         *     or while `setup_pending` is true (story 4.5, ECR-10 to ECR-15); the
+         *     Service is not asked. No token nor path is given.
+         */
+        get: operations["setup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup/consent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Agree to the anonymous reports, or withdraw
+         * @description Records the agreement of the player to the anonymous reports, off by
+         *     default (E04-REQ-61, INV-19). Without it, no request goes to the
+         *     telemetry relay of the Service. With it, the measure of the first
+         *     synchronisation is sent once (contracts/telemetry/events.schema.json).
+         */
+        post: operations["setReportsConsent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup/storage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test and keep the storage of the account
+         * @description Tests the storage by a call to it and keeps it only when the test
+         *     passes (E04-REQ-64, E04-REQ-67): a failure keeps nothing and answers
+         *     the error as it is. This Daemon offers `service` only, the archives
+         *     kept by the Service; another kind answers `storage_not_offered`.
+         */
+        post: operations["chooseStorage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup/launch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record the first launch of the application
+         * @description Records the first launch of the application on a device without an
+         *     account, once: the start of the measure of the first
+         *     synchronisation, on the monotonic clock (E04-REQ-74, OKR-5). A
+         *     later call changes nothing. No body.
+         */
+        post: operations["markFirstLaunch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/setup/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the setup of the application
+         * @description Ends the setup of a linked Device (E04-REQ-80): the application then
+         *     opens its main window. It writes no save. No body.
+         */
+        post: operations["finishSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1527,15 +1639,50 @@ export interface components {
         DeviceType: "pc" | "steam_deck" | "handheld" | "android";
         AccountRequest: {
             /**
-             * Format: uri
-             * @description Address of the Service; HTTPS, or HTTP towards a loopback address.
+             * @description Address of the Service; HTTPS, or HTTP towards a loopback address. Absent or empty means the Service this Daemon knows by default (story 4.5, `SYNCSAVE_SERVER_URL` or the address built in); without one, `invalid_server_url`.
              * @example http://localhost:8080
              */
-            server_url: string;
+            server_url?: string;
             /** @description Name of this Device, 1 to 64 printable characters once trimmed; empty means the host name of the device ("SyncSave device" when it has none). */
             device_name?: string;
             /** @description Type of this Device; empty means `pc`. */
             device_type?: components["schemas"]["DeviceType"] | "";
+        };
+        /** @description The setup of this Device (story 4.5); never a token nor a path. */
+        SetupState: {
+            /** @description This Device is linked to an account. */
+            enrolled: boolean;
+            /** @description The account was created or joined through this Daemon and the setup is not ended. */
+            setup_pending: boolean;
+            /** @description The player agreed to the anonymous reports; false by default (INV-19). */
+            reports_consent: boolean;
+            /** @description The storages this Daemon offers. */
+            storage_kinds: "service"[];
+            /** @description The storage was chosen and tested, or taken over from the account by a Device linked by a code. */
+            storage_chosen: boolean;
+            /** @description The setup waits for the choice of the storage. */
+            storage_needed: boolean;
+            /** @description The first launch of the application is recorded. */
+            first_launch_recorded: boolean;
+            /** @description A synchronisation of this Device reached the Service. */
+            first_sync_done: boolean;
+            /** @description Milliseconds on the monotonic clock from the first launch to the first synchronisation that reached the Service; null when not measured (INV-16). */
+            first_sync_duration_ms: number | null;
+            /** @description The device restarted during the measure; it is not completed. */
+            first_sync_interrupted: boolean;
+            /** @description The telemetry relay of the Service accepted the anonymous event. */
+            first_sync_reported: boolean;
+        };
+        ConsentRequest: {
+            /** @description true to agree to the anonymous reports, false to withdraw. */
+            consent: boolean;
+        };
+        ChooseStorageRequest: {
+            /**
+             * @description The storage kind, one of `storage_kinds` of the setup.
+             * @example service
+             */
+            kind: string;
         };
         AccountResult: {
             server_url: string;
@@ -2302,6 +2449,15 @@ export interface components {
         };
         /** @description `internal_error`: unexpected failure (state folder, detection). */
         InternalError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `not_found`: this executor does not manage the setup of the application. */
+        SetupNotManaged: {
             headers: {
                 [name: string]: unknown;
             };
@@ -4162,6 +4318,158 @@ export interface operations {
                 };
             };
             413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    setup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setup of this Device. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupState"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            404: components["responses"]["SetupNotManaged"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    setReportsConsent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsentRequest"];
+            };
+        };
+        responses: {
+            /** @description The setup after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupState"];
+                };
+            };
+            /** @description `invalid_request`: no body, an unknown field, or no `consent`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            404: components["responses"]["SetupNotManaged"];
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    chooseStorage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChooseStorageRequest"];
+            };
+        };
+        responses: {
+            /** @description The setup with the storage chosen. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupState"];
+                };
+            };
+            /** @description `invalid_request` (no body, an unknown field) or `storage_not_offered`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            404: components["responses"]["SetupNotManaged"];
+            409: components["responses"]["NotEnrolled"];
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            503: components["responses"]["ServiceUnreachable"];
+        };
+    };
+    markFirstLaunch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setup of this Device. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupState"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            404: components["responses"]["SetupNotManaged"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    finishSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The setup, ended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupState"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            404: components["responses"]["SetupNotManaged"];
+            409: components["responses"]["NotEnrolled"];
             500: components["responses"]["InternalError"];
         };
     };

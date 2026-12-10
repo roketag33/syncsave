@@ -557,7 +557,7 @@ describe('a Conflict born while the window is open (E04-REQ-48)', () => {
     fake.conflicts = { conflicts: [conflictEntry(titleA, [remote, local])], offline: false };
     await repoll();
     await waitFor(() => expect(fake.callsTo('GET', '/v1/conflicts')).toHaveLength(2));
-    expect(fake.calls.slice(0, 3).map((c) => c.path)).toEqual(['/v1/status', '/v1/games', '/v1/conflicts']);
+    expect(fake.calls.filter((c) => c.path !== '/v1/setup').slice(0, 3).map((c) => c.path)).toEqual(['/v1/status', '/v1/games', '/v1/conflicts']);
     expect(most).toBe(1);
   });
 });

@@ -13,6 +13,11 @@ import type {
   StatusSave,
 } from '../api/client';
 import type { GameInfo } from '../model/games';
+import type { components } from '../api/generated/schema';
+import type { SetupState } from '../components/Onboarding';
+
+type JoinStatus = components['schemas']['JoinStatus'];
+type DeviceItem = components['schemas']['DeviceItem'];
 import type { CallOptions, HttpMethod } from '../api/generated/operations';
 import { DaemonUnreachableError, routePath, type DaemonStatus, type Transport, type TrayAction, type TrayModel } from '../api/transport';
 
@@ -195,6 +200,66 @@ export class FakeTransport implements Transport {
   };
   /** How many times the window was asked to show itself. */
   windowShown = 0;
+  /**
+   * What GET /v1/setup answers (story 4.5); by default a linked Device whose
+   * setup is ended, so that the main window opens. When set, it fails with
+   * setupFailure.
+   */
+  setup: SetupState = setupState();
+  setupFailure: unknown = null;
+  /** The answers of the setup operations; by default they change `setup` as the Daemon would. */
+  onConsent: (body: unknown) => Promise<unknown> = async (body) => {
+    this.setup = { ...this.setup, reports_consent: (body as { consent: boolean }).consent };
+    return this.setup;
+  };
+  onChooseStorage: (body: unknown) => Promise<unknown> = async () => {
+    this.setup = { ...this.setup, storage_chosen: true, storage_needed: false };
+    return this.setup;
+  };
+  onFinishSetup: () => Promise<unknown> = async () => {
+    this.setup = { ...this.setup, setup_pending: false };
+    return this.setup;
+  };
+  onCreateAccount: (body: unknown) => Promise<unknown> = async () => {
+    this.setup = { ...this.setup, enrolled: true, setup_pending: true, storage_chosen: false, storage_needed: true };
+    return accountResult();
+  };
+  /** The answers of GET /v1/join in order, then the last one again. */
+  joins: JoinStatus[] = [];
+  onStartJoin: (body: unknown) => Promise<unknown> = async () => this.nextJoin();
+  onCancelJoin: () => Promise<unknown> = async () => ({ state: 'none', expires_in_ms: 0 });
+  /** What GET /v1/devices answers. */
+  devices: DeviceItem[] = [];
+  onPair: (body: unknown) => Promise<unknown> = async () => ({ device_name: 'Steam Deck', device_type: 'steam_deck' });
+  onRename: (body: unknown) => Promise<unknown> = async (body) => {
+    const b = body as { device: string; name: string };
+    const device = this.devices.find((d) => d.device_id === b.device);
+    if (device) device.name = b.name;
+    return { device };
+  };
+  onRemove: (body: unknown) => Promise<unknown> = async (body) => {
+    const b = body as { device: string };
+    const device = this.devices.find((d) => d.device_id === b.device);
+    if (device) device.state = 'removed';
+    return { device };
+  };
+  /** What POST /v1/scan answers. */
+  onScan: () => Promise<unknown> = async () => scanResult([]);
+  onLink: (body: unknown) => Promise<unknown> = async (body) =>
+    scanResult([(body as { adapter: string }).adapter]);
+  onConfirmGame: (body: unknown) => Promise<unknown> = async (body) => body;
+  onIgnoreGame: (body: unknown) => Promise<unknown> = async (body) => body;
+  /** What the native folder picker gives; null is a cancel. */
+  pickedFolder: string | null = null;
+  folderPicks = 0;
+
+  private joinIndex = 0;
+  private nextJoin(): JoinStatus {
+    const list = this.joins.length > 0 ? this.joins : [joinStatus('waiting')];
+    const status = list[Math.min(this.joinIndex, list.length - 1)] as JoinStatus;
+    this.joinIndex++;
+    return structuredClone(status);
+  }
   onRestart: () => Promise<DaemonStatus> = async () => {
     this.unreachable = false;
     return { state: 'connected', launched_by_app: true };
@@ -232,6 +297,49 @@ export class FakeTransport implements Transport {
         return { launches: structuredClone(this.launches) } as T;
       case 'POST /v1/launches/release':
         return (await this.onReleaseLaunch(options.body)) as T;
+      case 'GET /v1/setup':
+        if (this.setupFailure) throw this.setupFailure;
+        return structuredClone(this.setup) as T;
+      case 'POST /v1/setup/consent':
+        return structuredClone(await this.onConsent(options.body)) as T;
+      case 'POST /v1/setup/storage':
+        return structuredClone(await this.onChooseStorage(options.body)) as T;
+      case 'POST /v1/setup/launch':
+        this.setup = { ...this.setup, first_launch_recorded: true };
+        return structuredClone(this.setup) as T;
+      case 'POST /v1/setup/done':
+        return structuredClone(await this.onFinishSetup()) as T;
+      case 'POST /v1/account':
+        return (await this.onCreateAccount(options.body)) as T;
+      case 'POST /v1/join':
+        return (await this.onStartJoin(options.body)) as T;
+      case 'GET /v1/join': {
+        const status = this.nextJoin();
+        if (status.state === 'linked') {
+          this.setup = { ...this.setup, enrolled: true, setup_pending: true, storage_chosen: true, storage_needed: false };
+        }
+        return status as T;
+      }
+      case 'DELETE /v1/join':
+        return (await this.onCancelJoin()) as T;
+      case 'GET /v1/devices':
+        return { devices: structuredClone(this.devices) } as T;
+      case 'POST /v1/devices/rename':
+        return structuredClone(await this.onRename(options.body)) as T;
+      case 'POST /v1/devices/remove':
+        return structuredClone(await this.onRemove(options.body)) as T;
+      case 'POST /v1/approvals':
+        return (await this.onPair(options.body)) as T;
+      case 'POST /v1/scan':
+        return (await this.onScan()) as T;
+      case 'POST /v1/links':
+        return (await this.onLink(options.body)) as T;
+      case 'GET /v1/catalog':
+        return { version: 1, origin: 'embedded', embedded_version: 1, new_emulators: [] } as T;
+      case 'POST /v1/games/confirm':
+        return (await this.onConfirmGame(options.body)) as T;
+      case 'POST /v1/games/ignore':
+        return (await this.onIgnoreGame(options.body)) as T;
       default:
         throw new Error(`unexpected call ${method} ${path}`);
     }
@@ -286,6 +394,75 @@ export class FakeTransport implements Transport {
   async showWindow(): Promise<void> {
     this.windowShown++;
   }
+
+  async pickFolder(): Promise<string | null> {
+    this.folderPicks++;
+    return this.pickedFolder;
+  }
+}
+
+/** A setup of GET /v1/setup: by default a linked Device whose setup is ended. */
+export function setupState(extra: Partial<SetupState> = {}): SetupState {
+  return {
+    enrolled: true,
+    setup_pending: false,
+    reports_consent: false,
+    storage_kinds: ['service'],
+    storage_chosen: true,
+    storage_needed: false,
+    first_launch_recorded: false,
+    first_sync_done: false,
+    first_sync_duration_ms: null,
+    first_sync_interrupted: false,
+    first_sync_reported: false,
+    ...extra,
+  };
+}
+
+/** A new device without an account, at its first launch. */
+export function newDeviceSetup(): SetupState {
+  return setupState({ enrolled: false, storage_chosen: false });
+}
+
+export function accountResult() {
+  return {
+    server_url: 'http://localhost:8080',
+    player_id: '01890000-0000-7000-8000-0000000000f1',
+    device_id: '01890000-0000-7000-8000-0000000000d1',
+    device_name: 'Living-room PC',
+    device_type: 'pc',
+    trial_started_at: '2026-12-01T10:00:00Z',
+    trial_ends_at: '2026-12-15T10:00:00Z',
+  };
+}
+
+export const pairingCode = 'ABCD-EFGH';
+
+export function joinStatus(state: JoinStatus['state'], extra: Partial<JoinStatus> = {}): JoinStatus {
+  return state === 'waiting'
+    ? { state, pairing_code: pairingCode, expires_in_ms: 600_000, ...extra }
+    : { state, expires_in_ms: 0, ...extra };
+}
+
+export function device(id: string, name: string, extra: Partial<DeviceItem> = {}): DeviceItem {
+  return { device_id: id, name, type: 'pc', state: 'active', last_seen_at: '2026-12-01T10:00:00Z', current: false, ...extra };
+}
+
+/** A scan that found these emulators (synthetic folders only). */
+export function scanResult(adapters: readonly string[]) {
+  const names: Record<string, string> = { eden: 'Eden', lichii: 'Lichii' };
+  return {
+    emulators: adapters.map((a) => ({
+      adapter: a,
+      display_name: names[a] ?? a,
+      method: 'auto' as const,
+      root: `/synthetic/${a}`,
+      profiles: [profileA],
+      profile: profileA,
+    })),
+    saves: [],
+    profile_choices: [],
+  };
 }
 
 /** A launch of syncsave run that waits for the choice on the Save of titleId. */

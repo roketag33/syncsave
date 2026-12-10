@@ -264,6 +264,20 @@ describe('typed client', () => {
       run: (a) => a.releaseLaunch({ launch_id: 'fedcba9876543210fedcba9876543210' }),
       want: { method: 'POST', path: '/v1/launches/release', options: { body: { launch_id: 'fedcba9876543210fedcba9876543210' } } },
     },
+    // Story 4.5: the setup of the application.
+    { name: 'setup', run: (a) => a.setup(), want: { method: 'GET', path: '/v1/setup', options: {} } },
+    {
+      name: 'setReportsConsent',
+      run: (a) => a.setReportsConsent({ consent: true }),
+      want: { method: 'POST', path: '/v1/setup/consent', options: { body: { consent: true } } },
+    },
+    {
+      name: 'chooseStorage',
+      run: (a) => a.chooseStorage({ kind: 'service' }),
+      want: { method: 'POST', path: '/v1/setup/storage', options: { body: { kind: 'service' } } },
+    },
+    { name: 'markFirstLaunch', run: (a) => a.markFirstLaunch(), want: { method: 'POST', path: '/v1/setup/launch', options: {} } },
+    { name: 'finishSetup', run: (a) => a.finishSetup(), want: { method: 'POST', path: '/v1/setup/done', options: {} } },
   ];
 
   it('has one function per operation of the contract', () => {
