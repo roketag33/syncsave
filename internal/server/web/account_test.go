@@ -538,8 +538,8 @@ func (e *accountEnv) writeVersion(key protocol.SaveKey, files map[string]string,
 func TestAccountExport(t *testing.T) {
 	e := newAccountEnv(t)
 	hosted := protocol.SaveKey{System: "switch", TitleID: "0100000000010000", FormatFamily: "switch-save-fs", Slot: "user1"}
-	plain := protocol.SaveKey{System: "gba", TitleID: "POKEMON_EMER", FormatFamily: "gba-sram"}
-	kept := protocol.SaveKey{System: "ps2", TitleID: "SLUS-20946", FormatFamily: "ps2-memcard"}
+	plain := protocol.SaveKey{System: "gba", TitleID: "POKEMON_EMER", FormatFamily: "gba-sram", Slot: "default"}
+	kept := protocol.SaveKey{System: "ps2", TitleID: "SLUS-20946", FormatFamily: "ps2-memcard", Slot: "card1"}
 	e.writeVersion(hosted, map[string]string{"save/main.bin": "first", "save/extra.dat": "second"}, protocol.BlobLocationService)
 	e.writeVersion(plain, map[string]string{"game.sav": "sram"}, protocol.BlobLocationService)
 	e.writeVersion(kept, map[string]string{"card.ps2": "memory card"}, protocol.BlobLocationPlayer)
@@ -575,7 +575,7 @@ func TestAccountExport(t *testing.T) {
 	want := map[string]string{
 		"switch/switch-save-fs/0100000000010000--user1/save/main.bin":  "first",
 		"switch/switch-save-fs/0100000000010000--user1/save/extra.dat": "second",
-		"gba/gba-sram/POKEMON_EMER/game.sav":                           "sram",
+		"gba/gba-sram/POKEMON_EMER--default/game.sav":                  "sram",
 	}
 	for name, content := range want {
 		if got[name] != content {
