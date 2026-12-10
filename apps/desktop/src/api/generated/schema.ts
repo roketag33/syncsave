@@ -1904,7 +1904,9 @@ export interface components {
         /**
          * @description The emulator about to start (story 4.3): `adapter`, or else the base
          *     name of its `executable`; both empty or absent prepare every
-         *     emulator.
+         *     emulator. `adapter` may be the alias `retroarch`, as for
+         *     `POST /v1/prepare` (story 6.1): every Adapter of RetroArch, and no
+         *     session is opened.
          */
         LaunchRequest: {
             /** @example eden */

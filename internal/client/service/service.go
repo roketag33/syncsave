@@ -448,12 +448,30 @@ func (c *Client) sendWith(ctx context.Context, method, path string, body io.Read
 	}
 	if c.OnServiceTime != nil {
 		// E06-REQ-26: the time the Service gives in its Date header; one
-		// that does not read is ignored.
-		if t, err := http.ParseTime(resp.Header.Get("Date")); err == nil {
+		// that does not read is ignored, and so is one past the end of the
+		// certificate the connection was checked with (followup review of
+		// story 6.1).
+		if t, err := http.ParseTime(resp.Header.Get("Date")); err == nil && plausibleServiceTime(resp, t) {
 			c.OnServiceTime(t)
 		}
 	}
 	return resp, nil
+}
+
+// plausibleServiceTime tells whether t, the Date of resp, can raise the
+// floor of the bounded time. Over TLS, a Date past the NotAfter of the leaf
+// certificate is refused: the bounded time only ever moves forward and is
+// kept in the state, so a Service whose clock jumps, or whoever holds a key
+// the bounded time still accepts, would otherwise push it past every
+// certificate and leave the Device unable to reach the Service, or its
+// licence expired, for good. Below that end, the time comes from the peer
+// the certificate check authenticated. Plain HTTP is only accepted towards
+// a loopback address (ValidateServerURL): its Date is taken as it is.
+func plausibleServiceTime(resp *http.Response, t time.Time) bool {
+	if resp.TLS == nil || len(resp.TLS.PeerCertificates) == 0 {
+		return resp.TLS == nil
+	}
+	return !t.After(resp.TLS.PeerCertificates[0].NotAfter)
 }
 
 // problemOf reads an error answer whose body is raw: a problem with its
