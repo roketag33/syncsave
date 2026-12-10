@@ -3,7 +3,7 @@ title: "Les sauvegardes RetroArch sont trouvées et reliées au bon jeu par leur
 type: feature
 ticket: '5'
 created: '2026-12-09'
-status: in-review
+status: built
 baseline_revision: '2077e3d7d16c0422d71a80c079d363ce6a0dd6bd'
 route: full
 route_source: auto

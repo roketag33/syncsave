@@ -3,7 +3,7 @@ title: "La sauvegarde est récupérée avant le jeu et envoyée après, quel que
 type: feature
 ticket: '3'
 created: '2026-12-10'
-status: in-review
+status: built
 baseline_revision: 'df9ca00b8437978b57a1dbe13612eb4a8f3ccc16'
 route: full
 route_source: auto

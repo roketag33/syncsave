@@ -320,6 +320,10 @@ func TestSweepPlayerBlobsNeverDeletesAKeptVersion(t *testing.T) {
 	t.Logf("seed %d", seed)
 	rng := rand.New(rand.NewPCG(seed, seed^0x5eed))
 	clock := newTestClock(st, time.Date(2026, 6, 1, 8, 0, 0, 0, time.UTC))
+	// The sweep covers every Player: an archive of an earlier iteration whose
+	// deletion failed is tried again in a later one. removedBefore keeps the
+	// pruned Versions of the Players of the earlier iterations.
+	removedBefore := map[string]map[string]time.Time{}
 
 	for iter := range 12 {
 		dev := enroll(t, st, "", fmt.Sprintf("PC %d", iter))
@@ -328,12 +332,25 @@ func TestSweepPlayerBlobsNeverDeletesAKeptVersion(t *testing.T) {
 		var history []string // every Version committed, in order
 		openConflict := ""
 		removedAt := map[string]time.Time{}
+		removedBefore[dev.PlayerID] = removedAt
 		deleted := map[string]bool{}
 		protected := map[string]bool{}
 
 		del := func(_ context.Context, b store.SweptBlob) error {
 			if b.PlayerID != dev.PlayerID {
-				t.Errorf("iteration %d: del got an archive of another Player: %+v", iter, b)
+				// Only an archive pruned in an earlier iteration, more
+				// than a day ago, may come back for another Player.
+				at, pruned := removedBefore[b.PlayerID][b.VersionID]
+				switch {
+				case !pruned:
+					t.Errorf("iteration %d: del got an archive of another Player, never pruned: %+v", iter, b)
+				case clock.Now().Sub(at) <= 24*time.Hour:
+					t.Errorf("iteration %d: del got %+v %v after its row went, within a day", iter, b, clock.Now().Sub(at))
+				}
+				if rng.IntN(5) == 0 {
+					return errStorageDown
+				}
+				return nil
 			}
 			at, pruned := removedAt[b.VersionID]
 			switch {

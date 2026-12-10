@@ -3,7 +3,7 @@ title: 'Les sauvegardes des forks de Ryujinx suivent le joueur malgré l''index 
 type: feature
 ticket: '2'
 created: '2026-12-10'
-status: in-review
+status: built
 baseline_revision: '366595a3dee49f07ac51d3695d0a6c51e22b0616'
 route: full
 route_source: auto
