@@ -709,6 +709,52 @@ func (o *Ops) readPlayerBlob(ctx context.Context, sto *state.StorageState, key s
 	return rc, err
 }
 
+// recheckPlayerBlob runs once the Service validated the Version of entry e
+// (made it the Head, or kept it in a Conflict), whose archive f this Device
+// wrote to the storage of the Player: it checks that the archive is still
+// under its key and writes it again if not (follow-up review of story
+// 8.3). The Service deletes from that storage the archive of a Version it
+// pruned a day earlier (api.PrunePlayerStorage); when the same content
+// comes back meanwhile, putPlayerBlob may find the archive just before that
+// deletion, and the commit, arriving just after it, records the archive
+// again: the Head would name a missing file. Once the commit is done, a
+// Version row names the archive and no deletion by the Service is pending,
+// so one check now is enough. A failure is logged with the Version id and a
+// stable code, and changes nothing: the commit stands.
+func (o *Ops) recheckPlayerBlob(ctx context.Context, st *state.State, e state.QueueEntry, f *os.File) {
+	sto := st.Storage
+	if sto == nil {
+		return
+	}
+	key, err := version.BlobKey(st.PlayerID, e.VersionID)
+	if err != nil {
+		return
+	}
+	s, err := o.storageStore(sto)
+	if err != nil {
+		return
+	}
+	_, err = s.Stat(ctx, key)
+	if err == nil {
+		return
+	}
+	if !errors.Is(err, blob.ErrNotFound) {
+		o.cfg.Logger.Warn("the archive of a version just committed could not be checked in the storage of the player",
+			"version_id", e.VersionID, "code", webdav.Code(err))
+		return
+	}
+	if _, err = f.Seek(0, io.SeekStart); err == nil {
+		_, _, err = s.Upload(ctx, key, f)
+	}
+	if err != nil {
+		o.cfg.Logger.Warn("the archive of a version just committed is missing from the storage of the player and could not be written again",
+			"version_id", e.VersionID, "code", webdav.Code(err))
+		return
+	}
+	o.cfg.Logger.Warn("the archive of a version just committed was missing from the storage of the player; it was written again",
+		"version_id", e.VersionID)
+}
+
 // checkPlayerBlob checks that the archive of Version id is in the storage
 // of the Player, before a restoration commits it (E08-REQ-32): an error
 // that wraps blob.ErrNotFound when it is missing. The credential is read

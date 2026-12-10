@@ -10,14 +10,20 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/synthtest"
 )
@@ -215,6 +221,95 @@ func TestE2EStorageRestoreMissingArchive(t *testing.T) {
 	if id, _ := content(t, e.a.folderA("eden")); id != first {
 		t.Errorf("the Eden folder holds %s after the restoration, want %s", id, first)
 	}
+	e.checkNoSecret(t, e.wd.Password)
+}
+
+// Follow-up review of story 8.3, race of the pruning: the Service deletes
+// from the storage of the Player the archive of a pruned Version whose
+// content comes back, after the Daemon wrote and checked it but before the
+// commit, which then records it again. Here the archive is removed just
+// before the Service validates the commit. Once the commit answered, the
+// Daemon finds the archive missing and writes it again: the Head never
+// names a missing file.
+func TestE2EStorageArchiveWrittenAgainAfterCommit(t *testing.T) {
+	e := newStorageEnv(t)
+	e.connectA(t)
+	var removed atomic.Bool
+	e.svc.requests.setBefore(func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/commits" || removed.Load() {
+			return false
+		}
+		raw, err := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		if err != nil {
+			return false
+		}
+		var req protocol.CommitRequest
+		if json.Unmarshal(raw, &req) != nil || req.Blob == nil {
+			return false
+		}
+		key, err := version.BlobKey(e.player, req.VersionID)
+		if err != nil {
+			return false
+		}
+		if _, ok := e.wd.Files()[key]; ok {
+			e.wd.Remove(key)
+			removed.Store(true)
+		}
+		return false
+	})
+	it, versionA := e.changeA(t, "progress of game A, its archive deleted while it is committed")
+	e.svc.requests.setBefore(nil)
+	if !removed.Load() {
+		t.Fatal("the archive was not removed while the commit was answered")
+	}
+	if it.State != daemon.StateUpToDate || it.Head != versionA {
+		t.Fatalf("sync of A: %+v, want Head %s", it, versionA)
+	}
+	if head := e.serviceHead(t); head != versionA {
+		t.Fatalf("Head %s, want %s", head, versionA)
+	}
+	if !e.validArchive(t, versionA) {
+		t.Error("the Head names an archive missing from the storage of the player")
+	}
+	if !strings.Contains(e.log.String(), "it was written again") {
+		t.Errorf("the Daemon did not log the archive written again:\n%s", e.log.String())
+	}
+	e.checkNoSecret(t, e.wd.Password)
+}
+
+// E08-REQ-34, follow-up review of story 8.3: behind Traefik, a stopped
+// Service answers 502 (or a 404 that is not a problem of the Service):
+// the export falls back on the storage of the Player as when the Service
+// is out of reach.
+func TestE2EStorageExportOfflineBehindProxy(t *testing.T) {
+	ctx := context.Background()
+	e := newStorageEnv(t)
+	e.connectA(t)
+	_, versionA := e.changeA(t, "progress of game A, exported behind a proxy")
+	for _, answer := range []struct {
+		status int
+		body   string
+	}{
+		{http.StatusBadGateway, "Bad Gateway"},
+		{http.StatusNotFound, "404 page not found"},
+	} {
+		e.svc.requests.setBefore(func(w http.ResponseWriter, _ *http.Request) bool {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.WriteHeader(answer.status)
+			_, _ = io.WriteString(w, answer.body)
+			return true
+		})
+		res, err := e.a.ops.Export(ctx, filepath.Join(t.TempDir(), "export"))
+		if err != nil {
+			t.Fatalf("export while a proxy answers %d: %v", answer.status, err)
+		}
+		if !res.Offline || len(res.Missing) != 0 {
+			t.Errorf("export while a proxy answers %d: %+v, want offline", answer.status, res)
+		}
+		checkExported(t, res, synthtest.TitleA, versionA)
+	}
+	e.svc.requests.setBefore(nil)
 	e.checkNoSecret(t, e.wd.Password)
 }
 

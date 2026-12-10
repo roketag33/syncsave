@@ -924,6 +924,11 @@ func adopt(st *state.State, base, token, deviceID, playerID string) {
 		// The Saves of the account were those of the former Player (story 3.2).
 		st.AccountSaves = nil
 		st.AccountSavesListed = false
+		// The last known Heads were those of the former Player (story 8.3,
+		// follow-up review): an export without the Service must not read
+		// them under the keys of the new one.
+		st.KnownHeads = nil
+		st.KnownHeadsComplete = false
 	}
 	// A licence token names one Device of one Player (story 7.2): another
 	// Device or Player asks for its own. The last time of the Service seen

@@ -147,3 +147,51 @@ Status: built (en attente de la CI ; aucun test lancé sur ce poste, règle Defe
 Contrôles locaux : gofmt vide, go vet (linux, windows), go mod tidy -diff, CGO_ENABLED=0 go build ./....
 Contrat changé : contracts/localapi/localapi-v1.yaml (storage_blob_missing, ExportResult.offline et missing, ExportMissing) ; client de bureau régénéré.
 followup_review_recommended: true
+
+## Revue de suivi (2026-12-10)
+
+Revue critique de suivi, après fusion sur `main` (base `856d005`). Aucun test lancé sur ce poste (règle Defender) : les tests écrits sont pour la CI.
+
+### Constats
+
+Vérifié sans défaut :
+
+- **Versions gardées (AD-04, INV-8)** : `pruneSave` est inchangé ; `SweepPlayerBlobs` ne prend qu'une ligne `player` marquée depuis plus d'un jour et qu'aucune ligne `versions` du Joueur ne nomme, condition reprise sous verrou. La Tête et les Versions d'un Conflit ouvert gardent leur ligne `versions`, donc leur blob. Une ligne `blobs` n'a qu'un emplacement : la seule copie d'une Version gardée n'est jamais visée.
+- **Verrous** : `FOR UPDATE SKIP LOCKED` n'attend jamais. Un commit en cours (verrou `KEY SHARE` de la clé étrangère) fait sauter la ligne. Un commit validé entre la liste des candidats et le verrou efface la marque (`UPDATE blobs`), et le `SELECT … FOR UPDATE` relit la ligne modifiée : elle est sautée. Pas de cycle de verrous avec `Commit` (save puis blob d'un côté, blob seul de l'autre).
+- **Isolation entre Joueurs** : la liste des candidats est globale, mais chaque suppression passe par le `webdav.Store` ouvert avec l'identifiant du Joueur de la ligne (AAD liée au Joueur) et vise `version.BlobKey(joueur, version)`. Un fichier d'un autre Joueur ou un fichier étranger n'est jamais visé.
+- **Garde SSRF** : le client résout le nom, refuse dès qu'une seule adresse est interdite, puis se connecte à l'adresse résolue (pas de second DNS, donc pas de rebinding). Il ne suit ni proxy d'environnement ni redirection : un 3xx sur DELETE est une erreur et la ligne reste. Les IPv4 mappées sont jugées comme IPv4, les zones IPv6 passent par le résolveur.
+- **Export** : chaque Tête est vérifiée contre son id ; `version.Extract` ne laisse rien en cas d'échec ; rien n'est écrit dans l'état ; les Têtes hors ligne viennent du Service seul (INV-16).
+
+Défauts relevés :
+
+| # | Gravité | Constat |
+|---|---|---|
+| R1 | moyenne | Course reportée par la construction : l'archive d'une Version élaguée est supprimée chez le joueur alors qu'un Appareil renvoie le même contenu. Le Démon la trouve présente (`Upload`, puis `Stat`) juste avant la suppression, puis son commit arrive juste après : `recordPlayerBlob` recrée la ligne, et la Tête nomme un fichier absent. |
+| R2 | moyenne | Garde SSRF incomplète : l'espace partagé CGNAT `100.64.0.0/10` n'est pas refusé, ni `0.0.0.0/8`, `192.0.0.0/24`, `198.18.0.0/15`, `240.0.0.0/4` (diffusion comprise), `fec0::/10`, `100::/64`, Teredo, ni une IPv4 interne cachée dans une IPv6 par NAT64 (`64:ff9b::/96`, `64:ff9b:1::/48`), 6to4 (`2002::/16`) ou la forme compatible (`::a.b.c.d`). |
+| R3 | moyenne | Adresse du stockage dans le journal : l'erreur jointe que rend le passage, journalisée par « player archive sweep failed », recopie le texte des erreurs de transport. Une erreur TLS (« certificate is valid for …, not `<hôte>` ») y met l'hôte du stockage. |
+| R4 | moyenne | Export « même sans roketlab » : le repli hors ligne ne joue que pour une erreur de transport. Derrière Traefik (déploiement prévu), un Service arrêté répond 502 ou 504, ou 404 quand le conteneur a disparu : l'export échoue alors en `service_error` au lieu de lire le stockage du joueur. |
+| R5 | basse | Changement de Joueur (`adopt`) : `KnownHeads` et `KnownHeadsComplete` restent, contrairement aux autres données du Joueur précédent. |
+| R6 | basse | Violation de clé étrangère sur la suppression de la ligne après la suppression WebDAV : la ligne restait, sans erreur, alors que l'archive était déjà partie. Le cas est inatteignable grâce au verrou, mais il était tu. |
+
+### Corrections
+
+- **R1** (`internal/client/daemon/storage.go` `recheckPlayerBlob`, appelé par `send` dans `sync.go`) : après un commit accepté, ou un 409 `head_changed` où la Version est gardée dans un Conflit, le Démon vérifie l'archive (`Stat`) et la réécrit depuis son archive locale si elle manque. Une fois le commit fait, une ligne `versions` nomme l'archive et aucune suppression du Service n'est en attente : une vérification suffit. Coût : un PROPFIND par commit. Pas de migration ni de changement de contrat. Test : `internal/e2e/storage_prune_test.go` `TestE2EStorageArchiveWrittenAgainAfterCommit` (archive retirée juste avant que le Service valide le commit).
+- **R2** (`internal/client/blobtargets/webdav/guard.go` `ForbiddenIP`) : plages ci-dessus refusées ; IPv4 incluse dans une IPv6 jugée comme IPv4. Tests : `TestForbiddenIP` (bornes CGNAT, plages, NAT64, 6to4, forme compatible) et `TestGuardedClientRefusesInternalAddresses` (noms résolus en `100.64.0.1` et `64:ff9b::a00:5`, IP littérale `100.100.100.100`).
+- **R3** (`internal/server/api/prune.go` `pruneError`) : l'erreur d'une suppression n'a plus pour texte que son code stable ; la cause reste lisible par `errors.Is` (le code `webdav.Code` est inchangé). Test : `internal/server/api/playerprune_test.go` `TestPrunePlayerStorageHidesHostOfTransportError` (certificat valide pour d'autres noms : ni le journal ni l'erreur ne nomment l'hôte).
+- **R4** (`internal/client/daemon/export.go` `serviceDown`) : repli hors ligne aussi pour une réponse 5xx et pour un 404 dont le corps n'est pas un problème du Service. Sans identifiant de stockage local, le comportement de la 7.2 est inchangé. `[HYPOTHÈSE : une réponse 5xx, Service dont la base est tombée compris, vaut un Service qui ne répond pas ; l'export lit alors les dernières Têtes connues et le dit (offline: true).]` Tests : `prunereview_internal_test.go` `TestServiceDown` et `TestE2EStorageExportOfflineBehindProxy` (502 et 404 de proxy). Description de `POST /v1/exports` complétée dans `contracts/localapi/localapi-v1.yaml`, sans changement de schéma ; `apps/desktop/src/api/generated/schema.ts` reporté à la main, ligne pour ligne : `node_modules` absent du worktree, `npm run generate` non lancé. Le job `desktop` de la CI le vérifiera.
+- **R5** (`internal/client/daemon/daemon.go` `adopt`) : les Têtes connues du Joueur précédent sont oubliées. Test : `TestAdoptForgetsKnownHeadsOfFormerPlayer`.
+- **R6** (`internal/server/store/history.go`) : ce cas est rendu en erreur, donc journalisé. Test de la course voisine : `playersweep_test.go` `TestSweepPlayerBlobsSkipsAnArchiveCommittedDuringThePass` (un candidat recommis pendant le passage n'est pas donné à `del`, sa ligne reste et sa marque est effacée).
+
+Pas de migration ; pas de changement de schéma de contrat. Seule une description du contrat local change (R4).
+
+### Restes
+
+- **Course résiduelle (basse)** : un DELETE WebDAV dont le client abandonne l'attente (délai d'une minute) alors que le serveur supprime plus tard garde la ligne marquée. Un commit du même contenu peut alors passer, et sa revérification arriver avant la suppression tardive. Si la revérification de R1 échoue (stockage injoignable juste après le commit), le Démon journalise sans réessayer. Recommandation, si un cas est observé : une tombe des suppressions chez le joueur (migration 0012) que `recordPlayerBlob` consulte pour exiger un nouvel envoi, ou une liste de « blobs à revérifier » dans l'état du Démon.
+- **Stockage sur réseau local (question ouverte)** : la garde refuse un Nextcloud joint par une adresse privée, par exemple hébergé sur le réseau de roketlab ou résolu en adresse privée par un DNS local. Pour ce Joueur, l'élagage n'aboutit jamais : les lignes `player` s'accumulent, avec une erreur par blob et par passage dans le journal. `[HYPOTHÈSE : pas de liste d'autorisation tant que l'utilisateur n'a pas tranché ; faut-il une option d'exploitation, par exemple une liste d'hôtes ou de réseaux admis, pour un stockage sur le réseau de roketlab ?]`
+- **Durée du verrou (basse)** : la ligne reste verrouillée pendant la suppression WebDAV, jusqu'à `PlayerDeleteTimeout` (une minute). Un commit du même contenu attend jusque-là en tenant le verrou de sa Sauvegarde, puis échoue en 500 ; le Démon réessaie. À abaisser à 30 s si c'est observé.
+- **Divers (bas)** : un 404 sur DELETE vaut succès, donc une adresse de base devenue fausse laisse des fichiers orphelins, sans perte. Le SSRF reste possible vers tout port d'un hôte public. Nextcloud met les fichiers supprimés à la corbeille : le quota ne se libère qu'à son expiration. Le journal compte une erreur par blob d'un Joueur dont le stockage est en panne.
+
+### Journal
+
+- 2026-12-10 : `_bmad/custom/config.user.toml` recréé ; story, plan, code de la 8.3 relus (`guard.go`, `SweepPlayerBlobs`, `prune.go`, `Commit`/`recordPlayerBlob`, flux d'envoi du Démon, export, `adopt`).
+- Corrections R1 à R6 et leurs tests ; `gofmt -l .` vide, `go vet ./...`, `GOOS=windows go vet ./...`, `go mod tidy -diff`, `CGO_ENABLED=0 go build ./...` : succès. Tests non lancés (Defender), pour la CI (Postgres embarqué, serveur WebDAV de test).
