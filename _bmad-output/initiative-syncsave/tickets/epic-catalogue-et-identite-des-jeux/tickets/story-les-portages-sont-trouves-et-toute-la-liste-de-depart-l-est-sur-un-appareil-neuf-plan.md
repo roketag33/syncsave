@@ -3,7 +3,7 @@ title: "Les portages sont trouvés, et toute la liste de départ l'est sur un ap
 type: feature
 ticket: '4'
 created: '2026-12-10'
-status: in-review
+status: built
 baseline_revision: '36e6b8ed663ec4950a2654faf4f9d1aff55f5b14'
 route: full
 route_source: auto
