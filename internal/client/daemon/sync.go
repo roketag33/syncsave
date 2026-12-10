@@ -1034,6 +1034,16 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 				continue
 			}
 		}
+		if md == modePrepare && ctx.Err() != nil {
+			// Story 4.3, INV-3, E04-REQ-100: a prepare past its gate, or
+			// whose caller left (syncsave run gave up waiting for a busy
+			// Daemon), writes nothing: the game may have started on the save
+			// of this Device and be reading the folder, which the process
+			// list does not always show. The Binding stays behind, unverified;
+			// a later run writes the Head while the emulator does not run.
+			b.PendingWrite, w.cause = nil, CauseFetchFailed
+			continue
+		}
 		vault := filepath.Join(o.cfg.StateDir, vaultDir, b.Adapter, b.ProfileID, b.TitleID)
 		var res fsx.Result
 		var err error

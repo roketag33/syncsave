@@ -2,10 +2,12 @@ package daemon_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -78,8 +80,10 @@ func TestE04REQ096NoOverwriteWhileStartedEmulatorRuns(t *testing.T) {
 
 	b.procs.set("eden.exe")
 	b.tick() // the loop sees Eden start
-	if got := svc.Calls(http.MethodGet, "/v1/changes"); got != changes+1 {
-		t.Fatalf("%d reads of the feed when Eden started, want 1", got-changes)
+	// The feed is read (how many pages it takes is not the point); the
+	// archive below is the proof of the fetch.
+	if got := svc.Calls(http.MethodGet, "/v1/changes"); got <= changes {
+		t.Fatal("the feed was not read when Eden started")
 	}
 	if !b.archived(head) {
 		t.Error("the archive of the Head was not fetched when Eden started")
@@ -107,6 +111,48 @@ func TestE04REQ096NoOverwriteWhileStartedEmulatorRuns(t *testing.T) {
 	}
 	if ss := b.state().Sessions; len(ss) != 1 || ss[0].Adapter != "eden" || ss[0].DurationMS == nil || *ss[0].DurationMS != 60_000 {
 		t.Errorf("sessions after the close %+v, want one of 60 s", ss)
+	}
+}
+
+// INV-3, E04-REQ-100 (follow-up review): a launch or a prepare whose caller
+// left, or whose gate passed, writes nothing, even when the archive of the
+// Head is already on this device: syncsave run gave up waiting for a busy
+// Daemon and started the game, which the process list may not show. The
+// Binding stays unverified; a prepare with its caller there writes it.
+func TestE04REQ100PrepareAfterItsCallerLeftWritesNothing(t *testing.T) {
+	a, svc := synced(t)
+	head := a.play("eden", synthtest.TitleA, "newer progress of the PC")
+	a.sync()
+	b := device2(t, svc, nil)
+	b.procs.set("eden.exe")
+	b.prepare("eden") // Eden runs: the archive is fetched, nothing written
+	if !b.archived(head) {
+		t.Fatal("test data: the archive of the Head was not fetched")
+	}
+	b.procs.set() // Eden is not seen any more: only the gate protects
+	before := snapshot(t, b.dir("eden", synthtest.TitleA))
+
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := b.ops.Launch(gone, daemon.LaunchRequest{Adapter: "eden"}); !errors.Is(err, context.Canceled) {
+		t.Errorf("launch of a caller that left: %v, want context.Canceled", err)
+	}
+	sameTree(t, before, snapshot(t, b.dir("eden", synthtest.TitleA)))
+
+	res, err := b.ops.Prepare(gone, "eden")
+	if err != nil {
+		t.Fatalf("prepare of a caller that left: %v", err)
+	}
+	if it := b.items(res)["eden/"+synthtest.TitleA]; it.Written || it.State != daemon.StateUnverified || it.Cause != daemon.CauseOffline {
+		t.Errorf("prepare of a caller that left: %+v, want unverified (offline), nothing written", it)
+	}
+	sameTree(t, before, snapshot(t, b.dir("eden", synthtest.TitleA)))
+
+	if it := b.prepare("eden")["eden/"+synthtest.TitleA]; !it.Written {
+		t.Errorf("prepare with its caller there: %+v, want the Head written", it)
+	}
+	if got := b.idOf("eden", synthtest.TitleA); got != head {
+		t.Errorf("after the prepare: %s, want %s", got, head)
 	}
 }
 
@@ -321,13 +367,29 @@ func TestE04REQ105WaitEnds(t *testing.T) {
 	}
 }
 
-// commitDelay makes the Service accept each commit 3 s after it is sent,
-// on the simulated clock of the fixture.
-type commitDelay struct{ advance func() }
+// commitDelay makes the Service accept the next commit after arm 3 s after
+// it is sent, on the simulated clock of the fixture; once only, so that the
+// delay measured does not depend on how many commits a run makes.
+type commitDelay struct {
+	mu      sync.Mutex
+	advance func()
+}
 
-func (c commitDelay) RoundTrip(req *http.Request) (*http.Response, error) {
+func (c *commitDelay) arm(advance func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.advance = advance
+}
+
+func (c *commitDelay) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Method == http.MethodPost && req.URL.Path == "/v1/commits" {
-		c.advance()
+		c.mu.Lock()
+		advance := c.advance
+		c.advance = nil
+		c.mu.Unlock()
+		if advance != nil {
+			advance()
+		}
 	}
 	return http.DefaultTransport.RoundTrip(req)
 }
@@ -345,7 +407,8 @@ func TestE04REQ106UploadDelayOfThreeSeconds(t *testing.T) {
 	}
 	svc := servicetest.New(t)
 	f := newFixtureWith(t, cat)
-	f.httpClient = &http.Client{Transport: commitDelay{advance: func() { f.clock.advance(3 * time.Second) }}}
+	delay := &commitDelay{}
+	f.httpClient = &http.Client{Transport: delay}
 	f.reopen()
 	synthtest.EdenAndLichii(t, f.appdata)
 	f.enroll(svc)
@@ -355,6 +418,7 @@ func TestE04REQ106UploadDelayOfThreeSeconds(t *testing.T) {
 		t.Fatalf("delays after a sync %+v, want none", d)
 	}
 	v := f.play("eden", synthtest.TitleA, "three seconds to the Service")
+	delay.arm(func() { f.clock.advance(3 * time.Second) })
 	if it := f.finish("eden")["eden/"+synthtest.TitleA]; !sent(it) {
 		t.Fatalf("finish %+v", it)
 	}

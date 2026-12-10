@@ -107,6 +107,12 @@ type launch struct {
 func (o *Ops) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	// A caller that left while this Daemon was busy (syncsave run past its
+	// gate already started the game) gets no prepare: nothing is fetched
+	// nor written under a game that may be running (INV-3).
+	if err := ctx.Err(); err != nil {
+		return LaunchResult{}, err
+	}
 	adapter := ""
 	if strings.TrimSpace(req.Adapter) != "" {
 		a, ok := o.cat.Lookup(strings.TrimSpace(req.Adapter))
