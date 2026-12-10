@@ -11,6 +11,7 @@ import (
 
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/blob"
@@ -32,23 +33,36 @@ const maxArchiveBytes = maxVersionBytes + 64<<20
 func (o *Ops) Prepare(ctx context.Context, adapter string) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	// Story 5.1: a caller that left while this Daemon was busy (the gate of
+	// the plugin already started the game) gets no prepare: nothing is
+	// fetched nor written under a game that may be running (INV-3).
+	if err := ctx.Err(); err != nil {
+		return SyncResult{}, err
+	}
 	only, err := o.resolveAdapters(adapter)
 	if err != nil {
 		return SyncResult{}, err
 	}
+	o.sessionName = groupName(adapter, only)
+	defer func() { o.sessionName = "" }()
 	return o.run(ctx, only, modePrepare, o.cfg.Clock.Now())
 }
 
 // resolveAdapters returns the Adapters a prepare or a finish names: nil for
 // "" (every emulator), every retroarch_rom Adapter for the alias retroarch
 // (story 6.1: the hook of a firmware does not know which core runs; the
-// generic Adapter of that id is one of them), else the Adapter of that id.
-// An unknown name is unknown_adapter.
+// generic Adapter of that id is one of them), else the Adapter of that id,
+// else (story 5.1) every Adapter that declares a process of that name for
+// this system, such as dolphin-emu, the name a shortcut of the Steam Deck
+// links to. An unknown name is unknown_adapter.
 func (o *Ops) resolveAdapters(name string) ([]string, error) {
 	if name == "" {
 		return nil, nil
 	}
 	group := o.cat.Group(name)
+	if len(group) == 0 {
+		group = processGroup(o.cat, o.cfg.GOOS, name)
+	}
 	if len(group) == 0 {
 		return nil, o.unknownAdapter(name)
 	}
@@ -57,6 +71,111 @@ func (o *Ops) resolveAdapters(name string) ([]string, error) {
 		ids[i] = a.ID
 	}
 	return ids, nil
+}
+
+// processGroup returns the Adapters of cat whose processes for goos name
+// exe (its base name, without regard to case or to a final .exe), in the
+// order of the catalogue.
+func processGroup(cat *adapters.Catalog, goos, exe string) []*adapters.Adapter {
+	name := executableName(exe)
+	if name == "" {
+		return nil
+	}
+	var out []*adapters.Adapter
+	for i := range cat.Adapters {
+		a := &cat.Adapters[i]
+		if slices.ContainsFunc(a.Processes[goos], func(p string) bool { return executableName(p) == name }) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// groupName is the key of the one session of a prepare, a launch or a
+// finish that names several Adapters (story 5.1, OKR-3): the name given
+// (retroarch, dolphin-emu); "" for one Adapter or every emulator.
+func groupName(name string, only []string) string {
+	if len(only) > 1 {
+		return name
+	}
+	return ""
+}
+
+// coversAdapter reports whether key, the key of a session, is a name of
+// several Adapters among which id.
+func (o *Ops) coversAdapter(key, id string) bool {
+	if key == id {
+		return false
+	}
+	ids, err := o.resolveAdapters(key)
+	return err == nil && len(ids) > 1 && slices.Contains(ids, id)
+}
+
+// groupKey returns the key of m, the sessions by key, of a session opened
+// by a name of several Adapters that covers id; "" when none.
+func groupKey[V any](o *Ops, m map[string]V, id string) string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		if o.coversAdapter(k, id) {
+			return k
+		}
+	}
+	return ""
+}
+
+// groupSessionOf returns the key of the open session of a name of several
+// Adapters that covers id; "" when none.
+func (o *Ops) groupSessionOf(open map[string]string, id string) string {
+	return groupKey(o, open, id)
+}
+
+// sessionStartOf returns the start of the session of the Adapter id in this
+// process: its own, or the one of a name of several Adapters that covers it.
+func (o *Ops) sessionStartOf(id string) (time.Duration, bool) {
+	if start, ok := o.sessionStarts[id]; ok {
+		return start, true
+	}
+	if k := groupKey(o, o.sessionStarts, id); k != "" {
+		return o.sessionStarts[k], true
+	}
+	return 0, false
+}
+
+// closedGroup is one run of the loop for emulators it saw close: the
+// Adapters ids, and the name of the session that covers them ("" for one
+// Adapter without such a session).
+type closedGroup struct {
+	name string
+	ids  []string
+}
+
+// closedGroups groups the Adapters closed (sorted) by the open session of a
+// name of several Adapters that covers them; the others run one by one, as
+// before story 5.1.
+func (o *Ops) closedGroups(st *state.State, closed []string) []closedGroup {
+	var out []closedGroup
+	at := map[string]int{}
+	for _, id := range closed {
+		k := ""
+		if _, open := st.OpenSessions[id]; !open {
+			k = o.groupSessionOf(st.OpenSessions, id)
+		}
+		if k == "" {
+			out = append(out, closedGroup{ids: []string{id}})
+			continue
+		}
+		if i, ok := at[k]; ok {
+			out[i].ids = append(out[i].ids, id)
+			continue
+		}
+		at[k] = len(out)
+		out = append(out, closedGroup{name: k, ids: []string{id}})
+	}
+	return out
 }
 
 // fetch downloads the archive of a Head into the versions folder and
@@ -234,24 +353,30 @@ const maxSessionAge = 6 * time.Hour
 // behind, else ok. A prepare of every emulator opens none: it does not say
 // which game is played.
 //
-// A prepare of several Adapters (the alias retroarch, story 6.1) opens none
-// either: the hook does not say which core runs, and one game must not
-// count several sessions.
+// A prepare of several Adapters by a name (the alias retroarch of story
+// 6.1, or a process name such as dolphin-emu, story 5.1) opens one session,
+// under that name: one game counts once whichever Adapter holds its save.
 func (o *Ops) openSessions(st *state.State, only []string, res SyncResult, start time.Duration) {
-	if len(only) != 1 {
+	key := ""
+	switch {
+	case len(only) == 1:
+		key = only[0]
+	case len(only) > 1 && o.sessionName != "":
+		key = o.sessionName
+	default:
 		return
 	}
 	if st.OpenSessions == nil {
 		st.OpenSessions = map[string]string{}
 	}
-	o.openSession(st, only[0], res, start)
+	o.openSession(st, key, only, res, start)
 }
 
-// openSession opens the session of one Adapter.
-func (o *Ops) openSession(st *state.State, only string, res SyncResult, start time.Duration) {
+// openSession opens the session key of the Adapters members.
+func (o *Ops) openSession(st *state.State, key string, members []string, res SyncResult, start time.Duration) {
 	has := func(states ...string) bool {
 		for _, it := range res.Items {
-			if it.Adapter == only && slices.Contains(states, it.State) {
+			if slices.Contains(members, it.Adapter) && slices.Contains(states, it.State) {
 				return true
 			}
 		}
@@ -266,9 +391,9 @@ func (o *Ops) openSession(st *state.State, only string, res SyncResult, start ti
 	case has(StateFailed, StateBehind):
 		fetch = state.FetchFailed
 	}
-	st.OpenSessions[only] = fetch
-	o.sessionStarts[only] = start
-	delete(st.ClosedSessions, only)
+	st.OpenSessions[key] = fetch
+	o.sessionStarts[key] = start
+	delete(st.ClosedSessions, key)
 }
 
 // expireSessions drops, without counting them, the sessions opened in this
@@ -336,7 +461,22 @@ func (o *Ops) AbandonOrphanSessions(_ context.Context) (int, error) {
 // sessions of those that hold an open session or a mark of the loop, and
 // records one for those whose Bindings sent something; the others played
 // nothing.
+//
+// Story 5.1: a finish by a name of several Adapters (or the close of their
+// emulator by the loop) closes the one session that name opened, as the
+// session of one Adapter; without such a session, it goes on as above.
 func (o *Ops) closeSessions(st *state.State, only []string, res SyncResult, mark time.Duration, explicit bool) {
+	defer func() {
+		if len(st.Sessions) > state.MaxSessions {
+			st.Sessions = slices.Clone(st.Sessions[len(st.Sessions)-state.MaxSessions:])
+		}
+	}()
+	if key := o.sessionName; key != "" {
+		if _, open := st.OpenSessions[key]; open || st.ClosedSessions[key] {
+			o.closeSession(st, key, only, res, mark, explicit)
+			return
+		}
+	}
 	var adapters []string
 	switch {
 	case len(only) == 1:
@@ -363,53 +503,57 @@ func (o *Ops) closeSessions(st *state.State, only []string, res SyncResult, mark
 		slices.Sort(adapters)
 	}
 	for _, a := range adapters {
-		fetch, open := st.OpenSessions[a]
+		o.closeSession(st, a, []string{a}, res, mark, explicit)
+	}
+}
+
+// closeSession ends the session key, whose Bindings are those of the
+// Adapters members, as closeSessions says.
+func (o *Ops) closeSession(st *state.State, key string, members []string, res SyncResult, mark time.Duration, explicit bool) {
+	a := key
+	fetch, open := st.OpenSessions[a]
+	switch {
+	case !open && !explicit:
+		delete(st.ClosedSessions, a)
+		return
+	case !open && st.ClosedSessions[a]:
+		delete(st.ClosedSessions, a)
+		return
+	case !open:
+		fetch = state.FetchNone
+	case !explicit:
+		if st.ClosedSessions == nil {
+			st.ClosedSessions = map[string]bool{}
+		}
+		st.ClosedSessions[a] = true
+	}
+	upload := state.UploadNothing
+	rank := map[string]int{state.UploadNothing: 0, state.UploadSent: 1, state.UploadPending: 2, state.UploadConflict: 3, state.UploadFailed: 4}
+	for _, it := range res.Items {
+		if !slices.Contains(members, it.Adapter) {
+			continue
+		}
+		u := state.UploadNothing
 		switch {
-		case !open && !explicit:
-			delete(st.ClosedSessions, a)
-			continue
-		case !open && st.ClosedSessions[a]:
-			delete(st.ClosedSessions, a)
-			continue
-		case !open:
-			fetch = state.FetchNone
-		case !explicit:
-			if st.ClosedSessions == nil {
-				st.ClosedSessions = map[string]bool{}
-			}
-			st.ClosedSessions[a] = true
+		case it.State == StateFailed:
+			u = state.UploadFailed
+		case it.State == StateConflict:
+			u = state.UploadConflict
+		case it.State == StateUploadPending, it.State == StateLocalChanges:
+			u = state.UploadPending
+		case it.Action == ActionUpload:
+			u = state.UploadSent
 		}
-		upload := state.UploadNothing
-		rank := map[string]int{state.UploadNothing: 0, state.UploadSent: 1, state.UploadPending: 2, state.UploadConflict: 3, state.UploadFailed: 4}
-		for _, it := range res.Items {
-			if it.Adapter != a {
-				continue
-			}
-			u := state.UploadNothing
-			switch {
-			case it.State == StateFailed:
-				u = state.UploadFailed
-			case it.State == StateConflict:
-				u = state.UploadConflict
-			case it.State == StateUploadPending, it.State == StateLocalChanges:
-				u = state.UploadPending
-			case it.Action == ActionUpload:
-				u = state.UploadSent
-			}
-			if rank[u] > rank[upload] {
-				upload = u
-			}
+		if rank[u] > rank[upload] {
+			upload = u
 		}
-		s := state.Session{Adapter: a, Fetch: fetch, Upload: upload}
-		if start, ok := o.sessionStarts[a]; ok && open && mark >= start && mark-start <= maxSessionAge {
-			s.DurationMS = ptrInt((mark - start).Milliseconds())
-		}
-		s.Unattended = fetch == state.FetchOK && (upload == state.UploadSent || upload == state.UploadNothing)
-		st.Sessions = append(st.Sessions, s)
-		delete(st.OpenSessions, a)
-		delete(o.sessionStarts, a)
 	}
-	if len(st.Sessions) > state.MaxSessions {
-		st.Sessions = slices.Clone(st.Sessions[len(st.Sessions)-state.MaxSessions:])
+	s := state.Session{Adapter: a, Fetch: fetch, Upload: upload}
+	if start, ok := o.sessionStarts[a]; ok && open && mark >= start && mark-start <= maxSessionAge {
+		s.DurationMS = ptrInt((mark - start).Milliseconds())
 	}
+	s.Unattended = fetch == state.FetchOK && (upload == state.UploadSent || upload == state.UploadNothing)
+	st.Sessions = append(st.Sessions, s)
+	delete(st.OpenSessions, a)
+	delete(o.sessionStarts, a)
 }

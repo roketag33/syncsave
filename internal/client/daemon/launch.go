@@ -118,8 +118,8 @@ func (o *Ops) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, erro
 	var only []string
 	if name := strings.TrimSpace(req.Adapter); name != "" {
 		// Followup review of story 6.1: the alias retroarch names every
-		// Adapter of RetroArch, as for a prepare and a finish; like them, a
-		// launch of the alias opens no session.
+		// Adapter of RetroArch, as for a prepare and a finish; like them
+		// (story 5.1), a launch of the alias opens one session under it.
 		ids, err := o.resolveAdapters(name)
 		if err != nil {
 			return LaunchResult{}, err
@@ -128,7 +128,9 @@ func (o *Ops) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, erro
 	} else if adapter = o.adapterOfExecutable(req.Executable); adapter != "" {
 		only = []string{adapter}
 	}
+	o.sessionName = groupName(adapter, only)
 	res, err := o.run(ctx, only, modePrepare, o.cfg.Clock.Now())
+	o.sessionName = ""
 	if err != nil {
 		return LaunchResult{}, err
 	}

@@ -67,6 +67,12 @@ info:
     `POST /v1/launches/release`. An executor without these operations
     answers 404 `not_found`.
 
+    **Steam Deck (story 5.1).** The plugin of the game mode links a
+    non-Steam shortcut to its emulator by `POST /v1/shortcuts/resolve`,
+    then calls `POST /v1/prepare` and `POST /v1/finish` with the `name` it
+    got, and `POST /v1/sync` when the Deck wakes up. Its CLI twin is
+    `syncsave shortcut <game-id>`.
+
     **Version references.** Where a request names a Version (`version`,
     `ref`), it gives its full id (`sha256:` and 64 hex characters) or a hex
     prefix of 8 characters or more, with or without `sha256:`. A prefix
@@ -318,9 +324,11 @@ paths:
         now on a monotonic clock (OKR-4). The Daemon runs it by itself when
         the process of an emulator disappears. `adapter` may be the alias
         `retroarch`: every Adapter of RetroArch, for the hook of a firmware
-        that does not know which core runs (story 6.1); it counts a game
-        session only for the Adapters that sent something (or held an open
-        session).
+        that does not know which core runs (story 6.1), or since story 5.1 a
+        process name such as `dolphin-emu`. A name of several Adapters
+        closes the one session its prepare opened under that name; without
+        it, it counts a game session only for the Adapters that sent
+        something (or held an open session).
       requestBody:
         required: false
         content:
@@ -467,10 +475,15 @@ paths:
         named emulator (OKR-3); a prepare of every emulator opens none, and a
         session open longer than 6 hours is dropped uncounted. `adapter` may
         be the alias `retroarch`: every Adapter of RetroArch, for the hook
-        of a firmware that does not know which core runs (story 6.1); like a
-        prepare of every emulator, it opens no session. A `conflict`
-        or `unverified` Binding
-        is not an error.
+        of a firmware that does not know which core runs (story 6.1). Since
+        story 5.1, `adapter` may also be a process name that Adapters
+        declare for this system, such as `dolphin-emu` (the `name` of
+        `POST /v1/shortcuts/resolve`): every Adapter that declares it; and a
+        name of several Adapters (`retroarch`, `dolphin-emu`) opens one
+        session, under that name, which its finish (or the close of the
+        emulator seen by the Daemon) closes once. A caller that left before
+        the Daemon could start the prepare gets nothing written. A
+        `conflict` or `unverified` Binding is not an error.
       requestBody:
         required: false
         content:
@@ -1977,6 +1990,60 @@ paths:
           $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/shortcuts/resolve:
+    post:
+      operationId: resolveShortcut
+      summary: Link a non-Steam shortcut to the emulator it runs
+      description: |
+        Story 5.1 (E05-REQ-10, E05-REQ-12): the plugin of the game mode of
+        the Steam Deck gives the 64-bit game id of a non-Steam shortcut, in
+        decimal. The Daemon reads, and only reads, the `shortcuts.vdf` of
+        the Steam users of the device (`~/.steam/steam/userdata/*/config/`
+        and `~/.local/share/Steam/userdata/*/config/`), finds the shortcut
+        whose app id is the high half of the game id, and compares its
+        command with the catalogue in use: the base name of each word
+        (without `.exe`, `.sh` or `.appimage`) against the processes of the
+        Adapters for Linux, or a Flatpak id against the folder
+        `.var/app/<id>/` of their roots. `name` is what `POST /v1/prepare`
+        and `POST /v1/finish` take: the id of a lone Adapter, `retroarch`
+        for the cores of RetroArch, else the common process name (such as
+        `dolphin-emu`). A shortcut not found, unreadable or running no
+        emulator of the catalogue, and any shortcut outside Linux, answers
+        `linked: false`: the game starts without a gate. It needs no
+        enrolment and does not wait for a synchronisation in progress.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShortcutRequest'
+      responses:
+        '200':
+          description: The emulator of the shortcut, if any.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShortcutResult'
+        '400':
+          description: '`invalid_request`: no `game_id`, or not a decimal number of 64 bits.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`not_found`: this Daemon does not link the shortcuts of Steam.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
 components:
   securitySchemes:
     localToken:
@@ -2504,7 +2571,7 @@ components:
           description: Monotonic time from the emulator closing to the Service accepting the Version.
         interrupted:
           type: boolean
-          description: The Daemon restarted in between; no delay is known.
+          description: The Daemon restarted in between, or (since story 5.1) the device slept in between; no delay is known.
     ConfirmResult:
       type: object
       required: [adapter, profile_id, title_id, version_id]
@@ -3351,8 +3418,8 @@ components:
         The emulator about to start (story 4.3): `adapter`, or else the base
         name of its `executable`; both empty or absent prepare every
         emulator. `adapter` may be the alias `retroarch`, as for
-        `POST /v1/prepare` (story 6.1): every Adapter of RetroArch, and no
-        session is opened.
+        `POST /v1/prepare` (story 6.1): every Adapter of RetroArch; since
+        story 5.1, one session is opened under that name, as for a prepare.
       properties:
         adapter:
           type: string
@@ -3411,3 +3478,35 @@ components:
         launch_id:
           type: string
           minLength: 1
+    ShortcutRequest:
+      type: object
+      additionalProperties: false
+      required: [game_id]
+      properties:
+        game_id:
+          type: string
+          pattern: '^[0-9]{1,20}$'
+          description: 64-bit game id of the non-Steam shortcut, in decimal (story 5.1).
+          examples: ['11400291203571089408']
+    ShortcutResult:
+      type: object
+      required: [game_id, linked, adapter, adapters, name]
+      properties:
+        game_id:
+          type: string
+          description: The game id asked, in decimal.
+        linked:
+          type: boolean
+          description: True when the shortcut runs an emulator of the catalogue; false lets the game start without a gate.
+        adapter:
+          type: string
+          description: The Adapter id when `name` covers one Adapter only; empty otherwise.
+        adapters:
+          type: array
+          description: Every Adapter `name` covers; empty when not linked.
+          items:
+            type: string
+        name:
+          type: string
+          description: What `POST /v1/prepare` and `POST /v1/finish` take (an Adapter id, `retroarch`, or a process name such as `dolphin-emu`); empty when not linked.
+          examples: [dolphin-emu]

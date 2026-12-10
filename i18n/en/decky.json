@@ -1,0 +1,10 @@
+{
+  "decky.toast.daemon_unreachable": "{product} isn't responding on this device. Your saves stay on this device for now.",
+  "decky.toast.upload_failed": "Syncing your save failed. Your local save wasn't changed.",
+  "decky.toast.upload_pending": "Offline: your save will sync as soon as you're back online.",
+  "decky.toast.conflict_next_launch": "Two versions of this save. You'll choose at the next launch.",
+  "decky.toast.uploaded": "Your save is synced.",
+  "decky.toast.catchup_one": "{n} save sent",
+  "decky.toast.catchup_other": "{n} saves sent",
+  "decky.toast.catchup_failed": "Some saves couldn't sync. They're safe on this device and will be tried again."
+}

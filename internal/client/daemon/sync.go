@@ -253,6 +253,8 @@ func (o *Ops) Finish(ctx context.Context, adapter string) (SyncResult, error) {
 	if err != nil {
 		return SyncResult{}, err
 	}
+	o.sessionName = groupName(adapter, only)
+	defer func() { o.sessionName = "" }()
 	return o.run(ctx, only, modeFinish, o.cfg.Clock.Now())
 }
 
@@ -964,7 +966,7 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 	// OKR-3: the session of a finish lasted from its prepare to the mark,
 	// when that prepare ran in this process less than maxSessionAge before;
 	// the duration goes with the commit.
-	if start, ok := o.sessionStarts[b.Adapter]; ok && finish && mark >= start && mark-start <= maxSessionAge {
+	if start, ok := o.sessionStartOf(b.Adapter); ok && finish && mark >= start && mark-start <= maxSessionAge {
 		entry.SessionDurationMS = ptrInt((mark - start).Milliseconds())
 	}
 	// An entry made by the folder of another Save (story 3.3: the player
@@ -988,7 +990,7 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 		st.Queue = append(st.Queue, entry)
 	}
 	if finish {
-		o.marks[id] = mark
+		o.marks[id] = o.newMark(mark)
 	}
 	return nil
 }
@@ -1415,8 +1417,13 @@ func (o *Ops) accepted(st *state.State, e state.QueueEntry, resp protocol.Commit
 	}
 	// OKR-4: the delay from the emulator closing, on the monotonic clock of
 	// this process; a Version of a finish in an earlier process has none.
-	if m, ok := o.marks[e.VersionID]; ok {
-		st.UploadDelays = append(st.UploadDelays, state.UploadDelay{VersionID: e.VersionID, DelayMS: (o.cfg.Clock.Now() - m).Milliseconds()})
+	// Story 5.1, INV-16: a sleep in between makes the measure interrupted;
+	// it is never completed by the system time.
+	if m, ok := o.marks[e.VersionID]; ok && o.sleptSince(m) {
+		st.UploadDelays = append(st.UploadDelays, state.UploadDelay{VersionID: e.VersionID, Interrupted: true})
+		delete(o.marks, e.VersionID)
+	} else if ok {
+		st.UploadDelays = append(st.UploadDelays, state.UploadDelay{VersionID: e.VersionID, DelayMS: (o.cfg.Clock.Now() - m.at).Milliseconds()})
 		delete(o.marks, e.VersionID)
 	} else if e.FromFinish {
 		st.UploadDelays = append(st.UploadDelays, state.UploadDelay{VersionID: e.VersionID, Interrupted: true})
@@ -1799,6 +1806,10 @@ func (o *Ops) Tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Story 5.1, E05-REQ-26: a sleep since the previous tick (the device
+	// woke up, often without network before) makes the catch-up due at
+	// once, without waiting for retryEvery.
+	woke := o.wokeSinceLastTick()
 	if !st.Enrolled() {
 		return nil
 	}
@@ -1839,18 +1850,29 @@ func (o *Ops) Tick(ctx context.Context) error {
 			slices.Sort(started)
 			var errs []error
 			ran := false
-			for _, id := range closed {
+			// Story 5.1, OKR-3: the emulators closed that a session opened by
+			// an alias covers (dolphin-emu: three Adapters) close it in one run,
+			// so that one game counts once.
+			for _, c := range o.closedGroups(st, closed) {
 				// OKR-4: the emulator exited after the last tick that saw it
 				// run. That tick is the mark: the delay is never under-estimated
 				// (it may be over-estimated by one tick period at most), and a
 				// tick whose process list could not be read does not move it.
-				mark, ok := o.seen[id]
-				if !ok {
+				mark, known := time.Duration(0), false
+				for _, id := range c.ids {
+					if m, ok := o.seen[id]; ok && (!known || m > mark) {
+						mark, known = m, true
+					}
+					delete(o.seen, id)
+				}
+				if !known {
 					mark = now
 				}
-				delete(o.seen, id)
 				ran = true
-				if _, err := o.run(ctx, []string{id}, modeClosed, mark); err != nil {
+				o.sessionName = c.name
+				_, err := o.run(ctx, c.ids, modeClosed, mark)
+				o.sessionName = ""
+				if err != nil {
 					errs = append(errs, err)
 				}
 			}
@@ -1863,7 +1885,8 @@ func (o *Ops) Tick(ctx context.Context) error {
 			for _, id := range started {
 				// A session opened by a prepare (syncsave run) already fetched
 				// the Heads of this game: nothing to do.
-				if _, open := st.OpenSessions[id]; open {
+				// The same for a session opened by an alias that covers it.
+				if _, open := st.OpenSessions[id]; open || o.groupSessionOf(st.OpenSessions, id) != "" {
 					continue
 				}
 				ran = true
@@ -1882,7 +1905,7 @@ func (o *Ops) Tick(ctx context.Context) error {
 			}
 		}
 	}
-	if (o.sendableQueue(st) || retryable(st)) && (!o.ran || now-o.lastRun >= retryEvery) {
+	if (o.sendableQueue(st) || retryable(st)) && (!o.ran || now-o.lastRun >= retryEvery || woke) {
 		_, err := o.run(ctx, nil, modePoll, now)
 		return err
 	}

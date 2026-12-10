@@ -1,0 +1,40 @@
+{
+  "name": "syncsave-decky",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "packageManager": "npm@11.21.3",
+  "engines": {
+    "node": "26.14.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "build": "rollup -c"
+  },
+  "dependencies": {
+    "@decky/api": "1.2.0",
+    "@decky/ui": "5.0.4",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@decky/rollup": "1.0.2",
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "rollup": "4.70.2",
+    "tslib": "2.9.1",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "vitest": "5.1.2"
+  },
+  "overrides": {
+    "@decky/rollup": {
+      "typescript": "$typescript"
+    }
+  }
+}

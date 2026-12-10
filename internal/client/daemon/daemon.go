@@ -26,6 +26,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/roketag33/syncsave/internal/buildinfo"
@@ -277,6 +278,14 @@ type Config struct {
 	// Clock measures the stability window and the upload delays on a
 	// monotonic clock (INV-16); it defaults to the clock of the process.
 	Clock Clock
+	// SleepClock (story 5.1) is a monotonic clock that keeps counting while
+	// the device sleeps (CLOCK_BOOTTIME on Linux). Its gap with Clock tells
+	// a sleep: an upload delay measured across one is marked interrupted
+	// (OKR-4, INV-16), and the loop catches up at once after it. It defaults
+	// to the boot clock when Clock is the clock of the process; nil (no
+	// detection of a sleep) when a test injects Clock without it. It is
+	// never a date.
+	SleepClock Clock
 	// Processes lists the running executables in lower case; it defaults
 	// to procs.Running. An error counts as "an emulator may run".
 	Processes func() (map[string]bool, error)
@@ -361,7 +370,7 @@ type Ops struct {
 
 	// marks holds, by Version id, the monotonic time at which the emulator
 	// closed, for the Versions that Finish queued in this process (OKR-4).
-	marks map[string]time.Duration
+	marks map[string]closeMark
 	// lastRun is when Sync or Finish last ran; ran is false before.
 	lastRun time.Duration
 	ran     bool
@@ -452,6 +461,20 @@ type Ops struct {
 	launches  map[string]*launch
 	appSeen   time.Duration
 	appSeenOK bool
+
+	// Fields of story 5.1. catView is the catalogue in use, stored at each
+	// change of cat and read without mu by ResolveShortcut: a link must
+	// answer while a synchronisation holds mu. sessionName is the name that
+	// a prepare, a launch or a finish of the current run gave when it covers
+	// several Adapters (an alias: retroarch, dolphin-emu): the key of its one
+	// session (OKR-3); read and written under mu. lastTick and lastTickSleep
+	// are the readings of Clock and SleepClock at the previous Tick;
+	// tickedOnce is false before it.
+	catView       atomic.Pointer[adapters.Catalog]
+	sessionName   string
+	lastTick      time.Duration
+	lastTickSleep time.Duration
+	tickedOnce    bool
 }
 
 var _ Executor = (*Ops)(nil)
@@ -485,6 +508,11 @@ func New(cfg Config) (*Ops, error) {
 	}
 	if cfg.Clock == nil {
 		cfg.Clock = newProcessClock()
+		// Story 5.1: a sleep shows as the gap between the boot clock and
+		// the clock of the process, which stops while the device sleeps.
+		if cfg.SleepClock == nil {
+			cfg.SleepClock = newCatalogClock()
+		}
 	}
 	if cfg.Processes == nil {
 		cfg.Processes = procs.Running
@@ -559,7 +587,7 @@ func New(cfg Config) (*Ops, error) {
 		cfg.BootID = defaultBootID()
 	}
 	o := &Ops{
-		cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{},
+		cfg: cfg, marks: map[string]closeMark{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{},
 		launches: map[string]*launch{},
 	}
 	// E06-REQ-24: the client of the Service checks the certificate at the

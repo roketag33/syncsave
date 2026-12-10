@@ -162,9 +162,11 @@ export interface paths {
          *     now on a monotonic clock (OKR-4). The Daemon runs it by itself when
          *     the process of an emulator disappears. `adapter` may be the alias
          *     `retroarch`: every Adapter of RetroArch, for the hook of a firmware
-         *     that does not know which core runs (story 6.1); it counts a game
-         *     session only for the Adapters that sent something (or held an open
-         *     session).
+         *     that does not know which core runs (story 6.1), or since story 5.1 a
+         *     process name such as `dolphin-emu`. A name of several Adapters
+         *     closes the one session its prepare opened under that name; without
+         *     it, it counts a game session only for the Adapters that sent
+         *     something (or held an open session).
          */
         post: operations["finish"];
         delete?: never;
@@ -264,10 +266,15 @@ export interface paths {
          *     named emulator (OKR-3); a prepare of every emulator opens none, and a
          *     session open longer than 6 hours is dropped uncounted. `adapter` may
          *     be the alias `retroarch`: every Adapter of RetroArch, for the hook
-         *     of a firmware that does not know which core runs (story 6.1); like a
-         *     prepare of every emulator, it opens no session. A `conflict`
-         *     or `unverified` Binding
-         *     is not an error.
+         *     of a firmware that does not know which core runs (story 6.1). Since
+         *     story 5.1, `adapter` may also be a process name that Adapters
+         *     declare for this system, such as `dolphin-emu` (the `name` of
+         *     `POST /v1/shortcuts/resolve`): every Adapter that declares it; and a
+         *     name of several Adapters (`retroarch`, `dolphin-emu`) opens one
+         *     session, under that name, which its finish (or the close of the
+         *     emulator seen by the Daemon) closes once. A caller that left before
+         *     the Daemon could start the prepare gets nothing written. A
+         *     `conflict` or `unverified` Binding is not an error.
          */
         post: operations["prepare"];
         delete?: never;
@@ -1085,6 +1092,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/shortcuts/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link a non-Steam shortcut to the emulator it runs
+         * @description Story 5.1 (E05-REQ-10, E05-REQ-12): the plugin of the game mode of
+         *     the Steam Deck gives the 64-bit game id of a non-Steam shortcut, in
+         *     decimal. The Daemon reads, and only reads, the `shortcuts.vdf` of
+         *     the Steam users of the device (`~/.steam/steam/userdata/*\/config/`
+         *     and `~/.local/share/Steam/userdata/*\/config/`), finds the shortcut
+         *     whose app id is the high half of the game id, and compares its
+         *     command with the catalogue in use: the base name of each word
+         *     (without `.exe`, `.sh` or `.appimage`) against the processes of the
+         *     Adapters for Linux, or a Flatpak id against the folder
+         *     `.var/app/<id>/` of their roots. `name` is what `POST /v1/prepare`
+         *     and `POST /v1/finish` take: the id of a lone Adapter, `retroarch`
+         *     for the cores of RetroArch, else the common process name (such as
+         *     `dolphin-emu`). A shortcut not found, unreadable or running no
+         *     emulator of the catalogue, and any shortcut outside Linux, answers
+         *     `linked: false`: the game starts without a gate. It needs no
+         *     enrolment and does not wait for a synchronisation in progress.
+         */
+        post: operations["resolveShortcut"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1387,7 +1429,7 @@ export interface components {
             version_id: string;
             /** @description Monotonic time from the emulator closing to the Service accepting the Version. */
             delay_ms: number;
-            /** @description The Daemon restarted in between; no delay is known. */
+            /** @description The Daemon restarted in between, or (since story 5.1) the device slept in between; no delay is known. */
             interrupted?: boolean;
         };
         ConfirmResult: {
@@ -2013,8 +2055,8 @@ export interface components {
          * @description The emulator about to start (story 4.3): `adapter`, or else the base
          *     name of its `executable`; both empty or absent prepare every
          *     emulator. `adapter` may be the alias `retroarch`, as for
-         *     `POST /v1/prepare` (story 6.1): every Adapter of RetroArch, and no
-         *     session is opened.
+         *     `POST /v1/prepare` (story 6.1): every Adapter of RetroArch; since
+         *     story 5.1, one session is opened under that name, as for a prepare.
          */
         LaunchRequest: {
             /** @example eden */
@@ -2048,6 +2090,28 @@ export interface components {
         };
         LaunchRef: {
             launch_id: string;
+        };
+        ShortcutRequest: {
+            /**
+             * @description 64-bit game id of the non-Steam shortcut, in decimal (story 5.1).
+             * @example 11400291203571089408
+             */
+            game_id: string;
+        };
+        ShortcutResult: {
+            /** @description The game id asked, in decimal. */
+            game_id: string;
+            /** @description True when the shortcut runs an emulator of the catalogue; false lets the game start without a gate. */
+            linked: boolean;
+            /** @description The Adapter id when `name` covers one Adapter only; empty otherwise. */
+            adapter: string;
+            /** @description Every Adapter `name` covers; empty when not linked. */
+            adapters: string[];
+            /**
+             * @description What `POST /v1/prepare` and `POST /v1/finish` take (an Adapter id, `retroarch`, or a process name such as `dolphin-emu`); empty when not linked.
+             * @example dolphin-emu
+             */
+            name: string;
         };
         /**
          * @description Canonical key of a Save (AD-08): system, game id, format family and
@@ -4153,6 +4217,52 @@ export interface operations {
             401: components["responses"]["InvalidLocalToken"];
             403: components["responses"]["ForbiddenHost"];
             /** @description `not_found`: this Daemon does not wait for a choice before a game. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    resolveShortcut: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShortcutRequest"];
+            };
+        };
+        responses: {
+            /** @description The emulator of the shortcut, if any. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShortcutResult"];
+                };
+            };
+            /** @description `invalid_request`: no `game_id`, or not a decimal number of 64 bits. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this Daemon does not link the shortcuts of Steam. */
             404: {
                 headers: {
                     [name: string]: unknown;

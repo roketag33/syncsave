@@ -60,6 +60,7 @@ export const routes = [
   { operationId: 'launches', method: 'GET', path: '/v1/launches' },
   { operationId: 'launchState', method: 'GET', path: '/v1/launches/state' },
   { operationId: 'releaseLaunch', method: 'POST', path: '/v1/launches/release' },
+  { operationId: 'resolveShortcut', method: 'POST', path: '/v1/shortcuts/resolve' },
 ] as const;
 
 export type OperationId = (typeof routes)[number]['operationId'];
@@ -205,6 +206,9 @@ export function createLocalApi(t: CallTransport) {
     /** End the wait of a launch; the game starts with the save of this Device */
     releaseLaunch: (body: JsonBody<'releaseLaunch'>) =>
       t.call<Json200<'releaseLaunch'>>('POST', '/v1/launches/release', { body }),
+    /** Link a non-Steam shortcut to the emulator it runs */
+    resolveShortcut: (body: JsonBody<'resolveShortcut'>) =>
+      t.call<Json200<'resolveShortcut'>>('POST', '/v1/shortcuts/resolve', { body }),
   };
 }
 

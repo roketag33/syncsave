@@ -3,6 +3,7 @@
   "account.start": "Empezar en este dispositivo",
   "pairing.show": "En tu PC o en {url}, introduce este código:",
   "gate.fetching": "Obteniendo tu última partida guardada…",
+  "gate.offline": "Sin conexión: no se pudo comprobar tu partida. El juego se iniciará con la de este dispositivo.",
   "console.welcome.title": "Te damos la bienvenida a {product}",
   "console.pairing.title": "Vincula esta consola",
   "console.pairing.expires": "Caduca en {time}",
