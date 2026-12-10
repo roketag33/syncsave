@@ -1,6 +1,7 @@
 package steam_test
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -75,6 +76,60 @@ func TestFind(t *testing.T) {
 	}
 	if err != nil && filepath.IsAbs(err.Error()) {
 		t.Errorf("error %q names a path", err)
+	}
+}
+
+// Followup review of story 5.1: every truncation of a real document and a
+// hostile nesting are refused without a panic; the depth is bounded.
+func TestParseHostile(t *testing.T) {
+	data := steamtest.Encode([]steam.Shortcut{steamtest.DolphinFlatpak, steamtest.Browser})
+	for i := range data {
+		if _, err := steam.Parse(data[:i]); err != nil && !errors.Is(err, steam.ErrInvalid) {
+			t.Fatalf("truncated at %d: %v", i, err)
+		}
+	}
+	deep := bytes.Repeat([]byte{0x00, 'k', 0}, 100_000)
+	if _, err := steam.Parse(deep); !errors.Is(err, steam.ErrInvalid) {
+		t.Errorf("deep nesting: %v, want ErrInvalid", err)
+	}
+}
+
+// Followup review of story 5.1: a shortcuts.vdf larger than MaxFileBytes,
+// or one that is not a regular file (a folder here; a FIFO or /dev/zero
+// alike), is never read whole: it is unreadable, and the other users'
+// shortcuts are still found.
+func TestFindBoundsTheFile(t *testing.T) {
+	home := t.TempDir()
+	steamtest.WriteShortcuts(t, home, "123", steamtest.DolphinFlatpak)
+	huge := filepath.Join(home, ".local", "share", "Steam", "userdata", "456", "config", "shortcuts.vdf")
+	if err := os.MkdirAll(filepath.Dir(huge), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(huge)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(steam.MaxFileBytes + 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := steam.Find(home, steamtest.Browser.GameID()); ok || !errors.Is(err, steam.ErrUnreadable) {
+		t.Errorf("huge file: %v %v, want ErrUnreadable", ok, err)
+	}
+	if s, ok, err := steam.Find(home, steamtest.DolphinFlatpak.GameID()); !ok || err != nil || s.AppID != steamtest.DolphinFlatpak.AppID {
+		t.Errorf("Dolphin beside a huge file: %+v %v %v", s, ok, err)
+	}
+
+	if err := os.Remove(huge); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(huge, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := steam.Find(home, steamtest.Browser.GameID()); ok || !errors.Is(err, steam.ErrUnreadable) {
+		t.Errorf("folder: %v %v, want ErrUnreadable", ok, err)
 	}
 }
 

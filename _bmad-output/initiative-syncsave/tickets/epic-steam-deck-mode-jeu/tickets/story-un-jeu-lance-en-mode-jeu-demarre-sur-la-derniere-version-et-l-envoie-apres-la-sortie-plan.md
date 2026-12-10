@@ -115,7 +115,7 @@ deferred: []
 
 - Sessions de groupe : un nom qui couvre plusieurs Adaptateurs (`retroarch`, `dolphin-emu`) ouvre une session sous ce nom (`Ops.sessionName`) ; `Tick` regroupe les fermetures d'émulateur par session de groupe ouverte et ne compte qu'une session. Conséquence assumée : sur muOS, la porte de l'alias `retroarch` ouvre désormais une session `retroarch` (tests `muos_test.go` mis à jour) au lieu d'aucune.
 - `ResolveShortcut` lit le catalogue par un instantané atomique (`catView`) sans prendre le verrou des opérations : la liaison répond pendant une synchronisation longue (délai `link` 3 s).
-- `Prepare` vérifie le contexte après avoir pris le verrou : une porte abandonnée par le plugin n'écrit rien.
+- Une porte abandonnée par le plugin n'écrit rien : `run` vérifie le contexte avant chaque écriture (4.3, E04-REQ-100) et répond `unverified` (`offline`), sans erreur (le retour anticipé ajouté par la 5.1 a été retiré par la revue de suivi).
 - Veille : `SleepClock` (horloge de démarrage) comparée à l'horloge du processus ; écart ≥ 2 s → délai OKR-4 `interrupted`, et rattrapage immédiat au tick suivant.
 - `[HYPOTHÈSE : le Démon sort en code 0 après une mise à jour (AD-24), sans code dédié ; l'unité SteamOS ajoute `RestartForceExitStatus=0` pour relancer le nouveau binaire avec `Restart=on-failure` ; un `systemctl stop` n'est jamais relancé.]`
 - `[HYPOTHÈSE : le nom de plusieurs Adaptateurs est leur nom de processus commun (`dolphin-emu`) ou l'alias `retroarch` ; aucun champ ni alias n'est ajouté au catalogue.]`
@@ -171,3 +171,35 @@ Status: built
 - Correctifs de la revue intégrés (2026-12-10) : jeux Steam natifs ignorés par la porte (`isShortcut`) ; délai restant passé au backend pour `prepare` (0,2 à 9,5 s) ; session de groupe `retroarch` comptée une fois quand la boucle ferme RetroArch avant `finish` ; compte et échec du rattrapage au réveil ; jeux retenus relancés si le plugin s'arrête ; sortie à `unAppID` inconnu ignorée ; toast de conflit avec le nom du jeu ; job `decky` sous Python 3.11.
 - Vérifications après correctifs : gofmt vide, go vet (linux et windows), go mod tidy -diff, compilations CGO_ENABLED=0 dont linux/amd64 de `./cmd/syncsave` ; vitest 36 tests et unittest 19 tests dans `apps/decky`. Tests Go en CI seulement. `[HYPOTHÈSE : appStore.GetAppOverviewByAppID prend la moitié haute du gameID d'un raccourci ; à vérifier sur un vrai Steam Deck.]`
 - followup_review_recommended: true (comportements du client Steam lus dans le code, jamais observés ; tests Go du Démon jamais exécutés).
+
+## Revue de suivi (2026-12-10)
+
+Revue critique après fusion (6b0074a), centrée sur INV-3, le plafond de 10 s, la sécurité du plugin, le parseur de `shortcuts.vdf` et les tests Go jamais exécutés. Les deux tests rouges de la CI de main (3bddc12) sont compris dans les corrections.
+
+### Constats corrigés
+
+- `[high]` INV-3 : un `link` lent (backend occupé, Démon chargé) qui répond après le plafond de 10 s déclenchait quand même `prepare` (délai plancher de 0,2 s), donc une écriture possible sous le jeu lancé. Le contrôleur n'envoie plus aucun `prepare` une fois le jeu lancé par le plafond, ni quand il reste moins de 0,2 s ; la sortie appelle toujours `finish` avec le nom lié.
+- `[high]` INV-3 : un second appui sur Jouer pendant la porte était laissé passer (« doublon ») : Steam lançait le jeu pendant que `prepare` pouvait encore écrire, puis la porte le relançait. Toute nouvelle action d'un jeu retenu est désormais annulée ; seule la relance de la porte passe.
+- `[medium]` INV-3 : un appel `prepare` resté en file dans Decky avant d'atteindre Python ouvrait sa requête avec le délai complet, donc après le démarrage du jeu. Le frontend envoie aussi l'échéance sur l'horloge système ; le backend raccourcit le délai et répond `gate_expired` sans requête quand il reste moins de 0,2 s. `[HYPOTHÈSE : l'horloge système, partagée par le CEF et Python sur le Deck, ne sert qu'à raccourcir le délai ; un saut en avant fait sauter la porte, ce qui est sûr.]`
+- `[medium]` Sécurité : le backend envoyait le jeton à toute adresse lue dans `localapi.addr` et suivait les redirections, que urllib refait avec l'en-tête `Authorization`. L'adresse doit maintenant être `127.0.0.1`, `[::1]` ou `localhost` avec un port valide, et aucune redirection n'est suivie.
+- `[medium]` Installation : un binaire déjà présent dans `~/.local/bin/syncsave` sans unité (paquet Linux, installation à la main, mise à jour AD-24) était écrasé par celui du plugin, possiblement plus ancien. Il est gardé, seule l'unité est ajoutée ; une unité installée comme lien, même cassé, est respectée (`lexists`). `[HYPOTHÈSE : un binaire sans unité est un Démon à démarrer, pas un reste à remplacer.]`
+- `[medium]` `shortcuts.vdf` : lecture sans borne (un fichier énorme, une FIFO ou `/dev/zero` derrière un lien bloquaient ou épuisaient le Démon). Le fichier n'est lu que s'il est régulier et fait au plus 16 Mio (`steam.MaxFileBytes`), avec une lecture elle-même bornée.
+- `[medium]` CI rouge : `TestE04REQ100PrepareAfterItsCallerLeftWritesNothing`. Le retour anticipé `ctx.Err()` ajouté à `Prepare` par la 5.1 cassait le contrat de la 4.3 : sans appelant, la porte rend `unverified` (`offline`) sans rien écrire et sans erreur. Il est retiré ; la protection reste la vérification du contexte avant chaque écriture dans `run`.
+- `[medium]` CI rouge : `TestE05RetroArchAliasClosedByTheLoopCountsOnce`. Le test était faux, pas le code : la boucle marque la fermeture au dernier tick qui a vu RetroArch tourner, si bien que la session durait 0 ms. La valeur affichée était l'adresse du pointeur `DurationMS`. Le test fait maintenant tourner un tick une minute plus tard pendant que RetroArch tourne encore.
+
+### Tests ajoutés
+
+- TypeScript : lien après le plafond sans `prepare` ; second appui retenu ; plancher de 0,2 s, avec le cas d'un `prepare` sauté ; `backend.test.ts` pour l'échéance et les réponses mal formées.
+- Python : échéance qui raccourcit le délai, puis expire sans requête ; jeton jamais envoyé hors loopback ; redirection non suivie, avec un témoin qui montre qu'un opener ordinaire la suit avec le jeton ; binaire existant gardé ; lien d'unité cassé respecté.
+- Go : toutes les troncatures d'un document et une imbrication hostile, refusées sans panique ; fichier trop gros et dossier à la place du fichier, illisibles sans masquer les autres utilisateurs.
+- Relecture des autres tests Go de la 5.1 (`decky_test.go`, `internal/e2e/decky_test.go`, `muos_test.go`, `steam_test.go`, `localapi/shortcut_test.go`, `cmd/syncsave/shortcut_test.go`) contre le code : aucune autre attente fausse, aucune dépendance au temps réel ni à l'ordre des goroutines.
+
+### Restes
+
+- `[medium]` Mode de repli (E05-REQ-20) : sans `CancelGameAction` ni `RunGame`, `prepare` part pendant que le jeu démarre. Seul le contrôle du processus (`IsRunning`) protège l'écriture, et l'émulateur peut ne pas être encore visible. Gardé tel que la story le demande ; question ouverte pour l'utilisateur : en mode de repli, faut-il renoncer à `prepare`, puis laisser `finish` produire un Conflit si le Service a bougé ?
+- `[low]` Une écriture déjà commencée au moment où la requête se ferme va au bout : écriture atomique, marge de 0,5 s avant le plafond. Une très grosse sauvegarde pourrait finir après le démarrage du jeu.
+- `[low]` Un `finish` sans Adaptateur (tous les émulateurs) ferme une session de groupe (`dolphin-emu`) sans relier ses Liaisons : envoi compté « rien ».
+- Les comportements du client Steam restent à confirmer sur un vrai Deck (contrôle différé du fondateur). Les tests Go ne tournent qu'en CI (règle Defender).
+- `actions/setup-python@v6` gardé : aucune raison de changer.
+
+Vérifications locales : `gofmt -l` vide, `go vet` (linux et windows), `go mod tidy -diff`, `CGO_ENABLED=0 go build ./...` et linux/amd64 de `./cmd/syncsave` ; `apps/decky` : typecheck, lint, vitest (40 tests), unittest (35 tests, 3 sautés hors Linux). Aucun contrat ni texte i18n modifié.

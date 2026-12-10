@@ -8,8 +8,9 @@ At load, ensure_daemon:
     without its local API yet);
 (c) only starts the unit when one is already installed (for example by the
     desktop Linux package): nothing is overwritten;
-(d) else copies the binary to ~/.local/bin and the unit to the systemd user
-    folder, then reloads systemd and enables the unit.
+(d) else copies the binary to ~/.local/bin (unless a binary is already
+    there: it is kept) and the unit to the systemd user folder, then reloads
+    systemd and enables the unit.
 
 Logs name files only, never a home-based path nor the token (E05-REQ-24
 also forbids touching any Steam file: nothing here reads or writes one).
@@ -142,7 +143,9 @@ def _ensure(home, plugin_dir, env, run, log):
     units = unit_dir(home, env)
     unit = os.path.join(units, UNIT)
     sysenv = systemctl_env(env)
-    if os.path.exists(unit):
+    # lexists: a unit installed as a link (even a dangling one) is the
+    # player's, never replaced.
+    if os.path.lexists(unit):
         log.info("%s already installed: starting it", UNIT)
         return STARTED if _systemctl(run, sysenv, log, "start", UNIT) else FAILED
 
@@ -151,12 +154,21 @@ def _ensure(home, plugin_dir, env, run, log):
     if not os.path.isfile(src_bin) or not os.path.isfile(src_unit):
         log.error("%s or %s is missing from the plugin", BINARY, UNIT)
         return FAILED
-    try:
-        _install_file(src_bin, os.path.join(home, ".local", "bin", BINARY), 0o755)
-    except OSError:
-        # The error text could hold a path: only the file name is logged.
-        log.error("could not install %s", BINARY)
-        return FAILED
+    dst_bin = os.path.join(home, ".local", "bin", BINARY)
+    if os.path.lexists(dst_bin):
+        # Followup review: a Daemon already at that place (installed by the
+        # Linux package, by hand, or updated by AD-24 since) is kept: the
+        # plugin never downgrades nor replaces it, it only adds the unit.
+        # [HYPOTHÈSE : a binary without its unit is a Daemon to start, not a
+        # leftover to replace.]
+        log.info("%s already installed: kept as it is", BINARY)
+    else:
+        try:
+            _install_file(src_bin, dst_bin, 0o755)
+        except OSError:
+            # The error text could hold a path: only the file name is logged.
+            log.error("could not install %s", BINARY)
+            return FAILED
     try:
         _install_file(src_unit, unit, 0o644)
     except OSError:

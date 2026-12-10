@@ -67,15 +67,25 @@ export async function guarded<T>(fn: () => Promise<unknown>): Promise<Outcome<T>
   }
 }
 
-/** The Backend on the callable of @decky/api. */
-export function createBackend(callable: Callable): Backend {
+/**
+ * The Backend on the callable of @decky/api. wallNow is the system clock in
+ * milliseconds since the epoch (Date.now by default).
+ *
+ * Followup review (INV-3): prepare also sends the moment its request must be
+ * closed by, on the system clock that the Python backend shares on the same
+ * device. A call that waited in Decky before reaching Python (a busy or
+ * frozen backend) then opens no request after the game may have started.
+ * [HYPOTHÈSE : the system clock only shortens the timeout, never lengthens
+ * it; a clock that jumps forward skips the prepare, which is safe.]
+ */
+export function createBackend(callable: Callable, wallNow: () => number = () => Date.now()): Backend {
   const link = callable<[string], unknown>('link_shortcut');
-  const prepare = callable<[string, number], unknown>('prepare');
+  const prepare = callable<[string, number, number], unknown>('prepare');
   const finish = callable<[string], unknown>('finish');
   const sync = callable<[], unknown>('sync');
   return {
     linkShortcut: (gameId) => guarded(() => link(gameId)),
-    prepare: (adapter, timeoutS) => guarded(() => prepare(adapter, timeoutS)),
+    prepare: (adapter, timeoutS) => guarded(() => prepare(adapter, timeoutS, Math.round(wallNow() + timeoutS * 1000))),
     finish: (adapter) => guarded(() => finish(adapter)),
     sync: () => guarded(() => sync()),
   };

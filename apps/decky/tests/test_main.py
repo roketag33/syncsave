@@ -57,8 +57,8 @@ class PluginTest(unittest.TestCase):
 
     def test_prepare_passes_the_time_left(self):
         with mock.patch.object(self.main.localapi, "prepare", return_value={"ok": True, "result": None}) as prepare:
-            asyncio.run(self.plugin.prepare("dolphin-emu", 6.5))
-        self.assertEqual(prepare.call_args.args[1:], ("dolphin-emu", 6.5))
+            asyncio.run(self.plugin.prepare("dolphin-emu", 6.5, 1_700_000_006_500))
+        self.assertEqual(prepare.call_args.args[1:], ("dolphin-emu", 6.5, None, 1_700_000_006_500))
 
     def test_a_crash_never_reaches_the_frontend(self):
         with mock.patch.object(self.main.localapi, "prepare", side_effect=RuntimeError(self.t.home)):

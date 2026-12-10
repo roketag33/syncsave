@@ -16,7 +16,7 @@ export const gateShowAfterMs = 1_000;
 export const gateLimitMs = 10_000;
 /** The prepare request closes this long before the cap. */
 const prepareMarginMs = 500;
-/** The shortest timeout a prepare request gets. */
+/** Below this time left, no prepare is sent: the game starts without it. */
 const prepareFloorMs = 200;
 /** A finish longer than this ends with a "synced" toast (E05-REQ-32). */
 export const slowFinishMs = 30_000;
@@ -177,7 +177,15 @@ export class Controller {
     // the signal of our own run() (a relaunch): it passes untouched.
     // A Steam game (not a non-Steam shortcut) is never held nor linked.
     if (!isShortcut(gameId)) return;
-    if (this.sessions.has(gameId)) return;
+    const held = this.sessions.get(gameId);
+    if (held) {
+      // Followup review: the player pressed Play again while the gate holds
+      // the game; that new action is held too, or the game would start
+      // while the Daemon may still write its save (INV-3). Our own run()
+      // marks the session running before it signals.
+      if (!held.running) this.steam.cancel(actionId);
+      return;
+    }
     this.closed.delete(gameId);
     const blocking = this.steam.canDelay();
     if (blocking) this.steam.cancel(actionId);
@@ -248,8 +256,16 @@ export class Controller {
       session.link = { kind: 'linked', name };
       endLinked();
       // The request closes before the cap: the Daemon writes nothing once
-      // the game may have started.
-      const leftMs = Math.max(prepareFloorMs, gateLimitMs - (this.timers.now() - signalAt) - prepareMarginMs);
+      // the game may have started. Followup review (INV-3): once the cap
+      // started the game during a slow link, or when too little time is
+      // left, no prepare is sent at all: a prepare after the start could
+      // write the save under the game.
+      const leftMs = gateLimitMs - (this.timers.now() - signalAt) - prepareMarginMs;
+      if (started || leftMs < prepareFloorMs) {
+        settled = true;
+        startGame();
+        return;
+      }
       const prepared = await guarded<SyncResult>(() => this.backend.prepare(name, leftMs / 1000));
       const late = started;
       settled = true;

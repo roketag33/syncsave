@@ -3,6 +3,7 @@ package steam
 import (
 	"errors"
 	"hash/crc32"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,6 +88,48 @@ func ShortcutFiles(home string) []string {
 // path is never in the error, which may be logged.
 var ErrUnreadable = errors.New("steam: a shortcuts.vdf file could not be read")
 
+// MaxFileBytes bounds the size of a shortcuts.vdf the Daemon reads: Steam
+// writes a few kilobytes per shortcut, so thousands of them stay far below.
+const MaxFileBytes = 16 << 20
+
+// errTooLarge and errNotRegular refuse a file that is not a plain
+// shortcuts.vdf of a sane size.
+var (
+	errTooLarge   = errors.New("steam: shortcuts.vdf too large")
+	errNotRegular = errors.New("steam: shortcuts.vdf is not a regular file")
+)
+
+// readBounded reads a shortcuts.vdf, only when it is a regular file (a link
+// to one counts) of MaxFileBytes at most: a FIFO, a device such as
+// /dev/zero or a huge file never blocks nor exhausts the Daemon (followup
+// review of story 5.1).
+func readBounded(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errNotRegular
+	}
+	if info.Size() > MaxFileBytes {
+		return nil, errTooLarge
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	// The file may grow between Stat and the read: the read is bounded too.
+	data, err := io.ReadAll(io.LimitReader(f, MaxFileBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxFileBytes {
+		return nil, errTooLarge
+	}
+	return data, nil
+}
+
 // Find returns the shortcut whose game id is gameID among the shortcuts of
 // every Steam user under home. It only reads. found is false when none
 // matches; err is ErrUnreadable when a file could not be read and none
@@ -94,7 +137,7 @@ var ErrUnreadable = errors.New("steam: a shortcuts.vdf file could not be read")
 func Find(home string, gameID uint64) (s Shortcut, found bool, err error) {
 	appid := uint32(gameID >> 32)
 	for _, f := range ShortcutFiles(home) {
-		data, rerr := os.ReadFile(f)
+		data, rerr := readBounded(f)
 		if rerr != nil {
 			err = ErrUnreadable
 			continue

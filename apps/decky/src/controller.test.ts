@@ -109,7 +109,7 @@ describe('gate at launch', () => {
     expect(r.screen.modals).toEqual([]);
   });
 
-  it('the prepare request gets the time left before the cap, 0.5 s earlier, 0.2 s at least', async () => {
+  it('the prepare request gets the time left before the cap, 0.5 s earlier; under 0.2 s none is sent', async () => {
     const r = await rig();
     r.backend.link = (gameId) => after(2_000, { ok: true as const, result: linked(gameId, 'dolphin-emu') });
     r.steam.launch(GAME);
@@ -118,11 +118,48 @@ describe('gate at launch', () => {
     r.steam.terminate(GAME);
     await advance();
 
-    const late = String((4321n << 32n) | 0x02000000n);
-    r.backend.link = (gameId) => after(9_900, { ok: true as const, result: linked(gameId, 'dolphin-emu') });
-    r.steam.launch(late);
-    await advance(9_900);
+    const edge = String((4320n << 32n) | 0x02000000n);
+    r.backend.link = (gameId) => after(9_300, { ok: true as const, result: linked(gameId, 'dolphin-emu') });
+    r.steam.launch(edge, 8);
+    await advance(9_300);
     expect(r.backend.prepareTimeouts).toEqual([7.5, 0.2]);
+
+    // Followup review, INV-3: 0.1 s left: no prepare, the game starts at once.
+    const late = String((4321n << 32n) | 0x02000000n);
+    r.backend.link = (gameId) => after(9_400, { ok: true as const, result: linked(gameId, 'dolphin-emu') });
+    r.steam.launch(late, 9);
+    await advance(9_400);
+    expect(r.backend.prepareTimeouts).toEqual([7.5, 0.2]);
+    expect(r.steam.calls).toContain(`run:${late}`);
+    expect(r.backend.calls.filter((c) => c === 'prepare:dolphin-emu')).toHaveLength(2);
+  });
+
+  it('INV-3: a link answered after the cap sends no prepare under the running game; the exit still finishes', async () => {
+    const r = await rig();
+    r.backend.link = (gameId) => after(12_000, { ok: true as const, result: linked(gameId, 'dolphin-emu') });
+    r.steam.launch(GAME);
+    await advance(10_000);
+    expect(r.steam.calls).toEqual(['cancel:1', `run:${GAME}`]);
+    await advance(2_000);
+    expect(r.backend.calls).toEqual([`link:${GAME}`]);
+    r.steam.terminate(GAME);
+    await advance();
+    expect(r.backend.calls).toEqual([`link:${GAME}`, 'finish:dolphin-emu']);
+  });
+
+  it('INV-3: Play pressed again while the gate holds the game is held too', async () => {
+    const r = await rig();
+    const prepared = deferred<Outcome<SyncResult>>();
+    r.backend.prepareAnswer = () => prepared.promise;
+    r.steam.launch(GAME, 1);
+    await advance(3_000);
+    r.steam.launch(GAME, 2);
+    expect(r.steam.calls).toEqual(['cancel:1', 'cancel:2']);
+    prepared.resolve(ok([{ state: 'up_to_date' }]));
+    await advance();
+    // Our own relaunch passes, and the game runs once.
+    expect(r.steam.calls).toEqual(['cancel:1', 'cancel:2', `run:${GAME}`]);
+    expect(r.backend.calls.filter((c) => c.startsWith('prepare:'))).toHaveLength(1);
   });
 
   it('the conflict toast names the game as Steam shows it', async () => {
@@ -198,14 +235,14 @@ describe('gate at launch', () => {
     expect(r.screen.toasts).toEqual([conflictToast]);
   });
 
-  it('our own relaunch signal passes untouched, and a duplicate launch is ignored', async () => {
+  it('our own relaunch signal passes untouched; a second launch is held by the same gate, then ignored', async () => {
     const r = await rig();
     r.steam.launch(GAME, 1);
     r.steam.launch(GAME, 2);
     await advance();
     r.steam.launch(GAME, 3);
     await advance();
-    expect(r.steam.calls).toEqual(['cancel:1', `run:${GAME}`]);
+    expect(r.steam.calls).toEqual(['cancel:1', 'cancel:2', `run:${GAME}`]);
     expect(r.backend.calls).toEqual([`link:${GAME}`, 'prepare:dolphin']);
   });
 

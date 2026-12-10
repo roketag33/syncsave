@@ -1,6 +1,7 @@
 import os
 import socket
 import unittest
+import urllib.request
 from unittest import mock
 
 from syncsave_decky import localapi
@@ -150,6 +151,74 @@ class LocalApiTest(unittest.TestCase):
             for left in (7.5, 0.05, None, "odd", 30):
                 self.assertTrue(localapi.prepare(self.t.home, "dolphin-emu", left, self.env)["ok"])
         self.assertEqual(timeouts, [7.5, 0.2, 9.5, 9.5, 9.5])
+
+    def test_prepare_deadline_only_shortens_and_expires_without_a_request(self):
+        # Followup review, INV-3: a call that waited before reaching the
+        # backend opens no request once the gate may have let the game start.
+        timeouts = []
+        real = localapi.request
+
+        def spy(home, method, path, body=None, timeout=localapi.STATUS_TIMEOUT, env=None):
+            timeouts.append(timeout)
+            return real(home, method, path, body, timeout, env)
+
+        daemon = self.serve({("POST", "/v1/prepare"): (200, {"items": []})})
+        clock = lambda: 1000.0  # noqa: E731
+        with mock.patch.object(localapi, "request", side_effect=spy):
+            # 3 s left on the system clock: the 7.5 s of the frontend shrink.
+            self.assertTrue(localapi.prepare(self.t.home, "x", 7.5, self.env, 1_003_000, clock)["ok"])
+            # A deadline later than the timeout never lengthens it.
+            self.assertTrue(localapi.prepare(self.t.home, "x", 2.0, self.env, 1_060_000, clock)["ok"])
+            # Past or nearly past: nothing is sent.
+            for deadline in (999_000, 1_000_100):
+                self.assertEqual(
+                    localapi.prepare(self.t.home, "x", 7.5, self.env, deadline, clock),
+                    {"ok": False, "code": "gate_expired"},
+                )
+            # An odd deadline is ignored.
+            self.assertTrue(localapi.prepare(self.t.home, "x", 1.0, self.env, "soon", clock)["ok"])
+        self.assertEqual(timeouts, [3.0, 2.0, 1.0])
+        self.assertEqual(len(daemon.requests), 3)
+
+    def test_token_never_leaves_the_loopback(self):
+        # Followup review: an address file that names another host is not
+        # followed; the token is never sent there.
+        for addr in ("example.com:80", "10.0.0.1:8080", "127.0.0.1", "127.0.0.1:0", "127.0.0.1:99999",
+                     "127.0.0.1:80/x", "user@127.0.0.1:80", ""):
+            self.t.write_endpoint(addr)
+            self.assertIsNone(localapi.endpoint(self.t.home, self.env), addr)
+            self.assertEqual(localapi.status(self.t.home, self.env), {"ok": False, "code": "unreachable"})
+        for addr in ("127.0.0.1:4100", "[::1]:4100", "localhost:4100"):
+            self.t.write_endpoint(addr)
+            self.assertEqual(localapi.endpoint(self.t.home, self.env), (addr, TOKEN))
+
+    def test_redirect_is_not_followed(self):
+        # Followup review: urllib would resend the Authorization header to
+        # the target of a redirect; the backend follows none.
+        target = FakeDaemon({("GET", "/v1/status"): (200, {"queue_length": 0})})
+        self.addCleanup(target.close)
+        source = self.serve({})
+        source.routes[("GET", "/v1/status")] = (302, {"code": "moved"})
+        location = "http://%s/v1/status" % target.addr
+
+        import http.server
+
+        original = http.server.BaseHTTPRequestHandler.end_headers
+
+        def end_headers(handler):
+            if handler.server is source.server and handler.command == "GET":
+                handler.send_header("Location", location)
+            original(handler)
+
+        with mock.patch.object(http.server.BaseHTTPRequestHandler, "end_headers", end_headers):
+            answer = localapi.status(self.t.home, self.env)
+            self.assertEqual(answer, {"ok": False, "code": "moved"})
+            self.assertEqual(target.requests, [])
+            # Control: a plain opener follows it, with the token.
+            plain = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with mock.patch.object(localapi, "_OPENER", plain):
+                self.assertTrue(localapi.status(self.t.home, self.env)["ok"])
+        self.assertEqual([r[2] for r in target.requests], ["Bearer " + TOKEN])
 
     def test_addr_and_token_are_read_at_each_call(self):
         self.t.write_endpoint("127.0.0.1:%d" % closed_port())
