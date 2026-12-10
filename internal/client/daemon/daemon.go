@@ -403,6 +403,17 @@ type Ops struct {
 	// under mu, is the last refused update check or apply (INV-9).
 	updateMu      sync.Mutex
 	updateFailure *UpdateFailure
+
+	// Fields of story 4.3 (launch.go). launchMu guards launches, appSeen and
+	// appSeenOK, in memory only; it is taken after mu, never before, and
+	// alone by the reads of the application, which must not wait for a
+	// synchronisation. launches holds the launches of syncsave run that wait
+	// for a choice of the player, by id. appSeen is the monotonic time of the
+	// last GET /v1/launches of the application; appSeenOK is false before.
+	launchMu  sync.Mutex
+	launches  map[string]*launch
+	appSeen   time.Duration
+	appSeenOK bool
 }
 
 var _ Executor = (*Ops)(nil)
@@ -491,7 +502,10 @@ func New(cfg Config) (*Ops, error) {
 	if cfg.Restart == nil {
 		cfg.Restart = func() {}
 	}
-	o := &Ops{cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{}}
+	o := &Ops{
+		cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{},
+		launches: map[string]*launch{},
+	}
 	o.loadCatalog()
 	return o, nil
 }

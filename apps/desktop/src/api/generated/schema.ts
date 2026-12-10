@@ -910,6 +910,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/launches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the launches that wait for a choice of the player
+         * @description The launches of `syncsave run` that wait for the player to decide a
+         *     Conflict (story 4.3, E04-REQ-103), oldest first, read in the memory
+         *     of the Daemon without calling the Service. The desktop application
+         *     reads it at each poll: the read tells the Daemon the application is
+         *     open, for 65 s. A launch waits no more once each of its Saves is
+         *     decided (`POST /v1/resolutions`) or postponed
+         *     (`POST /v1/postponements`), once it is released, 65 s after the last
+         *     read of the application, or 10 minutes after it started.
+         */
+        get: operations["launches"];
+        put?: never;
+        /**
+         * Prepare the emulator of syncsave run and tell whether it waits for a choice
+         * @description The prepare of `syncsave run` (story 4.3, E04-REQ-99, E04-REQ-103):
+         *     the same synchronisation as `POST /v1/prepare`, under the same gate
+         *     of 10 s, for the emulator `adapter`, or else the only Adapter of the
+         *     catalogue in use that names `executable` (its base name, without
+         *     regard to case or to a final `.exe`) among its processes for this
+         *     system; when none or several do, every emulator is prepared and no
+         *     session is opened. `conflicts` lists the Saves of that emulator the
+         *     prepare found in conflict, a postponed Conflict included. They wait
+         *     for a choice of the player (`waiting: true`, under `launch_id`) only
+         *     when the desktop application read `GET /v1/launches` less than 65 s
+         *     before; otherwise nothing waits, the game starts with the save of
+         *     this Device and the Conflict stays open (E04-REQ-105, INV-18).
+         *     Launches live in the memory of the Daemon only. The body may be
+         *     empty: every emulator.
+         */
+        post: operations["startLaunch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/launches/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tell whether a launch still waits for a choice
+         * @description Polled by `syncsave run` while its launch waits (story 4.3). A
+         *     launch this Daemon does not know (released, ended, or a Daemon that
+         *     restarted) answers `waiting: false`, never an error: the game then
+         *     starts with the save of this Device.
+         */
+        get: operations["launchState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/launches/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the wait of a launch; the game starts with the save of this Device
+         * @description The application releases a launch whose Conflict it cannot show (it
+         *     is no longer in `GET /v1/conflicts`): the game starts with the save
+         *     of this Device and nothing else changes (story 4.3, INV-18). An
+         *     unknown launch is already released.
+         */
+        post: operations["releaseLaunch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1143,6 +1233,13 @@ export interface components {
             /** @description Monotonic time from prepare to finish; null when the session did not start in the same Daemon process. */
             duration_ms: number | null;
             unattended: boolean;
+            /**
+             * @description Added by story 4.3 (AD-16): true for a session a restart of the
+             *     Daemon cut (opened by an earlier process, never closed); its
+             *     length and outcome are unknown, it is never `unattended` and it
+             *     is left out of the count of sessions. Absent means false.
+             */
+            interrupted?: boolean;
         };
         StatusSave: {
             /**
@@ -1743,6 +1840,44 @@ export interface components {
             code: string;
             /** @description Version of the refused manifest, when its signature was verified. */
             version?: string;
+        };
+        /**
+         * @description The emulator about to start (story 4.3): `adapter`, or else the base
+         *     name of its `executable`; both empty or absent prepare every
+         *     emulator.
+         */
+        LaunchRequest: {
+            /** @example eden */
+            adapter?: string;
+            /**
+             * @description Base name of the executable, without folder; matched without regard to case or to a final `.exe`.
+             * @example eden.exe
+             */
+            executable?: string;
+        };
+        LaunchResult: {
+            /** @description Id of the launch while it waits; empty when nothing waits. */
+            launch_id: string;
+            /** @description Emulator prepared; empty for every emulator. */
+            adapter: string;
+            /** @description True while the launch waits for a choice of the player in the application. */
+            waiting: boolean;
+            /** @description Saves of the emulator found in conflict by the prepare; they wait for a choice only when `waiting` is true. */
+            conflicts: components["schemas"]["SaveKey"][];
+            sync: components["schemas"]["SyncResult"];
+        };
+        LaunchState: {
+            launch_id: string;
+            waiting: boolean;
+            /** @description Saves whose choice the launch waits for; empty once it waits no more. */
+            conflicts: components["schemas"]["SaveKey"][];
+        };
+        LaunchesResult: {
+            /** @description The waiting launches, oldest first. */
+            launches: components["schemas"]["LaunchState"][];
+        };
+        LaunchRef: {
+            launch_id: string;
         };
         /**
          * @description Canonical key of a Save (AD-08): system, game id, format family and
@@ -3589,6 +3724,174 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    launches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The waiting launches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchesResult"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this Daemon does not wait for a choice before a game. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    startLaunch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["LaunchRequest"];
+            };
+        };
+        responses: {
+            /** @description The outcome of the prepare and the wait, if any. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchResult"];
+                };
+            };
+            /** @description `invalid_request` or `unknown_adapter`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this Daemon does not wait for a choice before a game; run `POST /v1/prepare` instead. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["NotEnrolled"];
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    launchState: {
+        parameters: {
+            query: {
+                launch_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state of the launch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchState"];
+                };
+            };
+            /** @description `invalid_request`: no `launch_id`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this Daemon does not wait for a choice before a game. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    releaseLaunch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LaunchRef"];
+            };
+        };
+        responses: {
+            /** @description The launch, which waits no more. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LaunchState"];
+                };
+            };
+            /** @description `invalid_request`: no `launch_id`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this Daemon does not wait for a choice before a game. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
         };
     };
 }

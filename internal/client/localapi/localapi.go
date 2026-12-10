@@ -97,6 +97,10 @@ var routes = []Route{
 	{http.MethodPost, "/v1/purchases"},
 	{http.MethodPost, "/v1/update/check"},
 	{http.MethodPost, "/v1/update/apply"},
+	{http.MethodPost, "/v1/launches"},
+	{http.MethodGet, "/v1/launches"},
+	{http.MethodGet, "/v1/launches/state"},
+	{http.MethodPost, "/v1/launches/release"},
 }
 
 // Routes returns the routes of the local API.
@@ -262,6 +266,11 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/purchases", s.method(http.MethodPost, s.purchaseLink))
 	mux.HandleFunc("/v1/update/check", s.method(http.MethodPost, s.updateCheck))
 	mux.HandleFunc("/v1/update/apply", s.method(http.MethodPost, s.updateApply))
+	mux.HandleFunc("/v1/launches", s.methods(map[string]http.HandlerFunc{
+		http.MethodPost: s.startLaunch, http.MethodGet: s.launches,
+	}))
+	mux.HandleFunc("/v1/launches/state", s.method(http.MethodGet, s.launchState))
+	mux.HandleFunc("/v1/launches/release", s.method(http.MethodPost, s.releaseLaunch))
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeProblem(w, http.StatusNotFound, CodeNotFound, "")
 	})

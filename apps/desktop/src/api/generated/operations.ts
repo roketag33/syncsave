@@ -54,6 +54,10 @@ export const routes = [
   { operationId: 'updateCheck', method: 'POST', path: '/v1/update/check' },
   { operationId: 'updateApply', method: 'POST', path: '/v1/update/apply' },
   { operationId: 'purchaseLink', method: 'POST', path: '/v1/purchases' },
+  { operationId: 'startLaunch', method: 'POST', path: '/v1/launches' },
+  { operationId: 'launches', method: 'GET', path: '/v1/launches' },
+  { operationId: 'launchState', method: 'GET', path: '/v1/launches/state' },
+  { operationId: 'releaseLaunch', method: 'POST', path: '/v1/launches/release' },
 ] as const;
 
 export type OperationId = (typeof routes)[number]['operationId'];
@@ -181,6 +185,18 @@ export function createLocalApi(t: CallTransport) {
     /** Get a link to buy the licence or the hosted option */
     purchaseLink: () =>
       t.call<Json200<'purchaseLink'>>('POST', '/v1/purchases', {}),
+    /** Prepare the emulator of syncsave run and tell whether it waits for a choice */
+    startLaunch: (body?: JsonBody<'startLaunch'>) =>
+      t.call<Json200<'startLaunch'>>('POST', '/v1/launches', { body }),
+    /** List the launches that wait for a choice of the player */
+    launches: () =>
+      t.call<Json200<'launches'>>('GET', '/v1/launches', {}),
+    /** Tell whether a launch still waits for a choice */
+    launchState: (query: operations['launchState']['parameters']['query']) =>
+      t.call<Json200<'launchState'>>('GET', '/v1/launches/state', { query }),
+    /** End the wait of a launch; the game starts with the save of this Device */
+    releaseLaunch: (body: JsonBody<'releaseLaunch'>) =>
+      t.call<Json200<'releaseLaunch'>>('POST', '/v1/launches/release', { body }),
   };
 }
 

@@ -405,6 +405,10 @@ func (o *Ops) Resolve(ctx context.Context, ref string) (ResolveResult, error) {
 	if err := o.save(st); err != nil {
 		return ResolveResult{}, err
 	}
+	// Story 4.3: a launch of syncsave run that waits for this choice starts
+	// its game once the chosen Version is written by the run below (or the
+	// run failed): the release runs before mu is unlocked.
+	defer o.releaseKeys(si.Key)
 	res, err := o.run(ctx, "", modeSync, o.cfg.Clock.Now())
 	if err != nil {
 		return ResolveResult{}, err
@@ -487,15 +491,20 @@ func (o *Ops) Later(_ context.Context, ref string) (LaterResult, error) {
 		}
 	}
 	res := LaterResult{Conflicts: []LaterConflict{}}
+	keys := make([]protocol.SaveKey, 0, len(targets))
 	for _, sv := range targets {
 		sv.Postponed = true
 		res.Conflicts = append(res.Conflicts, LaterConflict{Key: sv.Key, ConflictID: sv.ServiceConflictID})
+		keys = append(keys, sv.Key)
 	}
 	if len(targets) > 0 {
 		if err := o.save(st); err != nil {
 			return LaterResult{}, err
 		}
 	}
+	// Story 4.3, INV-18: a launch of syncsave run that waits for these
+	// Conflicts starts its game with the save of this Device.
+	o.releaseKeys(keys...)
 	return res, nil
 }
 

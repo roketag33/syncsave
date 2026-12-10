@@ -63,6 +63,8 @@ export interface Transport extends CallTransport {
   /** Subscribes to the actions of the notification menu; returns the unsubscribe function. */
   onTrayAction(handler: (action: TrayAction) => void): () => void;
   setTitle(title: string): void;
+  /** Shows and focuses the window, for a game that waits for a choice (story 4.3); never fails. */
+  showWindow(): Promise<void>;
 }
 
 /** Characters a query value may keep; everything else is percent-encoded. */
@@ -171,6 +173,9 @@ export function tauriTransport(): Transport {
         .setTitle(title)
         .catch(() => undefined);
     },
+    async showWindow() {
+      await invoke('show_window').catch(() => undefined);
+    },
   };
 }
 
@@ -219,6 +224,9 @@ export function browserTransport(base = ''): Transport {
     },
     setTitle(title: string) {
       document.title = title;
+    },
+    async showWindow() {
+      // A browser tab cannot bring itself to the front.
     },
   };
 }
