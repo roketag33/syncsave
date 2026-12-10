@@ -299,13 +299,13 @@ func (a *App) toLinked() {
 }
 
 // unreachable reports whether err means that the Service cannot be
-// reached: the code of the Daemon, or an error of the transport.
+// reached: the service_unreachable code of the Daemon only.
 func unreachable(err error) bool {
 	var oe *daemon.OpError
 	if errors.As(err, &oe) {
 		return oe.Code == daemon.CodeServiceUnreachable
 	}
-	return true
+	return false
 }
 
 // fail shows the Wi-Fi screen when the Service cannot be reached

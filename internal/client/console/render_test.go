@@ -109,8 +109,8 @@ func TestPairingHelpBarLabels(t *testing.T) {
 
 // E06-REQ-14: the QR code drawn is the code of the pairing page, and the
 // page address never holds the pairing code.
-// [HYPOTHÈSE : pas de décodeur QR pur Go dans les dépendances, on compare
-// aux modules de qr.Encode]
+// [HYPOTHÈSE: no pure Go QR decoder among the dependencies; the test
+// compares with the modules of qr.Encode.]
 func TestPairingQRCode(t *testing.T) {
 	cat := loadCatalog(t)
 	m := sampleModel(ScreenPairing, "en", LayoutNintendo)

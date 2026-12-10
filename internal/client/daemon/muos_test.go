@@ -84,10 +84,10 @@ func TestMuOSScanNamesTheFirmware(t *testing.T) {
 	}
 }
 
-// E06-REQ-14, E06-REQ-15: the hook of muOS prepares the alias retroarch:
+// E06-REQ-09, E06-REQ-20: the hook of muOS prepares the alias retroarch:
 // the progress of the PC is written into the file of the console, under its
-// own name; only the Adapter that holds the game opens a session, and the
-// finish of the alias closes it.
+// own name; the prepare of the alias opens no session, and its finish
+// records one session, for the Adapter that sent the game (OKR-3).
 func TestPrepareRetroArchAliasOnMuOS(t *testing.T) {
 	_, console, save, _ := muosPair(t)
 	k := "retroarch-snes9x/" + retroHash(retroROM)
@@ -98,17 +98,21 @@ func TestPrepareRetroArchAliasOnMuOS(t *testing.T) {
 	if got, _ := os.ReadFile(save); !bytes.Equal(got, []byte("progress of the PC")) {
 		t.Errorf("console save %q", got)
 	}
-	open := console.state().OpenSessions
-	if len(open) != 1 || open["retroarch-snes9x"] != state.FetchOK {
-		t.Errorf("open sessions %v, want retroarch-snes9x only", open)
+	if open := console.state().OpenSessions; len(open) != 0 {
+		t.Errorf("open sessions %v after a prepare of the alias, want none", open)
 	}
+	before := len(console.state().Sessions)
 
 	retroWrite(t, save, []byte("progress of the console"))
 	if it := console.finish("retroarch")[k]; !sent(it) {
 		t.Errorf("finish retroarch: %+v", it)
 	}
-	if open := console.state().OpenSessions; len(open) != 0 {
-		t.Errorf("open sessions after finish: %v", open)
+	st := console.state()
+	if len(st.OpenSessions) != 0 {
+		t.Errorf("open sessions after finish: %v", st.OpenSessions)
+	}
+	if added := st.Sessions[before:]; len(added) != 1 || added[0].Adapter != "retroarch-snes9x" {
+		t.Errorf("sessions recorded by the finish of the alias: %+v, want one for retroarch-snes9x", added)
 	}
 
 	if _, err := console.ops.Prepare(context.Background(), "not-an-emulator"); codeOf(err) != daemon.CodeUnknownAdapter {
@@ -116,7 +120,7 @@ func TestPrepareRetroArchAliasOnMuOS(t *testing.T) {
 	}
 }
 
-// INV-3, E06-REQ-16: the Wi-Fi drops in the middle of the download: the
+// INV-3, AD-07: the Wi-Fi drops in the middle of the download: the
 // save of the console stays as it was, nothing is left beside it, and the
 // game is not up to date.
 func TestNoOverwriteMuOSCutDownload(t *testing.T) {
@@ -130,9 +134,6 @@ func TestNoOverwriteMuOSCutDownload(t *testing.T) {
 		t.Errorf("console save %q after a cut download", got)
 	}
 	noFileLeftovers(t, filepath.Dir(save))
-	if st := console.state().OpenSessions["retroarch-snes9x"]; st == state.FetchOK {
-		t.Errorf("fetch of the session %q after a cut download", st)
-	}
 }
 
 // E06-REQ-26: the last time of the Service is the Date of its answers,
@@ -251,7 +252,7 @@ func (b *fakeBoot) bootID() string               { return b.id }
 // clock from the first launch, once; it is kept in the state only.
 func TestFirstSyncMeasured(t *testing.T) {
 	svc := servicetest.New(t)
-	boot := &fakeBoot{since: 90 * time.Second, id: "boot-1"}
+	boot := &fakeBoot{since: 10 * time.Second, id: "boot-1"}
 	f := newFixture(t)
 	f.bootTime, f.bootID = boot.time, boot.bootID
 	f.reopen()
@@ -261,26 +262,26 @@ func TestFirstSyncMeasured(t *testing.T) {
 	if st := f.status(); st.Enrolled {
 		t.Fatal("status: enrolled before the link")
 	}
-	boot.since += 4 * time.Minute
+	boot.since = 105 * time.Second
 	f.enroll(svc)
 	if !f.status().Enrolled {
 		t.Error("status: not enrolled after the link")
 	}
 	f.sync()
 	st := f.state()
-	if st.FirstSyncDurationMS == nil || *st.FirstSyncDurationMS != (4*time.Minute).Milliseconds() || st.FirstSyncInterrupted {
+	if st.FirstSyncDurationMS == nil || *st.FirstSyncDurationMS != int64(95000) || st.FirstSyncInterrupted {
 		t.Fatalf("measure %v interrupted %v", st.FirstSyncDurationMS, st.FirstSyncInterrupted)
 	}
 	boot.since += time.Hour
 	f.sync()
-	if got := *f.state().FirstSyncDurationMS; got != (4 * time.Minute).Milliseconds() {
+	if got := *f.state().FirstSyncDurationMS; got != int64(95000) {
 		t.Errorf("measure moved to %d", got)
 	}
 	// A second launch never records a new first launch.
 	if err := f.ops.MarkFirstLaunch(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if fl := f.state().FirstLaunch; fl == nil || fl.SinceBootMS != (90*time.Second).Milliseconds() {
+	if fl := f.state().FirstLaunch; fl == nil || fl.SinceBootMS != (10*time.Second).Milliseconds() {
 		t.Errorf("first launch %+v", fl)
 	}
 }

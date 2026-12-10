@@ -3,7 +3,7 @@ title: 'Story 6.1 — Le joueur appaire sa console et reprend la partie RetroArc
 type: feature
 ticket: '1'
 created: '2026-12-10'
-status: in-review
+status: built
 baseline_revision: '477b196484a55d52343525d08bf4048cd938f203'
 route: full
 route_source: auto
@@ -126,11 +126,21 @@ deferred: []
 
 ## Plan Change Log
 
-- Alias `retroarch` : le catalogue avait déjà un Adapter d'id `retroarch` (cœur inconnu). `Catalog.Group("retroarch")` rend tous les Adapters `retroarch_rom`, dont celui-là : le groupe est un sur-ensemble, donc le nom désigne le groupe pour prepare et finish. Un prepare de groupe n'ouvre la session que des membres qui ont une Liaison ; un finish de groupe ne ferme que celles des membres ouverts, marqués par la boucle, ou qui ont envoyé ou retiennent quelque chose.
+- Alias `retroarch` : le catalogue avait déjà un Adapter d'id `retroarch` (cœur inconnu). `Catalog.Group("retroarch")` rend tous les Adapters `retroarch_rom`, dont celui-là : le groupe est un sur-ensemble, donc le nom désigne le groupe pour prepare et finish. Un prepare de groupe n'ouvre aucune session (comme un prepare de tous les émulateurs) ; un finish de groupe ne ferme ou n'enregistre que les membres à session ouverte, marqués par la boucle, ou qui ont envoyé quelque chose (OKR-3 : une partie, une session).
+- Revue : l'enveloppe muOS lie le vrai RetroArch sur `run/real/retroarch` (nom de processus `retroarch` vu par le Démon, INV-3) ; le script d'init ne lie l'enveloppe que si elle et le binaire sont exécutables, et ne lance plus de Démon au démarrage (6.2) pour que `MarkFirstLaunch` note la première ouverture de l'application ; la porte donne à `Prepare` une échéance de 9 s ; l'écran Wi-Fi ne s'affiche que pour `service_unreachable` ; la clé du cache de RetroArch inclut les dossiers de ROM.
 - Disposition Xbox : le bouton du haut (« nouveau code ») est le bouton nord dans les deux dispositions (X Nintendo, Y Xbox) ; les tests de la console ont été corrigés en ce sens.
 - Test INV-3 de coupure nommé `TestNoOverwriteMuOSCutDownload` pour compter dans le contrôle CM-1 de la CI.
 
 ## Review Triage Log
+
+Revue rapide, constats corrigés (orchestrateur, fin de construction le 2026-12-10) :
+- haut, INV-3 : le vrai RetroArch était lié sur `run/retroarch.real`, invisible pour la liste des processus ; il est lié sur `run/real/retroarch` ;
+- moyen : l'enveloppe n'est liée que si elle et le binaire sont exécutables (carte exFAT ou `noexec`) ;
+- moyen, OKR-5 : le script d'init ne lance plus de Démon (Démon de fond : story 6.2) ;
+- moyen, E06-REQ-22 : `Prepare` borné à 9 s sous la porte de 10 s ;
+- moyen, OKR-3 : un prepare de l'alias `retroarch` n'ouvre pas de session ; un finish ne compte que les Adaptateurs actifs ;
+- bas : clé du cache de détection avec les dossiers de ROM ; message Wi-Fi réservé à `service_unreachable` ; commentaires en anglais ; identifiants de traçabilité ; valeurs du test OKR-5.
+Différé : le test e2e appelle les opérations du Démon plutôt que les commandes de la ligne Verify ; aucune vérification qu'aucun corps de requête ne porte `first_sync` (servicetest n'enregistre pas les corps).
 
 ## Design Notes
 
@@ -162,3 +172,11 @@ Ne lancer aucun test ni binaire sur ce poste (règle Defender) ; la CI exécute 
 **Manual checks (if no CLI):**
 - Relire que chaque ligne de la matrice a un test nommé qui la couvre (la CI le lancera).
 - Contrôle manuel différé, par le fondateur, sur une vraie console muOS : installer le paquet, appairer par le PC, lancer un jeu RetroArch et retrouver la partie.
+
+## Auto Run Result
+
+Status: built (en attente de la CI ; aucun test lancé sur ce poste, règle Defender).
+Contrôles locaux : gofmt vide, go vet (linux, windows, linux/arm64 pour console et detect), go mod tidy -diff, go mod verify, CGO_ENABLED=0 go build ./... et ./cmd/syncsave pour linux/arm64.
+Contrats changés : contracts/catalog/adapter.schema.json, contracts/localapi/localapi-v1.yaml ; i18n : console.json (en, fr, es) ; CI : compilations ARM, paquet muOS, tests arm64 sous qemu.
+À vérifier sur une vraie console muOS : installation, affichage, manette, accroche devant RetroArch, reprise de la partie du PC, carte exFAT et deux cartes.
+followup_review_recommended: true

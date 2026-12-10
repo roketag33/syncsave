@@ -409,7 +409,7 @@ func stateDir(flagValue string, d deps) (string, error) {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return "", fmt.Errorf("create the state folder: %w", err)
 		}
-		// E06-REQ-05: the card of a handheld is often exFAT, where rights
+		// E06-REQ-04: the card of a handheld is often exFAT, where rights
 		// cannot be set: the folder is restricted when it can be; a
 		// failure is logged without the path.
 		if err := state.Protect(dir, d.Getenv("USERPROFILE")); err != nil {

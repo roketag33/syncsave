@@ -21,7 +21,7 @@ import (
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
-// E06-REQ-07 to E06-REQ-16, E06-REQ-24, INV-3, INV-16: the console is
+// E06-REQ-07 to E06-REQ-11, E06-REQ-20, E06-REQ-24 to E06-REQ-26, INV-16: the console is
 // recognised as muOS, joins the account, resumes the game of the PC
 // through the alias retroarch, and its progress reaches the PC.
 func TestE2EMuOSConsoleResumesTheGameOfThePC(t *testing.T) {

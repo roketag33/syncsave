@@ -234,19 +234,17 @@ const maxSessionAge = 6 * time.Hour
 // behind, else ok. A prepare of every emulator opens none: it does not say
 // which game is played.
 //
-// A prepare of several Adapters (the alias retroarch, story 6.1) opens the
-// session of each one that has a Binding in res: the hook does not say
-// which core runs, and an Adapter without a save holds no game to count.
+// A prepare of several Adapters (the alias retroarch, story 6.1) opens none
+// either: the hook does not say which core runs, and one game must not
+// count several sessions.
 func (o *Ops) openSessions(st *state.State, only []string, res SyncResult, start time.Duration) {
+	if len(only) != 1 {
+		return
+	}
 	if st.OpenSessions == nil {
 		st.OpenSessions = map[string]string{}
 	}
-	for _, a := range only {
-		if len(only) > 1 && !slices.ContainsFunc(res.Items, func(it SyncItem) bool { return it.Adapter == a }) {
-			continue
-		}
-		o.openSession(st, a, res, start)
-	}
+	o.openSession(st, only[0], res, start)
 }
 
 // openSession opens the session of one Adapter.
@@ -325,8 +323,8 @@ func (o *Ops) AbandonOrphanSessions(_ context.Context) (int, error) {
 //
 // A finish of several Adapters (the alias retroarch, story 6.1) closes the
 // sessions of those that hold an open session or a mark of the loop, and
-// records one for those whose Bindings sent or hold something; the others
-// played nothing.
+// records one for those whose Bindings sent something; the others played
+// nothing.
 func (o *Ops) closeSessions(st *state.State, only []string, res SyncResult, mark time.Duration, explicit bool) {
 	var adapters []string
 	switch {
@@ -335,11 +333,10 @@ func (o *Ops) closeSessions(st *state.State, only []string, res SyncResult, mark
 	case len(only) > 1:
 		for _, a := range only {
 			_, open := st.OpenSessions[a]
-			touched := slices.ContainsFunc(res.Items, func(it SyncItem) bool {
-				return it.Adapter == a && (it.Action == ActionUpload || it.State == StateFailed || it.State == StateConflict ||
-					it.State == StateUploadPending || it.State == StateLocalChanges)
+			sent := slices.ContainsFunc(res.Items, func(it SyncItem) bool {
+				return it.Adapter == a && it.Action == ActionUpload
 			})
-			if open || st.ClosedSessions[a] || touched {
+			if open || st.ClosedSessions[a] || sent {
 				adapters = append(adapters, a)
 			}
 		}

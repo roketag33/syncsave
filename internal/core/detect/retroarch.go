@@ -114,7 +114,7 @@ type candidate struct {
 func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, fr foundRoot, env Env, roots map[string]*retroRoot) (Emulator, error) {
 	root, rootEnd, method := fr.root, fr.end, fr.method
 	emu := Emulator{Adapter: a, Root: root, Method: method, Profiles: []string{adapters.RetroArchProfile}}
-	key := root + "\x00" + rootEnd + "\x00" + fr.layout
+	key := root + "\x00" + rootEnd + "\x00" + fr.layout + "\x00" + strings.Join(fr.content, "\x00")
 	r := roots[key]
 	if r == nil {
 		var err error

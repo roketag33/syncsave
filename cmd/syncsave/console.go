@@ -132,6 +132,11 @@ func runGate(emulator, dir string, d deps) int {
 		_ = disp.Show(console.GateFrame(cat, cfg.Lang, cfg.ButtonLayout).Image)
 	}
 	out := console.RunGate(d.Context, clock, func(ctx context.Context) error {
+		// E06-REQ-22: the preparation ends 1 s before the gate gives up, so
+		// that a run in this process settles its Bindings (unverified) and
+		// saves them before the process exits.
+		ctx, cancel := context.WithTimeout(ctx, console.GateLimit-time.Second)
+		defer cancel()
 		_, err := exec.Prepare(ctx, emulator)
 		return err
 	}, show)

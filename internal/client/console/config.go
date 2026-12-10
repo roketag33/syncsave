@@ -3,9 +3,9 @@
 // pure Go program that draws 640 x 480 screens on the framebuffer and reads
 // the buttons from evdev, without cgo nor web engine (E06-REQ-29).
 //
-// It is a client of the local API of the Daemon only (AD-03): it never
-// imports the Service client nor the Core, and asks the Daemon for
-// everything through the API interface, which *localapi.Client satisfies.
+// It calls the Daemon only through its local API (AD-03), by the API
+// interface that *localapi.Client satisfies; it uses the types of package
+// daemon only, never its operations.
 package console
 
 import (
@@ -36,8 +36,8 @@ type Config struct {
 	Server string
 	// PairURL is `pair_url`: the page where the player enters the pairing
 	// code, shown as text and as a QR code. It defaults to Server + "/pair".
-	// [HYPOTHÈSE : la page d'appairage du Service est servie sous /pair ;
-	// pair_url permet de la changer sans recompiler.]
+	// [HYPOTHÈSE: the pairing page of the Service is served under /pair;
+	// pair_url changes it without a rebuild.]
 	PairURL string
 	// ButtonLayout is "nintendo" (default: A on the right) or "xbox" (A at
 	// the bottom).

@@ -356,15 +356,17 @@ func TestServiceUnreachableShowsWifiMessage(t *testing.T) {
 	}
 }
 
-func TestTransportErrorShowsWifiMessage(t *testing.T) {
+// An error of the local API (Daemon down, unreadable answer) is not the
+// Service out of reach: the generic error shows, never the Wi-Fi message.
+func TestLocalAPIErrorIsNotWifi(t *testing.T) {
 	api := &fakeAPI{startJoin: func(int) (daemon.JoinStatus, error) {
 		return daemon.JoinStatus{}, fmt.Errorf("dial: connection refused")
 	}}
 	app, _, _ := newTestApp(t, api, LayoutNintendo)
 	ctx := context.Background()
 	app.Start(ctx)
-	if m := app.Press(ctx, ButtonEast); m.Screen != ScreenWifi {
-		t.Fatalf("screen %v, want the Wi-Fi screen", m.Screen)
+	if m := app.Press(ctx, ButtonEast); m.Screen != ScreenWelcome || m.Err != "console.error" {
+		t.Fatalf("screen %v err %q, want the welcome screen with the generic error", m.Screen, m.Err)
 	}
 }
 
