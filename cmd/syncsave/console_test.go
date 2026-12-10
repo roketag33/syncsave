@@ -84,6 +84,17 @@ func TestHandheldStateAndServerFromTheConfiguration(t *testing.T) {
 	}
 }
 
+// stillClock is a clock whose time never moves: Sleep waits for its
+// context.
+type stillClock struct{}
+
+func (stillClock) Now() time.Duration { return 0 }
+
+func (stillClock) Sleep(ctx context.Context, _ time.Duration) error {
+	<-ctx.Done()
+	return ctx.Err()
+}
+
 // blockingExec is a Daemon whose Prepare waits until its context ends.
 type blockingExec struct {
 	daemon.Executor
@@ -102,7 +113,9 @@ func (b *blockingExec) Prepare(ctx context.Context, adapter string) (daemon.Sync
 func TestConsoleGateAlwaysLetsTheGameStart(t *testing.T) {
 	h := newHandheld(t, "server=https://sync.example.test\n")
 	f := &fakeExec{}
-	if r := h.run("linux", deps{Executor: f}, "console", "gate", "retroarch"); r.code != 0 {
+	// A clock that never moves: the gate waits for the preparation, which
+	// an instant clock could outrun before its goroutine even starts.
+	if r := h.run("linux", deps{Executor: f, Clock: stillClock{}}, "console", "gate", "retroarch"); r.code != 0 {
 		t.Fatalf("exit code %d: %s", r.code, r.stderr)
 	}
 	if got := f.recorded(); !slices.Equal(got, []string{"prepare retroarch"}) {
