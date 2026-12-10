@@ -362,10 +362,10 @@ func (a *Adapter) validate() error {
 	if a.TranslationStrategy == StrategyRyujinxIMKVDB {
 		// The forms the index gives: a pattern that refuses them would find
 		// nothing.
-		if p := imkvdb.Profile(1, 0); !a.MatchProfile(p) {
+		if p := imkvdb.Profile(0x0123456789abcdef, 0xfedcba9876543210); !a.MatchProfile(p) {
 			return fmt.Errorf("profile_pattern %q must accept %q", a.ProfilePattern, p)
 		}
-		if title := imkvdb.Title(0x0100000000010000); !a.MatchTitle(title) {
+		if title := imkvdb.Title(0x0100ABCDEF012000); !a.MatchTitle(title) {
 			return fmt.Errorf("title_pattern %q must accept %q", a.TitlePattern, title)
 		}
 	}
