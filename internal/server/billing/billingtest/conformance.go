@@ -92,6 +92,14 @@ func RunConformance(t *testing.T, s Signer) {
 			if _, err := p.ParseWebhook(h, body, ConformanceNow); !errors.Is(err, billing.ErrInvalidSignature) {
 				t.Errorf("future timestamp: err = %v, want ErrInvalidSignature", err)
 			}
+			// Centuries ahead: now.Sub saturates there, and a check by the
+			// absolute value of the difference would let it pass.
+			for _, far := range []time.Time{time.Unix(1<<62, 0), time.Unix(-(1 << 62), 0)} {
+				h, body = s.Sign(c.In, Secret, far)
+				if _, err := p.ParseWebhook(h, body, ConformanceNow); !errors.Is(err, billing.ErrInvalidSignature) {
+					t.Errorf("timestamp %d: err = %v, want ErrInvalidSignature", far.Unix(), err)
+				}
+			}
 			h, body = s.Sign(c.In, Secret, ConformanceNow.Add(-billing.SignatureTolerance+time.Second))
 			if _, err := p.ParseWebhook(h, body, ConformanceNow); err != nil {
 				t.Errorf("timestamp within the tolerance: %v", err)

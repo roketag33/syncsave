@@ -143,7 +143,7 @@ func metadataString(m map[string]any, key string) string {
 // "id.timestamp.body", among the space-separated "v1,<sig>" of the header.
 func (p *Polar) validSignature(id, ts, header string, body []byte, now time.Time) bool {
 	sec, err := strconv.ParseInt(ts, 10, 64)
-	if err != nil || !withinTolerance(time.Unix(sec, 0), now) {
+	if err != nil || !WithinTolerance(time.Unix(sec, 0), now) {
 		return false
 	}
 	wants := make([][]byte, 0, len(p.keys))

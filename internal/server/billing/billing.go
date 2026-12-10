@@ -208,14 +208,13 @@ func WellFormedReference(ref string) bool {
 	return err == nil
 }
 
-// withinTolerance reports whether ts is at most SignatureTolerance away from
-// now.
-func withinTolerance(ts, now time.Time) bool {
-	d := now.Sub(ts)
-	if d < 0 {
-		d = -d
-	}
-	return d <= SignatureTolerance
+// WithinTolerance reports whether ts is at most SignatureTolerance away from
+// now, the Service clock. It compares instants rather than the absolute
+// value of now.Sub(ts): Sub saturates at the minimum Duration for a
+// timestamp centuries ahead, and negating that minimum overflows back to a
+// negative value that would pass the check.
+func WithinTolerance(ts, now time.Time) bool {
+	return !ts.Before(now.Add(-SignatureTolerance)) && !ts.After(now.Add(SignatureTolerance))
 }
 
 // checkoutURL accepts only an absolute https address with a host.

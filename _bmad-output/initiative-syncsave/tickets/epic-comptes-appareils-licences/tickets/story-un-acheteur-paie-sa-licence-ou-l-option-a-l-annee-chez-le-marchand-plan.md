@@ -188,3 +188,55 @@ Status: built
 - Vérification locale : `gofmt` vide, `go vet ./...` (Linux et Windows), `go mod tidy -diff`, `go mod verify`, `CGO_ENABLED=0 go build ./...` et les compilations croisées des deux binaires : succès. `go test` n'est pas lancé sur ce poste (règle Defender) : la CI le lance.
 - Contrats changés : `contracts/openapi/syncsave-v1.yaml`, `contracts/localapi/localapi-v1.yaml` ; le client de bureau reste à régénérer (`npm run generate` dans `apps/desktop`).
 - Revue : deux lentilles, cinq correctifs appliqués, cinq points différés (voir Review Triage Log).
+
+## Revue de suivi (2026-12-10)
+
+Revue critique de suivi après la fusion sur `main`, sécurité d'abord, sous-agent Opus en lecture puis correction dans son worktree. Formats vérifiés contre la documentation publique de Paddle (signature des webhooks, lien de paiement par défaut, données personnalisées), en lecture seule ; Standard Webhooks et Polar d'après leur spécification et leurs SDK connus.
+
+### Constats
+
+Vérifiés sans défaut :
+
+- Signature Paddle : en-tête `Paddle-Signature`, `ts=…;h1=…`, HMAC-SHA256 de `ts:corps brut` avec le secret de la destination, plusieurs `h1` acceptés pendant une rotation, comparaison en temps constant, vérifiée avant toute lecture du JSON. Conforme à la documentation.
+- Signature Polar (Standard Webhooks) : `webhook-id.webhook-timestamp.corps`, `v1,<base64>` parmi plusieurs, `webhook-id` signé et pris comme identifiant d'événement. Conforme ; secret essayé brut et décodé (`whsec_`), sans affaiblir la vérification.
+- Rejeu et idempotence : `billing_events` en clé primaire `(provider, event_id)` insérée en premier dans la même transaction que les effets ; deux webhooks concurrents identiques se sérialisent sur l'index unique, le second répond « rejoué ». Une même commande sous deux identifiants d'événement s'arrête à `purchases ON CONFLICT DO NOTHING`. Fin de l'option lue `FOR UPDATE` : deux années payées en même temps s'additionnent.
+- Rattachement : le joueur ne vient que de l'empreinte de la référence (`purchase_refs … FOR UPDATE`) ou de l'abonnement déjà rattaché ; aucun identifiant de joueur n'est lu dans le corps. Référence : 32 octets de `crypto/rand`, seule l'empreinte SHA-256 est gardée, le journal d'accès ne note que le chemin (jamais la requête), la page envoie `Referrer-Policy: no-referrer`.
+- Fuites : erreurs du webhook génériques ; `postJSON` ne cite ni la clé ni la réponse ; les secrets illisibles sont nommés par leur chemin, jamais par leur contenu.
+- Taille : corps du webhook borné à 256 Kio (413), réponses de l'API du fournisseur à 1 Mio, formulaire de la page par `limitBody`.
+- Page `/buy` : `html/template` partout, aucun texte du catalogue rendu en HTML brut, référence validée (forme stricte) avant d'être réécrite dans un champ caché, CSP sans script, `frame-ancestors 'none'`, protection contre les requêtes d'une autre origine, redirections vers des chemins fixes seulement.
+- INV-15 : un remboursement change l'état ou la fin de l'option, ne supprime rien ; le refus ne touche que l'envoi d'une nouvelle Version. INV-6/16 : toutes les dates viennent de `store.now` ou de l'horloge du Service ; `occurred_at` et les dates du fournisseur ne sont jamais lues.
+- Sans fournisseur : routes `/buy`, `/{lang}/buy`, `/webhooks/billing` absentes, `POST /v1/purchases` en 503 `purchase_unavailable`, le reste démarre ; un secret vide ou illisible coupe seulement l'achat.
+
+Défauts trouvés :
+
+1. medium — `POST /{lang}/buy/checkout` n'avait aucune limite : n'importe qui, sans compte ni référence, pouvait faire créer au Service autant de transactions Paddle (ou de sessions Polar) qu'il voulait, remplir le compte marchand de transactions abandonnées et épuiser le quota d'API, privant les vrais acheteurs de page de paiement. La protection d'origine croisée n'arrête pas un client hors navigateur.
+2. low (défense en profondeur) — la tolérance de l'horodatage (`withinTolerance`) prenait la valeur absolue de `now.Sub(ts)` ; pour un horodatage très lointain dans le futur, `Sub` sature au minimum de `Duration`, dont l'opposé déborde et reste négatif : la borne laissait passer. Non exploitable sans le secret (la signature reste exigée), mais la vérification d'horodatage ne tenait pas sa promesse. Même défaut dans le faux fournisseur.
+
+### Corrections
+
+- (1) `internal/server/web/buy.go`, `server.go` : limite de `CheckoutLimitPerHour` (30) liens de paiement par adresse cliente et par heure, même mécanisme que la liste d'attente (`signupLimiter`, adresse en mémoire seulement, /64 en IPv6, mandataires de confiance) ; seule une requête qui irait jusqu'au fournisseur compte ; refus en 429 avec `Retry-After`, page traduite qui garde la référence ; `buy.limit_title` et `buy.limit_body` ajoutés dans `i18n/{en,fr,es}/purchase.json` ; `web/landing/templates/buy.html`. Test : `TestCheckoutIsRateLimited`. `[HYPOTHÈSE : 30 liens de paiement par heure et par connexion suffisent à un foyer qui réessaie ; valeur à revoir avec le trafic réel]`
+- (2) `internal/server/billing/billing.go` : `WithinTolerance` exportée, compare des instants (`!ts.Before(now-5 min) && !ts.After(now+5 min)`) ; utilisée par Paddle, Polar et le faux fournisseur. Tests : `TestWithinTolerance` (bornes incluses, ±2^62 s) et deux cas « horodatage lointain » dans la suite de conformance commune aux trois adaptateurs.
+
+### Les cinq points différés
+
+- Remboursement reçu avant le paiement de la même commande : laissé. Le corriger demande soit de garder l'identifiant de commande des remboursements (nouvelle migration), soit de répondre 500 pour qu'il soit réessayé, au risque qu'un fournisseur désactive le point de réception après des échecs répétés. Le scénario réaliste : un paiement refusé en 500 (identifiants de produits faux) puis remboursé par le marchand avant la correction ; le paiement rejoué active alors la licence. À traiter avec le mode test.
+- Remboursements partiels qui soldent la commande : laissé (il faut suivre les montants).
+- Licence activée par `admin licence set` puis remboursement d'un achat : laissé ; le Service ne sait pas d'où vient l'état « active », et la 7.2 interdit de toucher `SetLicence`.
+- `GET /buy` vers un chemin absolu sans préfixe de mandataire : laissé, cohérent avec le reste de la page (`/` fait de même).
+- Qui émet la clé de licence : question de l'utilisateur, inchangée (voir les restes).
+
+### Restes
+
+- high, fonctionnel, à l'utilisateur — chez Paddle, `checkout.url` est le « lien de paiement par défaut » du compte suivi de `?_ptxn=<transaction>`, et la documentation exige que cette page soit sur un domaine approuvé et charge Paddle.js. La page `/buy` n'a aucun script et sa CSP l'interdit (E01-REQ-17 : rien d'une autre origine). Il faudra choisir où vit cette page (domaine du Service avec une page dédiée qui charge Paddle.js et une CSP propre, ou un domaine à part) avant l'essai en mode test ; Polar, lui, rend une page hébergée et n'est pas concerné. `[HYPOTHÈSE : rien n'est changé ici ; le choix du domaine et de la page de paiement Paddle revient à l'utilisateur, à la porte 1]`
+- medium, question — `custom_data` de Paddle peut être posé par le navigateur quand une caisse s'ouvre par Paddle.js (`customData`) : `licence_key` et `purchase_ref` y sont donc à la main de l'acheteur. La référence reste sûre (secret de 256 bits, au pire un cadeau), mais une clé de licence ne doit pas venir de là : si le Service émet la clé, il faudra la produire côté Service et non la lire dans le webhook. Lié à la question ouverte « qui émet la clé ».
+- medium, question — une option à l'année payée plus de 24 h après le lien (caisse Paddle reprise plus tard) reste non rattachée et n'a pas de clé : elle est enregistrée mais personne ne peut la réclamer sans le fondateur. Une référence vue dans un webhook signé a été vérifiée utilisable au moment de la caisse ; on pourrait la laisser rattacher même expirée, mais le ticket demande l'inverse. `[HYPOTHÈSE : comportement du ticket gardé ; à trancher par l'utilisateur]`
+- low — rétrofacturation Paddle (`action: chargeback`) ignorée : la licence reste active. `[HYPOTHÈSE : traiter une rétrofacturation comme un remboursement est une décision produit laissée à l'utilisateur]`
+- low — tolérance de 5 min quand Paddle recommande 5 s ; acceptable car le rejeu est idempotent et le décalage d'horloge du Service ne doit pas faire perdre de webhooks.
+- low — course théorique : un remboursement de licence lancé pendant qu'une autre licence du même joueur se paie peut, sous `READ COMMITTED`, ne pas voir l'achat qui vient d'être validé (sous-requête évaluée avec l'instantané de départ) ; correction simple (verrouiller la ligne du joueur avant la mise à jour) mais impossible à tester sans attente réelle ; laissé noté.
+- low — `POST /v1/purchases` n'a pas de limite par Appareil et les références expirées ne sont jamais purgées ; authentifié, croissance lente.
+
+### Journal
+
+- Contrats : aucun changé (la page 429 est du HTML, hors OpenAPI) ; pas de régénération du client de bureau nécessaire. Aucune migration.
+- Vérification locale : `gofmt -l` vide, `go vet ./...` et `GOOS=windows go vet ./...` sans message, `go mod tidy -diff` sans écart, `CGO_ENABLED=0 go build ./...` et compilations croisées linux/amd64 des deux binaires : succès. Aucun test lancé sur ce poste (règle Defender) : `TestCheckoutIsRateLimited`, `TestWithinTolerance` et la conformance attendent la CI.
+- Revue de suivi recommandée : non pour la sécurité ; l'essai Paddle en mode test reste la vraie vérification des formats.

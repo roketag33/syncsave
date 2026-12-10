@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"sync"
@@ -242,6 +243,58 @@ func TestCheckout(t *testing.T) {
 
 	if rec := bs.get("/en/buy/checkout?ref=" + ref); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/en/buy?ref="+ref {
 		t.Errorf("GET checkout = %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// Each payment link is a call to the API of the provider that anybody may
+// trigger: one client address gets a bounded number of them an hour; the
+// refusal is translated, carries Retry-After and asks nothing of the
+// provider; a refused request (bad product) does not count; another address
+// is not affected.
+func TestCheckoutIsRateLimited(t *testing.T) {
+	refs := &fakeRefs{}
+	provider := billingtest.NewFake(billingtest.Secret)
+	ts := newTestServer(t, func(o *Options) {
+		o.Billing = &Billing{Provider: provider, Refs: refs}
+		o.checkoutLimit = 2
+	})
+	from := func(remote string, form url.Values) *httptest.ResponseRecorder {
+		req := newPost("/fr/buy/checkout", form)
+		req.RemoteAddr = remote
+		return ts.do(req)
+	}
+	licence := url.Values{"product": {"licence"}}
+	if rec := from("198.51.100.7:4000", url.Values{"product": {"card"}}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad product = %d", rec.Code)
+	}
+	for i := 0; i < 2; i++ {
+		if rec := from("198.51.100.7:4000", licence); rec.Code != http.StatusSeeOther {
+			t.Fatalf("checkout %d = %d", i, rec.Code)
+		}
+	}
+	ref := refs.issue()
+	rec := from("198.51.100.7:4001", url.Values{"product": {"hosting"}, "ref": {ref}})
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("third checkout = %d, want 429", rec.Code)
+	}
+	if rec.Header().Get("Retry-After") == "" || rec.Header().Get("Location") != "" {
+		t.Errorf("Retry-After %q, Location %q", rec.Header().Get("Retry-After"), rec.Header().Get("Location"))
+	}
+	if !strings.Contains(text(rec), ts.cat.T("fr", "buy.limit_title")) {
+		t.Error("the refusal is not explained")
+	}
+	// The page keeps the reference, so the buyer can try again later.
+	if !strings.Contains(rec.Body.String(), `value="`+ref+`"`) {
+		t.Error("the refusal loses the reference")
+	}
+	if n := len(provider.Checkouts()); n != 2 {
+		t.Errorf("%d payment links asked, want 2", n)
+	}
+	if rec := from("203.0.113.9:4000", licence); rec.Code != http.StatusSeeOther {
+		t.Errorf("another address = %d", rec.Code)
+	}
+	if strings.Contains(ts.logs.String(), "198.51.100.7") {
+		t.Error("the log holds the client address")
 	}
 }
 

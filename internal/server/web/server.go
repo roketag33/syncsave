@@ -62,6 +62,9 @@ type Options struct {
 	// limiterMaxKeys overrides the bound of the signup limiter table; tests
 	// only, zero keeps maxTrackedKeys.
 	limiterMaxKeys int
+	// checkoutLimit overrides CheckoutLimitPerHour; tests only, zero keeps
+	// it.
+	checkoutLimit int
 	// forwardWarning replaces the warning of the process about an
 	// X-Forwarded-For from an untrusted peer; for tests only, nil keeps
 	// UntrustedForwardWarning().
@@ -85,6 +88,9 @@ type server struct {
 	pages           map[string]*template.Template
 	stylesheetURL   string
 	billing         *Billing
+	// checkoutLimiter caps the payment links per client address; set
+	// with billing.
+	checkoutLimiter *signupLimiter
 }
 
 // New returns the HTTP handler of the Service.
@@ -138,6 +144,13 @@ func New(opts Options) (http.Handler, error) {
 	}
 	if opts.limiterMaxKeys > 0 {
 		s.limiter.maxKeys = opts.limiterMaxKeys
+	}
+	if opts.Billing != nil {
+		limit := CheckoutLimitPerHour
+		if opts.checkoutLimit > 0 {
+			limit = opts.checkoutLimit
+		}
+		s.checkoutLimiter = newSignupLimiter(limit, time.Now)
 	}
 	if opts.forwardWarning != nil {
 		s.forwardWarning = opts.forwardWarning

@@ -16,6 +16,12 @@
     <p>{{.T "buy.provider_error_body"}}</p>
   </div>
   {{- end}}
+  {{- if .Buy.LimitError}}
+  <div class="notice notice-error" role="alert" data-buy="limit-error">
+    <h2>{{.T "buy.limit_title"}}</h2>
+    <p>{{.T "buy.limit_body"}}</p>
+  </div>
+  {{- end}}
   <div class="card-grid">
     {{- range .BuyCards}}
     <div class="price-card" data-product="{{.Product}}">
