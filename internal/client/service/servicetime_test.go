@@ -56,3 +56,41 @@ func TestOnServiceTime(t *testing.T) {
 		t.Errorf("an unreadable Date gave a time: %v", got)
 	}
 }
+
+// Followup review of story 6.1: over TLS, a Date past the end of the
+// certificate the connection was checked with never reaches OnServiceTime,
+// so that it cannot push the bounded time past every certificate; a Date
+// within the validity of the certificate does.
+func TestOnServiceTimeRefusesADatePastTheCertificate(t *testing.T) {
+	var date atomic.Value
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Date", date.Load().(time.Time).Format(http.TimeFormat))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"device_id":"d","player_id":"p","name":"n"}`)
+	}))
+	t.Cleanup(srv.Close)
+	notAfter := srv.Certificate().NotAfter.UTC()
+	c, err := New(srv.URL, testToken, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []time.Time
+	c.OnServiceTime = func(t time.Time) { got = append(got, t) }
+
+	beyond := notAfter.Add(24 * time.Hour).Truncate(time.Second)
+	date.Store(beyond)
+	if _, err := c.Device(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("a Date past the certificate (%v) gave %v", notAfter, got)
+	}
+	within := notAfter.Add(-24 * time.Hour).Truncate(time.Second)
+	date.Store(within)
+	if _, err := c.Device(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !got[0].Equal(within) {
+		t.Errorf("service times %v, want %v", got, within)
+	}
+}

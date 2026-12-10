@@ -3,14 +3,19 @@ package main
 import (
 	"bytes"
 	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/client/localapi"
 )
 
 // handheld is a Linux handheld simulated in temporary folders: the
@@ -137,6 +142,81 @@ func TestConsoleRefusals(t *testing.T) {
 	}
 	if now := clock.Now(); now < 10*time.Second {
 		t.Errorf("waited %v for the Daemon, want 10 s", now)
+	}
+}
+
+// writeLocalAPIFiles writes the address and token files a Daemon leaves in
+// the state folder.
+func writeLocalAPIFiles(t *testing.T, dir, addr, token string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{localapi.AddrFile: addr + "\n", localapi.TokenFile: token + "\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Followup review of story 6.1: the local API files a Daemon stopped by a
+// power cut leaves behind (a port nobody listens on, a token the Daemon
+// refuses) are not a running Daemon: syncsave console reads them again
+// until a Daemon answers, and gives up after 10 s.
+func TestConsoleIgnoresTheFilesOfAStoppedDaemon(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := ln.Addr().String()
+	_ = ln.Close()
+
+	token := "a1b2c3"
+	var answers atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+token || r.URL.Path != "/v1/status" {
+			w.Header().Set("Content-Type", "application/problem+json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"code":"invalid_local_token"}`))
+			return
+		}
+		answers.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"enrolled":false,"saves":[]}`))
+	}))
+	t.Cleanup(srv.Close)
+	live := strings.TrimPrefix(srv.URL, "http://")
+
+	for _, c := range []struct {
+		name, addr, token string
+		ok                bool
+	}{
+		{"port nobody listens on", closed, token, false},
+		{"token the Daemon refuses", live, "stale", false},
+		{"Daemon that answers", live, token, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeLocalAPIFiles(t, dir, c.addr, c.token)
+			clock := &instantClock{}
+			api, ok := dialDaemon(context.Background(), dir, clock)
+			if ok != c.ok || (api != nil) != c.ok {
+				t.Fatalf("dial: ok %v, client %v, want ok %v", ok, api != nil, c.ok)
+			}
+			if !c.ok && clock.Now() < consoleWait {
+				t.Errorf("gave up after %v, want 10 s", clock.Now())
+			}
+		})
+	}
+	if answers.Load() != 1 {
+		t.Errorf("the Daemon answered %d status requests, want 1", answers.Load())
+	}
+
+	// The command itself says that no Daemon runs.
+	h := newHandheld(t, "")
+	writeLocalAPIFiles(t, filepath.Join(h.app, "state"), closed, token)
+	if r := h.run("linux", deps{}, "console"); r.code != 1 || !strings.Contains(r.stderr, "not running") {
+		t.Errorf("stale files: exit code %d, %q", r.code, r.stderr)
 	}
 }
 

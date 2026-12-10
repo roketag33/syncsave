@@ -144,6 +144,37 @@ func runGate(emulator, dir string, d deps) int {
 	return 0
 }
 
+// consoleProbe bounds the request that tells whether the Daemon of the
+// local API files answers.
+const consoleProbe = time.Second
+
+// dialDaemon waits up to consoleWait for the local API of the Daemon: its
+// address and token files, then an answer of the Daemon they name. A
+// console is switched off by cutting its power: the files of the Daemon of
+// the previous session stay in the state folder and name a port nobody
+// listens on, or a token the new Daemon refuses (followup review of story
+// 6.1). They are read again until the Daemon the launch script started
+// answers. A Daemon busy with a synchronisation answers late: a probe that
+// reached it and timed out counts as an answer.
+func dialDaemon(ctx context.Context, dir string, clock console.Clock) (*localapi.Client, bool) {
+	for start := clock.Now(); ; {
+		if api, err := localapi.Dial(dir, nil); err == nil {
+			pctx, cancel := context.WithTimeout(ctx, consoleProbe)
+			_, err = api.Status(pctx)
+			cancel()
+			if err == nil || (errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil) {
+				return api, true
+			}
+		}
+		if clock.Now()-start >= consoleWait {
+			return nil, false
+		}
+		if err := clock.Sleep(ctx, 200*time.Millisecond); err != nil {
+			return nil, false
+		}
+	}
+}
+
 // runConsoleApp shows the screens of the console until the player quits:
 // it waits up to 10 s for the local API of the Daemon, then talks to it
 // only (AD-03).
@@ -157,18 +188,10 @@ func runConsoleApp(dir string, d deps) int {
 	if d.Clock != nil {
 		clock = d.Clock
 	}
-	var api *localapi.Client
-	for start := clock.Now(); ; {
-		if api, err = localapi.Dial(dir, nil); err == nil {
-			break
-		}
-		if clock.Now()-start >= consoleWait {
-			fmt.Fprintln(d.Stderr, "syncsave console: the SyncSave daemon is not running")
-			return 1
-		}
-		if err := clock.Sleep(d.Context, 200*time.Millisecond); err != nil {
-			return 1
-		}
+	api, ok := dialDaemon(d.Context, dir, clock)
+	if !ok {
+		fmt.Fprintln(d.Stderr, "syncsave console: the SyncSave daemon is not running")
+		return 1
 	}
 	cat, err := i18n.Load()
 	if err != nil {

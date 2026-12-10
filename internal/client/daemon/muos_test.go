@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -117,6 +118,34 @@ func TestPrepareRetroArchAliasOnMuOS(t *testing.T) {
 
 	if _, err := console.ops.Prepare(context.Background(), "not-an-emulator"); codeOf(err) != daemon.CodeUnknownAdapter {
 		t.Errorf("unknown name: %v", err)
+	}
+}
+
+// Followup review of story 6.1: syncsave run --emulator retroarch (a launch)
+// takes the alias as a prepare does: every Adapter of RetroArch, the Save of
+// the core that runs included, and no session for the generic Adapter whose
+// id is the alias.
+func TestLaunchRetroArchAliasOnMuOS(t *testing.T) {
+	_, console, save, _ := muosPair(t)
+	k := "retroarch-snes9x/" + retroHash(retroROM)
+	res := console.launch(daemon.LaunchRequest{Adapter: "retroarch"})
+	if res.Adapter != "retroarch" || res.Waiting || res.Conflicts == nil {
+		t.Fatalf("launch of the alias: %+v", res)
+	}
+	var item daemon.SyncItem
+	for _, it := range res.Sync.Items {
+		if it.Adapter == "retroarch-snes9x" {
+			item = it
+		}
+	}
+	if !item.Written || item.State != daemon.StateUpToDate {
+		t.Fatalf("launch retroarch, %s: %+v", k, item)
+	}
+	if got, _ := os.ReadFile(save); !bytes.Equal(got, []byte("progress of the PC")) {
+		t.Errorf("console save %q", got)
+	}
+	if open := console.state().OpenSessions; len(open) != 0 {
+		t.Errorf("open sessions %v after a launch of the alias, want none", open)
 	}
 }
 
@@ -236,6 +265,61 @@ func TestTLSAtTheBoundedTime(t *testing.T) {
 				t.Fatal("enroll succeeded with a certificate not valid yet")
 			}
 		})
+	}
+}
+
+// Followup review of story 6.1, E06-REQ-24, E06-REQ-26: a Service whose
+// Date is past the end of its certificate (a clock that jumped, or whoever
+// holds a key the bounded time still accepts) does not move the last time
+// of the Service: otherwise the bounded time would pass the certificate and
+// the console could never reach the Service again. A Date within the
+// validity of the certificate is kept.
+func TestServiceDatePastTheCertificateIsNotKept(t *testing.T) {
+	cert, pool := selfSigned(t, time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(2022, 1, 1, 0, 0, 0, 0, time.UTC))
+	var date atomic.Value
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Date", date.Load().(time.Time).Format(http.TimeFormat))
+		if r.URL.Path != "/v1/device" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(protocol.DeviceInfo{DeviceID: servicetest.DeviceID2, PlayerID: servicetest.DeviceID2, Name: "console"})
+	}))
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	f := newFixture(t)
+	if err := os.MkdirAll(f.stateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Save(f.stateDir, &state.State{LastServiceTime: "2021-06-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSClientConfig = &tls.Config{RootCAs: pool}
+	f.httpClient = &http.Client{Transport: tr}
+	f.wallClock = func() time.Time { return time.Unix(0, 0) }
+	f.buildTime = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	f.reopen()
+
+	date.Store(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
+	for i := range 2 {
+		if _, err := f.ops.Enroll(context.Background(), srv.URL, servicetest.Token); err != nil {
+			t.Fatalf("enroll %d with a Date past the certificate: %v", i+1, err)
+		}
+	}
+	if got := f.state().LastServiceTime; got != "2021-06-01T00:00:00Z" {
+		t.Fatalf("last service time %q after a Date past the certificate", got)
+	}
+
+	date.Store(time.Date(2021, 9, 1, 0, 0, 0, 0, time.UTC))
+	if _, err := f.ops.Enroll(context.Background(), srv.URL, servicetest.Token); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.state().LastServiceTime; got != "2021-09-01T00:00:00Z" {
+		t.Errorf("last service time %q, want the Date within the certificate", got)
 	}
 }
 

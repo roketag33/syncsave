@@ -28,7 +28,8 @@ REAL="$APP_DIR/run/real/retroarch"
 # configuration can override it with retroarch_bin.]
 RETROARCH_BIN=/usr/bin/retroarch
 if [ -f "$CONF" ]; then
-	value=$(sed -n 's/^retroarch_bin=//p' "$CONF" | tail -n 1)
+	# A configuration edited on Windows ends its lines with CR.
+	value=$(sed -n 's/^retroarch_bin=//p' "$CONF" | tr -d '\r' | tail -n 1)
 	if [ -n "$value" ]; then
 		RETROARCH_BIN=$value
 	fi
@@ -36,10 +37,17 @@ fi
 
 mkdir -p "$APP_DIR/run/real" "$APP_DIR/state"
 
-# The wrapper is bound once: when the real RetroArch already sits on
-# run/real/retroarch, a second run of this script changes nothing.
+# The wrapper is bound once. The hook is in place when run/real/retroarch
+# is not empty (only a bind mount fills it: this script creates it empty
+# and never writes into it), or when the declared RetroArch already is the
+# wrapper. A second run then changes nothing: above all it never writes to
+# run/real/retroarch, which would write through the bind into the real
+# RetroArch, and never binds the wrapper onto itself. The content, not
+# /proc/mounts, is the witness: /proc/mounts escapes spaces and shows
+# resolved paths. [HYPOTHÈSE : the busybox of muOS has cmp; without it,
+# the first witness alone protects.]
 bound=0
-if grep -q " $REAL " /proc/mounts 2>/dev/null; then
+if [ -s "$REAL" ] || cmp -s "$WRAPPER" "$RETROARCH_BIN" 2>/dev/null; then
 	bound=1
 fi
 
@@ -47,8 +55,10 @@ chmod 0755 "$WRAPPER" "$APP_DIR/syncsave" 2>/dev/null || true
 # A wrapper or a binary that cannot run (a card mounted noexec) is never
 # bound: every launch of RetroArch would fail.
 if [ "$bound" -eq 0 ] && [ -f "$RETROARCH_BIN" ] && [ -x "$WRAPPER" ] && [ -x "$APP_DIR/syncsave" ]; then
-	: >"$REAL"
-	if mount --bind "$RETROARCH_BIN" "$REAL"; then
+	if [ ! -e "$REAL" ]; then
+		: >"$REAL"
+	fi
+	if [ -f "$REAL" ] && [ ! -s "$REAL" ] && mount --bind "$RETROARCH_BIN" "$REAL"; then
 		if ! mount --bind "$WRAPPER" "$RETROARCH_BIN"; then
 			# Never leave half a hook: the frontend keeps the real RetroArch.
 			umount "$REAL" 2>/dev/null || true

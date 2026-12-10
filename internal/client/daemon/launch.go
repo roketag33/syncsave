@@ -97,7 +97,8 @@ type launch struct {
 }
 
 // Launch is the prepare of syncsave run (E04-REQ-99): the emulator is
-// req.Adapter, else the only Adapter of the catalogue in use that names the
+// req.Adapter (an Adapter id, or the alias retroarch of story 6.1, as for
+// Prepare), else the only Adapter of the catalogue in use that names the
 // executable among its processes for this system; none or several prepare
 // every emulator, without a session (an assumption, to be confirmed by the
 // player). The Saves of that emulator in conflict, a
@@ -114,17 +115,17 @@ func (o *Ops) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, erro
 		return LaunchResult{}, err
 	}
 	adapter := ""
-	if strings.TrimSpace(req.Adapter) != "" {
-		a, ok := o.cat.Lookup(strings.TrimSpace(req.Adapter))
-		if !ok {
-			return LaunchResult{}, o.unknownAdapter(req.Adapter)
-		}
-		adapter = a.ID
-	} else {
-		adapter = o.adapterOfExecutable(req.Executable)
-	}
 	var only []string
-	if adapter != "" {
+	if name := strings.TrimSpace(req.Adapter); name != "" {
+		// Followup review of story 6.1: the alias retroarch names every
+		// Adapter of RetroArch, as for a prepare and a finish; like them, a
+		// launch of the alias opens no session.
+		ids, err := o.resolveAdapters(name)
+		if err != nil {
+			return LaunchResult{}, err
+		}
+		adapter, only = name, ids
+	} else if adapter = o.adapterOfExecutable(req.Executable); adapter != "" {
 		only = []string{adapter}
 	}
 	res, err := o.run(ctx, only, modePrepare, o.cfg.Clock.Now())
@@ -133,7 +134,7 @@ func (o *Ops) Launch(ctx context.Context, req LaunchRequest) (LaunchResult, erro
 	}
 	out := LaunchResult{Adapter: adapter, Conflicts: []protocol.SaveKey{}, Sync: res}
 	for _, it := range res.Items {
-		if it.State != StateConflict || (adapter != "" && it.Adapter != adapter) ||
+		if it.State != StateConflict || (len(only) > 0 && !slices.Contains(only, it.Adapter)) ||
 			it.Key == (protocol.SaveKey{}) || slices.Contains(out.Conflicts, it.Key) {
 			continue
 		}
