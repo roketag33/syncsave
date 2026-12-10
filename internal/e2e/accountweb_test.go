@@ -370,7 +370,12 @@ func TestE2EWebAccountSpace(t *testing.T) {
 	if after := countVersions(); before == 0 || after != before || !svc.blobExists(t, acc.PlayerID, head) {
 		t.Errorf("versions %d then %d; archive of %s kept: %v", before, after, head, svc.blobExists(t, acc.PlayerID, head))
 	}
-	if _, _, board := browsers["es"].do(http.MethodGet, "/es/account", nil); !strings.Contains(board, "quitado") {
+	if _, _, board := browsers["fr"].do(http.MethodGet, "/fr/account", nil); !strings.Contains(board, "· retiré</p>") {
 		t.Errorf("the removed PC is not shown as removed:\n%s", board)
+	}
+	// The other sessions A's access links opened closed with A; the one
+	// that removed it stays open.
+	if _, _, board := browsers["es"].do(http.MethodGet, "/es/account", nil); strings.Contains(board, `data-account="logout"`) {
+		t.Errorf("a session opened by the removed PC is still open:\n%s", board)
 	}
 }

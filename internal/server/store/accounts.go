@@ -377,14 +377,21 @@ func (s *Store) RenameDevice(ctx context.Context, playerID, deviceID, name strin
 // Versions name it (E07-REQ-18). Removing a removed Device changes nothing
 // and returns it. The Device of the token (currentDeviceID) cannot remove
 // itself: ErrCurrentDevice. A Device of another Player, unknown, or a
-// malformed id answers ErrDeviceNotFound.
+// malformed id answers ErrDeviceNotFound. The web sessions opened by the
+// access links of the Device are closed with it, but the current one: a
+// session opened from a lost Device does not outlive its removal.
 func (s *Store) RemoveDevice(ctx context.Context, playerID, deviceID, currentDeviceID string) (DeviceDetails, error) {
 	parsed, err := uuid.Parse(deviceID)
 	if err != nil {
 		return DeviceDetails{}, ErrDeviceNotFound
 	}
-	if current, err := uuid.Parse(currentDeviceID); err == nil && current == parsed {
-		return DeviceDetails{}, ErrCurrentDevice
+	var currentArg *string
+	if current, err := uuid.Parse(currentDeviceID); err == nil {
+		if current == parsed {
+			return DeviceDetails{}, ErrCurrentDevice
+		}
+		c := current.String()
+		currentArg = &c
 	}
 	now := s.now().UTC()
 	var out DeviceDetails
@@ -394,6 +401,15 @@ func (s *Store) RemoveDevice(ctx context.Context, playerID, deviceID, currentDev
 			WHERE id = $1 AND player_id = $2 AND removed_at IS NULL`,
 			parsed.String(), playerID, now); err != nil {
 			return fmt.Errorf("remove device: %w", err)
+		}
+		// The web sessions its access links opened close with it (story
+		// 7.3), but the session asking, which removes the Device itself.
+		if _, err := tx.Exec(ctx, `
+			UPDATE devices SET removed_at = $3
+			WHERE issuer_device_id = $1 AND player_id = $2 AND type = 'web'
+			  AND removed_at IS NULL AND ($4::uuid IS NULL OR id <> $4::uuid)`,
+			parsed.String(), playerID, now, currentArg); err != nil {
+			return fmt.Errorf("close web sessions of the device: %w", err)
 		}
 		d, err := scanDeviceDetails(tx.QueryRow(ctx, `
 			SELECT `+deviceDetailsColumns+` FROM devices
