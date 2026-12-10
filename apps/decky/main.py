@@ -73,9 +73,11 @@ class Plugin:
     async def link_shortcut(self, game_id: str):
         return await _in_thread(localapi.link_shortcut, _home(), str(game_id))
 
-    async def prepare(self, adapter: str, timeout: float = localapi.PREPARE_TIMEOUT):
-        # timeout: the seconds left before the gate lets the game start.
-        return await _in_thread(localapi.prepare, _home(), str(adapter), timeout)
+    async def prepare(self, adapter: str, timeout: float = localapi.PREPARE_TIMEOUT, deadline_ms=None):
+        # timeout: the seconds left before the gate lets the game start;
+        # deadline_ms: the same moment on the system clock (ms since the
+        # epoch), so that a call that waited in Decky opens no late request.
+        return await _in_thread(localapi.prepare, _home(), str(adapter), timeout, None, deadline_ms)
 
     async def finish(self, adapter: str):
         return await _in_thread(localapi.finish, _home(), str(adapter))

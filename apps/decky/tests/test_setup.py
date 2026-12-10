@@ -135,6 +135,29 @@ class EnsureDaemonTest(unittest.TestCase):
             self.assertEqual(f.read(), b"[Unit]\nDescription=from the desktop package\n")
         self.assertFalse(os.path.exists(self.bin))
 
+    def test_existing_binary_is_kept_only_the_unit_is_added(self):
+        # Followup review: a Daemon already in ~/.local/bin (Linux package,
+        # updated since by AD-24) is never replaced by the one of the plugin.
+        os.makedirs(os.path.dirname(self.bin))
+        with open(self.bin, "wb") as f:
+            f.write(b"#!/bin/sh\n# newer syncsave\n")
+        run = FakeRun()
+        self.assertEqual(self.ensure(run), setup.INSTALLED)
+        with open(self.bin, "rb") as f:
+            self.assertEqual(f.read(), b"#!/bin/sh\n# newer syncsave\n")
+        self.assertTrue(os.path.isfile(self.unit))
+        self.assertEqual(run.calls[-1], ["systemctl", "--user", "enable", "--now", "syncsave.service"])
+        self.assert_logs_clean()
+
+    @unittest.skipUnless(LINUX, "symbolic links")
+    def test_dangling_unit_link_is_not_replaced(self):
+        os.makedirs(os.path.dirname(self.unit))
+        os.symlink(os.path.join(self.t.root, "absent.service"), self.unit)
+        run = FakeRun()
+        self.assertEqual(self.ensure(run), setup.STARTED)
+        self.assertTrue(os.path.islink(self.unit))
+        self.assertFalse(os.path.exists(self.bin))
+
     def test_xdg_config_home_unit_dir(self):
         config = os.path.join(self.t.root, "config")
         self.assertEqual(setup.unit_dir("h", {"XDG_CONFIG_HOME": config}), os.path.join(config, "systemd", "user"))

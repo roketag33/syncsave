@@ -33,12 +33,10 @@ const maxArchiveBytes = maxVersionBytes + 64<<20
 func (o *Ops) Prepare(ctx context.Context, adapter string) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	// Story 5.1: a caller that left while this Daemon was busy (the gate of
-	// the plugin already started the game) gets no prepare: nothing is
-	// fetched nor written under a game that may be running (INV-3).
-	if err := ctx.Err(); err != nil {
-		return SyncResult{}, err
-	}
+	// A caller that left while this Daemon was busy (the gate of the plugin
+	// already started the game) writes nothing: run checks the context
+	// before each write (story 4.3, E04-REQ-100, INV-3) and the answer says
+	// unverified (offline), as the contract of 4.3 wants; no error.
 	only, err := o.resolveAdapters(adapter)
 	if err != nil {
 		return SyncResult{}, err

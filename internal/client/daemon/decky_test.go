@@ -227,7 +227,11 @@ func TestE05RetroArchAliasClosedByTheLoopCountsOnce(t *testing.T) {
 	console.tick() // the first tick knows no previous list
 	console.procs.set("retroarch")
 	console.tick()
+	// Followup review: the close is marked at the last tick that saw
+	// RetroArch run, so a tick a minute later, while it still runs, makes
+	// the session last that minute.
 	console.clock.advance(time.Minute)
+	console.tick()
 	retroWrite(t, save, []byte("progress of the console"))
 	puts := svc.Puts()
 	before := len(console.state().Sessions)

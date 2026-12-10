@@ -9,6 +9,7 @@ answer) or the problem code of the Daemon. Nothing here raises.
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -32,8 +33,34 @@ STATUS_TIMEOUT = 2.0
 # may hold its lock for its own catch-up.
 SYNC_STATUS_TIMEOUT = 10.0
 
-# The local API is on the loopback: never through a proxy of the environment.
-_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+PREPARE_EXPIRED = "gate_expired"
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follows a redirect: urllib would resend the Authorization
+    header, and so the token, to wherever the answer points."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ARG002 - signature of urllib
+        return None
+
+
+# The local API is on the loopback: never through a proxy of the environment,
+# never redirected elsewhere.
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
+_LOOPBACK_HOSTS = ("127.0.0.1", "[::1]", "localhost")
+
+
+def loopback_addr(addr):
+    """addr when it is host:port on the loopback (127.0.0.1, [::1] or
+    localhost, port 1 to 65535), else None: the token is never sent to
+    another host, whatever the address file says."""
+    host, sep, port = addr.rpartition(":")
+    if not sep or host not in _LOOPBACK_HOSTS or not port.isdigit() or not port.isascii():
+        return None
+    if not 0 < int(port) < 65536:
+        return None
+    return addr
 
 
 def state_dir(home, env=None):
@@ -55,11 +82,12 @@ def _read(path):
 
 
 def endpoint(home, env=None):
-    """(address, token) of the running Daemon, or None when either is missing."""
+    """(address, token) of the running Daemon, or None when either is missing
+    or the address is not on the loopback."""
     folder = state_dir(home, env)
-    addr = _read(os.path.join(folder, ADDR_FILE))
+    addr = loopback_addr(_read(os.path.join(folder, ADDR_FILE)))
     token = _read(os.path.join(folder, TOKEN_FILE))
-    if not addr or not token:
+    if not addr or not token or any(c in token for c in "\r\n"):
         return None
     return addr, token
 
@@ -148,10 +176,22 @@ def prepare_timeout(timeout):
     return min(max(value, PREPARE_MIN_TIMEOUT), PREPARE_TIMEOUT)
 
 
-def prepare(home, adapter, timeout=None, env=None):
+def prepare(home, adapter, timeout=None, env=None, deadline_ms=None, now=time.time):
     """POST /v1/prepare before the game starts, closed after timeout seconds
-    (the time left before the gate lets the game start)."""
-    return request(home, "POST", "/v1/prepare", {"adapter": adapter}, prepare_timeout(timeout), env)
+    (the time left before the gate lets the game start).
+
+    deadline_ms is that same moment on the system clock, in milliseconds
+    since the epoch, as the frontend computed it: it only shortens the
+    timeout, so that a call that waited before reaching this backend opens
+    no request the Daemon could still serve once the game started (INV-3).
+    With less than PREPARE_MIN_TIMEOUT left, nothing is sent and the answer
+    is {"ok": False, "code": "gate_expired"}."""
+    left = prepare_timeout(timeout)
+    if isinstance(deadline_ms, (int, float)) and not isinstance(deadline_ms, bool) and deadline_ms == deadline_ms:
+        left = min(left, deadline_ms / 1000.0 - now())
+        if left < PREPARE_MIN_TIMEOUT:
+            return {"ok": False, "code": PREPARE_EXPIRED}
+    return request(home, "POST", "/v1/prepare", {"adapter": adapter}, left, env)
 
 
 def finish(home, adapter, env=None):
