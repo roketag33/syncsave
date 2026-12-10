@@ -326,8 +326,8 @@ func TestHomeToDecide(t *testing.T) {
 	if keys := contentKeys(f); slices.Index(keys, "console.home.to_decide") > slices.Index(keys, "console.home.sync_now") {
 		t.Errorf("To decide is not first: %v", keys)
 	}
-	if got := gameNames(f); len(got) != 5 {
-		t.Errorf("game lines %v, want 5 below the entry", got)
+	if got := gameNames(f); len(got) != 6 {
+		t.Errorf("game lines %v, want 6 below the entry", got)
 	}
 	m = app.Press(ctx, ButtonEast)
 	for i, ref := range []string{"REF1", "REF2", "REF3"} {

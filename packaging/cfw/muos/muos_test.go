@@ -437,7 +437,7 @@ func waitLines(p string, n int) []string {
 	}
 }
 
-// E06-REQ-33: the boot hook starts the background daemon, only for an
+// E06-REQ-39: the boot hook starts the background daemon, only for an
 // enrolled console (the daemon itself checks), its journal in the
 // application folder; from a folder whose path holds a space.
 func TestInitScriptStartsTheDaemonIfEnrolled(t *testing.T) {
@@ -640,7 +640,40 @@ func TestHaltWrapperExitsZeroWithoutTheRealScript(t *testing.T) {
 	}
 }
 
-// E06-REQ-39: the gate exits 3 only when the player cancelled the launch
+// E06-REQ-36: the halt wrapper bounds syncsave shutdown with the timeout
+// syntax that works ("timeout 25", or "timeout -t 25" of old busybox
+// builds), and runs it alone when neither works.
+func TestHaltWrapperFindsTheTimeoutSyntax(t *testing.T) {
+	sh := posixShell(t)
+	scripts := map[string]string{
+		"plain":  "if [ \"$1\" = -t ]; then exit 1; fi\nshift\n",
+		"dash-t": "if [ \"$1\" != -t ]; then exit 1; fi\nshift 2\n",
+		"broken": "exit 1\n",
+	}
+	want := map[string]string{"plain": "timeout|shutdown", "dash-t": "timeout|shutdown", "broken": "shutdown"}
+	for name, body := range scripts {
+		t.Run(name, func(t *testing.T) {
+			app := t.TempDir()
+			logPath := filepath.Join(app, "calls.log")
+			bin := filepath.Join(app, "bin")
+			writeFile(t, filepath.Join(bin, "timeout"), []byte("#!/bin/sh\n"+body+
+				"[ \"$1\" = true ] || echo timeout >> \"$SYNCSAVE_APP_DIR/calls.log\"\nexec \"$@\"\n"), 0o755)
+			wrapper := writeFile(t, filepath.Join(app, "hooks", "halt-wrapper.sh"), []byte(lf(string(haltWrapper))), 0o755)
+			writeFile(t, filepath.Join(app, "syncsave"), []byte("#!/bin/sh\necho \"$*\" >> \"$SYNCSAVE_APP_DIR/calls.log\"\n"), 0o755)
+			cmd := exec.Command(sh, wrapper)
+			cmd.Env = append(os.Environ(), "SYNCSAVE_APP_DIR="+app, "SYNCSAVE_HALT_REAL="+filepath.Join(app, "none"),
+				"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("wrapper: %v\n%s", err, out)
+			}
+			if got := strings.Join(readLines(logPath), "|"); got != want[name] {
+				t.Errorf("calls %q, want %q", got, want[name])
+			}
+		})
+	}
+}
+
+// E06-REQ-33: the gate exits 3 only when the player cancelled the launch
 // with B: no RetroArch, no finish, exit 0. Any other code, an error
 // included, launches the game and finishes after it, as before.
 func TestRetroArchWrapperCancelledByTheGate(t *testing.T) {

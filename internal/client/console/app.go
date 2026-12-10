@@ -73,10 +73,26 @@ type App struct {
 	holding          bool
 	holdStart        time.Duration
 	doneUntil        time.Duration
+	// callLimit bounds each call to the Daemon (0: none): the gate never
+	// leaves the player on a screen without an answer.
+	callLimit time.Duration
 }
 
 // doneFor is how long the confirmation of a choice stays (CONF-8).
 const doneFor = 1500 * time.Millisecond
+
+// GateCallLimit bounds each call of the gate to the Daemon: a Service that
+// hangs after the preparation lets the game start (initial load) or keeps
+// ECR-43 with its error and B (a choice).
+const GateCallLimit = 5 * time.Second
+
+// bounded is ctx with the limit of each call, when there is one.
+func (a *App) bounded(ctx context.Context) (context.Context, context.CancelFunc) {
+	if a.callLimit <= 0 {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(ctx, a.callLimit)
+}
 
 // NewGateApp returns the application of the launch gate when a Conflict is
 // open (ECR-43, E06-REQ-43): it shows the open Conflicts of keys (every
@@ -84,7 +100,7 @@ const doneFor = 1500 * time.Millisecond
 // was chosen or postponed; the game then starts.
 func NewGateApp(api API, cat *i18n.Catalog, cfg Config, clock Clock, keys []protocol.SaveKey) *App {
 	a := NewApp(api, cat, cfg, clock, nil)
-	a.gate, a.gateKeys = true, slices.Clone(keys)
+	a.gate, a.gateKeys, a.callLimit = true, slices.Clone(keys), GateCallLimit
 	return a
 }
 
@@ -321,7 +337,9 @@ func (a *App) cancelHold() {
 // when keys is empty) and shows the first one. They keep the order the
 // Daemon gives; none is marked (INV-5).
 func (a *App) openConflicts(ctx context.Context, keys []protocol.SaveKey) {
-	res, err := a.api.Conflicts(ctx)
+	cctx, cancel := a.bounded(ctx)
+	res, err := a.api.Conflicts(cctx)
+	cancel()
 	if err != nil {
 		if a.gate {
 			// The game starts with the save of this device; the Conflict
@@ -333,7 +351,10 @@ func (a *App) openConflicts(ctx context.Context, keys []protocol.SaveKey) {
 		return
 	}
 	a.names = map[protocol.SaveKey]string{}
-	if gs, err := a.api.Games(ctx); err == nil {
+	gctx, cancel := a.bounded(ctx)
+	gs, err := a.api.Games(gctx)
+	cancel()
+	if err == nil {
 		for _, g := range gs.Games {
 			if g.Key != nil && g.Name != "" {
 				a.names[*g.Key] = g.Name
@@ -405,7 +426,10 @@ func (a *App) resolve(ctx context.Context) {
 		return
 	}
 	o := a.m.Conflict.Options[a.m.Focus]
-	if _, err := a.api.Resolve(ctx, o.VersionID); err != nil {
+	rctx, cancel := a.bounded(ctx)
+	_, err := a.api.Resolve(rctx, o.VersionID)
+	cancel()
+	if err != nil {
 		if ctx.Err() == nil {
 			a.m.Err = conflictError(err)
 		}
@@ -438,7 +462,9 @@ func (a *App) later(ctx context.Context) {
 	if ref == "" {
 		ref = c.Versions[0].VersionID
 	}
-	_, _ = a.api.Later(ctx, ref)
+	lctx, cancel := a.bounded(ctx)
+	_, _ = a.api.Later(lctx, ref)
+	cancel()
 	a.conflicts = a.conflicts[1:]
 	a.showConflict()
 }
@@ -581,6 +607,7 @@ func (a *App) toHome(ctx context.Context) {
 	a.m.Scroll = 0
 	a.m.Code = ""
 	a.refresh(ctx)
+	a.focusGame(0)
 }
 
 // refresh reads the state and the games of the Daemon.
@@ -599,8 +626,13 @@ func (a *App) refresh(ctx context.Context) {
 	a.m.Err = ""
 	global, cause := globalKey(st)
 	a.m.Global, a.m.Cause = global, a.causeKey(cause)
+	if global == "console.global.failed" && cause == "" {
+		// E06-REQ-51: a failure always shows a cause.
+		a.m.Cause = "desktop.cause.generic"
+	}
 	// E06-REQ-49, E06-REQ-50: Conflicts born while sending only show as
 	// this count; no screen opens by itself.
+	first := a.m.firstGame()
 	a.m.ToDecide = 0
 	for _, s := range st.Saves {
 		if s.Conflict != nil {
@@ -608,7 +640,8 @@ func (a *App) refresh(ctx context.Context) {
 		}
 	}
 	a.m.Games = gameLines(st, gs)
-	a.focusGame(a.m.Focus)
+	// The focus stays on the same entry when "To decide" comes or goes.
+	a.focusGame(max(a.m.Focus+a.m.firstGame()-first, 0))
 }
 
 // causeKey is the i18n key of the cause of a failure ("" for none): the

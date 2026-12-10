@@ -19,11 +19,14 @@ if cmp -s "$0" "$REAL" 2>/dev/null; then
 	exit 1
 fi
 
-# timeout is a second bound, should syncsave shutdown ever hang.
-# [HYPOTHÈSE : the busybox of muOS takes "timeout SECONDS COMMAND"; to
-# confirm on a real console.]
-if command -v timeout >/dev/null 2>&1; then
+# timeout is a second bound, should syncsave shutdown ever hang. Old
+# busybox builds want "timeout -t SECONDS"; the working syntax is tried on
+# true first. Without either, syncsave shutdown runs alone: it bounds
+# itself at 20 s.
+if command -v timeout >/dev/null 2>&1 && timeout 25 true >/dev/null 2>&1; then
 	timeout 25 "$APP_DIR/syncsave" shutdown || true
+elif command -v timeout >/dev/null 2>&1 && timeout -t 25 true >/dev/null 2>&1; then
+	timeout -t 25 "$APP_DIR/syncsave" shutdown || true
 else
 	"$APP_DIR/syncsave" shutdown || true
 fi

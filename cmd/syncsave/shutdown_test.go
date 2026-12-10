@@ -15,8 +15,150 @@ import (
 	"github.com/roketag33/syncsave/internal/client/console"
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/client/lock"
+	"github.com/roketag33/syncsave/internal/client/servicetest"
 	"github.com/roketag33/syncsave/internal/protocol"
+	"github.com/roketag33/syncsave/internal/synthtest"
 )
+
+// queuedDevice is a PC whose progress of Eden waits in the queue of a real
+// state folder: the Service was down when Eden closed.
+func queuedDevice(t *testing.T) (*device, *servicetest.Service) {
+	t.Helper()
+	svc := servicetest.New(t)
+	dv := newDevice(t)
+	synthtest.EdenAndLichii(t, dv.appdata)
+	dv.enroll(svc)
+	dv.run("", "scan")
+	if r := dv.run("", "sync"); r.code != 0 {
+		t.Fatalf("first sync (code %d): %s %s", r.code, r.stdout, r.stderr)
+	}
+	svc.Down()
+	synthtest.SwitchSave(t, dv.appdata, "eden", synthtest.ProfileA, synthtest.TitleA, map[string]string{"save.bin": "progress before the power-off"})
+	if r := dv.run("", "finish", "eden"); r.code != 0 {
+		t.Fatalf("finish offline (code %d): %s %s", r.code, r.stdout, r.stderr)
+	}
+	if q := dv.state().Queue; len(q) == 0 {
+		t.Fatal("nothing waits in the queue")
+	}
+	return dv, svc
+}
+
+// driveClock moves clk by steps of 100 ms, up to limit, until the command
+// ends; it returns the result.
+func driveClock(t *testing.T, clk *manualClock, ch <-chan result, limit time.Duration) result {
+	t.Helper()
+	deadline := time.After(guardWait)
+	for {
+		select {
+		case r := <-ch:
+			return r
+		case <-deadline:
+			t.Fatal("the command did not end")
+		case <-time.After(2 * time.Millisecond):
+			if clk.Now() < limit {
+				clk.advance(100 * time.Millisecond)
+			}
+		}
+	}
+}
+
+// E06-REQ-35 on a real state folder: the Service answers, the queue is
+// sent and empty after.
+func TestShutdownSendsTheRealQueue(t *testing.T) {
+	dv, svc := queuedDevice(t)
+	svc.Up()
+	clk := &manualClock{}
+	ch := make(chan result, 1)
+	go func() {
+		ch <- dv.runDeps(deps{Clock: clk, NetworkUp: func() bool { return true },
+			Display: func() (console.Display, error) { return &fakeDisplay{}, nil }}, "shutdown")
+	}()
+	r := driveClock(t, clk, ch, 17*time.Second)
+	if r.code != 0 {
+		t.Fatalf("exit code %d: %s", r.code, r.stderr)
+	}
+	if q := dv.state().Queue; len(q) != 0 {
+		t.Errorf("queue %+v after the shutdown", q)
+	}
+}
+
+// E06-REQ-36 on a real state folder: a Service that hangs: syncsave
+// shutdown exits 0 within 20 s on its clock and every queued Version stays
+// in a state.json that still loads.
+func TestShutdownWithAHangingServiceKeepsTheQueue(t *testing.T) {
+	dv, svc := queuedDevice(t)
+	before := len(dv.state().Queue)
+	svc.Up()
+	svc.Hang()
+	clk := &manualClock{}
+	ch := make(chan result, 1)
+	go func() {
+		ch <- dv.runDeps(deps{Clock: clk, NetworkUp: func() bool { return true },
+			Display: func() (console.Display, error) { return &fakeDisplay{}, nil }}, "shutdown")
+	}()
+	r := driveClock(t, clk, ch, time.Minute)
+	if r.code != 0 || clk.Now() > shutdownLimit {
+		t.Fatalf("exit code %d at %v: %s", r.code, clk.Now(), r.stderr)
+	}
+	if q := dv.state().Queue; len(q) != before {
+		t.Errorf("queue %+v, want the %d Versions kept", q, before)
+	}
+}
+
+// releaseClock is an instant clock that releases a lock once 2 s passed,
+// then stops: a Sleep after that waits for its context.
+type releaseClock struct {
+	mu       sync.Mutex
+	now      time.Duration
+	release  func()
+	released bool
+}
+
+func (c *releaseClock) Now() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *releaseClock) Sleep(ctx context.Context, d time.Duration) error {
+	c.mu.Lock()
+	if c.released {
+		c.mu.Unlock()
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	c.now += d
+	if c.now >= 2*time.Second {
+		c.release()
+		c.released = true
+	}
+	c.mu.Unlock()
+	return ctx.Err()
+}
+
+// INV-3, rest of the review of story 6.1: the lock held by another process
+// without a local API is released after 2 s: the gate takes it and the
+// preparation runs.
+func TestGateTakesTheLockOnceReleased(t *testing.T) {
+	h := newHandheld(t, "")
+	dir := filepath.Join(h.app, "state")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l, err := lock.Acquire(filepath.Join(dir, LockFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clk := &releaseClock{release: func() { _ = l.Release() }}
+	r := waitResult(t, h.runAsync(deps{Clock: clk}, "console", "gate", "retroarch"))
+	if r.code != 0 || strings.Contains(r.stderr, "could not be prepared") || strings.Contains(r.stderr, `"outcome":"unverified"`) ||
+		!strings.Contains(r.stderr, `"outcome":`) {
+		t.Fatalf("exit code %d: %s", r.code, r.stderr)
+	}
+	if now := clk.Now(); now < 2*time.Second || now >= gateLockWait {
+		t.Errorf("the lock was taken at %v, want about 2 s", now)
+	}
+}
 
 // Story 6.2: syncsave shutdown, the offline screen and ECR-43 of the gate,
 // and the start of the Daemon by the init script of the firmware.
@@ -368,7 +510,7 @@ func TestGateWaitsForAHeldLock(t *testing.T) {
 	}
 }
 
-// E06-REQ-34: the init script starts the Daemon with --if-enrolled; on a
+// E06-REQ-39: the init script starts the Daemon with --if-enrolled; on a
 // console without an account it exits at once, without its lock.
 func TestDaemonIfEnrolledWithoutAnAccount(t *testing.T) {
 	h := newHandheld(t, "")

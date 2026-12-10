@@ -189,16 +189,7 @@ func (m Model) firstGame() int {
 func (m Model) syncFocus() int { return m.firstGame() - 1 }
 
 // visibleGames is the number of game lines the home screen has room for.
-func (m Model) visibleGames() int {
-	n := VisibleGames
-	if m.ToDecide > 0 {
-		n--
-	}
-	if m.Cause != "" {
-		n--
-	}
-	return n
-}
+func (m Model) visibleGames() int { return VisibleGames }
 
 // GameLine is a game of the home screen and the i18n key of its state.
 type GameLine struct {
@@ -467,20 +458,21 @@ func (c *canvas) home(m Model) {
 	if m.Err != "" {
 		global, col = m.Err, colError
 	}
+	// ECR-41 keeps six games in every case: the global state and the Wi-Fi
+	// share a line, and the rows are tight.
+	wkey, wcol := wifiLine(m.Wifi)
+	wr := c.line(wkey, c.t(wkey), style{px: bodyPX, col: wcol}, margin, y, contentWidth, alignRight)
 	if global != "" {
-		c.line(global, c.t(global), style{px: bodyPX, col: col}, margin, y, contentWidth, alignLeft)
-		y += pitch(bodyStyle)
+		c.line(global, c.t(global), style{px: bodyPX, col: col}, margin, y, wr.Min.X-16-margin, alignLeft)
 	}
+	y += pitch(bodyStyle)
 	// E06-REQ-51: the cause of the failure stays under "Failed" until a
 	// synchronisation succeeds.
 	if m.Cause != "" && m.Err == "" {
 		c.line(m.Cause, c.t(m.Cause), style{px: bodyPX, col: colInk2}, margin, y, contentWidth, alignLeft)
 		y += pitch(bodyStyle)
 	}
-	wkey, wcol := wifiLine(m.Wifi)
-	c.line(wkey, c.t(wkey), style{px: bodyPX, col: wcol}, margin, y, contentWidth, alignLeft)
-	y += pitch(bodyStyle) + 8
-	row := pitch(bodyStyle) + 2
+	row := pitch(bodyStyle)
 	// E06-REQ-49: the Conflicts to decide come first, as one entry.
 	if m.ToDecide > 0 {
 		top := y
@@ -497,7 +489,7 @@ func (c *canvas) home(m Model) {
 	c.row(m.Focus == m.syncFocus(), top, row, func(st style) {
 		c.line("console.home.sync_now", c.t("console.home.sync_now"), st, margin+indent, top, contentWidth-indent, alignLeft)
 	})
-	y += row + 4
+	y += row
 	if len(m.Games) == 0 {
 		c.paragraph("console.home.empty", c.t("console.home.empty"), style{px: bodyPX, col: colInk2}, margin+indent, y, contentWidth-indent, alignLeft)
 		return

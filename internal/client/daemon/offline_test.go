@@ -3,6 +3,7 @@ package daemon_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/client/servicetest"
 )
 
 // Story 6.2: the console plays without network, sends at the power-off and
@@ -23,11 +25,7 @@ func muosKey() string { return "retroarch-snes9x/" + retroHash(retroROM) }
 
 // offlineConsole is muosPair, then the console takes the progress of the PC
 // in a prepare and plays: the Wi-Fi is read through wifi, down at first.
-func offlineConsole(t *testing.T) (pc, console *fixture, save string, wifi *atomic.Bool, svc interface {
-	Down()
-	Up()
-	FailNextCommit(int, string)
-}) {
+func offlineConsole(t *testing.T) (pc, console *fixture, save string, wifi *atomic.Bool, svc *servicetest.Service) {
 	t.Helper()
 	pc, console, save, s := muosPair(t)
 	wifi = &atomic.Bool{}
@@ -126,6 +124,92 @@ func TestNoOverwriteMuOSWhileRetroArchRuns(t *testing.T) {
 	if got, _ := os.ReadFile(save); !bytes.Equal(got, []byte("progress of the PC")) {
 		t.Errorf("save %q while RetroArch runs", got)
 	}
+	// E06-REQ-42: a process list that cannot be read counts as RetroArch
+	// running: still nothing written.
+	console.procs.set()
+	console.procs.fail(errors.New("access denied"))
+	console.clock.advance(time.Minute)
+	console.tick()
+	if got, _ := os.ReadFile(save); !bytes.Equal(got, []byte("progress of the PC")) {
+		t.Errorf("save %q with an unreadable process list", got)
+	}
+	// RetroArch closed: the write waiting is done.
+	console.procs.fail(nil)
+	for range 3 {
+		console.clock.advance(time.Minute)
+		console.tick()
+	}
+	if got, _ := os.ReadFile(save); !bytes.Equal(got, []byte("newer progress of the PC")) {
+		t.Errorf("save %q once RetroArch closed, want the newer progress of the PC", got)
+	}
+}
+
+// E06-REQ-41 on the muOS tree: the SRAM is rewritten during the stability
+// window: nothing is sent until it is stable, then the stable version is.
+func TestNoOverwriteMuOSUnstableSaveWaits(t *testing.T) {
+	_, console, save, _, svc := offlineConsole(t)
+	retroWrite(t, save, []byte("half written"))
+	console.clock.onSleep = func() { retroWrite(t, save, []byte("fully written")) }
+	puts := svc.Puts()
+	it := console.finish("retroarch")[muosKey()]
+	if sent(it) || it.Cause != daemon.CauseUnstable {
+		t.Fatalf("finish during the rewrite: %+v, want unstable", it)
+	}
+	console.clock.onSleep = nil
+	if svc.Puts() != puts {
+		t.Fatal("an archive was sent before the save was stable")
+	}
+	console.clock.advance(time.Minute)
+	console.tick()
+	if head, _ := svc.Head(it.Key); head != fileVersion(t, []byte("fully written")) {
+		t.Errorf("Head %s, want the stable version", head)
+	}
+	if got, _ := os.ReadFile(save); !bytes.Equal(got, []byte("fully written")) {
+		t.Errorf("save %q", got)
+	}
+}
+
+// INV-3: the Service applies the commit sent at the power-off but the
+// answer is lost. At the next start the entry is still queued or accepted;
+// the resend is accepted once: the Head is that Version, kept once, with
+// no Conflict and nothing half written.
+func TestNoOverwriteMuOSCommitAnswerLost(t *testing.T) {
+	_, console, save, _, svc := offlineConsole(t)
+	content := []byte("progress before the power-off")
+	retroWrite(t, save, content)
+	v := fileVersion(t, content)
+	svc.LoseNextCommitResponse()
+	it := console.finish("retroarch")[muosKey()]
+	key := it.Key
+	if head, _ := svc.Head(key); head != v {
+		t.Fatalf("Head %s, want the commit applied by the Service", head)
+	}
+	console.reopen() // the next start
+	if q := console.state().Queue; len(q) > 1 || (len(q) == 1 && q[0].VersionID != v) {
+		t.Fatalf("queue %+v, want the entry of %s or nothing", q, v)
+	}
+	if it := console.sync()[muosKey()]; it.State != daemon.StateUpToDate && !sent(it) {
+		t.Fatalf("sync at the next start: %+v", it)
+	}
+	if q := console.state().Queue; len(q) != 0 {
+		t.Errorf("queue %+v after the resend", q)
+	}
+	if head, _ := svc.Head(key); head != v {
+		t.Errorf("Head %s, want %s", head, v)
+	}
+	n := 0
+	for _, id := range svc.Versions(key) {
+		if id == v {
+			n++
+		}
+	}
+	if n != 1 || len(svc.Conflicts(key)) != 0 {
+		t.Errorf("Version kept %d times, conflicts %+v", n, svc.Conflicts(key))
+	}
+	if got, _ := os.ReadFile(save); !bytes.Equal(got, content) {
+		t.Errorf("save %q", got)
+	}
+	noFileLeftovers(t, filepath.Dir(save))
 }
 
 // INV-3, E06-REQ-36: the upload at the power-off fails in the middle (the
