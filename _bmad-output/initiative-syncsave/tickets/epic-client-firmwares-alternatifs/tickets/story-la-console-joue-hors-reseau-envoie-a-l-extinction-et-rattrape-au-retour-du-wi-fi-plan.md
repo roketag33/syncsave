@@ -8,9 +8,9 @@ baseline_revision: '6b0074a1ae8c712184ecf43d50068041ac268c2c'
 route: full
 route_source: auto
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -127,6 +127,24 @@ deferred: []
 
 ## Review Triage Log
 
+### 2026-12-10 — Review pass
+- verdicts: 14 findings — high 0, medium 7, low 5, false 0, maybe-false 0 (+ 2 moyens différés/rejetés ci-dessous comptés dans medium/low)
+- findings:
+  - `[medium]` `[patch]` E06-REQ-36/35 testés seulement avec un faux exécuteur — confié à l'implémenteur : test avec vrai `state.json` + servicetest `Hang`/`Up`.
+  - `[medium]` `[patch]` ligne INV-3 (verrou) à moitié couverte (verrou jamais relâché) — confié : test où le verrou est relâché à 2 s puis prepare exécuté.
+  - `[medium]` `[patch]` ligne INV-3 (coupure) couverte par un 503 propre, pas par une réponse perdue après commit — confié : bascule servicetest + `TestNoOverwrite…` renvoi accepté une seule fois.
+  - `[medium]` `[patch]` E06-REQ-41/42 sans test muOS de stabilité, ni écriture après fermeture, ni liste de processus illisible — confié.
+  - `[medium]` `[defer]` E06-REQ-48 inatteignable : `device_saved_at`/`clock_doubtful` jamais remplis (le Service ne les porte pas) — différé, hypothèse soumise à l'utilisateur.
+  - `[medium]` `[patch]` ECR-43 dans la porte : `Conflicts`/`Games`/`Resolve`/`Later` sans échéance, B inerte jusqu'à 30 s si le Service pend — confié : échéance de 5 s par appel, jeu lancé si le chargement expire.
+  - `[low]` `[reject]` lancement annulé par B : la session ouverte par le prepare reste ouverte puis est close « interrompue » — rare, une session interrompue n'est jamais comptée sans intervention ; la corriger demande une nouvelle opération du Démon.
+  - `[low]` `[patch]` identifiants d'exigence faux dans trois commentaires de tests — confié.
+  - `[low]` `[reject]` E06-REQ-32 : le test de la porte ne vérifie pas l'état `unverified` ; E06-REQ-51 testé avec un faux Status — l'état `unverified` hors ligne et l'effacement de `failed` sont des comportements E02 inchangés, déjà testés côté Démon.
+  - `[low]` `[reject]` E06-REQ-45 : ordre coffre puis écriture non testé sur le chemin muOS — chemin `Resolve` + `fsx` inchangé, couvert par les tests de E02.
+  - `[medium]` `[patch]` `halt-wrapper.sh` : un `timeout` busybox à syntaxe `-t` fait échouer en silence `syncsave shutdown` — confié : détection de la syntaxe, repli sans `timeout`.
+  - `[low]` `[patch]` « Échec » sans cause quand `Cause` est vide — confié : repli `desktop.cause.generic`.
+  - `[medium]` `[patch]` ECR-41 : moins de 6 jeux visibles avec « À trancher » ou une cause — confié : 6 jeux visibles dans tous les cas.
+  - `[low]` `[patch]` le focus de l'accueil saute quand « À trancher » apparaît — confié : décaler l'index.
+
 ## Design Notes
 
 - **Démon de fond** : lancé au boot seulement si la console a un compte (`--if-enrolled`) : avant l'appairage il n'y a rien à envoyer, et la mesure OKR-5 (`MarkFirstLaunch`) reste notée par le Démon que lance l'application. Un second Démon sort aussitôt (verrou).
@@ -152,3 +170,12 @@ Ne lancer aucun test ni binaire sur ce poste (règle Defender) ; la CI exécute 
 **Manual checks (if no CLI):**
 - Chaque ligne de la matrice a un test nommé qui la couvre (la CI le lancera).
 - Contrôle manuel différé, par le fondateur, sur une vraie console muOS : jouer Wi-Fi coupé, éteindre, rallumer avec le Wi-Fi et retrouver la partie sur le PC.
+
+## Auto Run Result
+
+Status: in-review
+- Construction livrée dans le commit 1f5826d (Démon au démarrage `--if-enrolled`, rattrapage au retour du Wi-Fi par `netstate`, `CatchUp`, sessions manuelles OKR-3, `syncsave shutdown` borné à 20 s, crochet d'arrêt muOS, porte hors ligne 3 s avec B = code 3, ECR-43 avec maintien de A 800 ms et B = Plus tard, accueil « À trancher (n) » et « Échec », attente du verrou dans la porte, i18n en/fr/es).
+- Vérifications locales sur 1f5826d : gofmt vide, go vet (hôte, windows, linux/arm64), go mod tidy -diff vide, CGO_ENABLED=0 go build ./..., compilations linux/arm64 et linux/arm v7, sh -n des scripts. Aucun test lancé (règle Defender) : la CI les exécute.
+- Revue rapide : 14 constats ; 10 correctifs confiés à l'agent d'implémentation (a5141d148532157ce), encore en cours au moment de rendre la main : NON vérifiés par l'orchestrateur ; 1 différé (E06-REQ-48), 3 rejetés (raisons au journal).
+- Contrats, migrations : aucun. i18n : 12 clés neuves dans console.json (en, fr, es).
+- followup_review_recommended: à décider après intégration des correctifs.
