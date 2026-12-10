@@ -38,6 +38,18 @@ const (
 	EnvStorageKeyFile = "SYNCSAVE_STORAGE_KEY_FILE"
 	// Signed client binaries (story 4.1, AD-24).
 	EnvReleasesDir = "SYNCSAVE_RELEASES_DIR"
+
+	// Payment provider (story 7.4, AD-15): paddle, polar or empty (no
+	// purchase). Its API key and webhook secret are Docker secrets, given by
+	// their path; the ids of the products are the price ids at Paddle and
+	// the product ids at Polar.
+	EnvBillingProvider          = "SYNCSAVE_BILLING_PROVIDER"
+	EnvBillingAPIKeyFile        = "SYNCSAVE_BILLING_API_KEY_FILE"
+	EnvBillingWebhookSecretFile = "SYNCSAVE_BILLING_WEBHOOK_SECRET_FILE"
+	EnvBillingPriceLicence      = "SYNCSAVE_BILLING_PRICE_LICENCE"
+	EnvBillingPricePreorder     = "SYNCSAVE_BILLING_PRICE_PREORDER"
+	EnvBillingPriceHosting      = "SYNCSAVE_BILLING_PRICE_HOSTING"
+	EnvBillingSandbox           = "SYNCSAVE_BILLING_SANDBOX"
 )
 
 // DefaultHTTPAddr is the listen address used when SYNCSAVE_HTTP_ADDR is unset.
@@ -96,6 +108,35 @@ type Config struct {
 	// release-tool sign and mounted read-only (story 4.1). Optional: empty
 	// publishes nothing (404 release_not_found on /v1/releases).
 	ReleasesDir string
+
+	// Billing configures the payment provider (story 7.4). Its Provider
+	// empty: nothing is sold, and everything else works (E07-REQ-46).
+	Billing Billing
+}
+
+// Billing providers accepted by SYNCSAVE_BILLING_PROVIDER. No other value,
+// a test provider included, can be configured.
+const (
+	BillingPaddle = "paddle"
+	BillingPolar  = "polar"
+)
+
+// Billing is the configuration of the payment provider. Load reads no
+// secret file: an unreadable secret must only turn the purchase off.
+type Billing struct {
+	// Provider is paddle, polar or empty.
+	Provider string
+	// APIKeyFile and WebhookSecretFile are the paths of the Docker secrets
+	// of the provider.
+	APIKeyFile        string
+	WebhookSecretFile string
+	// PriceLicence, PricePreorder and PriceHosting are the ids of the
+	// products at the provider; PricePreorder may be empty.
+	PriceLicence  string
+	PricePreorder string
+	PriceHosting  string
+	// Sandbox uses the sandbox of the provider.
+	Sandbox bool
 }
 
 // Load reads the configuration. getenv and readFile are usually os.Getenv and
@@ -177,6 +218,12 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		cfg.ReleasesDir = filepath.Clean(dir)
 	}
 
+	billing, err := loadBilling(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Billing = billing
+
 	return cfg, nil
 }
 
@@ -234,4 +281,31 @@ func parsePublicURL(raw string) (string, error) {
 		return "", errors.New("must not contain credentials, a query or a fragment")
 	}
 	return strings.TrimRight(u.String(), "/"), nil
+}
+
+// loadBilling reads the payment provider. An unknown provider is an error,
+// so that a typing mistake shows at start; a missing secret path or product
+// id is left to "serve", which turns the purchase off.
+func loadBilling(getenv func(string) string) (Billing, error) {
+	b := Billing{
+		Provider:          strings.ToLower(strings.TrimSpace(getenv(EnvBillingProvider))),
+		APIKeyFile:        strings.TrimSpace(getenv(EnvBillingAPIKeyFile)),
+		WebhookSecretFile: strings.TrimSpace(getenv(EnvBillingWebhookSecretFile)),
+		PriceLicence:      strings.TrimSpace(getenv(EnvBillingPriceLicence)),
+		PricePreorder:     strings.TrimSpace(getenv(EnvBillingPricePreorder)),
+		PriceHosting:      strings.TrimSpace(getenv(EnvBillingPriceHosting)),
+	}
+	switch b.Provider {
+	case "", BillingPaddle, BillingPolar:
+	default:
+		return Billing{}, fmt.Errorf("%s must be %s, %s or empty", EnvBillingProvider, BillingPaddle, BillingPolar)
+	}
+	if raw := strings.TrimSpace(getenv(EnvBillingSandbox)); raw != "" {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
+			return Billing{}, fmt.Errorf("%s must be true or false", EnvBillingSandbox)
+		}
+		b.Sandbox = v
+	}
+	return b, nil
 }

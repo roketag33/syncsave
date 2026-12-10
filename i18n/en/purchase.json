@@ -1,0 +1,22 @@
+{
+  "buy.title": "Buy {product}",
+  "buy.intro": "Pay once for the licence. Add the hosted option if you want us to keep your saves for you.",
+  "buy.same_price": "The same price for everyone.",
+  "buy.licence_title": "Licence",
+  "buy.licence_body": "Sync your saves between your devices, with your own storage.",
+  "buy.hosting_title": "Hosted option",
+  "buy.hosting_body": "We keep your saves for you, without any storage to connect. Renewed each year.",
+  "buy.once": "once",
+  "buy.per_year": "per year",
+  "buy.action": "Continue to payment",
+  "buy.needs_device": "The hosted option belongs to your account: open the purchase link from a linked device, with syncsave licence buy.",
+  "buy.no_card": "You pay on the page of our payment provider. We never see nor keep your card number or any other means of payment.",
+  "buy.saves_kept": "Your saves stay yours: you can recover and export them whatever happens to your licence.",
+  "buy.terms_title": "Terms of sale and publisher",
+  "buy.terms_to_provide": "To be provided: terms of sale. Sales do not open before they are published.",
+  "buy.gone_title": "This purchase link can no longer be used",
+  "buy.gone_body": "It was already used for a purchase, or it has expired. Ask your device for a new link with syncsave licence buy.",
+  "buy.gone_link": "Go to the purchase page",
+  "buy.provider_error_title": "The payment page could not be opened",
+  "buy.provider_error_body": "Our payment provider did not answer. Nothing was charged. Try again in a few minutes."
+}

@@ -1,0 +1,22 @@
+{
+  "buy.title": "Comprar {product}",
+  "buy.intro": "Paga la licencia una sola vez. Añade la opción alojada si quieres que guardemos tus partidas por ti.",
+  "buy.same_price": "El mismo precio para todo el mundo.",
+  "buy.licence_title": "Licencia",
+  "buy.licence_body": "Sincroniza tus partidas entre tus dispositivos, con tu propio almacenamiento.",
+  "buy.hosting_title": "Opción alojada",
+  "buy.hosting_body": "Guardamos tus partidas por ti, sin almacenamiento que conectar. Se renueva cada año.",
+  "buy.once": "una sola vez",
+  "buy.per_year": "al año",
+  "buy.action": "Continuar al pago",
+  "buy.needs_device": "La opción alojada pertenece a tu cuenta: abre el enlace de compra desde un dispositivo vinculado, con syncsave licence buy.",
+  "buy.no_card": "Pagas en la página de nuestro proveedor de pagos. Nunca vemos ni guardamos tu número de tarjeta ni ningún otro medio de pago.",
+  "buy.saves_kept": "Tus partidas siguen siendo tuyas: puedes recuperarlas y exportarlas pase lo que pase con tu licencia.",
+  "buy.terms_title": "Condiciones de venta y editor",
+  "buy.terms_to_provide": "Pendiente: condiciones generales de venta. La venta no abre antes de su publicación.",
+  "buy.gone_title": "Este enlace de compra ya no sirve",
+  "buy.gone_body": "Ya se usó para una compra, o ha caducado. Pide un enlace nuevo a tu dispositivo con syncsave licence buy.",
+  "buy.gone_link": "Ir a la página de compra",
+  "buy.provider_error_title": "No se pudo abrir la página de pago",
+  "buy.provider_error_body": "Nuestro proveedor de pagos no respondió. No se ha cobrado nada. Vuelve a intentarlo en unos minutos."
+}

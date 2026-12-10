@@ -152,6 +152,13 @@ type Executor interface {
 	// Export writes the Head of every Save of the Player into the folder
 	// out, absent or empty, whatever the licence (E07-REQ-39, INV-15).
 	Export(ctx context.Context, out string) (ExportResult, error)
+
+	// Operations of story 7.4 (purchase.go).
+
+	// PurchaseLink asks the Service for a single-use purchase link of this
+	// Device, to open in a browser.
+	PurchaseLink(ctx context.Context) (PurchaseLink, error)
+
 	// Operations of story 4.1 (update.go).
 
 	// UpdateCheck checks the signed manifest of the client binaries on the

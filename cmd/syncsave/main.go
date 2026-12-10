@@ -103,6 +103,7 @@ Usage:
   syncsave storage status                       state of the storage of the account
   syncsave storage reconnect [--url URL --user N | --nextcloud URL]
                                                 test the storage again, or give a new app password on stdin
+  syncsave licence buy                          print a link to buy the licence or the hosted option
   syncsave update check                         check the Service for a newer signed version
   syncsave update apply                         download, verify and install it
   syncsave update keys                          print the public keys embedded in this binary
@@ -188,6 +189,8 @@ func run(args []string, d deps) int {
 		return runExport(args[1:], d)
 	case "storage":
 		return runStorage(args[1:], d)
+	case "licence":
+		return runLicence(args[1:], d)
 	case "update":
 		return runUpdate(args[1:], d)
 	default:

@@ -120,6 +120,12 @@ type Options struct {
 	// /v1/storage answer 503 storage_encryption_unavailable; the rest of
 	// /v1 is unaffected.
 	Sealer *credentials.Sealer
+
+	// Purchases records the purchase references of the Devices (story
+	// 7.4). Nil (no payment provider configured): POST /v1/purchases
+	// answers 503 purchase_unavailable; the rest of /v1 is unaffected
+	// (E07-REQ-46).
+	Purchases PurchaseStore
 	// Releases serves the signed manifest of the client binaries and the
 	// files it names (story 4.1, E04-REQ-30). Nil: nothing is published,
 	// and /v1/releases answers 404 release_not_found.
@@ -161,6 +167,7 @@ var routes = []Route{
 	{http.MethodGet, "/v1/licence"},
 	{http.MethodGet, "/v1/storage"},
 	{http.MethodPut, "/v1/storage"},
+	{http.MethodPost, "/v1/purchases"},
 	{http.MethodGet, "/v1/releases/manifest"},
 	{http.MethodGet, "/v1/releases/files/{name}"},
 }
@@ -208,6 +215,9 @@ type server struct {
 	// passwords; either nil disables GET and PUT /v1/storage.
 	storage StorageStore
 	sealer  *credentials.Sealer
+	// purchases records the purchase references; nil without a payment
+	// provider.
+	purchases PurchaseStore
 	// releases serves /v1/releases; nil when nothing is published.
 	releases ReleaseStore
 }
@@ -243,6 +253,7 @@ func New(opts Options) (http.Handler, error) {
 		licenceKey: slices.Clone(opts.LicenceKey),
 		storage:    opts.Storage,
 		sealer:     opts.Sealer,
+		purchases:  opts.Purchases,
 		releases:   opts.Releases,
 	}
 	if s.max == 0 {
@@ -278,6 +289,7 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodGet, "/v1/licence"}:                             s.handleLicence,
 		{http.MethodGet, "/v1/storage"}:                             s.handleGetStorage,
 		{http.MethodPut, "/v1/storage"}:                             s.handlePutStorage,
+		{http.MethodPost, "/v1/purchases"}:                          s.handlePurchase,
 		{http.MethodGet, "/v1/releases/manifest"}:                   s.handleReleaseManifest,
 		{http.MethodGet, "/v1/releases/files/{name}"}:               s.handleReleaseFile,
 	}

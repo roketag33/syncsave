@@ -172,7 +172,7 @@ func TestRootHandlerRoutesV1ToTheAPI(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte("<!doctype html>page " + r.URL.Path))
 	})
-	h := rootHandler(sync, page)
+	h := rootHandler(sync, page, nil)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/unknown", nil))

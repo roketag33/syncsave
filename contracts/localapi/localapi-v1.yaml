@@ -82,6 +82,11 @@ info:
     `storage_login_expired` (410), `storage_url_insecure` and
     `storage_url_invalid` (400). An executor without these operations
     answers 404 `not_found`.
+
+    **Purchase (story 7.4).** `POST /v1/purchases` gives a single-use link
+    to buy the licence or the hosted option in a browser. Code since story
+    7.4: `purchase_unavailable` (503: the Service has no payment provider
+    configured).
 servers:
   - url: http://127.0.0.1:{port}
     description: Address of the local API, as written in `localapi.addr`.
@@ -1616,6 +1621,44 @@ paths:
           $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/purchases:
+    post:
+      operationId: purchaseLink
+      summary: Get a link to buy the licence or the hosted option
+      description: |
+        Asks the Service for a purchase link of this Device (`POST
+        /v1/purchases` of the Service, story 7.4) and joins the path it
+        gives to the address of the Service the Device is linked to, path
+        prefix included. The link carries a single-use purchase reference;
+        it is opened in a browser, where the player pays at the payment
+        provider. Every call gives a new reference. `expires_at` is set by
+        the Service clock (INV-16); the Daemon never decides on it. A path
+        from the Service that would leave its address is refused as
+        `service_error`. No body. Changes nothing on this device; needs the
+        Service.
+      responses:
+        '200':
+          description: The purchase link and its expiry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseLink'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          description: '`purchase_unavailable` (the Service has no payment provider configured: nothing can be bought from it) or `service_unreachable`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
 components:
   securitySchemes:
     localToken:
@@ -2638,6 +2681,19 @@ components:
           type: [string, 'null']
           format: date-time
           description: End of the hosted option in the token held; null without one.
+    PurchaseLink:
+      type: object
+      required: [url, expires_at]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Address of the purchase page on the Service, with the single-use purchase reference in its query.
+          examples: ['https://sync.example/buy?ref=spr_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA']
+        expires_at:
+          type: string
+          format: date-time
+          description: RFC 3339 in UTC, by the Service clock; the reference is refused after it, or once a confirmed purchase used it.
     ExportRequest:
       type: object
       additionalProperties: false

@@ -70,12 +70,24 @@ services:
       # Key that seals the storage credentials of the players (story 8.1),
       # read from a Docker secret, never from the image nor the environment.
       SYNCSAVE_STORAGE_KEY_FILE: /run/secrets/syncsave_storage_key
+      # Payment provider (story 7.4): paddle, polar or empty (nothing sold,
+      # everything else works). Its API key and webhook secret are Docker
+      # secrets; an empty or unreadable one turns the purchase off.
+      SYNCSAVE_BILLING_PROVIDER: ${SYNCSAVE_BILLING_PROVIDER:-}
+      SYNCSAVE_BILLING_API_KEY_FILE: /run/secrets/billing_api_key
+      SYNCSAVE_BILLING_WEBHOOK_SECRET_FILE: /run/secrets/billing_webhook_secret
+      SYNCSAVE_BILLING_PRICE_LICENCE: ${SYNCSAVE_BILLING_PRICE_LICENCE:-}
+      SYNCSAVE_BILLING_PRICE_PREORDER: ${SYNCSAVE_BILLING_PRICE_PREORDER:-}
+      SYNCSAVE_BILLING_PRICE_HOSTING: ${SYNCSAVE_BILLING_PRICE_HOSTING:-}
+      SYNCSAVE_BILLING_SANDBOX: ${SYNCSAVE_BILLING_SANDBOX:-true}
       # Signed client binaries written by release-tool sign, served on
       # /v1/releases (story 4.1); the folder is read-only for the Service.
       SYNCSAVE_RELEASES_DIR: /var/lib/syncsave/releases
     secrets:
       - licence_signing_key
       - syncsave_storage_key
+      - billing_api_key
+      - billing_webhook_secret
     depends_on:
       postgres:
         condition: service_healthy
@@ -116,3 +128,10 @@ secrets:
   # (deploy/roketlab/secrets/ is ignored by git and kept out of the image).
   licence_signing_key:
     file: ${SYNCSAVE_LICENCE_KEY_PATH:-./secrets/licence-signing-key}
+  # Secrets of the payment provider (story 7.4). The default is an empty
+  # file of the repository: no purchase. Never put a real key in Git; point
+  # these variables at files of deploy/roketlab/secrets/ (ignored by git).
+  billing_api_key:
+    file: ${SYNCSAVE_BILLING_API_KEY_PATH:-./billing-secret.none.txt}
+  billing_webhook_secret:
+    file: ${SYNCSAVE_BILLING_WEBHOOK_SECRET_PATH:-./billing-secret.none.txt}

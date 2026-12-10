@@ -61,7 +61,7 @@ func words(msg string) []string {
 
 // pageMessageFiles are the catalogue files that the page renders. A future
 // desktop catalogue may name Switch emulators; the page never does.
-var pageMessageFiles = []string{"common.json", "landing.json"}
+var pageMessageFiles = []string{"common.json", "landing.json", "purchase.json"}
 
 // E01-REQ-34: no Switch emulator in the messages of the page, as a whole
 // word, case ignored.

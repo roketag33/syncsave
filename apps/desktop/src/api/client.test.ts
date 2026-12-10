@@ -231,6 +231,11 @@ describe('typed client', () => {
         options: { body: { nextcloud: 'https://cloud.example.test' } },
       },
     },
+    {
+      name: 'purchaseLink',
+      run: (a) => a.purchaseLink(),
+      want: { method: 'POST', path: '/v1/purchases', options: {} },
+    },
     { name: 'updateCheck', run: (a) => a.updateCheck(), want: { method: 'POST', path: '/v1/update/check', options: { body: undefined } } },
     { name: 'updateApply', run: (a) => a.updateApply({}), want: { method: 'POST', path: '/v1/update/apply', options: { body: {} } } },
   ];

@@ -560,3 +560,14 @@ legend {
     scroll-behavior: auto;
   }
 }
+
+/* Purchase page (story 7.4): an error of the payment provider. */
+.notice-error {
+  border-left: 4px solid var(--status-error);
+  padding-left: var(--space-3);
+  margin: var(--space-4) 0;
+}
+
+.price-card form {
+  margin-top: var(--space-3);
+}

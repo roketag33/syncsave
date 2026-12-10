@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/roketag33/syncsave/i18n"
 	"github.com/roketag33/syncsave/web/landing"
@@ -18,9 +19,10 @@ const (
 	pageConfirmation = "confirmation"
 	pageInfo         = "info"
 	pageError        = "error"
+	pageBuy          = "buy"
 )
 
-var pageNames = []string{pageLanding, pageSurvey, pageConfirmation, pageInfo, pageError}
+var pageNames = []string{pageLanding, pageSurvey, pageConfirmation, pageInfo, pageError, pageBuy}
 
 func parseTemplates() (map[string]*template.Template, error) {
 	fsys := landing.Templates()
@@ -48,6 +50,9 @@ func parseTemplates() (map[string]*template.Template, error) {
 type view struct {
 	cat  *i18n.Catalog
 	path string // page path after /{lang}, kept by the language links
+	// query is a raw query kept by the language links, such as the
+	// purchase reference of the purchase page.
+	query string
 
 	Lang          string
 	Community     string
@@ -63,6 +68,7 @@ type view struct {
 	Pricing         Pricing
 	Info            *infoPage
 	Err             *errorPage
+	Buy             *buyPage
 }
 
 type formState struct {
@@ -193,7 +199,7 @@ func (v *view) Languages() []languageLink {
 		links = append(links, languageLink{
 			Code:    lang,
 			Name:    v.cat.T(lang, "language."+lang),
-			Href:    pageURL(lang, v.path, v.Community),
+			Href:    withExtraQuery(pageURL(lang, v.path, v.Community), v.query),
 			Current: lang == v.Lang,
 		})
 	}
@@ -292,4 +298,15 @@ func (s *server) renderError(w http.ResponseWriter, r *http.Request, status int,
 	v := s.newView(lang, "", normalizeCommunity(community))
 	v.Err = page
 	s.render(w, r, status, pageError, v)
+}
+
+// withExtraQuery appends the raw query extra to the address u.
+func withExtraQuery(u, extra string) string {
+	if extra == "" {
+		return u
+	}
+	if strings.Contains(u, "?") {
+		return u + "&" + extra
+	}
+	return u + "?" + extra
 }

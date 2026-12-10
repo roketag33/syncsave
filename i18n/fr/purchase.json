@@ -1,0 +1,22 @@
+{
+  "buy.title": "Acheter {product}",
+  "buy.intro": "Payez la licence une seule fois. Ajoutez l'option hébergée si vous voulez que nous gardions vos sauvegardes pour vous.",
+  "buy.same_price": "Le même prix pour tout le monde.",
+  "buy.licence_title": "Licence",
+  "buy.licence_body": "Synchronisez vos sauvegardes entre vos appareils, avec votre propre stockage.",
+  "buy.hosting_title": "Option hébergée",
+  "buy.hosting_body": "Nous gardons vos sauvegardes pour vous, sans stockage à connecter. Renouvelée chaque année.",
+  "buy.once": "une seule fois",
+  "buy.per_year": "par an",
+  "buy.action": "Continuer vers le paiement",
+  "buy.needs_device": "L'option hébergée appartient à votre compte : ouvrez le lien d'achat depuis un appareil relié, avec syncsave licence buy.",
+  "buy.no_card": "Vous payez sur la page de notre prestataire de paiement. Nous ne voyons ni ne gardons jamais votre numéro de carte ni aucun autre moyen de paiement.",
+  "buy.saves_kept": "Vos sauvegardes restent à vous : vous pouvez les récupérer et les exporter quoi qu'il arrive à votre licence.",
+  "buy.terms_title": "Conditions de vente et éditeur",
+  "buy.terms_to_provide": "À fournir : conditions générales de vente. La vente n'ouvre pas avant leur publication.",
+  "buy.gone_title": "Ce lien d'achat ne peut plus servir",
+  "buy.gone_body": "Il a déjà servi à un achat, ou il a expiré. Demandez un nouveau lien à votre appareil avec syncsave licence buy.",
+  "buy.gone_link": "Aller à la page d'achat",
+  "buy.provider_error_title": "La page de paiement n'a pas pu s'ouvrir",
+  "buy.provider_error_body": "Notre prestataire de paiement n'a pas répondu. Rien n'a été débité. Réessayez dans quelques minutes."
+}
