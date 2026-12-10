@@ -5,6 +5,7 @@
 //! and menu labels). The local API token never leaves this process: it is
 //! in no command result, error, event nor log line.
 
+pub mod autostart;
 pub mod daemon;
 pub mod http;
 pub mod redact;
@@ -306,6 +307,8 @@ pub fn run() {
         ])
         .on_window_event(handle_window_event)
         .setup(move |app| {
+            // Linux, from an AppImage: start with the session (E04-REQ-26).
+            autostart::ensure_from_env();
             let no_tray = std::env::var(ENV_NO_TRAY).ok();
             let tray_built = no_tray.as_deref() != Some("1") && build_tray(app.handle());
             let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();

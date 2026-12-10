@@ -126,11 +126,29 @@ type identified struct {
 	// Adapter). It stays held, even confirmed: its format family is unknown
 	// (AD-10, story 3.5).
 	coreUnknown bool
+	// duplicate: another save file of the same emulator and profile is the
+	// same Game (two names of one ROM): both stay held until one is left,
+	// so that neither replaces the other (INV-3, INV-4).
+	duplicate bool
+	// confirmedAs is the Game the player confirmed for the reference read
+	// from the name of a RetroArch Save, when the hash of its ROM, found
+	// since, is another Game: the Save follows its ROM, and its Binding
+	// under the confirmed Game moves to it (identify).
+	confirmedAs string
 }
 
 func (x identified) withheld() bool {
-	return x.ignored || x.id.Held || x.collision || x.coreUnknown
+	return x.ignored || x.id.Held || x.collision || x.coreUnknown || x.duplicate
 }
+
+// i18n keys of story 3.5, follow-up review: MessageDuplicateSave for the
+// save files of one Game held together (argument ref);
+// MessageROMFound for a Save confirmed by its name whose ROM is found
+// since, and which follows the Game of its ROM (arguments ref, gameid).
+const (
+	MessageDuplicateSave = "catalog.duplicate_save"
+	MessageROMFound      = "catalog.rom_found"
+)
 
 // evidence is what this device knows of the Game of a Save: for Switch,
 // its TitleID read from the path is the internal id; for RetroArch, the
@@ -172,11 +190,25 @@ func (o *Ops) identities(st *state.State, emu detect.Emulator) []identified {
 	out := make([]identified, 0, len(emu.Saves))
 	type slot struct{ profile, game string }
 	taken := map[slot]bool{}
+	// Save files of one Game under two names (detect keeps both): each
+	// stays held (follow-up review of story 3.5).
+	files := map[slot]int{}
+	for _, s := range emu.Saves {
+		if s.File != "" {
+			files[slot{s.ProfileID, s.TitleID}]++
+		}
+	}
 	for _, s := range emu.Saves {
 		ev := o.evidence(a, s)
 		x := identified{a: a, s: s, ev: ev, id: identity.Resolve(ev, o.cat, confirmedOf(st, ev.Ref))}
 		x.ignored = st.Ignored(a.System, s.TitleID)
 		x.coreUnknown = a.UnknownCores()
+		x.duplicate = s.File != "" && files[slot{s.ProfileID, s.TitleID}] > 1
+		if a.KeyFamily == adapters.KeyFamilyROMHash && s.ROMHash != "" && s.Ref != "" && !strings.EqualFold(s.Ref, s.TitleID) {
+			if gb := st.GameBindingOf(a.System, s.Ref); gb != nil && gb.GameID != "" && gb.GameID != s.TitleID {
+				x.confirmedAs = gb.GameID
+			}
+		}
 		if x.id.GameID == s.TitleID {
 			taken[slot{s.ProfileID, s.TitleID}] = true
 		}
@@ -217,12 +249,20 @@ func (o *Ops) identify(st *state.State, found detect.Result) detect.Result {
 	held, active := map[bindingKey]bool{}, map[bindingKey]bool{}
 	idents := map[bindingKey]resolved{}
 	var renamed []bindingKey
+	// moves: the Bindings under a Game confirmed by the name of a Save whose
+	// ROM is found since, and the key of the hash of that ROM.
+	type move struct{ from, to bindingKey }
+	var moves []move
+	recordFiles(st, found)
 	for i, emu := range found.Emulators {
 		saves := make([]detect.Save, 0, len(emu.Saves))
 		for _, x := range o.identities(st, emu) {
 			s := x.s
 			own := bindingKey{emu.Adapter.ID, s.ProfileID, s.TitleID}
 			idents[own] = resolved{game: x.id.GameID, withheld: x.withheld()}
+			if x.confirmedAs != "" {
+				moves = append(moves, move{from: bindingKey{emu.Adapter.ID, s.ProfileID, x.confirmedAs}, to: own})
+			}
 			if x.withheld() {
 				keepBase(st, own)
 				held[own] = true
@@ -258,8 +298,54 @@ func (o *Ops) identify(st *state.State, found detect.Result) detect.Result {
 			retire(st, k)
 		}
 	}
+	// A Save confirmed by its name, whose ROM is found since, follows the
+	// Game of its ROM: its Binding under the confirmed Game holds no file
+	// any more, and its base moves to the key of the ROM, instead of a
+	// Binding reported absent and a new one without a base. When that key
+	// already has a Head at the Service, the first commit with this base
+	// opens a Conflict that keeps both Versions (INV-4). Unless another
+	// Save uses the confirmed Game now.
+	for _, m := range moves {
+		if _, used := idents[m.from]; used || active[m.from] {
+			continue
+		}
+		moveBase(st, m.from, m.to)
+	}
 	o.held, o.idents = held, idents
 	return out
+}
+
+// moveBase moves the Binding of from (or its kept base) to the key to, kept
+// in KeptBases so that bind takes it up with its base and its vault. What
+// it knew of the Save of from alone (a pending write, a Conflict, a state)
+// stays behind. When to has a Binding or a kept base already, the Binding
+// of from leaves as retire does.
+func moveBase(st *state.State, from, to bindingKey) {
+	is := func(k bindingKey) func(state.Binding) bool {
+		return func(b state.Binding) bool { return keyOf(b) == k }
+	}
+	if slices.ContainsFunc(st.Bindings, is(to)) || slices.ContainsFunc(st.KeptBases, is(to)) {
+		retire(st, from)
+		return
+	}
+	var b state.Binding
+	if i := slices.IndexFunc(st.Bindings, is(from)); i >= 0 {
+		b = st.Bindings[i]
+		st.Bindings = slices.Delete(st.Bindings, i, i+1)
+	} else if i := slices.IndexFunc(st.KeptBases, is(from)); i >= 0 {
+		b = st.KeptBases[i]
+		st.KeptBases = slices.Delete(st.KeptBases, i, i+1)
+	} else {
+		return
+	}
+	if b.BaseVersionID == nil && len(b.Vault) == 0 {
+		return
+	}
+	b.TitleID = to.title
+	b.State, b.Cause = "", ""
+	b.PendingWrite, b.ShrinkConfirmed = nil, nil
+	b.ConflictID, b.ConflictVersionID = "", nil
+	st.KeptBases = append(st.KeptBases, b)
 }
 
 // resolved is what a Save resolves to: its Game, and whether it is withheld
@@ -434,6 +520,8 @@ func (o *Ops) games(st *state.State, found detect.Result) []game {
 					}
 					if x.coreUnknown {
 						g.res.Message = unknownCore(g.res.Ref)
+					} else if x.duplicate {
+						g.res.Message = duplicateSave(g.res.Ref)
 					} else if g.res.Name == "" && g.res.Message == nil {
 						title := g.res.GameID
 						if title == "" {
@@ -464,7 +552,7 @@ func (o *Ops) gameOf(st *state.State, x identified) game {
 	a, id := x.a, x.id
 	r := GameResult{
 		System: a.System, Ref: x.ev.Ref.Ref, GameID: id.GameID, Level: id.Level,
-		Name: id.Name, NameSource: id.NameSource, Held: id.Held || x.collision || x.coreUnknown,
+		Name: id.Name, NameSource: id.NameSource, Held: id.Held || x.collision || x.coreUnknown || x.duplicate,
 		Adapters: []string{a.ID},
 	}
 	if b := st.GameBindingOf(a.System, r.Ref); b != nil {
@@ -476,7 +564,7 @@ func (o *Ops) gameOf(st *state.State, x identified) game {
 	switch {
 	case x.ignored:
 		r.Status = GameIgnored
-	case id.ToConfirm || x.collision || x.coreUnknown:
+	case id.ToConfirm || x.collision || x.coreUnknown || x.duplicate:
 		r.Status = GameToConfirm
 	default:
 		r.Status = GameIdentified
@@ -487,6 +575,10 @@ func (o *Ops) gameOf(st *state.State, x identified) game {
 	switch {
 	case x.coreUnknown && r.Status == GameToConfirm:
 		r.Message = unknownCore(r.Ref)
+	case x.duplicate && r.Status == GameToConfirm:
+		r.Message = duplicateSave(r.Ref)
+	case x.confirmedAs != "" && !x.ignored:
+		r.Message = &Message{Key: MessageROMFound, Args: map[string]string{"ref": x.s.Ref, "gameid": x.confirmedAs}}
 	case r.Name == "" && r.Status == GameToConfirm:
 		title := id.GameID
 		if title == "" {
@@ -495,6 +587,11 @@ func (o *Ops) gameOf(st *state.State, x identified) game {
 		r.Message = &Message{Key: MessageUnknownTitle, Args: map[string]string{"titleid": title}}
 	}
 	return game{res: r, a: a, ev: x.ev, id: id}
+}
+
+// duplicateSave is the text of the save files of one Game held together.
+func duplicateSave(ref string) *Message {
+	return &Message{Key: MessageDuplicateSave, Args: map[string]string{"ref": ref}}
 }
 
 func gameResults(gs []game) GamesResult {

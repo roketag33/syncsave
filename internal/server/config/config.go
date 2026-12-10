@@ -36,6 +36,8 @@ const (
 	// (E08-REQ-06, E08-REQ-07): standard base64 of 32 bytes, a Docker
 	// secret.
 	EnvStorageKeyFile = "SYNCSAVE_STORAGE_KEY_FILE"
+	// Signed client binaries (story 4.1, AD-24).
+	EnvReleasesDir = "SYNCSAVE_RELEASES_DIR"
 
 	// Payment provider (story 7.4, AD-15): paddle, polar or empty (no
 	// purchase). Its API key and webhook secret are Docker secrets, given by
@@ -102,6 +104,10 @@ type Config struct {
 	// storage of the Players (GET and PUT /v1/storage answer 503). Load
 	// does not read the file: an unreadable key must not stop the Service.
 	StorageKeyFile string
+	// ReleasesDir is the folder of the signed client binaries, written by
+	// release-tool sign and mounted read-only (story 4.1). Optional: empty
+	// publishes nothing (404 release_not_found on /v1/releases).
+	ReleasesDir string
 
 	// Billing configures the payment provider (story 7.4). Its Provider
 	// empty: nothing is sold, and everything else works (E07-REQ-46).
@@ -205,6 +211,12 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 
 	cfg.LicenceKeyFile = strings.TrimSpace(getenv(EnvLicenceKeyFile))
 	cfg.StorageKeyFile = strings.TrimSpace(getenv(EnvStorageKeyFile))
+	if dir := strings.TrimSpace(getenv(EnvReleasesDir)); dir != "" {
+		if !filepath.IsAbs(dir) {
+			return Config{}, fmt.Errorf("%s must be an absolute path", EnvReleasesDir)
+		}
+		cfg.ReleasesDir = filepath.Clean(dir)
+	}
 
 	billing, err := loadBilling(getenv)
 	if err != nil {

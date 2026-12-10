@@ -126,6 +126,10 @@ type Options struct {
 	// answers 503 purchase_unavailable; the rest of /v1 is unaffected
 	// (E07-REQ-46).
 	Purchases PurchaseStore
+	// Releases serves the signed manifest of the client binaries and the
+	// files it names (story 4.1, E04-REQ-30). Nil: nothing is published,
+	// and /v1/releases answers 404 release_not_found.
+	Releases ReleaseStore
 }
 
 // CatalogStore is the part of the database that serves the signed
@@ -164,6 +168,8 @@ var routes = []Route{
 	{http.MethodGet, "/v1/storage"},
 	{http.MethodPut, "/v1/storage"},
 	{http.MethodPost, "/v1/purchases"},
+	{http.MethodGet, "/v1/releases/manifest"},
+	{http.MethodGet, "/v1/releases/files/{name}"},
 }
 
 // publicRoutes need no device token: a Device without an account creates
@@ -173,6 +179,10 @@ var publicRoutes = map[Route]bool{
 	{http.MethodPost, "/v1/accounts"}:       true,
 	{http.MethodPost, "/v1/pairings"}:       true,
 	{http.MethodPost, "/v1/pairings/token"}: true,
+	// The signed client binaries (story 4.1): the Daemon checks the
+	// signature, the size and the SHA-256 itself.
+	{http.MethodGet, "/v1/releases/manifest"}:     true,
+	{http.MethodGet, "/v1/releases/files/{name}"}: true,
 }
 
 // Routes lists the routes of the API, for the contract test.
@@ -208,6 +218,8 @@ type server struct {
 	// purchases records the purchase references; nil without a payment
 	// provider.
 	purchases PurchaseStore
+	// releases serves /v1/releases; nil when nothing is published.
+	releases ReleaseStore
 }
 
 type deviceHandler func(w http.ResponseWriter, r *http.Request, dev store.Device)
@@ -242,6 +254,7 @@ func New(opts Options) (http.Handler, error) {
 		storage:    opts.Storage,
 		sealer:     opts.Sealer,
 		purchases:  opts.Purchases,
+		releases:   opts.Releases,
 	}
 	if s.max == 0 {
 		s.max = DefaultMaxVersionBytes
@@ -277,6 +290,8 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodGet, "/v1/storage"}:                             s.handleGetStorage,
 		{http.MethodPut, "/v1/storage"}:                             s.handlePutStorage,
 		{http.MethodPost, "/v1/purchases"}:                          s.handlePurchase,
+		{http.MethodGet, "/v1/releases/manifest"}:                   s.handleReleaseManifest,
+		{http.MethodGet, "/v1/releases/files/{name}"}:               s.handleReleaseFile,
 	}
 	if len(handlers) != len(routes) {
 		return nil, errors.New("api: the handlers do not match the routes")

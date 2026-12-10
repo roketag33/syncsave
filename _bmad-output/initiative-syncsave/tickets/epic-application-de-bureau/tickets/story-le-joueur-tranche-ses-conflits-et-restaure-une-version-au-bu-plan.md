@@ -3,7 +3,7 @@ title: "Le joueur tranche ses conflits et restaure une version au bureau"
 type: feature
 ticket: '2'
 created: '2026-12-09'
-status: in-review
+status: built
 baseline_revision: '2077e3d7d16c0422d71a80c079d363ce6a0dd6bd'
 route: full
 route_source: auto

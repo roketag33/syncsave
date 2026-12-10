@@ -238,6 +238,21 @@ type State struct {
 	// archives go to the Service. Its credential is kept here, next to the
 	// device token, in the protected state folder (E08-REQ-11).
 	Storage *StorageState `json:"storage,omitempty"`
+
+	// RetroArchFiles comes with the follow-up review of story 3.5: what the
+	// Daemon last knew of each RetroArch save file, by its path, so that a
+	// file whose core or ROM is no longer found keeps its Adapter and the
+	// hash of its ROM. It holds no date (INV-6).
+	RetroArchFiles []RetroArchFile `json:"retroarch_files,omitempty"`
+}
+
+// RetroArchFile is what the Daemon knows of a RetroArch save file: its
+// path as detection found it, the Adapter of its core ("" when none names
+// it) and the hash of its ROM ("" when unknown).
+type RetroArchFile struct {
+	Path    string `json:"path"`
+	Adapter string `json:"adapter,omitempty"`
+	ROMHash string `json:"rom_hash,omitempty"`
 }
 
 // StorageState is the credential of the storage of the Player and the

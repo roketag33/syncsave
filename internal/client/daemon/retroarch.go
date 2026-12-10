@@ -3,9 +3,9 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
@@ -58,50 +58,141 @@ func manifestOf(sp spot, a *adapters.Adapter) (version.Manifest, error) {
 }
 
 // romCacheMax bounds the cache of ROM hashes: past it, the cache starts
-// again empty.
-const romCacheMax = 4096
+// again empty. retroFilesMax bounds st.RetroArchFiles the same way.
+const (
+	romCacheMax   = 4096
+	retroFilesMax = 4096
+)
 
-// romHashes caches the hashes of the ROMs, by path, rule, size and
-// modification time. AD-05 allows the date of a ROM here: it never decides
-// between two Versions of a save, it only spares reading a ROM again at
-// every detection. Every Ops of the process shares it: the same file gives
-// the same hash.
+// detectEnv is the Env of detection: the system and the variables of the
+// device, the roots linked by hand, the cache of ROM hashes, and what the
+// Daemon recorded of the RetroArch save files (st.RetroArchFiles, written by
+// recordFiles), by their path.
+func (o *Ops) detectEnv(st *state.State) detect.Env {
+	pins := make(map[string]state.RetroArchFile, len(st.RetroArchFiles))
+	for _, f := range st.RetroArchFiles {
+		pins[f.Path] = f
+	}
+	return detect.Env{
+		OS: o.cfg.GOOS, Getenv: o.cfg.Getenv, ManualRoots: st.ManualRoots, Logger: o.cfg.Logger, HashROM: hashROM,
+		Pinned: func(p string) (string, string, bool) {
+			f, ok := pins[p]
+			return f.Adapter, f.ROMHash, ok
+		},
+	}
+}
+
+// recordFiles records in st what detection found of each RetroArch save
+// file: the Adapter of its core when an Adapter names it, and the hash of
+// its ROM when found. A file the detection found without either keeps what
+// was recorded of it, as does a file not detected this time that is still
+// on disk (an emulator not found, a root linked elsewhere); the record of a
+// file gone leaves. The next detection reads it back (detectEnv): a file
+// whose core or ROM is no longer known keeps its Adapter and its Game
+// (follow-up review of story 3.5). It holds no date (INV-6).
+func recordFiles(st *state.State, found detect.Result) {
+	now := map[string]state.RetroArchFile{}
+	for _, emu := range found.Emulators {
+		a := emu.Adapter
+		if a.TranslationStrategy != adapters.StrategyRetroArchROM {
+			continue
+		}
+		for _, s := range emu.Saves {
+			if s.File == "" {
+				continue
+			}
+			f := state.RetroArchFile{Path: filepath.Join(s.Dir, s.File), ROMHash: s.ROMHash}
+			if !a.UnknownCores() {
+				f.Adapter = a.ID
+			}
+			if f.Adapter != "" || f.ROMHash != "" {
+				now[f.Path] = f
+			}
+		}
+	}
+	out := make([]state.RetroArchFile, 0, len(now)+len(st.RetroArchFiles))
+	for _, f := range st.RetroArchFiles {
+		if _, ok := now[f.Path]; ok {
+			continue
+		}
+		if _, err := os.Lstat(f.Path); err != nil {
+			continue
+		}
+		out = append(out, f)
+	}
+	for _, f := range now {
+		out = append(out, f)
+	}
+	slices.SortFunc(out, func(a, b state.RetroArchFile) int { return strings.Compare(a.Path, b.Path) })
+	if len(out) > retroFilesMax {
+		out = out[:retroFilesMax]
+	}
+	if len(out) == 0 {
+		out = nil
+	}
+	st.RetroArchFiles = out
+}
+
+// romHashes caches the hashes of the ROMs, by path, rule, size,
+// modification time and identity of the file: its change time under Linux
+// (changeTime), and os.SameFile (device and inode, or volume and file
+// index). AD-05 allows the dates of a ROM here: they never decide between
+// two Versions of a save, they only spare reading a ROM again at every
+// detection; a ROM replaced by another of the same size and date is a
+// different file. Every Ops of the process shares it: the same file gives
+// the same hash. It lives in memory only: a restart reads each ROM once.
 var romHashes = struct {
 	sync.Mutex
 	m map[string]romHash
 }{m: map[string]romHash{}}
 
 type romHash struct {
-	rule string
-	size int64
-	mod  time.Time
-	hash string
+	rule  string
+	info  os.FileInfo
+	ctime int64
+	hash  string
 }
 
 // hashROM returns the hash of a ROM by a rule of package romhash, from the
-// cache when the file did not change. detectRaw passes it to detection.
+// cache when the file did not change. detectEnv passes it to detection. A
+// ROM in a .zip archive (romhash.ArchivePath) is judged by its archive.
 func hashROM(rule, path string) (string, error) {
-	info, err := os.Stat(path)
+	statPath := path
+	if archive, _, ok := romhash.SplitArchive(path); ok {
+		if _, err := os.Stat(path); err != nil {
+			statPath = archive
+		}
+	}
+	info, err := os.Stat(statPath)
 	if err != nil {
 		return "", err
 	}
+	ctime := changeTime(info)
 	romHashes.Lock()
 	c, ok := romHashes.m[path]
 	romHashes.Unlock()
-	if ok && c.rule == rule && c.size == info.Size() && c.mod.Equal(info.ModTime()) {
+	if ok && c.rule == rule && c.ctime == ctime && sameROM(c.info, info) {
 		return c.hash, nil
 	}
 	h, err := romhash.File(rule, path)
 	if err != nil {
 		return "", err
 	}
+	// os.SameFile reads the identity of a file of Windows at its first
+	// call: read it now, while the file is the one just hashed.
+	os.SameFile(info, info)
 	romHashes.Lock()
 	if len(romHashes.m) >= romCacheMax {
 		clear(romHashes.m)
 	}
-	romHashes.m[path] = romHash{rule: rule, size: info.Size(), mod: info.ModTime(), hash: h}
+	romHashes.m[path] = romHash{rule: rule, info: info, ctime: ctime, hash: h}
 	romHashes.Unlock()
 	return h, nil
+}
+
+// sameROM reports whether two stats are of the same file, unchanged.
+func sameROM(prev, cur os.FileInfo) bool {
+	return prev.Size() == cur.Size() && prev.ModTime().Equal(cur.ModTime()) && os.SameFile(prev, cur)
 }
 
 // recoverFiles undoes what a crash during the write of a Save of one file
@@ -119,7 +210,11 @@ func (o *Ops) recoverFiles(st *state.State, found detect.Result) bool {
 		if a.TranslationStrategy != adapters.StrategyRetroArchROM {
 			continue
 		}
-		for _, dir := range savesFolders(filepath.Join(emu.Root, filepath.FromSlash(a.SaveLayout))) {
+		saves := emu.SavesDir
+		if saves == "" {
+			saves = filepath.Join(emu.Root, filepath.FromSlash(a.SaveLayout))
+		}
+		for _, dir := range savesFolders(saves) {
 			if seen[dir] {
 				continue
 			}

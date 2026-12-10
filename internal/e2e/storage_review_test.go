@@ -348,7 +348,9 @@ func TestE2EStorageLicenceRefusal(t *testing.T) {
 		t.Fatalf("queue of A: %+v", q)
 	}
 
-	if _, err := e.svc.pool.Exec(ctx, `UPDATE players SET trial_started_at = now() WHERE id = $1`, e.player); err != nil {
+	// The end of the trial is recorded in licence_state: the trial starts
+	// again as admin licence set --state trial --restart-trial does.
+	if _, err := e.svc.pool.Exec(ctx, `UPDATE players SET licence_state = $2, trial_started_at = now() WHERE id = $1`, e.player, protocol.LicenceTrial); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.a.ops.Sync(ctx); err != nil {

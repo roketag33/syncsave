@@ -163,5 +163,15 @@
     "method": "POST",
     "path": "/v1/storage/reconnect",
     "operationId": "reconnectStorage"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/update/check",
+    "operationId": "updateCheck"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/update/apply",
+    "operationId": "updateApply"
   }
 ]

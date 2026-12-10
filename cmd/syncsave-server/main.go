@@ -45,6 +45,7 @@ import (
 	servercatalog "github.com/roketag33/syncsave/internal/server/catalog"
 	"github.com/roketag33/syncsave/internal/server/config"
 	"github.com/roketag33/syncsave/internal/server/credentials"
+	"github.com/roketag33/syncsave/internal/server/releases"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
 )
@@ -85,6 +86,8 @@ Configuration (environment):
   SYNCSAVE_BILLING_PRICE_LICENCE, SYNCSAVE_BILLING_PRICE_HOSTING, SYNCSAVE_BILLING_PRICE_PREORDER
                           ids of the products at the provider (preorder optional)
   SYNCSAVE_BILLING_SANDBOX  true uses the sandbox of the provider (default false)
+  SYNCSAVE_RELEASES_DIR  folder of the signed client binaries (release-tool sign), served
+                          on /v1/releases; empty publishes nothing (optional)
 `
 
 const adminUsage = `Usage:
@@ -229,6 +232,13 @@ func serve(logOut io.Writer) int {
 		log.Warn("synchronisation disabled: " + config.EnvBlobDir + " is not set")
 	}
 	sealer := storageSealer(cfg.StorageKeyFile, log)
+	// The signed client binaries are optional too (story 4.1): without a
+	// folder, /v1/releases answers 404. A nil *releases.Dir never goes into
+	// the interface.
+	var releaseStore api.ReleaseStore
+	if cfg.ReleasesDir != "" {
+		releaseStore = releases.New(cfg.ReleasesDir)
+	}
 	sync, err := api.New(api.Options{
 		Store:           st,
 		Blobs:           blobs,
@@ -241,6 +251,7 @@ func serve(logOut io.Writer) int {
 		Storage:         st,
 		Sealer:          sealer,
 		Purchases:       purchases,
+		Releases:        releaseStore,
 	})
 	// The API keeps its own copy of the key.
 	clear(licenceKey)
