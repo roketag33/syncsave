@@ -177,7 +177,7 @@ func (p *Paddle) validSignature(header string, body []byte, now time.Time) bool 
 		}
 	}
 	sec, err := strconv.ParseInt(ts, 10, 64)
-	if err != nil || len(sigs) == 0 || !withinTolerance(time.Unix(sec, 0), now) {
+	if err != nil || len(sigs) == 0 || !WithinTolerance(time.Unix(sec, 0), now) {
 		return false
 	}
 	mac := hmac.New(sha256.New, []byte(p.cfg.WebhookSecret))

@@ -18,5 +18,7 @@
   "buy.gone_body": "Il a déjà servi à un achat, ou il a expiré. Demandez un nouveau lien à votre appareil avec syncsave licence buy.",
   "buy.gone_link": "Aller à la page d'achat",
   "buy.provider_error_title": "La page de paiement n'a pas pu s'ouvrir",
-  "buy.provider_error_body": "Notre prestataire de paiement n'a pas répondu. Rien n'a été débité. Réessayez dans quelques minutes."
+  "buy.provider_error_body": "Notre prestataire de paiement n'a pas répondu. Rien n'a été débité. Réessayez dans quelques minutes.",
+  "buy.limit_title": "Trop de pages de paiement ouvertes",
+  "buy.limit_body": "Trop de pages de paiement ont été ouvertes depuis cette connexion. Rien n'a été débité. Réessayez plus tard."
 }

@@ -18,5 +18,7 @@
   "buy.gone_body": "Ya se usó para una compra, o ha caducado. Pide un enlace nuevo a tu dispositivo con syncsave licence buy.",
   "buy.gone_link": "Ir a la página de compra",
   "buy.provider_error_title": "No se pudo abrir la página de pago",
-  "buy.provider_error_body": "Nuestro proveedor de pagos no respondió. No se ha cobrado nada. Vuelve a intentarlo en unos minutos."
+  "buy.provider_error_body": "Nuestro proveedor de pagos no respondió. No se ha cobrado nada. Vuelve a intentarlo en unos minutos.",
+  "buy.limit_title": "Demasiadas páginas de pago abiertas",
+  "buy.limit_body": "Se han abierto demasiadas páginas de pago desde esta conexión. No se ha cobrado nada. Vuelve a intentarlo más tarde."
 }

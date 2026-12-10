@@ -27,6 +27,29 @@ func TestConformance(t *testing.T) {
 	}
 }
 
+// E07-REQ-51: the timestamp of a signature is within the tolerance of the
+// Service clock, bounds included; a timestamp centuries away, where now.Sub
+// saturates, is refused too.
+func TestWithinTolerance(t *testing.T) {
+	now := billingtest.ConformanceNow
+	for _, c := range []struct {
+		ts   time.Time
+		want bool
+	}{
+		{now, true},
+		{now.Add(billing.SignatureTolerance), true},
+		{now.Add(-billing.SignatureTolerance), true},
+		{now.Add(billing.SignatureTolerance + time.Nanosecond), false},
+		{now.Add(-billing.SignatureTolerance - time.Nanosecond), false},
+		{time.Unix(1<<62, 0), false},
+		{time.Unix(-(1 << 62), 0), false},
+	} {
+		if got := billing.WithinTolerance(c.ts, now); got != c.want {
+			t.Errorf("WithinTolerance(%v) = %v, want %v", c.ts, got, c.want)
+		}
+	}
+}
+
 func TestNormalizeKey(t *testing.T) {
 	for _, in := range []string{"SYNC-AAAA-BBBB", "sync aaaa bbbb", " Sync-aaaa-BBBB\t", "SYNCAAAABBBB"} {
 		if got := billing.NormalizeKey(in); got != "SYNCAAAABBBB" {

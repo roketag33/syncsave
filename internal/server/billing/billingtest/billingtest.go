@@ -126,12 +126,8 @@ func (f *Fake) ParseWebhook(header http.Header, body []byte, now time.Time) (bil
 	if err != nil {
 		return billing.Event{}, billing.ErrInvalidSignature
 	}
-	d := now.Sub(time.Unix(sec, 0))
-	if d < 0 {
-		d = -d
-	}
 	got, err := hex.DecodeString(sig)
-	if err != nil || d > billing.SignatureTolerance || !hmac.Equal(got, fakeMAC(f.secret, ts, body)) {
+	if err != nil || !billing.WithinTolerance(time.Unix(sec, 0), now) || !hmac.Equal(got, fakeMAC(f.secret, ts, body)) {
 		return billing.Event{}, billing.ErrInvalidSignature
 	}
 	var b fakeBody

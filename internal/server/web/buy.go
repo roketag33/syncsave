@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 
 	"github.com/roketag33/syncsave/i18n"
 	"github.com/roketag33/syncsave/internal/server/billing"
@@ -37,7 +38,18 @@ type buyPage struct {
 	Gone bool
 	// ProviderError: the provider gave no payment link.
 	ProviderError bool
+	// LimitError: this connection asked for too many payment links.
+	LimitError bool
 }
+
+// CheckoutLimitPerHour caps the payment links one client address asks for
+// in an hour. Each one is a call to the API of the provider (a transaction
+// created at Paddle, a checkout session at Polar) that anybody may trigger
+// without an account: without a cap, one client could fill the account of
+// the merchant with abandoned transactions and spend its API quota, and
+// real buyers would get no payment page. Assumption: 30 an hour, enough for
+// a household behind one address that retries a few times.
+const CheckoutLimitPerHour = 30
 
 // buyCard is one product of the purchase page; both render through the
 // same component, with the same weight.
@@ -163,6 +175,20 @@ func (s *server) handleCheckout(w http.ResponseWriter, r *http.Request) {
 	}
 	if product == billing.ProductHosting && ref == "" {
 		s.renderBuy(w, r, lang, http.StatusUnprocessableEntity, &buyPage{})
+		return
+	}
+	// Only a request that would reach the provider counts; the address is
+	// kept in memory only, as for the waitlist (E01-REQ-54).
+	if ok, retryAfter, full := s.checkoutLimiter.allow(clientKey(clientIP(r, s.trustedProxies))); !ok {
+		msg := "checkout limit reached"
+		if full {
+			msg = "checkout limiter full, new client refused"
+		}
+		s.log.LogAttrs(r.Context(), slog.LevelWarn, msg,
+			slog.String("request_id", RequestID(r.Context())),
+		)
+		w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds(retryAfter)))
+		s.renderBuy(w, r, lang, http.StatusTooManyRequests, &buyPage{Ref: ref, LimitError: true})
 		return
 	}
 	link, err := s.billing.Provider.Checkout(r.Context(), product, ref)

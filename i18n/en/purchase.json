@@ -18,5 +18,7 @@
   "buy.gone_body": "It was already used for a purchase, or it has expired. Ask your device for a new link with syncsave licence buy.",
   "buy.gone_link": "Go to the purchase page",
   "buy.provider_error_title": "The payment page could not be opened",
-  "buy.provider_error_body": "Our payment provider did not answer. Nothing was charged. Try again in a few minutes."
+  "buy.provider_error_body": "Our payment provider did not answer. Nothing was charged. Try again in a few minutes.",
+  "buy.limit_title": "Too many payment pages opened",
+  "buy.limit_body": "Too many payment pages were opened from this connection. Nothing was charged. Try again later."
 }
