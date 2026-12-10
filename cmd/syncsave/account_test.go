@@ -507,3 +507,193 @@ func TestAccountCLIEndToEnd(t *testing.T) {
 		}
 	}
 }
+
+// accountWebExec answers the operations of story 7.3 with canned results
+// and records the licence key requests. The other operations are not
+// called.
+type accountWebExec struct {
+	daemon.Executor
+
+	mu    sync.Mutex
+	links int
+	keys  []daemon.LicenceKeyRequest
+	link  daemon.AccountLink
+	key   daemon.LicenceKeyResult
+	err   error
+}
+
+func (f *accountWebExec) AccountLink(context.Context) (daemon.AccountLink, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.links++
+	return f.link, f.err
+}
+
+func (f *accountWebExec) EnterLicenceKey(_ context.Context, req daemon.LicenceKeyRequest) (daemon.LicenceKeyResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.keys = append(f.keys, req)
+	return f.key, f.err
+}
+
+func (f *accountWebExec) calls() (int, []daemon.LicenceKeyRequest) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.links, slices.Clone(f.keys)
+}
+
+// Made-up licence keys: no seller ever issued them.
+const (
+	cliKey  = "FAKE-CLI0-KEY0-0001"
+	cliKey2 = "FAKE-CLI0-KEY0-0002"
+)
+
+// Story 7.3: account web takes no argument nor --server; account key takes
+// no positional argument (the key comes on standard input), refuses an
+// empty key or one too long before the state folder is created, and never
+// prints the key; the help lists both.
+func TestAccountWebAndKeyUsage(t *testing.T) {
+	dv := newDevice(t)
+	f := &accountWebExec{}
+	for _, args := range [][]string{
+		{"account", "web", "extra"},
+		{"account", "web", "--server", "http://127.0.0.1:1"},
+		{"account", "web", "--name", "Deck"},
+		{"account", "key", cliKey},
+		{"account", "key", "--key", cliKey},
+		{"account", "keys"},
+	} {
+		// A key given as an argument is refused without being printed back.
+		if r := dv.runWith(f, args...); r.code != 2 || strings.Contains(r.stderr, cliKey) {
+			t.Errorf("%v: exit code %d, want 2 without the key (stderr %q)", args, r.code, r.stderr)
+		}
+	}
+	for _, stdin := range []string{"", "\n", "   \r\n", strings.Repeat("K", protocol.MaxLicenceKeyLength+1) + "\n"} {
+		r := dv.runDeps(deps{Stdin: strings.NewReader(stdin), Executor: f}, "account", "key")
+		if r.code != 1 || !strings.Contains(r.stderr, "licence key") {
+			t.Errorf("key of %d bytes: exit %d, stderr %q", len(stdin), r.code, r.stderr)
+		}
+	}
+	if links, keys := f.calls(); links != 0 || len(keys) != 0 {
+		t.Errorf("a refused command reached the Daemon: %d links, %d keys", links, len(keys))
+	}
+	if _, err := os.Stat(dv.stateDir()); !os.IsNotExist(err) {
+		t.Errorf("a refused command created the state folder: %v", err)
+	}
+	help := dv.run("", "help").stdout
+	for _, want := range []string{"syncsave account web", "syncsave account key [--server URL] [--name N] [--device-type T]"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help lacks %q", want)
+		}
+	}
+	if r := dv.run("", "account"); !strings.Contains(r.stderr, "give start, join, web or key") {
+		t.Errorf("account without a subcommand: %q", r.stderr)
+	}
+}
+
+// Story 7.3: account web prints the single-use link of the Daemon and its
+// expiry; a refusal exits 1 with its message.
+func TestAccountWebOutput(t *testing.T) {
+	dv := newDevice(t)
+	f := &accountWebExec{link: daemon.AccountLink{
+		URL:       "https://sync.example.test/account/open?t=sal_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+		ExpiresAt: "2026-12-10T12:10:00Z",
+	}}
+	r := dv.runWith(f, "account", "web")
+	want := "Open this link in a browser to manage your account:\n" + f.link.URL +
+		"\nThe link works once and expires at 2026-12-10T12:10:00Z.\n"
+	if r.code != 0 || r.stdout != want {
+		t.Errorf("account web (code %d):\n%q\nwant\n%q\n%s", r.code, r.stdout, want, r.stderr)
+	}
+	f.err = &daemon.OpError{Code: daemon.CodeNotEnrolled, Message: "this device is not linked to an account"}
+	if r := dv.runWith(f, "account", "web"); r.code != 1 || !strings.Contains(r.stderr, "not linked") || r.stdout != "" {
+		t.Errorf("not_enrolled (code %d): %q %q", r.code, r.stdout, r.stderr)
+	}
+}
+
+// Story 7.3: account key reads one line of standard input, passes the key
+// trimmed with the flags, and prints each outcome; no output holds the key.
+func TestAccountKeyOutput(t *testing.T) {
+	dv := newDevice(t)
+	for _, c := range []struct {
+		res  daemon.LicenceKeyResult
+		want string
+	}{
+		{daemon.LicenceKeyResult{Outcome: protocol.KeyJoined, LicenceState: protocol.LicenceActive, ServerURL: "https://sync.example.test", PlayerID: servicetest.PlayerID},
+			"Licence key accepted: this device joined the account of player " + servicetest.PlayerID + " on https://sync.example.test.\n"},
+		{daemon.LicenceKeyResult{Outcome: protocol.KeyCreated, LicenceState: protocol.LicenceActive, ServerURL: "https://sync.example.test", PlayerID: servicetest.PlayerID},
+			"Licence key accepted: account created for player " + servicetest.PlayerID + " on https://sync.example.test, licence active, no trial.\n"},
+		{daemon.LicenceKeyResult{Outcome: protocol.KeyAttached, LicenceState: protocol.LicenceActive},
+			"Licence key attached to your account: licence active.\n"},
+		{daemon.LicenceKeyResult{Outcome: protocol.KeyAlreadyAttached, LicenceState: protocol.LicenceActive},
+			"This licence key is already attached to your account: licence active.\n"},
+	} {
+		f := &accountWebExec{key: c.res}
+		r := dv.runDeps(deps{Stdin: strings.NewReader("  " + cliKey + " \r\nignored\n"), Executor: f},
+			"account", "key", "--server", "https://sync.example.test", "--name", "Deck", "--device-type", "steam_deck")
+		if r.code != 0 || r.stdout != c.want {
+			t.Errorf("%s (code %d):\n%q\nwant\n%q\n%s", c.res.Outcome, r.code, r.stdout, c.want, r.stderr)
+		}
+		_, keys := f.calls()
+		want := daemon.LicenceKeyRequest{ServerURL: "https://sync.example.test", DeviceName: "Deck", DeviceType: "steam_deck", LicenceKey: cliKey}
+		if len(keys) != 1 || keys[0] != want {
+			t.Errorf("requests %+v, want %+v", keys, want)
+		}
+		if strings.Contains(r.stdout+r.stderr, cliKey) {
+			t.Errorf("the key is printed:\n%s%s", r.stdout, r.stderr)
+		}
+	}
+
+	// --server is not required: the Daemon knows the Service, or says so.
+	f := &accountWebExec{err: &daemon.OpError{Code: daemon.CodeLicenceKeyInvalid, Message: "the Service refused to take the licence key: this key isn't recognized; check the seller's email"}}
+	r := dv.runDeps(deps{Stdin: strings.NewReader(cliKey), Executor: f}, "account", "key")
+	if r.code != 1 || !strings.Contains(r.stderr, "isn't recognized") || r.stdout != "" || strings.Contains(r.stderr, cliKey) {
+		t.Errorf("licence_key_invalid (code %d): %q %q", r.code, r.stdout, r.stderr)
+	}
+	if _, keys := f.calls(); len(keys) != 1 || keys[0] != (daemon.LicenceKeyRequest{LicenceKey: cliKey}) {
+		t.Errorf("requests without flags: %+v", keys)
+	}
+}
+
+// Story 7.3, on a real state folder: a device without an account joins the
+// account of a key, then prints a link to the account space of its Service
+// and attaches a second key to its account.
+func TestAccountKeyAndWebEndToEnd(t *testing.T) {
+	svc := servicetest.New(t)
+	svc.AddLicenceKey(cliKey, servicetest.PlayerID, false)
+	svc.AddLicenceKey(cliKey2, "", false)
+	dv := newDevice(t)
+
+	r := dv.run(cliKey+"\n", "account", "key", "--server", svc.URL, "--name", "Deck", "--device-type", "steam_deck")
+	want := "Licence key accepted: this device joined the account of player " + servicetest.PlayerID + " on " + svc.URL + ".\n"
+	if r.code != 0 || r.stdout != want {
+		t.Fatalf("account key (code %d):\n%q\nwant\n%q\n%s", r.code, r.stdout, want, r.stderr)
+	}
+	st := dv.state()
+	devs := svc.Devices()
+	last := devs[len(devs)-1]
+	if st.DeviceID != last.ID || st.PlayerID != servicetest.PlayerID || last.Name != "Deck" || last.Type != protocol.DeviceTypeSteamDeck {
+		t.Errorf("state %s %s; last Device %+v", st.DeviceID, st.PlayerID, last)
+	}
+
+	r = dv.run("", "account", "web")
+	tokens := svc.AccountLinks()
+	if r.code != 0 || len(tokens) != 1 {
+		t.Fatalf("account web (code %d): %s %s; tokens %q", r.code, r.stdout, r.stderr, tokens)
+	}
+	expires := svc.Now().UTC().Truncate(time.Second).Add(servicetest.AccountLinkValidity).Format(time.RFC3339)
+	if !strings.Contains(r.stdout, "\n"+svc.URL+"/account/open?t="+tokens[0]+"\n") || !strings.Contains(r.stdout, "expires at "+expires+".") {
+		t.Errorf("account web:\n%s", r.stdout)
+	}
+
+	r = dv.run(cliKey2+"\n", "account", "key")
+	if r.code != 0 || r.stdout != "Licence key attached to your account: licence active.\n" {
+		t.Errorf("second key (code %d): %q %q", r.code, r.stdout, r.stderr)
+	}
+	if p, _ := svc.LicenceKeyPlayer(cliKey2); p != servicetest.PlayerID {
+		t.Errorf("the second key is attached to %q", p)
+	}
+	if r := dv.run(cliKey2+"\n", "account", "key"); r.code != 0 || !strings.Contains(r.stdout, "already attached") {
+		t.Errorf("second key again (code %d): %q %q", r.code, r.stdout, r.stderr)
+	}
+}

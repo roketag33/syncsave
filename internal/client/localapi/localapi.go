@@ -95,6 +95,8 @@ var routes = []Route{
 	{http.MethodGet, "/v1/storage"},
 	{http.MethodPost, "/v1/storage/reconnect"},
 	{http.MethodPost, "/v1/purchases"},
+	{http.MethodPost, "/v1/account/link"},
+	{http.MethodPost, "/v1/licence/key"},
 	{http.MethodPost, "/v1/update/check"},
 	{http.MethodPost, "/v1/update/apply"},
 	{http.MethodPost, "/v1/launches"},
@@ -264,6 +266,8 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/storage", s.method(http.MethodGet, s.storageStatus))
 	mux.HandleFunc("/v1/storage/reconnect", s.method(http.MethodPost, s.reconnectStorage))
 	mux.HandleFunc("/v1/purchases", s.method(http.MethodPost, s.purchaseLink))
+	mux.HandleFunc("/v1/account/link", s.method(http.MethodPost, s.accountLink))
+	mux.HandleFunc("/v1/licence/key", s.method(http.MethodPost, s.enterLicenceKey))
 	mux.HandleFunc("/v1/update/check", s.method(http.MethodPost, s.updateCheck))
 	mux.HandleFunc("/v1/update/apply", s.method(http.MethodPost, s.updateApply))
 	mux.HandleFunc("/v1/launches", s.methods(map[string]http.HandlerFunc{
@@ -671,6 +675,13 @@ func statusOf(code string) int {
 	// Code of story 7.4.
 	case daemon.CodePurchaseUnavailable:
 		return http.StatusServiceUnavailable
+	// Codes of story 7.3.
+	case daemon.CodeLicenceKeyInvalid:
+		return http.StatusNotFound
+	case daemon.CodeLicenceKeyOtherAccount:
+		return http.StatusConflict
+	case daemon.CodeTooManyKeyAttempts:
+		return http.StatusTooManyRequests
 	default:
 		return http.StatusBadRequest
 	}

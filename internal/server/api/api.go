@@ -130,6 +130,15 @@ type Options struct {
 	// files it names (story 4.1, E04-REQ-30). Nil: nothing is published,
 	// and /v1/releases answers 404 release_not_found.
 	Releases ReleaseStore
+
+	// AccountWeb keeps the access links to the web account space and the
+	// licence keys (story 7.3). Nil uses Store when it has these methods;
+	// otherwise the three routes answer 503 sync_disabled.
+	AccountWeb AccountWebStore
+	// KeyAttempts counts the unknown licence keys per client address; the
+	// web account space shares it (E07-REQ-75). Nil: the API keeps its
+	// own, on the clock Now.
+	KeyAttempts *web.AttemptLimiter
 }
 
 // CatalogStore is the part of the database that serves the signed
@@ -170,6 +179,9 @@ var routes = []Route{
 	{http.MethodPost, "/v1/purchases"},
 	{http.MethodGet, "/v1/releases/manifest"},
 	{http.MethodGet, "/v1/releases/files/{name}"},
+	{http.MethodPost, "/v1/account-links"},
+	{http.MethodPost, "/v1/licence/key"},
+	{http.MethodPost, "/v1/accounts/recovery"},
 }
 
 // publicRoutes need no device token: a Device without an account creates
@@ -179,6 +191,8 @@ var publicRoutes = map[Route]bool{
 	{http.MethodPost, "/v1/accounts"}:       true,
 	{http.MethodPost, "/v1/pairings"}:       true,
 	{http.MethodPost, "/v1/pairings/token"}: true,
+	// A Device without an account gives a licence key (story 7.3).
+	{http.MethodPost, "/v1/accounts/recovery"}: true,
 	// The signed client binaries (story 4.1): the Daemon checks the
 	// signature, the size and the SHA-256 itself.
 	{http.MethodGet, "/v1/releases/manifest"}:     true,
@@ -220,6 +234,10 @@ type server struct {
 	purchases PurchaseStore
 	// releases serves /v1/releases; nil when nothing is published.
 	releases ReleaseStore
+	// accountWeb keeps the access links and the licence keys; nil disables
+	// their routes. keys counts the unknown licence keys per address.
+	accountWeb AccountWebStore
+	keys       *web.AttemptLimiter
 }
 
 type deviceHandler func(w http.ResponseWriter, r *http.Request, dev store.Device)
@@ -262,6 +280,16 @@ func New(opts Options) (http.Handler, error) {
 	if s.now == nil {
 		s.now = time.Now
 	}
+	s.accountWeb = opts.AccountWeb
+	if s.accountWeb == nil {
+		if aw, ok := opts.Store.(AccountWebStore); ok {
+			s.accountWeb = aw
+		}
+	}
+	s.keys = opts.KeyAttempts
+	if s.keys == nil {
+		s.keys = web.NewAttemptLimiter(web.MaxWrongAttemptsPerHour, s.now)
+	}
 	if s.log == nil {
 		s.log = slog.New(slog.NewJSONHandler(io.Discard, nil))
 	}
@@ -292,6 +320,9 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodPost, "/v1/purchases"}:                          s.handlePurchase,
 		{http.MethodGet, "/v1/releases/manifest"}:                   s.handleReleaseManifest,
 		{http.MethodGet, "/v1/releases/files/{name}"}:               s.handleReleaseFile,
+		{http.MethodPost, "/v1/account-links"}:                      s.handleAccountLink,
+		{http.MethodPost, "/v1/licence/key"}:                        s.handleLicenceKey,
+		{http.MethodPost, "/v1/accounts/recovery"}:                  s.handleRecovery,
 	}
 	if len(handlers) != len(routes) {
 		return nil, errors.New("api: the handlers do not match the routes")

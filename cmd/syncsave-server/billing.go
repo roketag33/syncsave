@@ -123,7 +123,7 @@ func adminStats(args []string, stdout, stderr io.Writer) int {
 		log.Error("cannot read the sales counters", "error", err.Error())
 		return 1
 	}
-	fmt.Fprintf(stdout, "licences_paid: %d\npreorders_paid: %d\nhosting_years_paid: %d\nrefunds: %d\n",
-		c.Licences, c.Preorders, c.HostingYears, c.Refunds)
+	fmt.Fprintf(stdout, "licences_paid: %d\npreorders_paid: %d\nhosting_years_paid: %d\nrefunds: %d\npreorders_converted: %d\n",
+		c.Licences, c.Preorders, c.HostingYears, c.Refunds, c.Conversions)
 	return 0
 }

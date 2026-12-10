@@ -18,6 +18,8 @@
 //	syncsave restore <emulator> <title-id> <version> make a Version the Head again
 //	syncsave account start --server URL [--name N] [--device-type T] create an account
 //	syncsave account join --server URL [--name N] [--device-type T]  join one by a code
+//	syncsave account web                         print a single-use link to the web account space
+//	syncsave account key [--server URL] [--name N] [--device-type T] give a licence key (stdin)
 //	syncsave pair <code>                         approve the code of a joining device
 //	syncsave devices [rename <device> <name> | remove <device>] manage the devices
 //	syncsave update check|apply|keys             signed updates of the client (story 4.1)
@@ -88,6 +90,10 @@ Usage:
                                                 create an account with this device as its first one
   syncsave account join --server URL [--name N] [--device-type T]
                                                 join an account: shows a code to approve on a linked device
+  syncsave account web                          print a single-use link to manage your account in a browser
+  syncsave account key [--server URL] [--name N] [--device-type T]
+                                                give the licence key of the seller's email (read on stdin):
+                                                attach it to your account, or link this device by it
   syncsave pair <code>                          approve the pairing code of a joining device
   syncsave devices                              list the devices of the account
   syncsave devices rename <device> <name>       rename a device

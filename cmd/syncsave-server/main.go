@@ -201,6 +201,24 @@ func serve(logOut io.Writer) int {
 		webhook = billing.NewWebhookHandler(provider, st, nil, web.NewLogger(logOut))
 	}
 
+	// The BlobStore is optional: without a blob folder, /v1 answers 503
+	// sync_disabled, the export of the account space answers 503 and the
+	// pages keep working.
+	var blobs blob.Store
+	if cfg.BlobDir != "" {
+		fs, err := fsblob.New(cfg.BlobDir)
+		if err != nil {
+			log.Error("blob folder unavailable", "error", err.Error())
+			return 1
+		}
+		blobs = fs
+	} else {
+		log.Warn("synchronisation disabled: " + config.EnvBlobDir + " is not set")
+	}
+
+	// One count of unknown licence keys per address, shared by the account
+	// space and /v1 (E07-REQ-75).
+	keyAttempts := web.NewAttemptLimiter(web.MaxWrongAttemptsPerHour, nil)
 	page, err := web.New(web.Options{
 		Store:              st,
 		Catalog:            catalog,
@@ -212,24 +230,16 @@ func serve(logOut io.Writer) int {
 		SignupLimitPerHour: cfg.SignupLimitPerHour,
 		TrustedProxies:     cfg.TrustedProxies,
 		Billing:            webBilling,
+		Account: &web.Account{
+			Store:           st,
+			Blobs:           blobs,
+			KeyAttempts:     keyAttempts,
+			MaxVersionBytes: cfg.MaxVersionBytes,
+		},
 	})
 	if err != nil {
 		log.Error("cannot build the HTTP handler", "error", err.Error())
 		return 1
-	}
-
-	// The BlobStore is optional: without a blob folder, /v1 answers 503
-	// sync_disabled and the page keeps working.
-	var blobs blob.Store
-	if cfg.BlobDir != "" {
-		fs, err := fsblob.New(cfg.BlobDir)
-		if err != nil {
-			log.Error("blob folder unavailable", "error", err.Error())
-			return 1
-		}
-		blobs = fs
-	} else {
-		log.Warn("synchronisation disabled: " + config.EnvBlobDir + " is not set")
 	}
 	sealer := storageSealer(cfg.StorageKeyFile, log)
 	// The signed client binaries are optional too (story 4.1): without a
@@ -252,6 +262,8 @@ func serve(logOut io.Writer) int {
 		Sealer:          sealer,
 		Purchases:       purchases,
 		Releases:        releaseStore,
+		AccountWeb:      st,
+		KeyAttempts:     keyAttempts,
 	})
 	// The API keeps its own copy of the key.
 	clear(licenceKey)

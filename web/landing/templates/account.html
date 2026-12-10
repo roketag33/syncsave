@@ -1,0 +1,124 @@
+{{define "title"}}{{.T "account.title"}} · {{.T "product.name"}}{{end}}
+
+{{define "content"}}
+<section class="container narrow page" data-section="account" aria-labelledby="page-title">
+  {{- with .Account}}
+  {{- if .Gone}}
+  <h1 id="page-title">{{$.T "account.link_gone_title"}}</h1>
+  <p data-account="gone">{{$.T "account.link_gone_body"}}</p>
+  <p><a href="{{$.Link "/account"}}">{{$.T "account.back"}}</a></p>
+  {{- else if .Confirm}}
+  <h1 id="page-title">{{$.T "account.open_title"}}</h1>
+  <p>{{$.T "account.open_body"}}</p>
+  <form method="post" action="{{$.Link "/account/open"}}" data-account="open">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="t" value="{{.Confirm}}">
+    <button class="button button-primary" type="submit">{{$.T "account.open_action"}}</button>
+  </form>
+  {{- else if .Session}}
+  <h1 id="page-title">{{$.T "account.title"}}</h1>
+  {{- if .DoneKey}}
+  <div class="notice" role="status" data-account="done">
+    <p>{{$.T .DoneKey}}</p>
+  </div>
+  {{- end}}
+  {{- if .ErrorKey}}
+  <div class="notice notice-error" role="alert" data-account="error">
+    <p>{{$.T .ErrorKey}}</p>
+  </div>
+  {{- end}}
+  <section class="info-section" data-account="licence">
+    <h2>{{$.T "account.licence_title"}}</h2>
+    <p data-account="licence-state">{{$.T .LicenceKey}}</p>
+    {{- if .TrialLine}}
+    <p data-account="trial">{{.TrialLine}}</p>
+    {{- end}}
+    {{- if .HostingLine}}
+    <p data-account="hosting">{{.HostingLine}}</p>
+    {{- end}}
+    <p class="note">{{$.T "account.saves_kept"}}</p>
+  </section>
+  <section class="info-section" data-account="devices">
+    <h2>{{$.T "account.devices_title"}}</h2>
+    {{- if not .Devices}}
+    <p>{{$.T "account.devices_none"}}</p>
+    {{- end}}
+    <ul class="device-list">
+      {{- range .Devices}}
+      <li data-device="{{.ID}}">
+        <p><strong>{{.Name}}</strong> · {{$.T .TypeKey}}{{if .Removed}} · {{$.T "account.device_removed"}}{{end}}</p>
+        {{- if .LastSeen}}
+        <p class="note">{{$.T "account.device_last_seen" "date" .LastSeen}}</p>
+        {{- end}}
+        <form method="post" action="{{$.Link (printf "/account/devices/%s/rename" .ID)}}">
+          <input type="hidden" name="csrf" value="{{$.Account.CSRF}}">
+          <label>{{$.T "account.rename_label"}} <input type="text" name="name" value="{{.Name}}" maxlength="64" required></label>
+          <button class="button button-secondary" type="submit">{{$.T "account.rename_action"}}</button>
+        </form>
+        {{- if not .Removed}}
+        <form method="post" action="{{$.Link (printf "/account/devices/%s/remove" .ID)}}">
+          <input type="hidden" name="csrf" value="{{$.Account.CSRF}}">
+          <button class="button button-secondary" type="submit">{{$.T "account.remove_action"}}</button>
+        </form>
+        {{- end}}
+      </li>
+      {{- end}}
+    </ul>
+    <p class="note">{{$.T "account.remove_note"}}</p>
+  </section>
+  <section class="info-section" data-account="pair">
+    <h2>{{$.T "account.pair_title"}}</h2>
+    <p>{{$.T "account.pair_body"}}</p>
+    <form method="post" action="{{$.Link "/account/pair"}}">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>{{$.T "account.pair_label"}} <input type="text" name="pairing_code" autocomplete="off" maxlength="16" required></label>
+      <button class="button button-primary" type="submit">{{$.T "account.pair_action"}}</button>
+    </form>
+  </section>
+  <section class="info-section" data-account="key">
+    <h2>{{$.T "account.key_title"}}</h2>
+    <p>{{$.T "account.key_body"}}</p>
+    <form method="post" action="{{$.Link "/account/key"}}">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>{{$.T "account.key_label"}} <input type="text" name="licence_key" autocomplete="off" maxlength="256" required></label>
+      <button class="button button-secondary" type="submit">{{$.T "account.key_action"}}</button>
+    </form>
+  </section>
+  <section class="info-section" data-account="export">
+    <h2>{{$.T "account.export_title"}}</h2>
+    <p>{{$.T "account.export_body"}}</p>
+    <form method="post" action="{{$.Link "/account/export"}}">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button class="button button-secondary" type="submit">{{$.T "account.export_action"}}</button>
+    </form>
+  </section>
+  <form method="post" action="{{$.Link "/account/logout"}}" data-account="logout">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button class="button button-secondary" type="submit">{{$.T "account.logout_action"}}</button>
+  </form>
+  {{- else}}
+  <h1 id="page-title">{{$.T "account.title"}}</h1>
+  <p>{{$.T "account.entry_intro"}}</p>
+  <p class="note">{{$.T "account.no_password"}}</p>
+  {{- if .ErrorKey}}
+  <div class="notice notice-error" role="alert" data-account="error">
+    <p>{{$.T .ErrorKey}}</p>
+  </div>
+  {{- end}}
+  <section class="info-section" data-account="entry-link">
+    <h2>{{$.T "account.entry_link_title"}}</h2>
+    <p>{{$.T "account.entry_link_body"}}</p>
+  </section>
+  <section class="info-section" data-account="entry-key">
+    <h2>{{$.T "account.entry_key_title"}}</h2>
+    <p>{{$.T "account.entry_key_body"}}</p>
+    <form method="post" action="{{$.Link "/account/login"}}">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label>{{$.T "account.key_label"}} <input type="text" name="licence_key" autocomplete="off" maxlength="256" required></label>
+      <button class="button button-primary" type="submit">{{$.T "account.login_action"}}</button>
+    </form>
+  </section>
+  {{- end}}
+  {{- end}}
+</section>
+{{end}}

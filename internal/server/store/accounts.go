@@ -326,11 +326,12 @@ func scanDeviceDetails(row pgx.Row) (DeviceDetails, error) {
 }
 
 // Devices returns every Device of the Player, removed ones included,
-// ordered by creation then id (E07-REQ-15). Never nil.
+// ordered by creation then id (E07-REQ-15). The web sessions (type web,
+// story 7.3) are not listed: they are no Device of the player. Never nil.
 func (s *Store) Devices(ctx context.Context, playerID string) ([]DeviceDetails, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT `+deviceDetailsColumns+` FROM devices
-		WHERE player_id = $1
+		WHERE player_id = $1 AND type <> 'web'
 		ORDER BY created_at, id`, playerID)
 	if err != nil {
 		return nil, fmt.Errorf("list devices: %w", err)

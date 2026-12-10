@@ -236,6 +236,16 @@ describe('typed client', () => {
       run: (a) => a.purchaseLink(),
       want: { method: 'POST', path: '/v1/purchases', options: {} },
     },
+    {
+      name: 'accountLink',
+      run: (a) => a.accountLink(),
+      want: { method: 'POST', path: '/v1/account/link', options: {} },
+    },
+    {
+      name: 'enterLicenceKey',
+      run: (a) => a.enterLicenceKey({ licence_key: 'FAKE-KEY0-TEST-0001' }),
+      want: { method: 'POST', path: '/v1/licence/key', options: { body: { licence_key: 'FAKE-KEY0-TEST-0001' } } },
+    },
     { name: 'updateCheck', run: (a) => a.updateCheck(), want: { method: 'POST', path: '/v1/update/check', options: { body: undefined } } },
     { name: 'updateApply', run: (a) => a.updateApply({}), want: { method: 'POST', path: '/v1/update/apply', options: { body: {} } } },
     {

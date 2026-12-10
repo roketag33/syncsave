@@ -571,3 +571,29 @@ legend {
 .price-card form {
   margin-top: var(--space-3);
 }
+
+/* Web account space (story 7.3): the Devices and their forms. */
+.device-list {
+  list-style: none;
+  padding: 0;
+  margin: var(--space-3) 0 0;
+}
+
+.device-list li {
+  background: var(--surface-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.device-list form,
+[data-section="account"] .info-section form {
+  margin-top: var(--space-3);
+}
+
+.notice:not(.notice-error) {
+  border-left: 4px solid var(--accent);
+  padding-left: var(--space-3);
+  margin: var(--space-4) 0;
+}

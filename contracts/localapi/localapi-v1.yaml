@@ -99,6 +99,13 @@ info:
     to buy the licence or the hosted option in a browser. Code since story
     7.4: `purchase_unavailable` (503: the Service has no payment provider
     configured).
+
+    **Account space and licence key (story 7.3).** `POST /v1/account/link`
+    gives a single-use link to the web account space; `POST
+    /v1/licence/key` attaches a licence key to the account, or links a
+    Device without an account by it. The key travels only in the JSON body.
+    Codes since story 7.3: `licence_key_invalid` (404),
+    `licence_key_other_account` (409), `too_many_key_attempts` (429).
 servers:
   - url: http://127.0.0.1:{port}
     description: Address of the local API, as written in `localapi.addr`.
@@ -1685,6 +1692,113 @@ paths:
             application/problem+json:
               schema:
                 $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+  /v1/account/link:
+    post:
+      operationId: accountLink
+      summary: Get a single-use link to the web account space
+      description: |
+        Asks the Service for an access link to the web account space of the
+        Player of this Device (`POST /v1/account-links` of the Service,
+        story 7.3) and joins the path it gives to the address of the Service
+        the Device is linked to, path prefix included. The link works once
+        and opens a session of the account space in a browser; every call
+        gives a new link. `expires_at` is set by the Service clock (INV-16);
+        the Daemon never decides on it. A path from the Service that would
+        leave its address is refused as `service_error`. The link names no
+        Player and holds no personal data. No body. Changes nothing on this
+        device; needs the Service.
+      responses:
+        '200':
+          description: The access link and its expiry.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountLink'
+        '400':
+          description: '`invalid_device_token`: the Service no longer knows the device token of this device.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
+  /v1/licence/key:
+    post:
+      operationId: enterLicenceKey
+      summary: Give a licence key, from a linked Device or from a Device without an account
+      description: |
+        Gives the licence key of the seller's email (story 7.3, E07-REQ-69
+        to E07-REQ-75); the Service reads it without spaces, dashes nor
+        case. A linked Device attaches it to its account (`POST
+        /v1/licence/key` of the Service): `attached`, or `already_attached`
+        when it was already. A Device without an account, or removed from
+        its account, gives it to `POST /v1/accounts/recovery` of the Service
+        at `server_url`, or else at the Service it knows: it joins the
+        account the key is attached to (`joined`), or gets a new account
+        whose licence is active, without a trial (`created`); its device
+        token is then kept in the state folder as `createAccount` does, and
+        the answer names the Service, the Player and this Device. The key
+        travels only in this JSON body, never in a path, a query, an answer,
+        a log or an error `detail` (INV-20).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LicenceKeyRequest'
+      responses:
+        '200':
+          description: The outcome of the key and the licence state of the account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LicenceKeyResult'
+        '400':
+          description: '`invalid_request` (no body, an unknown field, an empty key or one longer than 256 bytes, a bad name or type) or `invalid_server_url` (a Device without an account and no Service address, given or known).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`licence_key_invalid`: no licence nor preorder has this key, or its purchase was refunded before it was attached to an account.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '409':
+          description: '`licence_key_other_account`: the key belongs to a licence attached to another account; nothing was changed.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '429':
+          description: '`too_many_key_attempts` (too many unknown keys from this network in the last hour) or `too_many_accounts` (too many accounts created from this network).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
   /v1/launches:
     post:
       operationId: startLaunch
@@ -2903,6 +3017,66 @@ components:
           type: string
           format: date-time
           description: RFC 3339 in UTC, by the Service clock; the reference is refused after it, or once a confirmed purchase used it.
+    AccountLink:
+      type: object
+      required: [url, expires_at]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: Address of the web account space on the Service, with the single-use token of the link in its query.
+          examples: ['https://sync.example/account/open?t=sal_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA']
+        expires_at:
+          type: string
+          format: date-time
+          description: RFC 3339 in UTC, by the Service clock; the link is refused after it, or once used.
+    LicenceKeyRequest:
+      type: object
+      additionalProperties: false
+      required: [licence_key]
+      properties:
+        licence_key:
+          type: string
+          description: The licence key of the seller's email, 1 to 256 bytes once trimmed; spaces, dashes and case do not count.
+        server_url:
+          type: string
+          description: Address of the Service, for a Device without an account only; empty means the Service this Device knows.
+          examples: ['http://localhost:8080']
+        device_name:
+          type: string
+          description: Name of this Device, for a Device without an account only; empty means the host name of the device.
+        device_type:
+          description: Type of this Device, for a Device without an account only; empty means `pc`.
+          anyOf:
+            - $ref: '#/components/schemas/DeviceType'
+            - type: string
+              const: ''
+    LicenceKeyResult:
+      type: object
+      required: [outcome, licence_state]
+      properties:
+        outcome:
+          type: string
+          enum: [attached, already_attached, joined, created]
+          description: '`attached` or `already_attached` for a linked Device; `joined` (the account the key is attached to) or `created` (a new account, licence active, no trial) for a Device that had no account and is now linked.'
+        licence_state:
+          type: string
+          enum: [trial, trial_ended, preordered, active, refunded]
+          description: State of the licence of the account after the key, by the Service.
+        server_url:
+          type: string
+          description: Address of the Service the Device is linked to.
+        player_id:
+          type: string
+          format: uuid
+        device_id:
+          type: string
+          format: uuid
+        device_name:
+          type: string
+          description: Name of the new Device; only for `joined` and `created`.
+        device_type:
+          $ref: '#/components/schemas/DeviceType'
     ExportRequest:
       type: object
       additionalProperties: false
