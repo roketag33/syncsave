@@ -611,6 +611,10 @@ export interface paths {
          *     (INV-1). Works before enrolment and offline.
          *     `catalog.unknown_core` (argument `ref`) marks a RetroArch Save whose
          *     core no Adapter names; it stays held even after confirmation.
+         *     `catalog.duplicate_save` (argument `ref`) marks a Game of which this
+         *     device holds several save files: they stay held until one is left.
+         *     `catalog.rom_found` (arguments `ref`, `gameid`) tells that a Save
+         *     confirmed by its name now follows the Game of its ROM.
          */
         get: operations["games"];
         put?: never;
@@ -1617,6 +1621,10 @@ export interface components {
          *     refused a confirmation.
          *     `catalog.unknown_core` (argument `ref`) marks a RetroArch Save whose
          *     core no Adapter names; it stays held even after confirmation.
+         *     `catalog.duplicate_save` (argument `ref`) marks a Game of which this
+         *     device holds several save files: they stay held until one is left.
+         *     `catalog.rom_found` (arguments `ref`, `gameid`) tells that a Save
+         *     confirmed by its name now follows the Game of its ROM.
          */
         Message: {
             /** @example catalog.unknown_title */
