@@ -1108,6 +1108,11 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 		case errors.Is(err, version.ErrNotPortable):
 			b.PendingWrite = nil
 			w.fail(CauseNonPortablePath, "a file name of the received save cannot be written on this system")
+		case errors.Is(err, fsx.ErrLinked):
+			// INV-3: a link is never replaced by a real folder (follow-up
+			// review of story 3.4).
+			b.PendingWrite = nil
+			w.fail(CauseWriteError, "the save folder is a link this emulator does not follow; the link and its target are unchanged")
 		case errors.Is(err, fsx.ErrNotFileVersion):
 			b.PendingWrite = nil
 			w.fail(CauseWriteError, "the received save is not a save of one file; the save file is unchanged")

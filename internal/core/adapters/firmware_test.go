@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -68,8 +69,21 @@ func TestEmbeddedCatalogDeclaresMuOS(t *testing.T) {
 			t.Errorf("%s: roots without a firmware", a.ID)
 		}
 	}
-	if len(c.Group(RetroArchGroup)) != 8 {
-		t.Errorf("group retroarch holds %d Adapters, want 8 (seven cores and the generic one)", len(c.Group(RetroArchGroup)))
+	// The group is every retroarch_rom Adapter, the generic one included,
+	// however many the catalogue holds; no save folder Adapter (eden, a
+	// port) is in it.
+	var retro []string
+	for _, a := range c.Adapters {
+		if a.TranslationStrategy == StrategyRetroArchROM {
+			retro = append(retro, a.ID)
+		}
+	}
+	var group []string
+	for _, a := range c.Group(RetroArchGroup) {
+		group = append(group, a.ID)
+	}
+	if len(retro) < 2 || !slices.Equal(group, retro) || !slices.Contains(group, "retroarch") {
+		t.Errorf("group retroarch %v, want the retroarch_rom Adapters %v, the generic one included", group, retro)
 	}
 	if g := c.Group("eden"); len(g) != 1 || g[0].ID != "eden" {
 		t.Errorf("group eden %v", g)

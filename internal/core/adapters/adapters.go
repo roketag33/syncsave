@@ -297,6 +297,9 @@ func (c *Catalog) validate() error {
 	if err := c.validateGroupStrategies(); err != nil {
 		return err
 	}
+	if err := c.validatePortGames(); err != nil {
+		return err
+	}
 	if err := c.validateFirmwares(); err != nil {
 		return err
 	}
@@ -941,7 +944,8 @@ func parseVersion(v string) ([3]int, bool) {
 // in catalogue order gives its reference family (E02-REQ-32); and every
 // Adapter of prev keeps its profile_pattern, which chooses the profile. An
 // Adapter that c no longer holds is allowed: its Bindings stay, reported
-// with an unknown Adapter.
+// with an unknown Adapter. The family of Save of a port of prev keeps its
+// game_id, whatever the Adapter that declares it (keepsPortGamesOf).
 // Assumption, to be confirmed by the user: removing an Adapter is allowed.
 func (c *Catalog) KeepsKeysOf(prev *Catalog) error {
 	index := map[string]int{}
@@ -1018,7 +1022,7 @@ func (c *Catalog) KeepsKeysOf(prev *Catalog) error {
 			return fmt.Errorf("format family %q would name its Saves %q instead of %q", f, got, want)
 		}
 	}
-	return nil
+	return c.keepsPortGamesOf(prev)
 }
 
 func compileAnchored(field, pattern string) (*regexp.Regexp, error) {

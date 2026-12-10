@@ -176,7 +176,7 @@
           }
         },
         "game_id": {
-          "description": "port_folder only (story 3.4): the canonical id of the one Game of the port, upper case, accepted by title_pattern. A received catalogue never changes it for an Adapter of the catalogue in use: it is the game id in the key of the Save.",
+          "description": "port_folder only (story 3.4): the canonical id of the one Game of the port, upper case, accepted by title_pattern. A received catalogue never changes it for an Adapter of the catalogue in use, nor for the family of Save of a port of the catalogue in use: it is the game id in the key of the Save. The Core also checks that two port_folder Adapters of one game_id share their system and their family of Save, and that no other Adapter of the system gives it as a game id. The save patterns of a port name files of its save folder itself, without a folder, each ending in a literal lower-case extension off the deny list.",
           "type": "string",
           "pattern": "^[0-9A-Z][0-9A-Z._-]{0,63}$"
         },
@@ -306,7 +306,7 @@
               "key_family": { "const": "port" },
               "save_layout": { "pattern": "^[^/{}]+(/[^/{}]+)*$" },
               "save_patterns": {
-                "items": { "pattern": "^([^/\\\\*]*(\\*[^/\\\\*]+)*\\*?/)*[^/\\\\*]*(\\*[^/\\\\*]+)*\\*?\\.[a-z0-9]{1,8}$" }
+                "items": { "pattern": "^[^/\\\\*]*(\\*[^/\\\\*]+)*\\*?\\.[a-z0-9]{1,8}$" }
               },
               "alt_save_layout": false,
               "core_names": false,

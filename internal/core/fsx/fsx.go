@@ -34,6 +34,12 @@ var (
 	ErrLocalChanged = errors.New("fsx: the save folder changed since its base")
 	// ErrAbsent: the save folder does not exist; Apply never creates one.
 	ErrAbsent = errors.New("fsx: the save folder does not exist")
+	// ErrLinked: the save folder is a symbolic link or, under Windows, a
+	// junction. Apply swaps a real folder only: swapping a link would put a
+	// real folder in its place and leave the saves of its target behind,
+	// unsent (INV-3); detection gives the target of a link it follows
+	// (follow-up review of story 3.4).
+	ErrLinked = errors.New("fsx: the save folder is a link")
 )
 
 // Prefixes of the sibling folders of a swap. They do not match a title
@@ -101,6 +107,9 @@ func Apply(p Params) (Result, error) {
 	}
 	if info, err := os.Stat(p.Dir); err != nil || !info.IsDir() {
 		return res, ErrAbsent
+	}
+	if linked(p.Dir) {
+		return res, ErrLinked
 	}
 	if err := checkRunning(p.IsRunning); err != nil {
 		return res, err
@@ -326,6 +335,23 @@ func isHex(s string) bool {
 		}
 	}
 	return true
+}
+
+// linked reports whether p is a symbolic link or, under Windows, a
+// junction: since Go 1.23 a junction is ModeIrregular, and only os.Readlink
+// tells it from another reparse point (a cloud placeholder is not a link).
+func linked(p string) bool {
+	fi, err := os.Lstat(p)
+	switch {
+	case err != nil:
+		return false
+	case fi.Mode()&fs.ModeSymlink != 0:
+		return true
+	case fi.Mode()&fs.ModeIrregular != 0:
+		_, err := os.Readlink(p)
+		return err == nil
+	}
+	return false
 }
 
 func checkRunning(isRunning func() (bool, error)) error {

@@ -268,9 +268,6 @@ func TestE2ENewDeviceFindsTheWholeStartingList(t *testing.T) {
 					t.Errorf("game %s: %+v", ref, g)
 				}
 			}
-			if len(games.Games) != 9 {
-				t.Errorf("%d games, want 9: %+v", len(games.Games), games.Games)
-			}
 
 			// The first synchronisation sends every Save, each Version holding
 			// its save files alone.
@@ -297,6 +294,21 @@ func TestE2ENewDeviceFindsTheWholeStartingList(t *testing.T) {
 				"zelda64recomp/ZELDA64RECOMP": {protocol.SaveKey{System: "n64", TitleID: "ZELDA64RECOMP", FormatFamily: "n64-zelda64recomp-save", Slot: "save"},
 					discVersion(t, recomp)},
 			}
+			// One Game per reference of the Saves of the tree (Eden and Lichii
+			// share game A), whatever the number of Adapters of the catalogue.
+			wantRefs := map[string]bool{}
+			for _, w := range want {
+				wantRefs[w.key.System+"/"+w.key.TitleID] = true
+			}
+			if len(games.Games) != len(wantRefs) || len(byRef) != len(wantRefs) {
+				t.Errorf("%d games, want %d: %+v", len(games.Games), len(wantRefs), games.Games)
+			}
+			for ref := range wantRefs {
+				if _, ok := byRef[ref]; !ok {
+					t.Errorf("no game %s", ref)
+				}
+			}
+
 			items := discSync(t, ops)
 			if len(items) != len(want) {
 				t.Errorf("items %v, want %d", items, len(want))
