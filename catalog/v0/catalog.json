@@ -15,6 +15,7 @@
         "windows": ["{APPDATA}/eden"]
       },
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
+      "alt_save_layout": "nand/user/save/account/{profile}/{title_id}/0",
       "profile_pattern": "^[0-9A-Fa-f]{32}$",
       "title_pattern": "^[0-9A-Fa-f]{16}$",
       "save_patterns": ["**"],
@@ -240,6 +241,28 @@
       },
       "stability_seconds": 5,
       "rom_hash": "plain"
+    },
+    {
+      "id": "ryujinx",
+      "display_name": "Ryujinx (Ryubing)",
+      "system": "switch",
+      "format_family": "switch-save-fs",
+      "key_family": "switch-title-id",
+      "translation_strategy": "ryujinx_imkvdb",
+      "slot": "account",
+      "roots": {
+        "windows": ["{APPDATA}/Ryujinx"],
+        "linux": ["{XDG_CONFIG_HOME}/Ryujinx", "{HOME}/.config/Ryujinx", "{HOME}/.var/app/io.github.ryubing.Ryujinx/config/Ryujinx"]
+      },
+      "save_layout": "bis/user/save/{save_data_id}/0",
+      "profile_pattern": "^[0-9a-f]{32}$",
+      "title_pattern": "^[0-9A-F]{16}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["Ryujinx.exe"],
+        "linux": ["Ryujinx"]
+      },
+      "stability_seconds": 10
     }
   ],
   "compatible_format_families": [

@@ -917,6 +917,9 @@ func adopt(st *state.State, base, token, deviceID, playerID string) {
 		st.GameBindings = nil
 		// The storage credential belongs to the former Player.
 		st.Storage = nil
+		// The Saves of the account were those of the former Player (story 3.2).
+		st.AccountSaves = nil
+		st.AccountSavesListed = false
 	}
 	// A licence token names one Device of one Player (story 7.2): another
 	// Device or Player asks for its own. The last time of the Service seen

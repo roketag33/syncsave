@@ -2138,6 +2138,14 @@ components:
         reconnection) and `storage_blob_invalid` (the storage holds, under
         the key of the Version, a file that is not its archive; nothing is
         committed and the Version stays queued).
+        Since story 3.2, with `failed`, for a Ryujinx fork:
+        `game_not_launched` (a Save of the account has no entry in the
+        imkvdb index of the fork on this device: the player launches the
+        game once in the fork, which creates its save; nothing is written
+        meanwhile, the index is never written), `save_index_unreadable`
+        (the imkvdb index of the fork cannot be read or is truncated) and
+        `save_index_unknown_format` (the index is not of a known format);
+        with the last two, nothing is sent nor written for the fork.
     SyncResult:
       type: object
       required: [items]

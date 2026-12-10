@@ -1,9 +1,10 @@
 // Package detect finds the emulators of the catalogue on a device and the
 // save folders they hold (E02-REQ-01, E02-REQ-02, E02-REQ-05, INV-14).
 //
-// Detection only reads: it calls os.Stat and os.ReadDir, never creates a
-// folder (AD-08: the Daemon enumerates profile folders, it never builds
-// them).
+// Detection only reads: it calls os.Stat and os.ReadDir, and opens the
+// imkvdb index of a Ryujinx fork read only (ryujinx.go, E03-REQ-21); it
+// never creates a folder (AD-08: the Daemon enumerates profile folders, it
+// never builds them).
 //
 // It never lists a folder that reaches the deny list of the Core (INV-2):
 // the end of the root that the catalogue names, joined to the real path of
@@ -14,6 +15,7 @@
 package detect
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -21,6 +23,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -90,6 +93,11 @@ type Emulator struct {
 	// folder of its root, or savefile_directory of retroarch.cfg), as found;
 	// "" for any other emulator.
 	SavesDir string
+	// IndexFailure is, for a Ryujinx fork whose imkvdb index cannot be used,
+	// why (IndexUnreadable or IndexUnknownFormat): the emulator then has no
+	// profile, no Save and no Parent (E03-REQ-25). "" otherwise, an absent
+	// index included.
+	IndexFailure string
 }
 
 // Parent is a folder of an emulator that holds save folders.
@@ -162,10 +170,13 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 		}
 		var emu Emulator
 		var err error
-		if a.TranslationStrategy == adapters.StrategyRetroArchROM {
+		switch a.TranslationStrategy {
+		case adapters.StrategyRetroArchROM:
 			emu, err = scanRetroArch(c, a, root, rootEnd, method, env, roots)
-		} else {
-			emu, err = scanEmulator(a, root, rootEnd, method, env.Logger)
+		case adapters.StrategyRyujinxIMKVDB:
+			emu = scanIndex(a, root, rootEnd, method, env.Logger)
+		default:
+			emu, err = scanLayouts(a, root, rootEnd, method, env.Logger)
 		}
 		if err != nil {
 			return Result{}, fmt.Errorf("detect %s: %w", a.ID, err)
@@ -206,14 +217,92 @@ func isDir(p string) bool {
 	return err == nil && fi.IsDir()
 }
 
-// scanEmulator walks the save layout of an Adapter under root. A folder
-// whose path, rootEnd joined to its real path under root, is on the deny
-// list is skipped with everything under it: it is neither a profile, nor a
-// save folder, nor a folder that holds save folders (INV-2). The skips are
-// logged once, with the Adapter and their number, never a path.
-func scanEmulator(a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
+// scanLayouts walks the save layout of an Adapter under root, then its
+// second layout (alt_save_layout) when it has one, and merges them
+// (E03-REQ-27): the profiles of both, in the form of the main layout; for a
+// game of a profile found in both, the save folder of the second layout, as
+// Eden uses it; the parents of both. Each folder is read where it exists;
+// none is created (AD-08).
+func scanLayouts(a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
+	emu, err := scanEmulator(a, a.SaveLayout, sameProfile, root, rootEnd, method, log)
+	if err != nil || a.AltSaveLayout == "" {
+		return emu, err
+	}
+	alt, err := scanEmulator(a, a.AltSaveLayout, rawProfile, root, rootEnd, method, log)
+	if err != nil {
+		return Emulator{}, err
+	}
+	return mergeLayouts(emu, alt), nil
+}
+
+// sameProfile is the form of a profile folder of the main layout: its name.
+func sameProfile(name string) string { return name }
+
+// rawProfile turns the profile folder of the second layout of Eden, the 16
+// bytes of the UUID in memory order (uuid.RawString), into the form of the
+// main layout, the same bytes in reverse order in upper case
+// ({U1:016X}{U0:016X}). A name that is not 32 hex digits stays as it is.
+// Assumption, to be confirmed by the user: deduced from the memory copy of a
+// little-endian u128 (spike of story 3.2).
+func rawProfile(name string) string {
+	b, err := hex.DecodeString(name)
+	if err != nil || len(b) != 16 {
+		return name
+	}
+	slices.Reverse(b)
+	return strings.ToUpper(hex.EncodeToString(b))
+}
+
+// mergeLayouts merges what the second layout found into what the main
+// layout found.
+func mergeLayouts(main, alt Emulator) Emulator {
+	out := main
+	profiles := map[string]bool{}
+	for _, p := range append(slices.Clone(main.Profiles), alt.Profiles...) {
+		profiles[p] = true
+	}
+	out.Profiles = nil
+	for p := range profiles {
+		out.Profiles = append(out.Profiles, p)
+	}
+	sort.Strings(out.Profiles)
+	type game struct{ profile, title string }
+	second := map[game]bool{}
+	for _, s := range alt.Saves {
+		second[game{s.ProfileID, s.TitleID}] = true
+	}
+	out.Saves = nil
+	for _, s := range main.Saves {
+		if !second[game{s.ProfileID, s.TitleID}] {
+			out.Saves = append(out.Saves, s)
+		}
+	}
+	out.Saves = append(out.Saves, alt.Saves...)
+	sortSaves(out.Saves)
+	out.Parents = append(slices.Clone(main.Parents), alt.Parents...)
+	return out
+}
+
+// sortSaves sorts saves by profile then game.
+func sortSaves(saves []Save) {
+	sort.SliceStable(saves, func(i, j int) bool {
+		if saves[i].ProfileID != saves[j].ProfileID {
+			return saves[i].ProfileID < saves[j].ProfileID
+		}
+		return saves[i].TitleID < saves[j].TitleID
+	})
+}
+
+// scanEmulator walks one save layout of an Adapter under root; canon gives
+// the profile of a profile folder name (sameProfile, or rawProfile for the
+// second layout of Eden). A folder whose path, rootEnd joined to its real
+// path under root, is on the deny list is skipped with everything under
+// it: it is neither a profile, nor a save folder, nor a folder that holds
+// save folders (INV-2). The skips are logged once, with the Adapter and
+// their number, never a path.
+func scanEmulator(a *adapters.Adapter, layout string, canon func(string) string, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
 	emu := Emulator{Adapter: a, Root: root, Method: method}
-	segments := strings.Split(a.SaveLayout, "/")
+	segments := strings.Split(layout, "/")
 	profiles := map[string]bool{}
 	denied := 0
 	refused := func(rel string) bool { return scope.Denied(path.Join(rootEnd, rel)) }
@@ -275,8 +364,8 @@ func scanEmulator(a *adapters.Adapter, root, rootEnd string, method Method, log 
 					if !a.MatchProfile(name) || isZeroProfile(name) || !reachable(sub) {
 						continue
 					}
-					profiles[name] = true
-					if err := walk(filepath.Join(dir, name), sub, rest, name, title); err != nil {
+					profiles[canon(name)] = true
+					if err := walk(filepath.Join(dir, name), sub, rest, canon(name), title); err != nil {
 						return err
 					}
 					continue
@@ -308,12 +397,7 @@ func scanEmulator(a *adapters.Adapter, root, rootEnd string, method Method, log 
 		emu.Profiles = append(emu.Profiles, p)
 	}
 	sort.Strings(emu.Profiles)
-	sort.SliceStable(emu.Saves, func(i, j int) bool {
-		if emu.Saves[i].ProfileID != emu.Saves[j].ProfileID {
-			return emu.Saves[i].ProfileID < emu.Saves[j].ProfileID
-		}
-		return emu.Saves[i].TitleID < emu.Saves[j].TitleID
-	})
+	sortSaves(emu.Saves)
 	return emu, nil
 }
 

@@ -76,7 +76,9 @@ func Denied(rel string) bool {
 		if deniedSegments[seg] {
 			return true
 		}
-		if seg == "nand" && i+1 < len(segments) && segments[i+1] == "system" {
+		// The system partition of the NAND: nand/system for Eden, bis/system
+		// for the Ryujinx forks (firmware, the imkvdb index, system saves).
+		if (seg == "nand" || seg == "bis") && i+1 < len(segments) && segments[i+1] == "system" {
 			return true
 		}
 	}
