@@ -68,6 +68,9 @@ type Account struct {
 	// the default of /v1.
 	MaxVersionBytes int64
 
+	// Storage is the Storage panel (story 8.4); nil: no panel.
+	Storage *AccountStorage
+
 	// exportSem replaces the bound of the exports at once, for tests.
 	exportSem chan struct{}
 }
@@ -97,11 +100,12 @@ const (
 // accountDone are the notices shown after a successful form, by the value
 // of the done parameter; no other value is shown.
 var accountDone = map[string]string{
-	"key_attached": "account.done_key_attached",
-	"key_already":  "account.done_key_already",
-	"paired":       "account.done_paired",
-	"renamed":      "account.done_renamed",
-	"removed":      "account.done_removed",
+	"key_attached":      "account.done_key_attached",
+	"key_already":       "account.done_key_already",
+	"paired":            "account.done_paired",
+	"renamed":           "account.done_renamed",
+	"removed":           "account.done_removed",
+	"storage_connected": "account.done_storage_connected",
 }
 
 var errAccountForbidden = &errorPage{TitleKey: "account.forbidden_title", BodyKey: "account.forbidden_body"}
@@ -126,6 +130,15 @@ type accountPage struct {
 	HostingLine   string
 	ExportBlocked bool
 	Devices       []accountDevice
+
+	// Storage is the Storage panel, or nil (story 8.4).
+	Storage *storagePanel
+	// StorageErrorKey is the cause of a refused storage form and
+	// StorageNoticeKey a notice of the Login Flow, or empty; storageForm is
+	// what a refused storage form typed, never its password.
+	StorageErrorKey  string
+	StorageNoticeKey string
+	storageForm      *storageForm
 }
 
 // accountDevice is a Device as the account page lists it.
@@ -144,11 +157,13 @@ type accountServer struct {
 	pairs     *AttemptLimiter
 	maxSize   int64
 	exportSem chan struct{}
+	// storage is the Storage panel; nil without one.
+	storage *accountStorage
 }
 
 func newAccountServer(a *Account) *accountServer {
 	as := &accountServer{st: a.Store, blobs: a.Blobs, keys: a.KeyAttempts, pairs: a.PairAttempts,
-		maxSize: a.MaxVersionBytes, exportSem: a.exportSem}
+		maxSize: a.MaxVersionBytes, exportSem: a.exportSem, storage: newAccountStorage(a.Storage)}
 	if as.exportSem == nil {
 		as.exportSem = make(chan struct{}, maxConcurrentExports)
 	}
@@ -180,6 +195,7 @@ func (s *server) registerAccount(mux *http.ServeMux) {
 	mux.HandleFunc("POST /{lang}/account/devices/{id}/remove", s.withSession(s.handleAccountRemove))
 	mux.HandleFunc("POST /{lang}/account/export", s.withSession(s.handleAccountExport))
 	mux.HandleFunc("POST /{lang}/account/logout", s.withSession(s.handleAccountLogout))
+	s.registerStorage(mux)
 }
 
 // accountHeaders are the headers of every answer of the account space: no
@@ -729,6 +745,13 @@ func (s *server) renderDashboard(w http.ResponseWriter, r *http.Request, lang st
 		s.renderError(w, r, http.StatusInternalServerError, errGeneric)
 		return
 	}
+	panel, err := s.storagePanelOf(r, sess, page)
+	if err != nil {
+		s.logError(r, "read storage connection", err)
+		s.renderError(w, r, http.StatusInternalServerError, errGeneric)
+		return
+	}
+	page.Storage = panel
 	page.Session = true
 	page.CSRF = sessionCSRF(sess.token)
 	page.LicenceKey = "account.licence_" + ent.State

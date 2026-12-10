@@ -219,6 +219,9 @@ func serve(logOut io.Writer) int {
 	// One count of unknown licence keys per address, shared by the account
 	// space and /v1 (E07-REQ-75).
 	keyAttempts := web.NewAttemptLimiter(web.MaxWrongAttemptsPerHour, nil)
+	// The key of the storage credentials is optional (story 8.1): without
+	// it, /v1/storage and the Storage panel of the account space answer 503.
+	sealer := storageSealer(cfg.StorageKeyFile, log)
 	page, err := web.New(web.Options{
 		Store:              st,
 		Catalog:            catalog,
@@ -235,13 +238,15 @@ func serve(logOut io.Writer) int {
 			Blobs:           blobs,
 			KeyAttempts:     keyAttempts,
 			MaxVersionBytes: cfg.MaxVersionBytes,
+			// The Storage panel (story 8.4) reaches the storage of a player by
+			// the guarded client: no internal address, no redirect.
+			Storage: &web.AccountStorage{Store: st, Sealer: sealer},
 		},
 	})
 	if err != nil {
 		log.Error("cannot build the HTTP handler", "error", err.Error())
 		return 1
 	}
-	sealer := storageSealer(cfg.StorageKeyFile, log)
 	// The signed client binaries are optional too (story 4.1): without a
 	// folder, /v1/releases answers 404. A nil *releases.Dir never goes into
 	// the interface.

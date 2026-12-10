@@ -501,6 +501,7 @@ var storageCauses = map[string]bool{
 	CauseStorageBlobInvalid:          true,
 	CodeStorageURLInvalid:            true,
 	CodeStorageEncryptionUnavailable: true,
+	protocol.CodeStorageChanged:      true,
 }
 
 // sendAdopted handles a PutBlob refused because the Player keeps the
@@ -600,7 +601,37 @@ func (o *Ops) putPlayerBlob(ctx context.Context, st *state.State, e state.QueueE
 		sto.Error = ""
 		o.storageRefusedAt = nil
 	}
-	return &protocol.CommitBlob{CompressedBytes: stored, SizeBytes: info.SizeBytes, FileCount: info.FileCount}, sentOK, ""
+	// The commit names the storage the archive went to: the Service refuses
+	// it (storage_changed) when the storage of the Player changed meanwhile
+	// (story 8.4).
+	return &protocol.CommitBlob{CompressedBytes: stored, SizeBytes: info.SizeBytes, FileCount: info.FileCount,
+		StorageURL: sto.URL, StorageUsername: sto.Username}, sentOK, ""
+}
+
+// refusalReportTimeout bounds the report of a refused credential to the
+// Service: it is made at best, and never holds the queue long.
+const refusalReportTimeout = 10 * time.Second
+
+// putStorageBlob is putPlayerBlob that, when the storage refuses the
+// credential this Device keeps (the passage to CauseStorageAuthFailed),
+// reports it to the Service at best (POST /v1/storage/refusal), so that the
+// web account space shows the storage in error (story 8.4, E08-REQ-36). A
+// credential already refused is not tried again, so the report is made
+// once per refused credential, hence at most once per pass; its failure is
+// ignored.
+func (o *Ops) putStorageBlob(ctx context.Context, c *service.Client, st *state.State, e state.QueueEntry, f *os.File, size int64) (*protocol.CommitBlob, sendOutcome, string) {
+	sto := st.Storage
+	before := sto.Error
+	blob, outcome, cause := o.putPlayerBlob(ctx, st, e, f, size)
+	if before != CauseStorageAuthFailed && sto.Error == CauseStorageAuthFailed {
+		digest := protocol.StorageCredentialDigest(sto.Kind, sto.URL, sto.Username, sto.Password)
+		rctx, cancel := context.WithTimeout(ctx, refusalReportTimeout)
+		if err := c.ReportStorageRefusal(rctx, digest); err != nil {
+			o.cfg.Logger.Info("the refusal of the storage could not be reported to the Service; the account space does not show it yet")
+		}
+		cancel()
+	}
+	return blob, outcome, cause
 }
 
 // verifyStoredBlob reads the blob already under key, bounded to

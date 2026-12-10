@@ -368,3 +368,136 @@ func TestSweepBlobsSkipsPlayerStorage(t *testing.T) {
 		t.Errorf("a year later: swept %+v; an archive of the Player is never swept", swept)
 	}
 }
+
+// Story 8.4: MarkStorageError marks the storage of the Player in error by
+// the Service clock, only while the row still holds the sealed credential
+// that was refused; a second mark keeps the first date; StorageConnection
+// reads the error back; a new credential clears it. An unknown code is an
+// error and marks nothing.
+func TestMarkStorageError(t *testing.T) {
+	st, _ := setup(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	clock := newTestClock(st, t0)
+	pc := enroll(t, st, "", "PC")
+	other := enroll(t, st, "", "Other")
+	conn := store.StorageConnection{
+		PlayerID: pc.PlayerID, Kind: protocol.StorageKindWebDAV,
+		URL: "https://cloud.example/remote.php/dav/files/alice/", Username: "alice", PasswordSealed: []byte{1, 2, 3},
+	}
+	first, err := st.PutStorageConnection(ctx, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ErrorCode != "" || first.ErrorAt != nil {
+		t.Errorf("a new connection is in error: %q, %v", first.ErrorCode, first.ErrorAt)
+	}
+
+	// A Player without a storage marks nothing.
+	if marked, err := st.MarkStorageError(ctx, other.PlayerID, store.StorageErrorAuthFailed, []byte{1, 2, 3}); err != nil || marked {
+		t.Errorf("Player without a storage: marked = %v, %v; want false", marked, err)
+	}
+	// A stale sealed value marks nothing.
+	if marked, err := st.MarkStorageError(ctx, pc.PlayerID, store.StorageErrorAuthFailed, []byte{9, 9}); err != nil || marked {
+		t.Errorf("stale credential: marked = %v, %v; want false", marked, err)
+	}
+	if got, err := st.StorageConnection(ctx, pc.PlayerID); err != nil || got.ErrorCode != "" || got.ErrorAt != nil {
+		t.Errorf("after a stale refusal: %+v, %v; want no error", got, err)
+	}
+	// An unknown code is an error.
+	if marked, err := st.MarkStorageError(ctx, pc.PlayerID, "storage_unreachable", []byte{1, 2, 3}); err == nil || marked {
+		t.Errorf("unknown code: marked = %v, %v; want an error", marked, err)
+	}
+	if got, err := st.StorageConnection(ctx, pc.PlayerID); err != nil || got.ErrorCode != "" || got.ErrorAt != nil {
+		t.Errorf("after an unknown code: %+v, %v; want no error", got, err)
+	}
+
+	t1 := clock.Add(time.Hour)
+	if marked, err := st.MarkStorageError(ctx, pc.PlayerID, store.StorageErrorAuthFailed, []byte{1, 2, 3}); err != nil || !marked {
+		t.Fatalf("matching credential: marked = %v, %v; want true", marked, err)
+	}
+	got, err := st.StorageConnection(ctx, pc.PlayerID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ErrorCode != store.StorageErrorAuthFailed || got.ErrorAt == nil || !got.ErrorAt.Equal(t1) || got.ErrorAt.Location() != time.UTC {
+		t.Errorf("after the refusal: code %q at %v; want %q at %v in UTC", got.ErrorCode, got.ErrorAt, store.StorageErrorAuthFailed, t1)
+	}
+	if !got.UpdatedAt.Equal(t0) || !bytes.Equal(got.PasswordSealed, []byte{1, 2, 3}) {
+		t.Errorf("the mark changed the credential: %+v", got)
+	}
+
+	clock.Add(time.Hour)
+	if marked, err := st.MarkStorageError(ctx, pc.PlayerID, store.StorageErrorAuthFailed, []byte{1, 2, 3}); err != nil || !marked {
+		t.Fatalf("second mark: marked = %v, %v; want true", marked, err)
+	}
+	if got, err := st.StorageConnection(ctx, pc.PlayerID); err != nil || got.ErrorCode != store.StorageErrorAuthFailed ||
+		got.ErrorAt == nil || !got.ErrorAt.Equal(t1) {
+		t.Errorf("after a second mark: %+v, %v; want the first date %v kept", got, err, t1)
+	}
+	if _, err := st.StorageConnection(ctx, other.PlayerID); !errors.Is(err, store.ErrStorageNotConnected) {
+		t.Errorf("another Player: err = %v, want ErrStorageNotConnected", err)
+	}
+
+	// A new credential clears the error; the refusal of the old one,
+	// reported late, no longer marks the row.
+	renewed := conn
+	renewed.PasswordSealed = []byte{4, 5, 6}
+	put, err := st.PutStorageConnection(ctx, renewed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if put.ErrorCode != "" || put.ErrorAt != nil {
+		t.Errorf("PutStorageConnection kept the error: %q, %v", put.ErrorCode, put.ErrorAt)
+	}
+	if marked, err := st.MarkStorageError(ctx, pc.PlayerID, store.StorageErrorAuthFailed, []byte{1, 2, 3}); err != nil || marked {
+		t.Errorf("refusal of the old credential: marked = %v, %v; want false", marked, err)
+	}
+	if got, err := st.StorageConnection(ctx, pc.PlayerID); err != nil || got.ErrorCode != "" || got.ErrorAt != nil {
+		t.Errorf("after a reconnection: %+v, %v; want no error", got, err)
+	}
+
+	// The same credential put again also clears the error.
+	if marked, err := st.MarkStorageError(ctx, pc.PlayerID, store.StorageErrorAuthFailed, []byte{4, 5, 6}); err != nil || !marked {
+		t.Fatalf("refusal of the new credential: marked = %v, %v", marked, err)
+	}
+	if put, err := st.PutStorageConnection(ctx, renewed); err != nil || put.ErrorCode != "" || put.ErrorAt != nil {
+		t.Errorf("same credential put again: %+v, %v; want no error", put, err)
+	}
+}
+
+// Story 8.4: StorageArchivesKept is true once an archive of the Player is
+// kept in their storage; a hosted archive or an archive of another Player
+// does not count.
+func TestStorageArchivesKept(t *testing.T) {
+	st, _ := setup(t)
+	ctx := context.Background()
+	pc := enroll(t, st, "", "PC")
+	other := enroll(t, st, "", "Other")
+
+	if kept, err := st.StorageArchivesKept(ctx, pc.PlayerID); err != nil || kept {
+		t.Fatalf("no archive: kept = %v, %v; want false", kept, err)
+	}
+	if _, err := st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{VersionID: vid("hosted"), CompressedBytes: 5, SizeBytes: 9, FileCount: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RecordBlob(ctx, other.PlayerID, store.BlobRecord{
+		VersionID: vid("theirs"), CompressedBytes: 5, SizeBytes: 9, FileCount: 1, Location: protocol.BlobLocationPlayer,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := st.StorageArchivesKept(ctx, pc.PlayerID); err != nil || kept {
+		t.Fatalf("hosted archive only: kept = %v, %v; want false", kept, err)
+	}
+	if _, err := st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{
+		VersionID: vid("mine"), CompressedBytes: 7, SizeBytes: 11, FileCount: 2, Location: protocol.BlobLocationPlayer,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := st.StorageArchivesKept(ctx, pc.PlayerID); err != nil || !kept {
+		t.Errorf("archive in the storage of the Player: kept = %v, %v; want true", kept, err)
+	}
+	if kept, err := st.StorageArchivesKept(ctx, other.PlayerID); err != nil || !kept {
+		t.Errorf("the other Player: kept = %v, %v; want true", kept, err)
+	}
+}

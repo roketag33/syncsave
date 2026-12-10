@@ -475,6 +475,15 @@ paths:
         archive already recorded, such as a Version hosted before the
         connection, is left as it is (E08-REQ-25). For a Player without a
         storage, `blob` is ignored: the archive must be uploaded first.
+
+        A `blob` that names, in `storage_url` or `storage_username`, another
+        storage than the one the Player keeps now (it was replaced on the web
+        account space or by another Device since the Daemon read its
+        credential) answers 409 `storage_changed` before anything is
+        recorded: the Daemon reads the credential again
+        (`GET /v1/storage`), writes the archive to the new storage and
+        commits again (story 8.4). A `blob` without these fields (an older
+        Daemon) is accepted as before.
       parameters:
         - $ref: '#/components/parameters/SyncSaveClient'
       requestBody:
@@ -532,26 +541,39 @@ paths:
           $ref: '#/components/responses/LicenceRefusal'
         '409':
           description: |
-            `head_changed`: the Save has a Head that is neither `version_id`
-            nor `base_version_id`, or the commit names an open Conflict in
-            `conflict_id`. The Head does not change; the Version is kept and
-            an open Conflict opposes a Version to the current Head. The
-            problem carries the extensions `head` (current Head), `save_id`
-            and `conflict_id`.
+            Codes:
+
+            - `head_changed`: the Save has a Head that is neither `version_id`
+              nor `base_version_id`, or the commit names an open Conflict in
+              `conflict_id`. The Head does not change; the Version is kept and
+              an open Conflict opposes a Version to the current Head. The
+              problem carries the extensions `head` (current Head), `save_id`
+              and `conflict_id`;
+            - `storage_changed`: `blob` names another storage than the one the
+              Player keeps now. Nothing changed; read the credential again,
+              write the archive to that storage and commit again.
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
           content:
             application/problem+json:
               schema:
-                allOf:
-                  - $ref: '#/components/schemas/Problem'
-                  - required: [head, save_id, conflict_id]
-                    properties:
-                      status:
-                        const: 409
-                      code:
-                        const: head_changed
+                oneOf:
+                  - allOf:
+                      - $ref: '#/components/schemas/Problem'
+                      - required: [head, save_id, conflict_id]
+                        properties:
+                          status:
+                            const: 409
+                          code:
+                            const: head_changed
+                  - allOf:
+                      - $ref: '#/components/schemas/Problem'
+                      - properties:
+                          status:
+                            const: 409
+                          code:
+                            const: storage_changed
               example:
                 type: 'about:blank'
                 title: 'Conflict'
@@ -2318,6 +2340,110 @@ paths:
                         const: 503
                       code:
                         enum: [sync_disabled, storage_encryption_unavailable]
+  /v1/storage/refusal:
+    post:
+      operationId: reportStorageRefusal
+      summary: Report that the storage refused its credential
+      description: |
+        A Device reports that the storage of its Player refused the
+        credential named by `credential_digest` (HTTP 401), so that the web
+        account space shows the storage in error (story 8.4, E08-REQ-36).
+        The Service compares the digest, in constant time, with the
+        credential it keeps, and marks the storage in error only when they
+        match: a refusal reported late, after a reconnection, leaves the new
+        credential alone. The answer is 204 whether or not it matched. A new
+        credential (`PUT /v1/storage`, or the account space) clears the
+        error. The Daemon reports at best, once per refused credential.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: |
+          One JSON object, at most 64 KiB (65536 bytes). Unknown fields are
+          ignored; data after the object is refused.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StorageRefusalRequest'
+      responses:
+        '204':
+          description: The report was received; nothing is answered.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        '400':
+          description: |
+            `invalid_request`: the body is not a JSON storage refusal, or
+            `credential_digest` is not a lowercase hexadecimal SHA-256.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 400
+                      code:
+                        const: invalid_request
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '404':
+          description: |
+            `storage_not_connected`: the Player of the token has no storage of
+            their own.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        const: storage_not_connected
+        '413':
+          description: '`request_too_large`: the body is larger than 64 KiB.'
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 413
+                      code:
+                        const: request_too_large
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: |
+            - `sync_disabled`: synchronisation is not configured on this
+              Service; answered before the device token is checked;
+            - `storage_encryption_unavailable`: the Service has no key to open
+              storage credentials, or its key no longer opens the sealed
+              password.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 503
+                      code:
+                        enum: [sync_disabled, storage_encryption_unavailable]
   /v1/releases/manifest:
     get:
       operationId: getReleaseManifest
@@ -2904,7 +3030,7 @@ components:
             licence_unavailable, storage_not_connected, storage_url_insecure,
             storage_url_invalid, storage_encryption_unavailable,
             player_storage_connected, blob_in_player_storage,
-            storage_change_unsupported, purchase_unavailable.
+            storage_change_unsupported, storage_changed, purchase_unavailable.
             `POST /webhooks/billing`, outside /v1, answers the same problem
             with webhook_signature_invalid (400) for a webhook of the payment
             provider whose signature is wrong or too old.
@@ -3739,6 +3865,35 @@ components:
           type: integer
           minimum: 1
           description: Number of files of the Version.
+        storage_url:
+          type: string
+          maxLength: 2048
+          description: |
+            Base address of the storage the archive was written to, as
+            `GET /v1/storage` gave it (story 8.4). Another address than the
+            storage kept now answers 409 `storage_changed`. Optional: an
+            older Daemon leaves it out.
+        storage_username:
+          type: string
+          maxLength: 256
+          description: |
+            User name of the storage the archive was written to (story 8.4).
+            Another user name than the storage kept now answers 409
+            `storage_changed`. Optional.
+    StorageRefusalRequest:
+      type: object
+      description: |
+        Body of `POST /v1/storage/refusal`: the digest of the storage
+        credential the storage refused, never the credential itself.
+      required: [credential_digest]
+      properties:
+        credential_digest:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: |
+            Lowercase hexadecimal SHA-256 of
+            `kind|url|username|password`, the four fields of the credential
+            as `GET /v1/storage` gave them.
     LicenceRights:
       type: object
       description: Rights of the Device under its licence, by the Service clock (INV-16).

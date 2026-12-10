@@ -423,6 +423,160 @@ func TestPrunePlayerStorageHidesHostOfTransportError(t *testing.T) {
 	p.noSecret()
 }
 
+// prunedTwo commits 12 Versions in the storage of the Player, 31 days old,
+// prunes their history and moves a day on: the archives of the 2 oldest
+// are due for deletion. It returns the ids.
+func (p *playerPruneEnv) prunedTwo() []string {
+	p.t.Helper()
+	ids := p.chain("progress", 12, nil)
+	p.age(time.Now().Add(-31*24*time.Hour), ids...)
+	if err := api.Prune(context.Background(), p.st, p.blobs, nil); err != nil {
+		p.t.Fatalf("Prune: %v", err)
+	}
+	p.aDayLater()
+	return ids
+}
+
+// storageErrorAt returns the error code and date the store keeps for the
+// storage of the Player.
+func (p *playerPruneEnv) storageErrorAt() (string, *time.Time) {
+	p.t.Helper()
+	conn, err := p.st.StorageConnection(context.Background(), p.player)
+	if err != nil {
+		p.t.Fatalf("StorageConnection: %v", err)
+	}
+	return conn.ErrorCode, conn.ErrorAt
+}
+
+// reconnect hands the storage of the Player over again with password.
+func (p *playerPruneEnv) reconnect(password string) {
+	p.t.Helper()
+	decode[protocol.StorageInfo](p.t, p.send(http.MethodPut, "/v1/storage", p.token, webdavRequest(p.wd.URL, p.wd.User, password)), http.StatusOK)
+}
+
+// Story 8.4, E08-REQ-36: a pass where the storage refuses the credential
+// the Service keeps (401) fails with storage_auth_failed, keeps every
+// record and marks the storage of the Player in error, once; a second
+// refused pass keeps the first date. Once the Player hands over the new
+// password, the error is cleared and the next pass deletes the archives.
+func TestPrunePlayerStorageMarksRefusedCredential(t *testing.T) {
+	p := newPlayerPruneEnv(t)
+	ctx := context.Background()
+	ids := p.prunedTwo()
+	oldPassword := p.wd.Password
+	newPassword := storagePassword(t)
+	p.wd.SetPassword(newPassword) // the kept credential now gets 401
+
+	before := p.wd.Requests(http.MethodDelete)
+	err := api.PrunePlayerStorage(ctx, p.ps, p.log)
+	if err == nil {
+		t.Fatal("pass with a refused credential: no error")
+	}
+	if webdav.Code(err) != webdav.CodeAuthFailed {
+		t.Errorf("error code %q, want %s", webdav.Code(err), webdav.CodeAuthFailed)
+	}
+	// One deletion was tried; the other archive of the Player waited.
+	if n := p.wd.Requests(http.MethodDelete) - before; n < 1 || n > 2 {
+		t.Errorf("%d DELETE with a refused credential, want one attempt", n)
+	}
+	for _, id := range ids[:2] {
+		if p.records(id) != 1 || !p.inStorage(id) {
+			t.Errorf("%s: record or archive gone although the credential was refused", id)
+		}
+	}
+	code, at := p.storageErrorAt()
+	if code != store.StorageErrorAuthFailed || at == nil {
+		t.Fatalf("storage error after the pass = %q, %v; want %s with a date", code, at, store.StorageErrorAuthFailed)
+	}
+	first := *at
+	if text := p.logs.String(); !strings.Contains(text, `"code":"storage_auth_failed"`) || strings.Contains(text, "player storage error not recorded") {
+		t.Errorf("log of the refused pass:\n%s", text)
+	}
+
+	// A second refused pass keeps the first date.
+	if err := api.PrunePlayerStorage(ctx, p.ps, p.log); webdav.Code(err) != webdav.CodeAuthFailed {
+		t.Errorf("second refused pass: %v, want %s", err, webdav.CodeAuthFailed)
+	}
+	if code, at := p.storageErrorAt(); code != store.StorageErrorAuthFailed || at == nil || !at.Equal(first) {
+		t.Errorf("after a second refused pass: %q, %v; want %s at %v", code, at, store.StorageErrorAuthFailed, first)
+	}
+
+	// The new password clears the error; the next pass deletes.
+	p.reconnect(newPassword)
+	if code, at := p.storageErrorAt(); code != "" || at != nil {
+		t.Errorf("after the new password: %q, %v; want no error", code, at)
+	}
+	if err := api.PrunePlayerStorage(ctx, p.ps, p.log); err != nil {
+		t.Fatalf("pass with the new password: %v", err)
+	}
+	for i, id := range ids {
+		kept := i >= 2
+		if p.inStorage(id) != kept || (p.records(id) == 1) != kept {
+			t.Errorf("version %d with the new password: in storage %v, %d records; kept %v", i, p.inStorage(id), p.records(id), kept)
+		}
+	}
+	if code, _ := p.storageErrorAt(); code != "" {
+		t.Errorf("a successful pass marked the storage: %q", code)
+	}
+	if strings.Contains(p.logs.String(), oldPassword) {
+		t.Error("the log of the pruner holds the former password")
+	}
+	p.noSecret()
+}
+
+// reconnectingPruneStore is the real store whose sweep calls after before
+// returning: a reconnection of the Player while the pass ran.
+type reconnectingPruneStore struct {
+	*store.Store
+	after func()
+}
+
+func (s *reconnectingPruneStore) SweepPlayerBlobs(ctx context.Context, grace time.Duration, del func(context.Context, store.SweptBlob) error) (store.PlayerSweepStats, error) {
+	stats, err := s.Store.SweepPlayerBlobs(ctx, grace, del)
+	s.after()
+	return stats, err
+}
+
+// Story 8.4: when the Player hands over a new credential while a pass met
+// the refusal of the former one, the pass leaves the new credential alone:
+// only the sealed credential the pass used is marked.
+func TestPrunePlayerStorageLeavesReplacedCredential(t *testing.T) {
+	p := newPlayerPruneEnv(t)
+	ctx := context.Background()
+	ids := p.prunedTwo()
+	newPassword := storagePassword(t)
+	p.wd.SetPassword(newPassword)
+
+	racing := p.ps
+	racing.Store = &reconnectingPruneStore{Store: p.st, after: func() { p.reconnect(newPassword) }}
+	err := api.PrunePlayerStorage(ctx, racing, p.log)
+	if webdav.Code(err) != webdav.CodeAuthFailed {
+		t.Errorf("pass with the former credential: %v, want %s", err, webdav.CodeAuthFailed)
+	}
+	if code, at := p.storageErrorAt(); code != "" || at != nil {
+		t.Errorf("the new credential is marked in error: %q, %v", code, at)
+	}
+	for _, id := range ids[:2] {
+		if p.records(id) != 1 || !p.inStorage(id) {
+			t.Errorf("%s: record or archive gone although the credential was refused", id)
+		}
+	}
+
+	// The next pass uses the new credential and deletes.
+	if err := api.PrunePlayerStorage(ctx, p.ps, p.log); err != nil {
+		t.Fatalf("pass with the new credential: %v", err)
+	}
+	for _, id := range ids[:2] {
+		if p.records(id) != 0 || p.inStorage(id) {
+			t.Errorf("%s: kept after a pass with the new credential", id)
+		}
+	}
+	if code, _ := p.storageErrorAt(); code != "" {
+		t.Errorf("storage marked in error after a successful pass: %q", code)
+	}
+	p.noSecret()
+}
+
 // fakePlayerPruneStore signals each sweep of the storage of the Players.
 type fakePlayerPruneStore struct {
 	sweeps chan time.Duration
@@ -435,6 +589,10 @@ func (f *fakePlayerPruneStore) SweepPlayerBlobs(_ context.Context, grace time.Du
 
 func (f *fakePlayerPruneStore) StorageConnection(context.Context, string) (store.StorageConnection, error) {
 	return store.StorageConnection{}, store.ErrStorageNotConnected
+}
+
+func (f *fakePlayerPruneStore) MarkStorageError(context.Context, string, string, []byte) (bool, error) {
+	return false, nil
 }
 
 // RunPrunerWith sweeps the storage of the Players at every pass, with the

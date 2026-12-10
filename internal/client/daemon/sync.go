@@ -1294,13 +1294,38 @@ func (o *Ops) send(ctx context.Context, c *service.Client, st *state.State, e st
 	if st.Storage != nil {
 		var outcome sendOutcome
 		var cause string
-		if blob, outcome, cause = o.putPlayerBlob(ctx, st, e, f, info.Size()); blob == nil {
+		if blob, outcome, cause = o.putStorageBlob(ctx, c, st, e, f, info.Size()); blob == nil {
 			return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
 		}
 	}
 	req := commitRequest(e)
 	req.Blob = blob
 	resp, err := c.Commit(ctx, req)
+	if blob != nil && service.IsCode(err, protocol.CodeStorageChanged) {
+		// The storage of the Player was replaced, on the web account space
+		// or another Device, since this Device read its credential (story
+		// 8.4): the credential is read again, the archive written to the
+		// new storage, and the commit tried once more. Any failure leaves
+		// the entry queued (INV-3).
+		if ok, outcome, cause := o.sendAdopted(ctx, c, st); !ok {
+			return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
+		}
+		f.Close()
+		if f, err = os.Open(o.archivePath(e.VersionID)); err != nil {
+			return sendDropError, CauseArchiveMissing, protocol.CommitResponse{}, protocol.Problem{}
+		}
+		var outcome sendOutcome
+		var cause string
+		if blob, outcome, cause = o.putStorageBlob(ctx, c, st, e, f, info.Size()); blob == nil {
+			return outcome, cause, protocol.CommitResponse{}, protocol.Problem{}
+		}
+		req.Blob = blob
+		resp, err = c.Commit(ctx, req)
+		if service.IsCode(err, protocol.CodeStorageChanged) {
+			// Changed again in between: the next sync tries again.
+			return sendKeepError, protocol.CodeStorageChanged, protocol.CommitResponse{}, protocol.Problem{}
+		}
+	}
 	if err == nil {
 		if blob != nil {
 			o.recheckPlayerBlob(ctx, st, e, f)
@@ -1952,6 +1977,9 @@ var transientCauses = map[string]bool{
 	CauseStorageAuthFailed:  true,
 	CauseStorageRefused:     true,
 	CauseStorageBlobInvalid: true,
+	// The storage changed again while the Daemon took the new one (story
+	// 8.4): the next sync reads the credential again.
+	protocol.CodeStorageChanged: true,
 }
 
 // retryable reports whether a Binding waits for a synchronisation that may
