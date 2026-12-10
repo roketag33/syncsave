@@ -14,9 +14,13 @@ E04-REQ-27). Meant for a throwaway runner: it installs, then uninstalls.
    TEMP. The installed Daemon is started on a separate state folder, as
    the application starts it (CREATE_NO_WINDOW), so that the uninstaller
    must stop it to remove its file.
-5. A silent uninstall removes the application, the Daemon, the uninstall
-   entry and the Run value, stops the running Daemon, and keeps the state
-   folder, its state.json and the save folder byte for byte (INV-3).
+5. A silent uninstall exits with code 0, removes the application, the
+   Daemon, the uninstaller, the uninstall entry and the Run value, stops
+   the running Daemon, and keeps the state folder, its state.json and the
+   save folder byte for byte (INV-3). When it fails, the test prints why:
+   the exit code of the uninstaller and its console output, the state of
+   the Daemon, the syncsave.exe processes, the processes that hold the
+   installed Daemon file (Restart Manager) and what is left installed.
 
 .EXAMPLE
 pwsh -NoProfile -File packaging/windows/test-install.ps1 -Installer app_0.1.0_x64-setup.exe
@@ -34,7 +38,13 @@ Set-StrictMode -Version Latest
 $uninstallRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runValue = 'SyncSave'
-$timeout = [TimeSpan]::FromSeconds(120)
+# Longer than the worst case of the hooks of the uninstaller (Restart
+# Manager, 30 s, taskkill, 15 s), so that its own verdict is read.
+$uninstallTimeout = [TimeSpan]::FromSeconds(300)
+# The uninstaller and its output, set by step 5, read by the diagnosis.
+$script:uninstallProcess = $null
+$script:uninstallOut = $null
+$script:uninstallErr = $null
 
 function Fail([string] $message) {
     Write-Host "test-install: FAIL: $message"
@@ -74,15 +84,179 @@ function Get-Snapshot([string] $dir) {
     return ($lines -join "`n")
 }
 
-# Waits until & $condition is true or the timeout passes.
-function Wait-Until([scriptblock] $condition, [string] $what) {
-    $deadline = [DateTime]::UtcNow + $timeout
-    while (-not (& $condition)) {
-        if ([DateTime]::UtcNow -gt $deadline) {
-            Fail "timed out waiting for $what"
+# The processes that hold $path, from the Restart Manager, as the hooks of
+# the uninstaller see them. Compiled only when a diagnosis needs it.
+function Get-FileHolders([string] $path) {
+    if (-not ('SyncSaveCi.RestartManager' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+namespace SyncSaveCi {
+    public static class RestartManager {
+        [StructLayout(LayoutKind.Sequential)]
+        struct RM_UNIQUE_PROCESS {
+            public int dwProcessId;
+            public uint ProcessStartTimeLow;
+            public uint ProcessStartTimeHigh;
         }
-        Start-Sleep -Milliseconds 500
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct RM_PROCESS_INFO {
+            public RM_UNIQUE_PROCESS Process;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)] public string strAppName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)] public string strServiceShortName;
+            public int ApplicationType;
+            public uint AppStatus;
+            public uint TSSessionId;
+            [MarshalAs(UnmanagedType.Bool)] public bool bRestartable;
+        }
+
+        [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+        static extern int RmStartSession(out uint handle, int flags, System.Text.StringBuilder key);
+
+        [DllImport("rstrtmgr.dll")]
+        static extern int RmEndSession(uint handle);
+
+        [DllImport("rstrtmgr.dll", CharSet = CharSet.Unicode)]
+        static extern int RmRegisterResources(uint handle, uint nFiles, string[] files, uint nApplications, IntPtr applications, uint nServices, string[] services);
+
+        [DllImport("rstrtmgr.dll")]
+        static extern int RmGetList(uint handle, out uint needed, ref uint count, [In, Out] RM_PROCESS_INFO[] infos, ref uint rebootReasons);
+
+        public static string[] Holders(string path) {
+            uint handle;
+            int rc = RmStartSession(out handle, 0, new System.Text.StringBuilder(33));
+            if (rc != 0) {
+                return new[] { "RmStartSession failed: " + rc };
+            }
+            try {
+                rc = RmRegisterResources(handle, 1, new[] { path }, 0, IntPtr.Zero, 0, null);
+                if (rc != 0) {
+                    return new[] { "RmRegisterResources failed: " + rc };
+                }
+                uint needed, count = 0, reasons = 0;
+                rc = RmGetList(handle, out needed, ref count, null, ref reasons);
+                if (rc == 0) {
+                    return new string[0];
+                }
+                if (rc != 234) {
+                    return new[] { "RmGetList failed: " + rc };
+                }
+                RM_PROCESS_INFO[] infos = new RM_PROCESS_INFO[needed + 4];
+                count = (uint)infos.Length;
+                rc = RmGetList(handle, out needed, ref count, infos, ref reasons);
+                if (rc != 0) {
+                    return new[] { "RmGetList failed: " + rc };
+                }
+                List<string> holders = new List<string>();
+                for (int i = 0; i < count; i++) {
+                    holders.Add(string.Format("process {0} '{1}' (type {2}, status {3}, service '{4}', session {5}; reboot reasons of the list: {6})",
+                        infos[i].Process.dwProcessId, infos[i].strAppName, infos[i].ApplicationType, infos[i].AppStatus,
+                        infos[i].strServiceShortName, infos[i].TSSessionId, reasons));
+                }
+                return holders.ToArray();
+            } finally {
+                RmEndSession(handle);
+            }
+        }
     }
+}
+'@
+    }
+    return [SyncSaveCi.RestartManager]::Holders($path)
+}
+
+# Prints why the uninstall failed; never fails itself.
+function Write-UninstallDiagnosis {
+    Step '--- diagnosis of the uninstall ---'
+    try {
+        if ($null -ne $script:uninstallProcess) {
+            if ($script:uninstallProcess.HasExited) {
+                Step "uninstaller: exit code $($script:uninstallProcess.ExitCode) (0 done, 1 cancelled, 2 aborted by the script: a hook or Tauri's check of the application)"
+            }
+            else {
+                Step 'uninstaller: still running'
+            }
+            foreach ($stream in @($script:uninstallOut, $script:uninstallErr)) {
+                if ($null -ne $stream -and $stream.Wait(2000) -and $stream.Result) {
+                    Step "uninstaller output: $($stream.Result.Trim())"
+                }
+            }
+        }
+    }
+    catch {
+        Step "uninstaller: $($_.Exception.Message)"
+    }
+    try {
+        $daemon.Refresh()
+        if ($daemon.HasExited) {
+            Step "Daemon started by the test: exited with code $($daemon.ExitCode)"
+            if ($daemonErr.Wait(2000) -and $daemonErr.Result) {
+                Step "Daemon stderr: $($daemonErr.Result.Trim())"
+            }
+        }
+        else {
+            Step "Daemon started by the test: still running (process $($daemon.Id))"
+        }
+    }
+    catch {
+        Step "Daemon started by the test: $($_.Exception.Message)"
+    }
+    try {
+        $processes = @(Get-CimInstance -ClassName Win32_Process -Filter "Name = 'syncsave.exe'")
+        Step "syncsave.exe processes: $($processes.Count)"
+        foreach ($p in $processes) {
+            $owner = Invoke-CimMethod -InputObject $p -MethodName GetOwner
+            Step ("  process {0}, parent {1}, owner {2}\{3}, path {4}, command line: {5}" -f $p.ProcessId, $p.ParentProcessId, $owner.Domain, $owner.User, $p.ExecutablePath, $p.CommandLine)
+        }
+    }
+    catch {
+        Step "syncsave.exe processes: $($_.Exception.Message)"
+    }
+    if (Test-Path -LiteralPath $daemonExe) {
+        # As the hooks judge it: NSIS FileOpen "a" asks for write access and
+        # shares reading only.
+        try {
+            $stream = [System.IO.File]::Open($daemonExe, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::Read)
+            $stream.Dispose()
+            Step "installed Daemon file: opens for writing ($daemonExe)"
+        }
+        catch {
+            Step "installed Daemon file: cannot be opened for writing: $($_.Exception.Message)"
+        }
+        try {
+            $holders = @(Get-FileHolders $daemonExe)
+            Step "holders of the installed Daemon file: $($holders.Count)"
+            foreach ($holder in $holders) {
+                Step "  $holder"
+            }
+        }
+        catch {
+            Step "holders of the installed Daemon file: $($_.Exception.Message)"
+        }
+    }
+    try {
+        if (Test-Path -LiteralPath $installDir) {
+            $left = (@(Get-ChildItem -LiteralPath $installDir -Force) | ForEach-Object { $_.Name }) -join ', '
+            Step "left in ${installDir}: $left"
+        }
+        else {
+            Step "$installDir removed"
+        }
+        Step "uninstall entry still there: $(Test-Path -LiteralPath $entryKey.PSPath)"
+        Step "Run value: $(Get-RunValue)"
+    }
+    catch {
+        Step "install folder: $($_.Exception.Message)"
+    }
+    Step '--- end of the diagnosis ---'
+}
+
+function Fail-Uninstall([string] $message) {
+    Write-UninstallDiagnosis
+    Fail $message
 }
 
 $installerPath = (Resolve-Path -LiteralPath $Installer).ProviderPath
@@ -231,17 +405,55 @@ Step "device simulated; installed Daemon running (process $($daemon.Id))"
 
 # --- 5. Silent uninstall ----------------------------------------------------
 
-# The NSIS uninstaller copies itself to TEMP and returns at once: wait for
-# what it removes last (the uninstaller, the uninstall entry, then the Run
-# value, removed by the hook after everything else).
-Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait | Out-Null
-Wait-Until { -not (Test-Path -LiteralPath $uninstaller) } 'the uninstaller to remove itself'
-Wait-Until { -not (Test-Path -LiteralPath $entryKey.PSPath) } 'the uninstall entry to go'
-Wait-Until { $null -eq (Get-RunValue) } 'the Run value to go'
-Start-Sleep -Seconds 2
+# uninstall.exe, as NSIS builds it, copies itself to TEMP, starts the copy
+# with _?=<install folder> and returns at once, so that the copy can remove
+# it: its exit code is lost and an abort (a hook that cannot stop the
+# Daemon, Tauri's check of the application) only shows as files that never
+# go. The test makes that copy itself and starts it the same way, so that
+# it waits for the uninstall itself and reads its exit code. The copy's
+# console output is read too: Tauri writes there why a silent uninstall
+# aborts, when the console can be reached.
+$uninstallCopyDir = Join-Path $env:TEMP ('syncsave-ci-uninstall-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $uninstallCopyDir -Force | Out-Null
+$uninstallCopy = Join-Path $uninstallCopyDir 'uninstall.exe'
+Copy-Item -LiteralPath $uninstaller -Destination $uninstallCopy
+$uninstallInfo = [System.Diagnostics.ProcessStartInfo]::new($uninstallCopy)
+# _?= must come last and stay unquoted, even with spaces: Arguments, not
+# ArgumentList, which would quote it.
+$uninstallInfo.Arguments = "/S _?=$installDir"
+$uninstallInfo.UseShellExecute = $false
+$uninstallInfo.RedirectStandardOutput = $true
+$uninstallInfo.RedirectStandardError = $true
+$uninstallStarted = [DateTime]::UtcNow
+$script:uninstallProcess = [System.Diagnostics.Process]::Start($uninstallInfo)
+$script:uninstallOut = $script:uninstallProcess.StandardOutput.ReadToEndAsync()
+$script:uninstallErr = $script:uninstallProcess.StandardError.ReadToEndAsync()
+if (-not $script:uninstallProcess.WaitForExit([int] $uninstallTimeout.TotalMilliseconds)) {
+    Fail-Uninstall "the uninstaller did not finish within $($uninstallTimeout.TotalSeconds) s"
+}
+$script:uninstallProcess.WaitForExit()
+$uninstallSeconds = [Math]::Round(([DateTime]::UtcNow - $uninstallStarted).TotalSeconds, 1)
+if ($script:uninstallProcess.ExitCode -ne 0) {
+    Fail-Uninstall "the uninstaller exited with code $($script:uninstallProcess.ExitCode) after $uninstallSeconds s"
+}
+Step "the uninstaller finished with code 0 in $uninstallSeconds s"
 
-$daemon.Refresh()
-if (-not $daemon.HasExited) {
+# The copy returns once its last step, the hook that removes the Run value,
+# is done: everything is judged at once.
+if (Test-Path -LiteralPath $uninstaller) {
+    Fail-Uninstall "the uninstaller $uninstaller is still there after the uninstall"
+}
+if (Test-Path -LiteralPath $entryKey.PSPath) {
+    Fail-Uninstall "the uninstall entry $entryName is still there after the uninstall"
+}
+if ($null -ne (Get-RunValue)) {
+    Fail-Uninstall "the Run value $runValue is still there after the uninstall"
+}
+
+# The hooks waited until the Daemon file was released, so its process is
+# gone or going.
+if (-not $daemon.WaitForExit(5000)) {
+    Write-UninstallDiagnosis
     Stop-Process -Id $daemon.Id -Force -ErrorAction SilentlyContinue
     Fail 'the uninstaller did not stop the running Daemon'
 }
@@ -249,9 +461,10 @@ $daemon.WaitForExit()
 Step "the uninstaller stopped the Daemon (exit code $($daemon.ExitCode))"
 foreach ($file in @($appExe, $daemonExe, $uninstaller)) {
     if (Test-Path -LiteralPath $file) {
-        Fail "$file is still there after the uninstall"
+        Fail-Uninstall "$file is still there after the uninstall"
     }
 }
+Remove-Item -LiteralPath $uninstallCopyDir -Recurse -Force -ErrorAction SilentlyContinue
 Step 'application, Daemon, uninstaller, uninstall entry and Run value removed; running Daemon stopped'
 
 if (-not (Test-Path -LiteralPath $stateFile -PathType Leaf)) {
