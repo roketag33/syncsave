@@ -178,5 +178,25 @@
     "method": "POST",
     "path": "/v1/purchases",
     "operationId": "purchaseLink"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/launches",
+    "operationId": "startLaunch"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/launches",
+    "operationId": "launches"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/launches/state",
+    "operationId": "launchState"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/launches/release",
+    "operationId": "releaseLaunch"
   }
 ]

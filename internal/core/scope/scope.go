@@ -27,14 +27,45 @@ var deniedNames = map[string]bool{
 	"dc_boot.bin":     true,
 	"dc_flash.bin":    true,
 	"psxonpsp660.bin": true,
+	// Keys, certificates and system files of Dolphin (Wii NAND, GameCube
+	// DSP and fonts, story 3.6).
+	"keys.bin":          true,
+	"otp.bin":           true,
+	"seeprom.bin":       true,
+	"clientca.pem":      true,
+	"clientcakey.pem":   true,
+	"rootca.pem":        true,
+	"dsp_rom.bin":       true,
+	"dsp_coef.bin":      true,
+	"font_western.bin":  true,
+	"font_japanese.bin": true,
 }
 
 // deniedSegments are folder (or file) names whose content is never
-// synchronised: keys, firmware and installed content.
+// synchronised: keys, firmware and installed content; BIOS folders; the
+// save state folders of Dolphin, PCSX2 and PPSSPP, and the system flash of
+// PPSSPP (story 3.6).
 var deniedSegments = map[string]bool{
-	"keys":       true,
-	"firmware":   true,
-	"registered": true,
+	"keys":         true,
+	"firmware":     true,
+	"registered":   true,
+	"bios":         true,
+	"flash0":       true,
+	"statesaves":   true,
+	"sstates":      true,
+	"ppsspp_state": true,
+}
+
+// deniedPairs are folders that are denied when they follow a given folder:
+// the system partition of a NAND (nand/system for Eden, bis/system for the
+// Ryujinx forks), the system titles of a Wii NAND (title/00000001 system
+// menu and IOS, title/00010002 channels, title/00010008 hidden titles) and
+// its system folders (Wii/sys, Wii/ticket, Wii/shared1...).
+var deniedPairs = map[string]map[string]bool{
+	"nand":  {"system": true},
+	"bis":   {"system": true},
+	"title": {"00000001": true, "00010002": true, "00010008": true},
+	"wii":   {"sys": true, "ticket": true, "shared1": true, "shared2": true, "import": true, "meta": true},
 }
 
 // deniedExtensions are ROM, disc image, executable and key extensions.
@@ -56,11 +87,18 @@ var deniedExtensions = map[string]bool{
 	".md": true, ".gen": true, ".smd": true, ".sms": true, ".gg": true, ".fds": true,
 	".pce": true, ".32x": true, ".a26": true, ".a78": true, ".lnx": true, ".ngp": true,
 	".ws": true, ".wsc": true, ".vb": true,
+	// Save states of PCSX2 and PPSSPP (story 3.6).
+	".p2s": true, ".ppst": true,
+	// BIOS, NVM and MechaCon images of PCSX2; PSP executables; GameCube
+	// executables.
+	".rom0": true, ".rom1": true, ".rom2": true, ".erom": true, ".nvm": true, ".mec": true,
+	".pbp": true, ".dol": true,
 }
 
 // saveStatePattern matches save state extensions: .state, .state1, .ss0 to
-// .ss9 and .st0 to .st9 (INV-1: save states are not in-game saves).
-var saveStatePattern = regexp.MustCompile(`\.(state[0-9]*|ss[0-9]|st[0-9])$`)
+// .ss9, .st0 to .st9 and .s00 to .s99 (Dolphin) (INV-1: save states are not
+// in-game saves).
+var saveStatePattern = regexp.MustCompile(`\.(state[0-9]*|ss[0-9]|st[0-9]|s[0-9]{2})$`)
 
 // Denied reports whether the relative path rel is on the global deny list.
 // The check ignores letter case and the dots and spaces that end a name:
@@ -76,7 +114,10 @@ func Denied(rel string) bool {
 		if deniedSegments[seg] {
 			return true
 		}
-		if seg == "nand" && i+1 < len(segments) && segments[i+1] == "system" {
+		// The system partition of the NAND: nand/system for Eden, bis/system
+		// for the Ryujinx forks (firmware, the imkvdb index, system saves);
+		// the system titles and folders of a Wii NAND.
+		if i+1 < len(segments) && deniedPairs[seg][segments[i+1]] {
 			return true
 		}
 	}

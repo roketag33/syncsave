@@ -154,13 +154,18 @@ const (
 // syncsave finish (OKR-3). DurationMS is measured on a monotonic clock, nil
 // when the session did not start in this process. Unattended means the
 // session needed nothing from the player: the fetch was ok and the upload
-// was sent or had nothing to send.
+// was sent or had nothing to send. Interrupted (story 4.3) marks a session
+// that a restart of the Daemon cut: its start is not in the memory of the
+// process that found it, its length and outcome are unknown, and it is
+// left out of the count of sessions without intervention (AD-16); it is
+// never Unattended.
 type Session struct {
-	Adapter    string `json:"adapter"`
-	Fetch      string `json:"fetch"`
-	Upload     string `json:"upload"`
-	DurationMS *int64 `json:"duration_ms"`
-	Unattended bool   `json:"unattended"`
+	Adapter     string `json:"adapter"`
+	Fetch       string `json:"fetch"`
+	Upload      string `json:"upload"`
+	DurationMS  *int64 `json:"duration_ms"`
+	Unattended  bool   `json:"unattended"`
+	Interrupted bool   `json:"interrupted,omitempty"`
 }
 
 // MaxSessions bounds the sessions kept in the state.
@@ -253,6 +258,27 @@ type State struct {
 	FirstLaunch          *FirstLaunch `json:"first_launch,omitempty"`
 	FirstSyncDurationMS  *int64       `json:"first_sync_duration_ms,omitempty"`
 	FirstSyncInterrupted bool         `json:"first_sync_interrupted,omitempty"`
+
+	// AccountSaves comes with story 3.2: the keys of the Saves the Service
+	// holds for the Player, as the changes feed last gave them (a full list
+	// replaces them, a partial one adds to them), sorted. A Ryujinx fork
+	// without an entry of its index for one of them asks the player to
+	// launch that game once (E03-REQ-23).
+	AccountSaves []protocol.SaveKey `json:"account_saves,omitempty"`
+	// AccountSavesListed reports that a full list of the changes feed filled
+	// AccountSaves; until then a synchronisation asks for the full list.
+	AccountSavesListed bool `json:"account_saves_listed,omitempty"`
+	// KnownHeads comes with story 8.3: the last Head the changes feed of the
+	// Service gave for every Save of the account, those this Device does not
+	// follow included, so that an export without the Service writes them
+	// from the storage of the Player (E08-REQ-34). Only the Service chooses
+	// a Head: no date of this Device is kept nor used (INV-16).
+	KnownHeads []KnownHead `json:"known_heads,omitempty"`
+	// KnownHeadsComplete is true once a full answer of the changes feed was
+	// applied: KnownHeads then lists every Save of the account. A state
+	// written before story 8.3 keeps its cursor; the next refresh asks for
+	// the full list.
+	KnownHeadsComplete bool `json:"known_heads_complete,omitempty"`
 }
 
 // FirstLaunch is the first launch of the application: the id of the boot
@@ -260,6 +286,41 @@ type State struct {
 type FirstLaunch struct {
 	BootID      string `json:"boot_id"`
 	SinceBootMS int64  `json:"since_boot_ms"`
+}
+
+// KnownHead is the last Head the Service gave for the Save of Key.
+type KnownHead struct {
+	Key       protocol.SaveKey `json:"key"`
+	VersionID string           `json:"version_id"`
+}
+
+// SetKnownHead records head as the last known Head of the Save of key; nil
+// forgets the Save.
+func (s *State) SetKnownHead(key protocol.SaveKey, head *string) {
+	for i := range s.KnownHeads {
+		if s.KnownHeads[i].Key == key {
+			if head == nil {
+				s.KnownHeads = slices.Delete(s.KnownHeads, i, i+1)
+			} else {
+				s.KnownHeads[i].VersionID = *head
+			}
+			return
+		}
+	}
+	if head != nil {
+		s.KnownHeads = append(s.KnownHeads, KnownHead{Key: key, VersionID: *head})
+	}
+}
+
+// KnownHeadOf returns the last known Head of the Save of key, or "" and
+// false.
+func (s *State) KnownHeadOf(key protocol.SaveKey) (string, bool) {
+	for _, h := range s.KnownHeads {
+		if h.Key == key {
+			return h.VersionID, true
+		}
+	}
+	return "", false
 }
 
 // RetroArchFile is what the Daemon knows of a RetroArch save file: its

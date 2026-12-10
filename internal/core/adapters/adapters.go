@@ -6,7 +6,10 @@
 // The JSON format, version 0, is described by
 // contracts/catalog/adapter.schema.json. Parse also checks what a schema
 // cannot express: regular expressions compile, the layout holds {profile}
-// and {title_id} once each (none for retroarch_rom), and no root, layout or
+// and {title_id} once each (none for retroarch_rom, {save_data_id} alone for
+// ryujinx_imkvdb, {title_id} alone for title_folder, none for
+// memory_card_file and dolphin_gci, disc.go; alt_save_layout follows the
+// rules of save_layout and is for eden_profile_uuid only), and no root, layout or
 // save pattern, nor a root joined to the layout, reaches a folder or a file
 // of the deny list of the Core (keys, firmware, installed content,
 // nand/system, ROMs: INV-2); every ROM extension a retroarch_rom Adapter
@@ -27,6 +30,7 @@ import (
 	"unicode"
 
 	"github.com/roketag33/syncsave/catalog"
+	"github.com/roketag33/syncsave/internal/core/imkvdb"
 	"github.com/roketag33/syncsave/internal/core/romhash"
 	"github.com/roketag33/syncsave/internal/core/scope"
 )
@@ -51,7 +55,19 @@ const (
 	// as RetroArch keeps its .srm files, and identifies it by the hash of its
 	// ROM (package detect).
 	StrategyRetroArchROM = "retroarch_rom"
+	// StrategyRyujinxIMKVDB finds the save folders of a Ryujinx fork by its
+	// imkvdb index, which ties a TitleID and a profile to a SaveDataId of the
+	// device (story 3.2, package imkvdb); the layout names the folder of a
+	// SaveDataId by SaveDataSegment.
+	StrategyRyujinxIMKVDB = "ryujinx_imkvdb"
 )
+
+// SaveDataSegment is the placeholder of the SaveDataId in the layout of a
+// ryujinx_imkvdb Adapter: 16 lower-case hex digits read from the index.
+const SaveDataSegment = "{save_data_id}"
+
+// saveDataProbe fills SaveDataSegment when the deny list judges a layout.
+const saveDataProbe = "0000000000000001"
 
 // RetroArchProfile is the only profile of a retroarch_rom Adapter: RetroArch
 // has no profile folder, its profile_pattern must accept this name.
@@ -66,8 +82,14 @@ const RetroArchTitlePattern = `^[0-9A-Za-z._-]{1,64}$`
 const RetroArchSavePattern = "*.srm"
 
 var (
-	knownKeyFamilies = map[string]bool{KeyFamilySwitchTitleID: true, KeyFamilyROMHash: true}
-	knownStrategies  = map[string]bool{StrategyEdenProfileUUID: true, StrategyRetroArchROM: true}
+	knownKeyFamilies = map[string]bool{
+		KeyFamilySwitchTitleID: true, KeyFamilyROMHash: true,
+		KeyFamilyDiscSerial: true, KeyFamilyMemoryCard: true,
+	}
+	knownStrategies = map[string]bool{
+		StrategyEdenProfileUUID: true, StrategyRetroArchROM: true, StrategyRyujinxIMKVDB: true,
+		StrategyTitleFolder: true, StrategyMemoryCardFile: true, StrategyDolphinGCI: true,
+	}
 
 	romExtensionPattern = regexp.MustCompile(`^\.[a-z0-9]{1,8}$`)
 
@@ -158,11 +180,18 @@ type Adapter struct {
 	Slot                string              `json:"slot"`
 	Roots               map[string][]string `json:"roots"`
 	SaveLayout          string              `json:"save_layout"`
-	ProfilePattern      string              `json:"profile_pattern"`
-	TitlePattern        string              `json:"title_pattern"`
-	SavePatterns        []string            `json:"save_patterns"`
-	Processes           map[string][]string `json:"processes,omitempty"`
-	StabilitySeconds    int                 `json:"stability_seconds"`
+	// AltSaveLayout is, for eden_profile_uuid only, a second layout of the
+	// same rules as SaveLayout whose profile folder holds the raw form of the
+	// profile (its 16 bytes in memory order, lower case: the main layout
+	// writes them in reverse order). Each save folder is read and written
+	// where it exists; when both layouts hold a game of a profile, the second
+	// one is used, as Eden does (story 3.2, E03-REQ-27).
+	AltSaveLayout    string              `json:"alt_save_layout,omitempty"`
+	ProfilePattern   string              `json:"profile_pattern"`
+	TitlePattern     string              `json:"title_pattern"`
+	SavePatterns     []string            `json:"save_patterns"`
+	Processes        map[string][]string `json:"processes,omitempty"`
+	StabilitySeconds int                 `json:"stability_seconds"`
 	// CoreNames, ROMExtensions and ROMHash are for retroarch_rom only.
 	// CoreNames are the names RetroArch gives the cores of this Adapter: the
 	// folder of its saves when they are sorted by core, and the core file of
@@ -354,26 +383,21 @@ func (a *Adapter) FirmwareRootsOf(firmware string) []FirmwareRoot {
 	return a.FirmwareRoots[firmware]
 }
 
-// validateGroupStrategies refuses a group of compatible families that mixes
-// a family of a retroarch_rom Adapter with a family of an Adapter of save
-// folders: a Version of one file (save.srm) and a Version of a folder never
-// name the same Save.
+// validateGroupStrategies refuses a group of compatible families whose
+// Adapters do not all give their Versions the same shape (VersionFile): a
+// Version of one file (save.srm, card.ps2, save.gci) and a Version of a
+// folder, or of another file, never name the same Save.
 func (c *Catalog) validateGroupStrategies() error {
 	for i, group := range c.CompatibleFormatFamilies {
-		file, folder := false, false
+		files := map[string]bool{}
 		for j := range c.Adapters {
 			a := &c.Adapters[j]
-			if !slices.Contains(group, a.FormatFamily) {
-				continue
-			}
-			if a.TranslationStrategy == StrategyRetroArchROM {
-				file = true
-			} else {
-				folder = true
+			if slices.Contains(group, a.FormatFamily) {
+				files[a.VersionFile()] = true
 			}
 		}
-		if file && folder {
-			return fmt.Errorf("compatible_format_families[%d]: a group mixes families of retroarch_rom and of save folders", i)
+		if len(files) > 1 {
+			return fmt.Errorf("compatible_format_families[%d]: a group mixes families whose Versions differ (a file of another name, or a folder)", i)
 		}
 	}
 	return nil
@@ -455,22 +479,48 @@ func (a *Adapter) validate() error {
 	if err := validateRoots(a.Roots); err != nil {
 		return err
 	}
-	retro := a.TranslationStrategy == StrategyRetroArchROM
-	if retro {
-		if err := validateFolder(a.SaveLayout); err != nil {
-			return err
-		}
-	} else if err := validateLayout(a.SaveLayout); err != nil {
+	var err error
+	switch a.TranslationStrategy {
+	case StrategyRetroArchROM:
+		err = validateFolder(a.SaveLayout)
+	case StrategyRyujinxIMKVDB:
+		err = a.validateIndexFields()
+	case StrategyTitleFolder, StrategyMemoryCardFile, StrategyDolphinGCI:
+		err = a.validateDiscLayout()
+	default:
+		err = validateLayout(a.SaveLayout)
+	}
+	if err != nil {
 		return err
 	}
-	var err error
+	if a.AltSaveLayout != "" {
+		if a.TranslationStrategy != StrategyEdenProfileUUID {
+			return fmt.Errorf("alt_save_layout needs translation_strategy %q", StrategyEdenProfileUUID)
+		}
+		if err := validateLayout(a.AltSaveLayout); err != nil {
+			return fmt.Errorf("alt_save_layout: %w", err)
+		}
+	}
 	if a.profileRE, err = compileAnchored("profile_pattern", a.ProfilePattern); err != nil {
 		return err
 	}
 	if a.titleRE, err = compileAnchored("title_pattern", a.TitlePattern); err != nil {
 		return err
 	}
+	if a.TranslationStrategy == StrategyRyujinxIMKVDB {
+		// The forms the index gives: a pattern that refuses them would find
+		// nothing.
+		if p := imkvdb.Profile(0x0123456789abcdef, 0xfedcba9876543210); !a.MatchProfile(p) {
+			return fmt.Errorf("profile_pattern %q must accept %q", a.ProfilePattern, p)
+		}
+		if title := imkvdb.Title(0x0100ABCDEF012000); !a.MatchTitle(title) {
+			return fmt.Errorf("title_pattern %q must accept %q", a.TitlePattern, title)
+		}
+	}
 	if err := a.validateROMFields(); err != nil {
+		return err
+	}
+	if err := a.validateDiscFields(); err != nil {
 		return err
 	}
 	if err := a.validateReach(); err != nil {
@@ -618,6 +668,42 @@ func validateFolder(layout string) error {
 	return nil
 }
 
+// validateIndexFields checks an Adapter of the ryujinx_imkvdb strategy: its
+// key family is switch-title-id (the index names a game by its TitleID) and
+// its layout is a relative '/' path that holds SaveDataSegment once, as a
+// whole segment, and no other placeholder ({profile} and {title_id} come from
+// the index), without a system or key folder and off the deny list once the
+// SaveDataId is filled.
+func (a *Adapter) validateIndexFields() error {
+	if a.KeyFamily != KeyFamilySwitchTitleID {
+		return fmt.Errorf("translation_strategy %q needs key_family %q", StrategyRyujinxIMKVDB, KeyFamilySwitchTitleID)
+	}
+	layout := a.SaveLayout
+	if layout == "" || strings.HasPrefix(layout, "/") || strings.Contains(layout, "\\") {
+		return fmt.Errorf("save_layout %q must be a relative '/' path", layout)
+	}
+	ids := 0
+	for _, seg := range strings.Split(layout, "/") {
+		switch {
+		case seg == "" || seg == "." || seg == "..":
+			return fmt.Errorf("save_layout %q has an invalid segment %q", layout, seg)
+		case strings.EqualFold(seg, "keys"):
+			return fmt.Errorf("save_layout %q must not contain a keys folder", layout)
+		case seg == SaveDataSegment:
+			ids++
+		case strings.ContainsAny(seg, "{}"):
+			return fmt.Errorf("save_layout %q of %s: only %s is a placeholder, in %q", layout, StrategyRyujinxIMKVDB, SaveDataSegment, seg)
+		}
+	}
+	if ids != 1 {
+		return fmt.Errorf("save_layout %q of %s must hold %s once", layout, StrategyRyujinxIMKVDB, SaveDataSegment)
+	}
+	if scope.Denied(strings.ReplaceAll(layout, SaveDataSegment, saveDataProbe)) {
+		return fmt.Errorf("save_layout %q reaches a folder of the deny list", layout)
+	}
+	return nil
+}
+
 // validateROMFields checks the fields of the retroarch_rom strategy: they
 // appear with it only; with it, the key family is rom-hash, the profile
 // pattern accepts RetroArchProfile, the title pattern and the save patterns
@@ -683,7 +769,14 @@ var layoutProbe = strings.NewReplacer(ProfileSegment, "p", TitleSegment, "t")
 // denyProbes are the folder names that put a path on the deny list
 // (scope.Denied): a profile or game id that takes one of them reaches
 // protected content, as "nand" then "system" do together.
-var denyProbes = []string{"keys", "firmware", "registered", "nand", "system"}
+var denyProbes = []string{
+	"keys", "firmware", "registered", "nand", "system",
+	// Story 3.6: BIOS, PSP flash, save state folders, Wii system folders and
+	// system titles.
+	"bios", "flash0", "statesaves", "sstates", "ppsspp_state",
+	"sys", "ticket", "shared1", "shared2", "import", "meta",
+	"00000001", "00010002", "00010008",
+}
 
 // validateReach judges the whole path of the save folders, root and layout
 // joined, since they reach the deny list together: a root that ends in
@@ -715,18 +808,32 @@ func (a *Adapter) validateReach() error {
 						g, tpl, a.SaveLayout, core)
 				}
 			}
-			for _, p := range profiles {
-				for _, t := range titles {
-					layout := strings.NewReplacer(ProfileSegment, p, TitleSegment, t).Replace(a.SaveLayout)
-					if scope.Denied(rest + "/" + layout) {
-						return fmt.Errorf("roots[%s] %q with save_layout %q reaches a folder of the deny list (%s %q, %s %q)",
-							g, tpl, a.SaveLayout, ProfileSegment, p, TitleSegment, t)
+			for _, field := range a.layouts() {
+				for _, p := range profiles {
+					for _, t := range titles {
+						layout := strings.NewReplacer(ProfileSegment, p, TitleSegment, t, SaveDataSegment, saveDataProbe).Replace(field.layout)
+						if scope.Denied(rest + "/" + layout) {
+							return fmt.Errorf("roots[%s] %q with %s %q reaches a folder of the deny list (%s %q, %s %q)",
+								g, tpl, field.name, field.layout, ProfileSegment, p, TitleSegment, t)
+						}
 					}
 				}
 			}
 		}
 	}
 	return nil
+}
+
+// namedLayout is a layout of an Adapter with the name of its field.
+type namedLayout struct{ name, layout string }
+
+// layouts returns save_layout, then alt_save_layout when set.
+func (a *Adapter) layouts() []namedLayout {
+	out := []namedLayout{{"save_layout", a.SaveLayout}}
+	if a.AltSaveLayout != "" {
+		out = append(out, namedLayout{"alt_save_layout", a.AltSaveLayout})
+	}
+	return out
 }
 
 // reachProbes returns plain, then the names of denyProbes that pattern
@@ -915,11 +1022,12 @@ func (a *Adapter) MatchProfile(name string) bool { return a.profileRE.MatchStrin
 func (a *Adapter) MatchTitle(name string) bool { return a.titleRE.MatchString(name) }
 
 // CanonicalTitle returns the canonical game id of a folder name, as the
-// key family requires: TitleIDs in upper case, ROM hashes (and the
-// references of ROM-less saves) in lower case.
+// key family requires: TitleIDs and disc serials in upper case, ROM hashes
+// (and the references of ROM-less saves) in lower case, memory cards as
+// they are named.
 func (a *Adapter) CanonicalTitle(name string) string {
 	switch a.KeyFamily {
-	case KeyFamilySwitchTitleID:
+	case KeyFamilySwitchTitleID, KeyFamilyDiscSerial:
 		return strings.ToUpper(name)
 	case KeyFamilyROMHash:
 		return strings.ToLower(name)

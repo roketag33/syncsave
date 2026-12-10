@@ -278,6 +278,11 @@ const (
 	// Binding whose emulator runs sends nothing (local_changes,
 	// emulator_running).
 	modePoll
+	// modeStarted (story 4.3, E04-REQ-96, E04-REQ-97): the loop saw the
+	// emulator start: fetch its Heads, write nothing while it runs, send
+	// nothing of it. It is modePoll with the emulator as the only source,
+	// and it opens the session of the emulator when none is open (OKR-3).
+	modeStarted
 )
 
 func (m mode) finish() bool { return m == modeFinish || m == modeClosed }
@@ -358,7 +363,7 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 	// an error. A Save followed for the first time, or one the Service has
 	// not listed to this device yet (followed during an offline run), asks
 	// for every Save: its Head may have moved before the cursor.
-	unlisted := slices.ContainsFunc(st.Saves, func(sv state.SaveState) bool { return sv.SaveID == "" })
+	unlisted := slices.ContainsFunc(st.Saves, func(sv state.SaveState) bool { return sv.SaveID == "" }) || !st.AccountSavesListed
 	online, reached, serviceCause := o.refresh(sctx, c, st, ws, unlisted)
 	o.fresh = online && serviceCause == ""
 	// Offline is a Service out of reach only: one that answers, even busy
@@ -401,6 +406,14 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 	switch md {
 	case modePrepare:
 		if len(only) > 0 {
+			o.openSessions(st, only, res, mark)
+		}
+	case modeStarted:
+		// A session opened by a prepare (syncsave run) stays as it is.
+		if len(only) != 1 {
+			break
+		}
+		if _, open := st.OpenSessions[only[0]]; !open {
 			o.openSessions(st, only, res, mark)
 		}
 	case modeFinish, modeClosed:
@@ -457,7 +470,7 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 		}
 		sp, ok := spotOf(found, *w.b)
 		if !ok {
-			w.fail(CauseSaveAbsent, "the save folder is not on this device; nothing is sent nor written for it")
+			w.fail(absentFailure(found, w.b.Adapter))
 			continue
 		}
 		w.dir, w.file = sp.dir, sp.file
@@ -511,7 +524,9 @@ func (o *Ops) measure(w *work) bool {
 // cause of its refusal when it answered with an error.
 func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, ws []*work, all bool) (online, reached bool, cause string) {
 	cursor := st.ChangesCursor
-	if all || !validCursor(cursor) {
+	// A state written before story 8.3 does not know the Heads of the Saves
+	// this Device does not follow: the full list teaches them once.
+	if all || !validCursor(cursor) || !st.KnownHeadsComplete {
 		cursor = ""
 	}
 	out, err := c.Changes(ctx, cursor)
@@ -524,9 +539,23 @@ func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, w
 	case err != nil:
 		return false, false, "" // unreachable: offline, the queue waits
 	}
+	noteAccountSaves(st, out)
 	infos := map[protocol.SaveKey]protocol.SaveInfo{}
 	for _, si := range out.Saves {
 		infos[si.Key] = si
+		// The last Head of every Save of the account, for an export without
+		// the Service (E08-REQ-34): only the Service chooses it (INV-16).
+		st.SetKnownHead(si.Key, si.Head)
+	}
+	if out.Full {
+		kept := st.KnownHeads[:0]
+		for _, h := range st.KnownHeads {
+			if _, ok := infos[h.Key]; ok {
+				kept = append(kept, h)
+			}
+		}
+		st.KnownHeads = kept
+		st.KnownHeadsComplete = true
 	}
 	for i := range st.Saves {
 		key := st.Saves[i].Key
@@ -733,14 +762,15 @@ func holder(ws []*work, key protocol.SaveKey, id string) string {
 // emulator_running): it is then sent by the finish. A run the loop starts
 // by itself (modePoll) sends nothing of a game in progress either: the
 // close or the finish sends it, with the length of its session
-// (E02-REQ-49, E02-REQ-56).
+// (E02-REQ-49, E02-REQ-56). The run of an emulator the loop saw start
+// (modeStarted) is treated as modePoll.
 func (o *Ops) stabilize(ctx context.Context, st *state.State, ws []*work, md mode) error {
 	var cands []*work
 	for _, w := range ws {
 		if !isCandidate(st, w) {
 			continue
 		}
-		if md == modePrepare || md == modePoll {
+		if md == modePrepare || md == modePoll || md == modeStarted {
 			if running := o.isRunning(w.a); running != nil {
 				// A prepare also waits when the process list cannot be read.
 				if on, err := running(); on || (err != nil && md == modePrepare) {
@@ -1027,6 +1057,16 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 				continue
 			}
 		}
+		if md == modePrepare && ctx.Err() != nil {
+			// Story 4.3, INV-3, E04-REQ-100: a prepare past its gate, or
+			// whose caller left (syncsave run gave up waiting for a busy
+			// Daemon), writes nothing: the game may have started on the save
+			// of this Device and be reading the folder, which the process
+			// list does not always show. The Binding stays behind, unverified;
+			// a later run writes the Head while the emulator does not run.
+			b.PendingWrite, w.cause = nil, CauseFetchFailed
+			continue
+		}
 		vault := filepath.Join(o.cfg.StateDir, vaultDir, b.Adapter, b.ProfileID, b.TitleID)
 		var res fsx.Result
 		var err error
@@ -1034,7 +1074,7 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 			// A Save of one file (RetroArch): the file is replaced, behind the
 			// link its folder may be (E03-REQ-47).
 			res, err = fsx.ApplyFile(fsx.FileParams{
-				Dir: w.dir, File: w.file, Name: version.FileName, ArchivePath: archive, TargetID: *head,
+				Dir: w.dir, File: w.file, Name: w.a.VersionFile(), ArchivePath: archive, TargetID: *head,
 				ExpectID: b.BaseVersionID, VaultDir: vault, MaxSize: maxVersionBytes, IsRunning: o.isRunning(w.a),
 			})
 		} else {
@@ -1630,6 +1670,7 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 		}
 		res.Saves[i].Bindings = append(res.Saves[i].Bindings, sb)
 	}
+	res.Saves = o.launchNeeded(st, found, res.Saves)
 	slices.SortStableFunc(res.Saves, func(a, b StatusSave) int {
 		if c := strings.Compare(a.Key.TitleID, b.Key.TitleID); c != 0 {
 			return c
@@ -1646,7 +1687,7 @@ func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, 
 	sv := saveState(st, key)
 	sp, ok := spotOf(found, b)
 	if !ok {
-		sb.State, sb.Cause = StateFailed, CauseSaveAbsent
+		sb.State, sb.Cause = StateFailed, absentCause(found, b.Adapter)
 		return
 	}
 	m, err := manifestOf(sp, a)
@@ -1734,7 +1775,10 @@ func (o *Ops) ConfirmShrink(_ context.Context, adapter, titleID string) (Confirm
 
 // Tick is one turn of the Daemon loop (E02-REQ-36, E02-REQ-38), every few
 // seconds: an emulator that ran at the previous turn and runs no more gets
-// a finish; else a Binding whose pending write may now happen gets a sync;
+// a finish, and one that runs now and did not run then gets its Heads
+// fetched without any write while it runs (story 4.3, E04-REQ-96,
+// E04-REQ-97), unless a prepare opened its session; else a Binding whose
+// pending write may now happen gets a sync;
 // else, retryEvery after the last synchronisation, a sync is run again for
 // a queue that waits, a save that was not stable yet (it is sent once
 // stable) or a failure that may pass (retryable); else, PollEvery after
@@ -1761,19 +1805,32 @@ func (o *Ops) Tick(ctx context.Context) error {
 				}
 			}
 		}
-		var closed []string
+		var closed, started []string
 		for id := range o.running {
 			if !running[id] {
 				closed = append(closed, id)
+			}
+		}
+		// Story 4.3, E04-REQ-96: an emulator that runs now and did not run
+		// at the previous tick has started. The first tick of the process
+		// knows no previous list: an emulator already running then is not
+		// a start.
+		if o.running != nil {
+			for id := range running {
+				if !o.running[id] {
+					started = append(started, id)
+				}
 			}
 		}
 		o.running = running
 		for id := range running {
 			o.seen[id] = now
 		}
-		if len(closed) > 0 {
+		if len(closed) > 0 || len(started) > 0 {
 			slices.Sort(closed)
+			slices.Sort(started)
 			var errs []error
+			ran := false
 			for _, id := range closed {
 				// OKR-4: the emulator exited after the last tick that saw it
 				// run. That tick is the mark: the delay is never under-estimated
@@ -1784,11 +1841,31 @@ func (o *Ops) Tick(ctx context.Context) error {
 					mark = now
 				}
 				delete(o.seen, id)
+				ran = true
 				if _, err := o.run(ctx, []string{id}, modeClosed, mark); err != nil {
 					errs = append(errs, err)
 				}
 			}
-			return errors.Join(errs...)
+			if ran {
+				// The runs of the closes changed the state: read it again.
+				if st, err = state.Load(o.cfg.StateDir); err != nil {
+					return errors.Join(append(errs, err)...)
+				}
+			}
+			for _, id := range started {
+				// A session opened by a prepare (syncsave run) already fetched
+				// the Heads of this game: nothing to do.
+				if _, open := st.OpenSessions[id]; open {
+					continue
+				}
+				ran = true
+				if _, err := o.run(ctx, []string{id}, modeStarted, now); err != nil {
+					errs = append(errs, err)
+				}
+			}
+			if ran {
+				return errors.Join(errs...)
+			}
 		}
 		for _, b := range st.Bindings {
 			if b.PendingWrite != nil && !running[b.Adapter] {

@@ -8,6 +8,8 @@ func TestDenied(t *testing.T) {
 		"prod.keys", "PROD.KEYS", "title.keys", "dev.keys", "console.keys",
 		"keys/anything.bin", "sub/Keys/x.dat", "firmware/a.nca", "registered/000/x",
 		"nand/system/save/8000000000000010", "a/NAND/System/b",
+		// The system partition of the Ryujinx forks, its imkvdb index included.
+		"bis/system/save/8000000000000000/0/imkvdb.arc", "Ryujinx/BIS/System/x", "bis/system. /x",
 		"game.nsp", "game.NSZ", "game.xci", "dir/game.xcz", "x.nca", "x.ncz", "x.nro", "x.nso", "x.kip",
 		"disc.iso", "disc.cso", "disc.chd", "disc.cue", "disc.gdi", "disc.rvz", "disc.gcm", "disc.gcz",
 		"disc.wbfs", "disc.wia", "x.wad", "x.3ds", "x.cia", "x.nds", "x.gba", "x.gbc", "x.gb",
@@ -31,7 +33,7 @@ func TestDenied(t *testing.T) {
 	allowed := []string{
 		"save.bin", "data.dat", "0000000000000001/save.dat", "system.bin", "nand.bin",
 		"keyset.txt", "mykeys/x.bin", "biosave.dat", "a.st", "a.sta", "statement.txt",
-		"nand/user/save/x.bin",
+		"nand/user/save/x.bin", "bis/user/save/0000000000000001/0/x.bin", "bis.bin", "system/bis/x",
 		// "bios" inside a name is not a BIOS.
 		"symbiosis.bin", "Symbiosis.BIN", "mybios.bin", "save/symbiosis/x.bin", "bios.dat",
 		"save.bin.", "data.dat ",
@@ -60,6 +62,45 @@ func TestDeniedRetroArchROMs(t *testing.T) {
 	}
 	if Denied("Snes9x.lpl") || Denied("readme.txt") {
 		t.Error("a playlist or a text is not on the deny list")
+	}
+}
+
+// E03-REQ-51, E03-REQ-52, INV-1, INV-2, story 3.6: the save states, BIOS,
+// system NAND, keys and flash of Dolphin, PCSX2 and PPSSPP are refused; their
+// saves (memory cards, GCI files, PSP and Wii save folders) are not.
+func TestDeniedDiscEmulators(t *testing.T) {
+	denied := []string{
+		// Save states.
+		"StateSaves/GALE01.s01", "Dolphin Emulator/StateSaves/x.bin", "GALE01.s01", "GALE01.S10", "x.s99",
+		"sstates/SLUS-20312 (ABCD1234).00.p2s", "x.p2s", "memcards/Mcd002.ps2/x.p2s",
+		"PSP/PPSSPP_STATE/ULUS10041_1.00_0.ppst", "x.ppst", "PSP/PPSSPP_STATE/x.jpg",
+		// BIOS, NVM and MechaCon images.
+		"bios/scph.bin", "PCSX2/bios/anything.txt", "Bios/x", "x.rom0", "x.rom1", "x.rom2", "x.erom", "x.nvm", "x.mec",
+		// Wii system NAND and keys.
+		"Wii/sys/SYSCONF", "wii/SYS/x", "Wii/title/00000001/00000002/content/title.tmd",
+		"Wii/title/00010002/48414141/data/x", "Wii/title/00010008/x", "Wii/ticket/00010000/x.tik",
+		"Wii/shared1/content.map", "Wii/shared2/sys/x", "Wii/import/x", "Wii/meta/x",
+		"Wii/keys.bin", "keys.bin", "otp.bin", "seeprom.bin", "Wii/clientca.pem", "clientcakey.pem", "rootca.pem",
+		"GC/dsp_rom.bin", "GC/dsp_coef.bin", "GC/font_western.bin", "GC/font_japanese.bin",
+		// PSP system flash and executables.
+		"PSP/flash0/font/x.pgf", "flash0", "PSP/GAME/X/EBOOT.PBP", "x.dol",
+	}
+	for _, rel := range denied {
+		if !Denied(rel) {
+			t.Errorf("Denied(%q) = false, want true", rel)
+		}
+	}
+	allowed := []string{
+		"memcards/Mcd001.ps2", "Mcd001.ps2", "memcards/Mcd002.ps2/_pcsx2_superblock", "memcards/Mcd002.ps2/BASLUS-20312/x",
+		"GC/MemoryCardA.USA.raw", "GC/USA/Card A/01-GALE-pokemon.gci", "x.gci",
+		"PSP/SAVEDATA/ULUS10041DATA00/PARAM.SFO", "PSP/SAVEDATA/ULUS10041DATA00/DATA.BIN", "ICON0.PNG",
+		"Wii/title/00010000/524d4745/data/banner.bin", "Wii/title/00010000/524d4745/data/save.dat",
+		"title/00010001/x", "sys/x", "wii/title/00010000/x", "x.s1", "x.s100", "x.sav",
+	}
+	for _, rel := range allowed {
+		if Denied(rel) {
+			t.Errorf("Denied(%q) = true, want false", rel)
+		}
 	}
 }
 

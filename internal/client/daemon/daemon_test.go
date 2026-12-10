@@ -65,6 +65,10 @@ type fixture struct {
 	httpClient *http.Client
 	bootTime   func() (time.Duration, error)
 	bootID     func() string
+	// vars are variables of the device besides APPDATA (USERPROFILE for
+	// PCSX2 and PPSSPP, story 3.6), read at the next reopen; they also
+	// apply over the getenv of a device of story 6.1.
+	vars map[string]string
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -165,14 +169,24 @@ func (f *fixture) reopen() {
 	if f.goos != "" {
 		goos, getenv = f.goos, f.getenv
 	}
+	if vars := f.vars; len(vars) > 0 {
+		base := getenv
+		getenv = func(k string) string {
+			if v, ok := vars[k]; ok {
+				return v
+			}
+			return base(k)
+		}
+	}
 	ops, err := daemon.New(daemon.Config{
 		StateDir: f.stateDir, GOOS: goos, Getenv: getenv,
-		HTTPClient: f.httpClient, BootTime: f.bootTime, BootID: f.bootID,
+		BootTime: f.bootTime, BootID: f.bootID,
 		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
 		LicenceKeys: f.licenceKeys, WallClock: f.wallClock, BuildTime: f.buildTime,
+		HTTPClient: f.httpClient,
 	})
 	if err != nil {
 		f.t.Fatal(err)

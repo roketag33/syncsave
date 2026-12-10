@@ -63,6 +63,10 @@ const (
 
 	// Codes of story 7.2.
 	CodeExportTargetNotEmpty = "export_target_not_empty"
+
+	// Code of story 8.3: the archive of a Version the Service keeps is
+	// missing from the storage of the Player (E08-REQ-32, INV-9).
+	CodeStorageBlobMissing = "storage_blob_missing"
 )
 
 // OpError is an error the player can act on. Its message is meant for the
@@ -427,6 +431,17 @@ type Ops struct {
 	// decide on, sort or measure a save (E06-REQ-24 to E06-REQ-26, INV-16).
 	svcMu   sync.Mutex
 	svcTime time.Time
+
+	// Fields of story 4.3 (launch.go). launchMu guards launches, appSeen and
+	// appSeenOK, in memory only; it is taken after mu, never before, and
+	// alone by the reads of the application, which must not wait for a
+	// synchronisation. launches holds the launches of syncsave run that wait
+	// for a choice of the player, by id. appSeen is the monotonic time of the
+	// last GET /v1/launches of the application; appSeenOK is false before.
+	launchMu  sync.Mutex
+	launches  map[string]*launch
+	appSeen   time.Duration
+	appSeenOK bool
 }
 
 var _ Executor = (*Ops)(nil)
@@ -533,7 +548,10 @@ func New(cfg Config) (*Ops, error) {
 	if cfg.BootID == nil {
 		cfg.BootID = defaultBootID()
 	}
-	o := &Ops{cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{}}
+	o := &Ops{
+		cfg: cfg, marks: map[string]time.Duration{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{},
+		launches: map[string]*launch{},
+	}
 	// E06-REQ-24: the client of the Service checks the certificate at the
 	// bounded time, so that a console whose clock starts in 1970 still
 	// reaches it. The bounded time serves TLS and the licence only.
@@ -1008,6 +1026,9 @@ func adopt(st *state.State, base, token, deviceID, playerID string) {
 		st.GameBindings = nil
 		// The storage credential belongs to the former Player.
 		st.Storage = nil
+		// The Saves of the account were those of the former Player (story 3.2).
+		st.AccountSaves = nil
+		st.AccountSavesListed = false
 	}
 	// A licence token names one Device of one Player (story 7.2): another
 	// Device or Player asks for its own. The last time of the Service seen

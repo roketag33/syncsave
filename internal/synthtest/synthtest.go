@@ -1,11 +1,12 @@
 // Package synthtest builds synthetic emulator folders for tests. The layout
 // is the one of Eden and Lichii (nand/user/save/0000000000000000/<profile>/
-// <TitleID>/); profile ids, TitleIDs and contents are invented. Tests never
-// copy real save folders: a real emulator folder also holds keys (INV-2).
+// <TitleID>/), the second layout of Eden and the imkvdb index of the
+// Ryujinx forks (ryujinx.go); profile ids, TitleIDs and contents are
+// invented. Tests never copy real save folders: a real emulator folder also
+// holds keys (INV-2).
 package synthtest
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 )
@@ -29,18 +30,7 @@ const SaveRoot = "nand/user/save/0000000000000000"
 func SwitchSave(t testing.TB, appdata, emulator, profile, title string, files map[string]string) string {
 	t.Helper()
 	dir := filepath.Join(appdata, emulator, filepath.FromSlash(SaveRoot), profile, title)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for rel, content := range files {
-		p := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeFiles(t, dir, files)
 	return dir
 }
 

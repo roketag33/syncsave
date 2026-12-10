@@ -4,7 +4,7 @@
 // local API does not answer. One modal state at most: a dialog never opens
 // over another.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createClient, type ConflictEntry, type HistoryEntry } from './api/client';
+import { createClient, type ConflictEntry, type HistoryEntry, type SaveKey } from './api/client';
 import type { Transport } from './api/transport';
 import { Banners } from './components/Banners';
 import { ConflictDialog } from './components/ConflictDialog';
@@ -18,7 +18,7 @@ import { RestoreDialog } from './components/RestoreDialog';
 import { Toasts, toastText } from './components/Toast';
 import { useDaemon, type ToastArg } from './hooks/useDaemon';
 import { createTranslator, type Lang } from './i18n';
-import { emulatorNames, findEntry, formatDate, sameKey } from './model/conflicts';
+import { emulatorNames, findEntry, formatDate, sameKey, saveKeyId } from './model/conflicts';
 import { buildRows, type RowSave } from './model/games';
 import { conflictCount, globalState } from './model/global';
 import { forgetNotTaken, restoreToast, waitingUpload } from './model/history';
@@ -32,7 +32,7 @@ type Screen = 'games' | 'problems' | 'conflicts' | 'game';
  * dialog announces the toasts that come after (aria-modal hides the rest).
  */
 type ModalState =
-  | { kind: 'conflict'; entry: ConflictEntry; toastFloor: number }
+  | { kind: 'conflict'; entry: ConflictEntry; toastFloor: number; launchId?: string }
   | { kind: 'restore'; save: RowSave; entry: HistoryEntry; toastFloor: number }
   | null;
 type ModalRequest =
@@ -120,7 +120,7 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
     void transport.updateTray(JSON.parse(trayKey)).catch(() => undefined);
   }, [transport, trayKey]);
 
-  const { syncNow, loadConflicts, later, resolve, restore, notify } = actions;
+  const { syncNow, loadConflicts, later, resolve, restore, notify, releaseLaunch } = actions;
 
   const openConflicts = useCallback(() => {
     setScreen('conflicts');
@@ -140,6 +140,39 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
   /** Opens a dialog only when none is open. */
   const lastToast = view.toasts.at(-1)?.id ?? 0;
   const openModal = (next: ModalRequest) => setModal((current) => current ?? { ...next, toastFloor: lastToast });
+
+  // Story 4.3 (E04-REQ-103, E04-REQ-104): a game started by syncsave run
+  // waits for the choice on a Conflict: when no dialog is open, the dialog
+  // of that Conflict opens, once per set of Saves the launch waits for, as
+  // "Decide" opens it: after a choice on one Save of a launch that waits
+  // for several, the dialog of the next one opens. A launch whose Saves are
+  // not in the Conflicts read without error cannot be shown: it is
+  // released, the game starts with the save of this Device.
+  const [launchesSeen, setLaunchesSeen] = useState<readonly string[]>([]);
+  const [launchesUnshown, setLaunchesUnshown] = useState<readonly string[]>([]);
+  const { launches, conflicts: conflictsRead, conflictsLoading } = view;
+  const launchToken = (l: { launch_id: string; conflicts: readonly SaveKey[] }) =>
+    `${l.launch_id} ${l.conflicts.map(saveKeyId).join(',')}`;
+  if (modal === null && !view.unreachable && conflictsRead !== null && !conflictsLoading) {
+    const next = launches.find((l) => !launchesSeen.includes(launchToken(l)));
+    if (next) {
+      setLaunchesSeen([...launchesSeen, launchToken(next)]);
+      const entry = next.conflicts
+        .map((key) => findEntry(conflictsRead.conflicts, key))
+        .find((e): e is ConflictEntry => e !== undefined);
+      if (entry) setModal({ kind: 'conflict', entry, toastFloor: lastToast, launchId: next.launch_id });
+      else setLaunchesUnshown([...launchesUnshown, next.launch_id]);
+    }
+  }
+  const launchesReleased = useRef(new Set<string>());
+  useEffect(() => {
+    for (const id of launchesUnshown) {
+      if (launchesReleased.current.has(id)) continue;
+      launchesReleased.current.add(id);
+      void releaseLaunch(id);
+    }
+  }, [launchesUnshown, releaseLaunch]);
+
   // The toasts that came while the dialog is open, announced inside it.
   const live = modal
     ? toasts
@@ -235,6 +268,9 @@ export function App({ transport, lang }: { transport: Transport; lang: Lang }) {
           void later(entry);
         }}
         onClose={() => {
+          // A game that waited for this dialog starts with the save of this
+          // Device: the dialog does not open again for it.
+          if (modal.launchId) void releaseLaunch(modal.launchId);
           setModal(null);
           void loadConflicts();
         }}

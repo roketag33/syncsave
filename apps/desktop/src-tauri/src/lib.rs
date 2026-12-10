@@ -141,6 +141,13 @@ fn quit(app: AppHandle) {
     quit_app(&app);
 }
 
+/// Shows and focuses the window, for a game that waits for the choice of
+/// the player on a Conflict (story 4.3, E04-REQ-103).
+#[tauri::command]
+fn show_window(app: AppHandle) {
+    show_main(&app);
+}
+
 /// Rebuilds the menu (entries in the model's order, a separator after the
 /// state line), then sets the icon and the tooltip.
 fn apply_tray<R: Runtime>(
@@ -303,7 +310,8 @@ pub fn run() {
             restart_daemon,
             update_tray,
             quit_in_window,
-            quit
+            quit,
+            show_window
         ])
         .on_window_event(handle_window_event)
         .setup(move |app| {

@@ -274,12 +274,18 @@ func serve(logOut io.Writer) int {
 	// With synchronisation on, the pruner removes the Versions the Service
 	// no longer keeps and their archives a day later (AD-04, AD-20). It stops
 	// with the server, before the store closes (defers run in reverse).
+	// With the key of the storage credentials, it also deletes the archives
+	// of pruned Versions kept in the storage of their Player (story 8.3).
 	if blobs != nil {
 		pruneCtx, cancelPrune := context.WithCancel(ctx)
 		pruned := make(chan struct{})
+		var player *api.PlayerStorage
+		if sealer != nil {
+			player = &api.PlayerStorage{Store: st, Sealer: sealer}
+		}
 		go func() {
 			defer close(pruned)
-			api.RunPruner(pruneCtx, st, blobs, web.NewLogger(logOut), api.DefaultPruneEvery)
+			api.RunPrunerWith(pruneCtx, st, blobs, player, web.NewLogger(logOut), api.DefaultPruneEvery)
 		}()
 		defer func() {
 			cancelPrune()

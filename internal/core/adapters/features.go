@@ -1,0 +1,69 @@
+package adapters
+
+import "fmt"
+
+// feature is a function of the catalogue that a Daemon reads only from some
+// version on: an older Daemon refuses a catalogue that uses it as a whole,
+// with invalid_catalog (an unknown strategy, key family or field), not with
+// daemon_too_old. Such a catalogue must ask at least that version in
+// min_daemon_version (CheckFeaturesDaemon).
+type feature struct {
+	name       string
+	minDaemon  string
+	usedByAdpt func(a *Adapter) bool
+}
+
+// featuresMinDaemon lists the features in a stable order. Assumption, to be
+// confirmed by the user: no Daemon was published before 0.1.0, as for
+// GameNamesMinDaemon, so each one asks 0.1.0.
+var featuresMinDaemon = []feature{
+	{"translation_strategy " + StrategyRetroArchROM, "0.1.0", strategyIs(StrategyRetroArchROM)},
+	{"translation_strategy " + StrategyRyujinxIMKVDB, "0.1.0", strategyIs(StrategyRyujinxIMKVDB)},
+	{"translation_strategy " + StrategyTitleFolder, "0.1.0", strategyIs(StrategyTitleFolder)},
+	{"translation_strategy " + StrategyMemoryCardFile, "0.1.0", strategyIs(StrategyMemoryCardFile)},
+	{"translation_strategy " + StrategyDolphinGCI, "0.1.0", strategyIs(StrategyDolphinGCI)},
+	{"key_family " + KeyFamilyROMHash, "0.1.0", familyIs(KeyFamilyROMHash)},
+	{"key_family " + KeyFamilyDiscSerial, "0.1.0", familyIs(KeyFamilyDiscSerial)},
+	{"key_family " + KeyFamilyMemoryCard, "0.1.0", familyIs(KeyFamilyMemoryCard)},
+	{"alt_save_layout", "0.1.0", func(a *Adapter) bool { return a.AltSaveLayout != "" }},
+	{"firmware_roots", "0.1.0", func(a *Adapter) bool { return len(a.FirmwareRoots) > 0 }},
+}
+
+// firmwaresMinDaemon is the version from which a Daemon reads the firmwares
+// of the catalogue (story 6.1), a field of the catalogue rather than of an
+// Adapter. Assumption, to be confirmed by the user: 0.1.0, as for the
+// features above.
+const firmwaresMinDaemon = "0.1.0"
+
+func strategyIs(s string) func(*Adapter) bool {
+	return func(a *Adapter) bool { return a.TranslationStrategy == s }
+}
+
+func familyIs(f string) func(*Adapter) bool {
+	return func(a *Adapter) bool { return a.KeyFamily == f }
+}
+
+// CheckFeaturesDaemon refuses a catalogue that uses a strategy, a key family
+// or a field that a Daemon reads only from a version newer than its
+// min_daemon_version: the Daemons between both would refuse it as invalid
+// instead of too old. It names the first such feature, in a stable order,
+// and the version it needs. catalog-tool sign and verify apply it; the
+// Daemon does not need to.
+func (c *Catalog) CheckFeaturesDaemon() error {
+	for _, f := range featuresMinDaemon {
+		if SupportsDaemon(f.minDaemon, c.MinDaemonVersion) {
+			continue
+		}
+		for i := range c.Adapters {
+			if f.usedByAdpt(&c.Adapters[i]) {
+				return fmt.Errorf("%s (adapter %q) needs min_daemon_version %s or newer, this catalogue asks %s: an older Daemon refuses the whole catalogue as invalid",
+					f.name, c.Adapters[i].ID, f.minDaemon, c.MinDaemonVersion)
+			}
+		}
+	}
+	if len(c.Firmwares) > 0 && !SupportsDaemon(firmwaresMinDaemon, c.MinDaemonVersion) {
+		return fmt.Errorf("firmwares needs min_daemon_version %s or newer, this catalogue asks %s: an older Daemon refuses the whole catalogue as invalid",
+			firmwaresMinDaemon, c.MinDaemonVersion)
+	}
+	return nil
+}

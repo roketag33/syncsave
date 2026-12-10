@@ -151,22 +151,28 @@ const (
 )
 
 // evidence is what this device knows of the Game of a Save: for Switch,
-// its TitleID read from the path is the internal id; for RetroArch, the
+// its TitleID read from the path is the internal id, as a disc serial is;
+// a memory card is an internal id of a container; for RetroArch, the
 // hash of its ROM (story 3.5), or only its reference, read from its name,
 // when its ROM is not found; any other key family only proposes its
 // reference.
 func (o *Ops) evidence(a *adapters.Adapter, s detect.Save) identity.Evidence {
 	ev := identity.Evidence{Ref: identity.Ref{System: a.System, Ref: s.TitleID}, KeyFamily: a.KeyFamily}
 	switch {
-	case a.KeyFamily == adapters.KeyFamilySwitchTitleID:
+	case a.KeyFamily == adapters.KeyFamilySwitchTitleID, a.KeyFamily == adapters.KeyFamilyDiscSerial:
+		// A disc serial read from the path is an internal id (story 3.6).
 		ev.InternalID = s.TitleID
+	case a.KeyFamily == adapters.KeyFamilyMemoryCard:
+		// A shared memory card holds several Games: one Save named by its
+		// card, never to confirm (story 3.6).
+		ev.InternalID, ev.Container = s.TitleID, true
 	case a.KeyFamily == adapters.KeyFamilyROMHash && s.ROMHash != "":
 		ev.ROMHash = s.ROMHash
 	default:
 		ev.Proposed = s.TitleID
 	}
 	if o.proposeOnly != nil && o.proposeOnly(a.ID, s.TitleID) {
-		ev.InternalID, ev.ROMHash, ev.Proposed = "", "", s.TitleID
+		ev.InternalID, ev.ROMHash, ev.Proposed, ev.Container = "", "", s.TitleID, false
 	}
 	return ev
 }

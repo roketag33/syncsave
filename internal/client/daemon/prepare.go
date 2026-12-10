@@ -283,11 +283,13 @@ func (o *Ops) expireSessions(st *state.State, now time.Duration) {
 	}
 }
 
-// AbandonOrphanSessions drops, without counting them, the open sessions of
-// the state whose start is not in the memory of this process: they were
-// opened by a prepare of an earlier process, whose length is unknown. The
-// Daemon calls it once when it starts (OKR-3); it returns how many it
-// dropped.
+// AbandonOrphanSessions closes the open sessions of the state whose start
+// is not in the memory of this process: they were opened by a prepare of an
+// earlier process, whose length is unknown. Each is recorded interrupted
+// (story 4.3, AD-16), never unattended, so that it stays out of the count
+// of sessions without intervention and is never completed by the system
+// time. The Daemon calls it once when it starts (OKR-3); it returns how
+// many it closed.
 func (o *Ops) AbandonOrphanSessions(_ context.Context) (int, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -295,17 +297,26 @@ func (o *Ops) AbandonOrphanSessions(_ context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	n := 0
+	var orphans []string
 	for a := range st.OpenSessions {
 		if _, ok := o.sessionStarts[a]; !ok {
-			delete(st.OpenSessions, a)
-			n++
+			orphans = append(orphans, a)
 		}
 	}
-	if n == 0 {
+	if len(orphans) == 0 {
 		return 0, nil
 	}
-	return n, o.save(st)
+	slices.Sort(orphans)
+	for _, a := range orphans {
+		st.Sessions = append(st.Sessions, state.Session{
+			Adapter: a, Fetch: st.OpenSessions[a], Upload: state.UploadNothing, Interrupted: true,
+		})
+		delete(st.OpenSessions, a)
+	}
+	if len(st.Sessions) > state.MaxSessions {
+		st.Sessions = slices.Clone(st.Sessions[len(st.Sessions)-state.MaxSessions:])
+	}
+	return len(orphans), o.save(st)
 }
 
 // closeSessions ends the session of the emulator of a finish (only, or

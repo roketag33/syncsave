@@ -477,5 +477,107 @@ func (s *Store) SweepBlobs(ctx context.Context, grace time.Duration) ([]SweptBlo
 	return swept, errors.Join(errs...)
 }
 
+// PlayerSweepStats counts what SweepPlayerBlobs did: the archives deleted
+// from the storage of their Player, whose records are gone, and those whose
+// deletion failed, whose records stay for the next pass.
+type PlayerSweepStats struct {
+	Deleted int
+	Failed  int
+}
+
+// errSweepSkipped ends the transaction of an archive that is no longer a
+// candidate (named again, or being committed): nothing is deleted.
+var errSweepSkipped = errors.New("store: archive no longer swept")
+
+// SweepPlayerBlobs deletes the archives kept in the storage of their
+// Player (location 'player') that pruning marked more than grace ago, by
+// the Service clock, and that no Version row names again (E08-REQ-27,
+// AD-20). For each one, in its own transaction, the record is locked
+// (SELECT … FOR UPDATE SKIP LOCKED, under the same conditions), del deletes
+// the archive from the storage of the Player, then the record is deleted:
+// the record goes only after a deletion del reports as done (a missing
+// file included). While the lock is held, a commit that names the archive
+// again waits, then fails on the foreign key of versions, and its Device
+// sends the archive again; a commit in progress makes the record skipped
+// (SKIP LOCKED). del failing keeps the record, which is tried again at the
+// next pass (E08-REQ-29); its errors are joined and returned. A foreign key
+// violation on the deletion of the record keeps it without an error.
+// Archives at the Service are never given to del (SweepBlobs sweeps them).
+func (s *Store) SweepPlayerBlobs(ctx context.Context, grace time.Duration, del func(context.Context, SweptBlob) error) (PlayerSweepStats, error) {
+	var stats PlayerSweepStats
+	if del == nil {
+		return stats, errors.New("store: sweeping the storage of the players needs a delete function")
+	}
+	cutoff := s.now().UTC().Add(-grace)
+	rows, err := s.pool.Query(ctx, `
+		SELECT b.player_id::text, b.version_id FROM blobs b
+		WHERE b.unreferenced_since < $1 AND b.location = 'player'
+		  AND NOT EXISTS (
+		      SELECT 1 FROM versions v
+		      WHERE v.player_id = b.player_id AND v.version_id = b.version_id
+		  )
+		ORDER BY b.player_id, b.version_id`, cutoff)
+	if err != nil {
+		return stats, fmt.Errorf("sweep player blobs: %w", err)
+	}
+	candidates, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (SweptBlob, error) {
+		var b SweptBlob
+		err := r.Scan(&b.PlayerID, &b.VersionID)
+		return b, err
+	})
+	if err != nil {
+		return stats, fmt.Errorf("sweep player blobs: %w", err)
+	}
+	var errs []error
+	for _, c := range candidates {
+		if err := ctx.Err(); err != nil {
+			return stats, errors.Join(append(errs, err)...)
+		}
+		var delErr error
+		err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+			var one int
+			err := tx.QueryRow(ctx, `
+				SELECT 1 FROM blobs b
+				WHERE b.player_id = $1 AND b.version_id = $2 AND b.unreferenced_since < $3
+				  AND b.location = 'player'
+				  AND NOT EXISTS (
+				      SELECT 1 FROM versions v
+				      WHERE v.player_id = b.player_id AND v.version_id = b.version_id
+				  )
+				FOR UPDATE OF b SKIP LOCKED`, c.PlayerID, c.VersionID, cutoff).Scan(&one)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return errSweepSkipped
+			}
+			if err != nil {
+				return fmt.Errorf("lock blob: %w", err)
+			}
+			if err := del(ctx, c); err != nil {
+				delErr = err
+				return err
+			}
+			if _, err := tx.Exec(ctx,
+				`DELETE FROM blobs WHERE player_id = $1 AND version_id = $2 AND location = 'player'`,
+				c.PlayerID, c.VersionID); err != nil {
+				return fmt.Errorf("delete blob record: %w", err)
+			}
+			return nil
+		})
+		var pe *pgconn.PgError
+		switch {
+		case err == nil:
+			stats.Deleted++
+		case errors.Is(err, errSweepSkipped):
+		case delErr != nil:
+			stats.Failed++
+			errs = append(errs, fmt.Errorf("delete player blob %s: %w", c.VersionID, delErr))
+		case errors.As(err, &pe) && pe.Code == foreignKeyViolation:
+			// A Version row names the archive again: its record stays.
+		default:
+			errs = append(errs, fmt.Errorf("sweep player blob %s: %w", c.VersionID, err))
+		}
+	}
+	return stats, errors.Join(errs...)
+}
+
 // foreignKeyViolation is the SQLSTATE of a foreign key violation.
 const foreignKeyViolation = "23503"

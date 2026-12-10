@@ -201,6 +201,8 @@ func TestLocalAPIStorageStatuses(t *testing.T) {
 		{daemon.CodeStorageURLInvalid, http.StatusBadRequest},
 		{daemon.CodeNotEnrolled, http.StatusConflict},
 		{daemon.CodeServiceUnreachable, http.StatusServiceUnavailable},
+		// Story 8.3 (E08-REQ-32).
+		{daemon.CodeStorageBlobMissing, http.StatusGone},
 	}
 	log := &lockedLog{}
 	for _, tc := range cases {

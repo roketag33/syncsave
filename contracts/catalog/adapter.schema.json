@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://syncsave.invalid/contracts/catalog/adapter.schema.json",
   "title": "SyncSave catalogue of Adapters, format version 0",
-  "description": "Declarative description of emulators (AD-09). The Core also checks rules a schema cannot express: patterns compile, save_layout holds {profile} and {title_id} once each (none for retroarch_rom) and no system or key folder, every rom_extension is on the deny list of the Core, a RetroArch core is named by one Adapter at most and one generic Adapter (no core_names) at most exists.",
+  "description": "Declarative description of emulators (AD-09). The Core also checks rules a schema cannot express: patterns compile, save_layout holds {profile} and {title_id} once each (none for retroarch_rom, memory_card_file and dolphin_gci, {save_data_id} once and nothing else for ryujinx_imkvdb, {title_id} once and nothing else for title_folder) and no system or key folder, the profile_pattern of title_folder, memory_card_file and dolphin_gci accepts device, the one save pattern of memory_card_file ends in an extension that is not on the deny list, alt_save_layout follows the rules of save_layout, every rom_extension is on the deny list of the Core, a RetroArch core is named by one Adapter at most and one generic Adapter (no core_names) at most exists.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format_version", "catalog_version", "min_daemon_version", "adapters"],
@@ -43,6 +43,12 @@
           "type": "object",
           "propertyNames": { "pattern": "^[0-9a-f]{32}$" },
           "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 128 }
+        },
+        "disc-serial": {
+          "description": "Games of disc systems by the internal id read in the path of their save, upper case (story 3.6). A memory card names no Game: memory-card is not a key of game_names.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[0-9A-Z._-]{1,64}$" },
+          "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 128 }
         }
       }
     },
@@ -79,8 +85,14 @@
         "display_name": { "type": "string", "minLength": 1, "maxLength": 64 },
         "system": { "type": "string", "pattern": "^[a-z0-9]{1,32}$" },
         "format_family": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)+$", "maxLength": 64 },
-        "key_family": { "enum": ["switch-title-id", "rom-hash"] },
-        "translation_strategy": { "enum": ["eden_profile_uuid", "retroarch_rom"] },
+        "key_family": {
+          "description": "switch-title-id: a Switch TitleID; rom-hash: the rcheevos hash of a ROM (story 3.5); disc-serial: the internal id read in the path of a save of a disc system, upper case (story 3.6); memory-card: a memory card shared by several Games, named by its file or folder, never to confirm (story 3.6).",
+          "enum": ["switch-title-id", "rom-hash", "disc-serial", "memory-card"]
+        },
+        "translation_strategy": {
+          "description": "eden_profile_uuid: save folders under profile and TitleID folders; retroarch_rom: one save file per ROM (story 3.5); ryujinx_imkvdb: save folders named by a SaveDataId that the read-only imkvdb index of the fork ties to a TitleID and a profile (story 3.2); title_folder: one save folder per id under a fixed path (PPSSPP, Wii, PCSX2 folder card); memory_card_file: the memory card files of one folder (PCSX2 .ps2, GameCube .raw), each written whole; dolphin_gci: one GCI file per game in the folders of the memory cards of Dolphin (story 3.6). The strategies of story 3.6 have no profile folder: their profile_pattern accepts device. A Daemon that does not know a strategy refuses the catalogue.",
+          "enum": ["eden_profile_uuid", "retroarch_rom", "ryujinx_imkvdb", "title_folder", "memory_card_file", "dolphin_gci"]
+        },
         "slot": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" },
         "roots": {
           "description": "Root templates by GOOS; {VAR} is an environment variable, '/' separates folders.",
@@ -94,7 +106,12 @@
           }
         },
         "save_layout": {
-          "description": "Path from the root to the save folders. With eden_profile_uuid, {profile} and {title_id} are whole segments; with retroarch_rom, the folder of the save files, without a placeholder.",
+          "description": "Path from the root to the save folders. With eden_profile_uuid, {profile} and {title_id} are whole segments; with retroarch_rom, the folder of the save files, without a placeholder; with ryujinx_imkvdb, {save_data_id} once as a whole segment (16 lower-case hex digits read from the index) and no other placeholder; with title_folder, {title_id} once as a whole segment and no other placeholder; with memory_card_file, the folder of the card files, and with dolphin_gci, the folder of the region folders, without a placeholder.",
+          "type": "string",
+          "pattern": "^[^/](.*[^/])?$"
+        },
+        "alt_save_layout": {
+          "description": "eden_profile_uuid only: a second layout, of the rules of save_layout, whose profile folder holds the raw form of the profile (its 16 bytes in memory order, lower case). Each save folder is read and written where it exists, no folder of either layout is created; when both layouts hold a game of a profile, the second one is used. A Daemon older than story 3.2 refuses a catalogue that carries it.",
           "type": "string",
           "pattern": "^[^/](.*[^/])?$"
         },
@@ -153,29 +170,126 @@
           }
         }
       },
-      "if": {
-        "properties": { "translation_strategy": { "const": "retroarch_rom" } },
-        "required": ["translation_strategy"]
-      },
-      "then": {
-        "required": ["rom_hash"],
-        "properties": {
-          "key_family": { "const": "rom-hash" },
-          "save_layout": { "pattern": "^[^/{}]+(/[^/{}]+)*$" },
-          "title_pattern": { "const": "^[0-9A-Za-z._-]{1,64}$" },
-          "save_patterns": { "const": ["*.srm"] }
+      "allOf": [
+        {
+          "if": {
+            "properties": { "translation_strategy": { "const": "retroarch_rom" } },
+            "required": ["translation_strategy"]
+          },
+          "then": {
+            "required": ["rom_hash"],
+            "properties": {
+              "key_family": { "const": "rom-hash" },
+              "save_layout": { "pattern": "^[^/{}]+(/[^/{}]+)*$" },
+              "title_pattern": { "const": "^[0-9A-Za-z._-]{1,64}$" },
+              "save_patterns": { "const": ["*.srm"] },
+              "alt_save_layout": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "translation_strategy": { "const": "eden_profile_uuid" } },
+            "required": ["translation_strategy"]
+          },
+          "then": {
+            "properties": {
+              "key_family": { "not": { "const": "rom-hash" } },
+              "save_layout": { "pattern": "^[^/].*\\{profile\\}.*\\{title_id\\}(.*[^/])?$" },
+              "alt_save_layout": { "pattern": "^[^/].*\\{profile\\}.*\\{title_id\\}(.*[^/])?$" },
+              "core_names": false,
+              "rom_extensions": false,
+              "rom_hash": false,
+              "firmware_roots": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "translation_strategy": { "const": "ryujinx_imkvdb" } },
+            "required": ["translation_strategy"]
+          },
+          "then": {
+            "properties": {
+              "key_family": { "const": "switch-title-id" },
+              "save_layout": { "pattern": "^([^/{}]+/)*\\{save_data_id\\}(/[^/{}]+)*$" },
+              "alt_save_layout": false,
+              "core_names": false,
+              "rom_extensions": false,
+              "rom_hash": false,
+              "firmware_roots": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "translation_strategy": { "const": "title_folder" } },
+            "required": ["translation_strategy"]
+          },
+          "then": {
+            "properties": {
+              "key_family": { "enum": ["disc-serial", "memory-card"] },
+              "save_layout": { "pattern": "^([^/{}]+/)*\\{title_id\\}(/[^/{}]+)*$" },
+              "alt_save_layout": false,
+              "core_names": false,
+              "rom_extensions": false,
+              "rom_hash": false,
+              "firmware_roots": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "translation_strategy": { "const": "memory_card_file" } },
+            "required": ["translation_strategy"]
+          },
+          "then": {
+            "properties": {
+              "key_family": { "const": "memory-card" },
+              "save_layout": { "pattern": "^[^/{}]+(/[^/{}]+)*$" },
+              "save_patterns": {
+                "maxItems": 1,
+                "items": { "pattern": "^[^/\\\\*]*(\\*[^/\\\\*]*)*\\.[a-z0-9]{1,8}$" }
+              },
+              "alt_save_layout": false,
+              "core_names": false,
+              "rom_extensions": false,
+              "rom_hash": false,
+              "firmware_roots": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "translation_strategy": { "const": "dolphin_gci" } },
+            "required": ["translation_strategy"]
+          },
+          "then": {
+            "properties": {
+              "key_family": { "const": "disc-serial" },
+              "save_layout": { "pattern": "^[^/{}]+(/[^/{}]+)*$" },
+              "title_pattern": { "const": "^[0-9A-Z]{6}$" },
+              "save_patterns": { "const": ["*.gci"] },
+              "alt_save_layout": false,
+              "core_names": false,
+              "rom_extensions": false,
+              "rom_hash": false,
+              "firmware_roots": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "key_family": { "enum": ["disc-serial", "memory-card"] } },
+            "required": ["key_family"]
+          },
+          "then": {
+            "properties": {
+              "translation_strategy": { "enum": ["title_folder", "memory_card_file", "dolphin_gci"] }
+            }
+          }
         }
-      },
-      "else": {
-        "properties": {
-          "key_family": { "not": { "const": "rom-hash" } },
-          "save_layout": { "pattern": "^[^/].*\\{profile\\}.*\\{title_id\\}(.*[^/])?$" },
-          "core_names": false,
-          "rom_extensions": false,
-          "rom_hash": false,
-          "firmware_roots": false
-        }
-      }
+      ]
     }
   }
 }

@@ -709,6 +709,52 @@ func (o *Ops) readPlayerBlob(ctx context.Context, sto *state.StorageState, key s
 	return rc, err
 }
 
+// checkPlayerBlob checks that the archive of Version id is in the storage
+// of the Player, before a restoration commits it (E08-REQ-32): an error
+// that wraps blob.ErrNotFound when it is missing. The credential is read
+// again from the Service as by playerBlob; a refused credential is kept in
+// st.Storage.Error (the caller saves st).
+func (o *Ops) checkPlayerBlob(ctx context.Context, c *service.Client, st *state.State, id string) error {
+	if st.Storage == nil {
+		if err := o.adoptStorage(ctx, c, st); err != nil {
+			return errStorageCredential
+		}
+	}
+	key, err := version.BlobKey(st.PlayerID, id)
+	if err != nil {
+		return err
+	}
+	if st.Storage.Error == CauseStorageAuthFailed {
+		o.refreshStorage(ctx, c, st)
+		if st.Storage.Error == CauseStorageAuthFailed {
+			return errStorageBlocked
+		}
+	}
+	err = o.statPlayerBlob(ctx, st.Storage, key)
+	if errors.Is(err, webdav.ErrUnauthorized) || errors.Is(err, blob.ErrNotFound) {
+		old := st.Storage
+		o.refreshStorage(ctx, c, st)
+		if st.Storage != old {
+			err = o.statPlayerBlob(ctx, st.Storage, key)
+		}
+	}
+	return err
+}
+
+// statPlayerBlob asks the storage sto whether key holds a file; a refused
+// credential is kept in sto.Error.
+func (o *Ops) statPlayerBlob(ctx context.Context, sto *state.StorageState, key string) error {
+	s, err := o.storageStore(sto)
+	if err != nil {
+		return err
+	}
+	_, err = s.Stat(ctx, key)
+	if errors.Is(err, webdav.ErrUnauthorized) {
+		o.storageFailed(sto, err)
+	}
+	return err
+}
+
 // cappedBody reads at most left bytes, then fails with
 // service.ErrBlobTooLarge if more remain.
 type cappedBody struct {

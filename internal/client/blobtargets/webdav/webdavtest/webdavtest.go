@@ -26,8 +26,8 @@
 // the server. To keep this free of deadlocks, a request takes its turn only
 // once its body is read whole, and its answer is buffered and written after
 // its turn: no turn is held while waiting for a client. Down, Up,
-// SetPassword, Requests and the Login Flow take no turn; Files and Tamper
-// take one, so they see and change a quiet file system.
+// SetPassword, Requests and the Login Flow take no turn; Files, Tamper,
+// Remove and Place take one, so they see and change a quiet file system.
 package webdavtest
 
 import (
@@ -244,6 +244,53 @@ func (s *Server) Tamper(p string, data []byte) {
 	}
 	if err := f.Close(); err != nil {
 		panic(fmt.Sprintf("webdavtest: Tamper: close %q: %v", p, err))
+	}
+}
+
+// Remove deletes the file at p, a path relative to the base folder as
+// Files gives it, as the player or their provider would. It panics when no
+// file is at p.
+func (s *Server) Remove(p string) {
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	ctx := context.Background()
+	name := "/" + strings.TrimPrefix(p, "/")
+	fi, err := s.fs.Stat(ctx, name)
+	if err != nil || fi.IsDir() {
+		panic(fmt.Sprintf("webdavtest: Remove: no file at %q", p))
+	}
+	if err := s.fs.RemoveAll(ctx, name); err != nil {
+		panic(fmt.Sprintf("webdavtest: Remove: %q: %v", p, err))
+	}
+}
+
+// Place writes data into a file at p, a path relative to the base folder,
+// creating its parent folders and replacing a file already there.
+func (s *Server) Place(p string, data []byte) {
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	ctx := context.Background()
+	name := path.Clean("/" + strings.TrimPrefix(p, "/"))
+	dir := "/"
+	for _, seg := range strings.Split(strings.TrimPrefix(path.Dir(name), "/"), "/") {
+		if seg == "" {
+			continue
+		}
+		dir = path.Join(dir, seg)
+		if err := s.fs.Mkdir(ctx, dir, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+			panic(fmt.Sprintf("webdavtest: Place: create %q: %v", dir, err))
+		}
+	}
+	f, err := s.fs.OpenFile(ctx, name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		panic(fmt.Sprintf("webdavtest: Place: open %q: %v", p, err))
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		panic(fmt.Sprintf("webdavtest: Place: write %q: %v", p, err))
+	}
+	if err := f.Close(); err != nil {
+		panic(fmt.Sprintf("webdavtest: Place: close %q: %v", p, err))
 	}
 }
 

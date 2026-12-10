@@ -611,10 +611,11 @@ func TestSessionOpenTooLongIsDropped(t *testing.T) {
 	}
 }
 
-// OKR-3, follow-up review I-1: when the Daemon starts, the sessions a
-// prepare of an earlier process left open have no start in memory: they
-// are dropped, never counted. A session of this process stays.
-func TestDaemonStartDropsOrphanSessions(t *testing.T) {
+// OKR-3, follow-up review I-1, story 4.3 (AD-16): when the Daemon starts,
+// the sessions a prepare of an earlier process left open have no start in
+// memory: they are recorded interrupted, never unattended nor completed by
+// the system time. A session of this process stays open.
+func TestDaemonStartRecordsOrphanSessionsInterrupted(t *testing.T) {
 	f, _ := synced(t)
 	f.prepare("eden")
 	f.reopen()
@@ -624,16 +625,23 @@ func TestDaemonStartDropsOrphanSessions(t *testing.T) {
 		t.Fatalf("AbandonOrphanSessions = %d, %v; want 1", n, err)
 	}
 	st := f.state()
-	if _, ok := st.OpenSessions["eden"]; ok || st.OpenSessions["lichii"] != state.FetchOK || len(st.Sessions) != 0 {
+	if _, ok := st.OpenSessions["eden"]; ok || st.OpenSessions["lichii"] != state.FetchOK || len(st.Sessions) != 1 {
 		t.Fatalf("open %v, sessions %+v", st.OpenSessions, st.Sessions)
+	}
+	if s := st.Sessions[0]; s.Adapter != "eden" || !s.Interrupted || s.Unattended || s.DurationMS != nil ||
+		s.Fetch != state.FetchOK || s.Upload != state.UploadNothing {
+		t.Errorf("interrupted session %+v", s)
 	}
 	if n, err := f.ops.AbandonOrphanSessions(context.Background()); err != nil || n != 0 {
 		t.Errorf("second call = %d, %v; want 0", n, err)
 	}
 	f.play("eden", synthtest.TitleA, "a game of eden")
 	f.finish("eden")
-	if ss := f.state().Sessions; len(ss) != 1 || ss[0].Fetch != state.FetchNone {
-		t.Errorf("finish of eden after the restart: %+v, want one without prepare", ss)
+	if ss := f.state().Sessions; len(ss) != 2 || ss[1].Fetch != state.FetchNone || ss[1].Interrupted {
+		t.Errorf("finish of eden after the restart: %+v, want one without prepare after the interrupted one", ss)
+	}
+	if got := f.status().Sessions; len(got) != 2 || !got[0].Interrupted {
+		t.Errorf("status sessions %+v", got)
 	}
 }
 

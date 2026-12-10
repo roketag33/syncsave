@@ -4,6 +4,8 @@
 // E04-REQ-45, E04-REQ-46, E04-REQ-48, E04-REQ-50 to E04-REQ-52, INV-4,
 // INV-5, INV-18. Every save and Device is synthetic.
 
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { expect, test, type Page, type Request } from '@playwright/test';
 import { frenchMessages, Harness, prerequisites, titleId } from './harness';
 
@@ -175,5 +177,50 @@ test.describe.serial('Conflicts, history and restoration', () => {
       msg('desktop.history.current'),
       settle,
     );
+  });
+
+  // Story 4.3, E04-REQ-103, E04-REQ-104, INV-18: a game started by
+  // `syncsave run` while a Conflict is open waits for the choice in the
+  // window; "Later" lets it start with the save of this Device and the
+  // Conflict stays open.
+  test('a game started by syncsave run waits for the choice, then starts on "Later"', async ({ page }) => {
+    test.setTimeout(300_000);
+    const h = harness!;
+    const game = msg('desktop.games.unnamed', { title_id: titleId });
+    const witness = path.join(h.dir, 'game-started');
+
+    await page.goto(h.appUrl);
+    await expect(row(page)).toHaveAttribute('data-state', 'up_to_date', settle);
+
+    // A new Conflict: the second Device catches up, plays and sends; this PC plays and syncs.
+    await h.syncDevice();
+    h.editDeviceSave();
+    await h.syncDevice();
+    h.editSave();
+    await expect(row(page)).toHaveAttribute('data-state', 'local_changes', settle);
+    await page.getByRole('button', { name: msg('desktop.action.sync_now') }).click();
+    const banner = page.getByTestId('banner-conflicts');
+    await expect(banner).toBeVisible(settle);
+    const dialog = page.locator('[role=dialog]');
+    await expect(dialog).toHaveCount(0);
+
+    // The launcher starts the game: the dialog of the Conflict opens by
+    // itself, and the game has not started.
+    const ended = h.runGame(witness);
+    await expect(dialog).toHaveCount(1, settle);
+    await expect(dialog).toContainText(game);
+    expect(existsSync(witness)).toBe(false);
+
+    // "Later": one postponement, the game starts, the Conflict stays listed.
+    const postponed = page.waitForRequest(post('/v1/postponements'));
+    await dialog.getByRole('button', { name: msg('conflict.later') }).click();
+    await postponed;
+    await expect(dialog).toHaveCount(0);
+    const { code, stderr } = await ended;
+    expect(code, stderr).toBe(0);
+    expect(existsSync(witness)).toBe(true);
+    await banner.getByRole('button', { name: msg('desktop.action.view_conflicts') }).click();
+    await expect(page.getByTestId('conflict-entry')).toHaveCount(1, settle);
+    await expect(dialog).toHaveCount(0);
   });
 });
