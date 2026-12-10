@@ -571,17 +571,31 @@ func (c *canvas) conflict(m Model) {
 	if v == nil {
 		v = &ConflictView{}
 	}
-	y := c.paragraph("conflict.title", c.t("conflict.title", "game", v.Game), titleStyle, margin, margin, contentWidth, alignLeft) + 4
+	// Followup review of story 6.2: the room of 480 px is tight. The title
+	// keeps one line (a long name of game ends with an ellipsis), and the
+	// notice of the moment (a refused choice, or no choice offline) takes
+	// the place of "Both are safe." under it, which it repeats: a notice of
+	// three lines then still leaves conflict.reassure and the gauge above
+	// the help bar.
+	c.line("conflict.title", c.t("conflict.title", "game", v.Game), titleStyle, margin, margin, contentWidth, alignLeft)
+	y := margin + pitch(titleStyle) + 4
 	var bottom int
 	if v.Offline {
 		bottom = c.help(c.item("console.help.later", ActionBack))
 	} else {
 		bottom = c.help(c.item("console.help.hold_take", ActionConfirm), c.item("console.help.later", ActionBack))
 	}
-	y = c.paragraph("console.conflict.safe", c.t("console.conflict.safe"), style{px: bodyPX, col: colInk2}, margin, y, contentWidth, alignLeft) + 8
 	label := style{px: bodyPX, bold: true, col: colInk}
 	detail := style{px: bodyPX, col: colInk2}
 	warn := style{px: bodyPX, col: colAttention}
+	switch {
+	case m.Err != "":
+		y = c.paragraph(m.Err, c.t(m.Err), style{px: bodyPX, col: colError}, margin, y, contentWidth, alignLeft) + 8
+	case v.Offline:
+		y = c.paragraph("desktop.conflict.offline", c.t("desktop.conflict.offline"), warn, margin, y, contentWidth, alignLeft) + 8
+	default:
+		y = c.paragraph("console.conflict.safe", c.t("console.conflict.safe"), detail, margin, y, contentWidth, alignLeft) + 8
+	}
 	for i, o := range v.Options {
 		focused := m.Focus == i
 		top := y
@@ -615,13 +629,9 @@ func (c *canvas) conflict(m Model) {
 		if focused {
 			c.focusFrom(from)
 		}
-		y += 8
-	}
-	if v.Offline {
-		y = c.paragraph("desktop.conflict.offline", c.t("desktop.conflict.offline"), warn, margin, y, contentWidth, alignLeft)
-	}
-	if m.Err != "" {
-		y = c.paragraph(m.Err, c.t(m.Err), style{px: bodyPX, col: colError}, margin, y, contentWidth, alignLeft)
+		if i < len(v.Options)-1 {
+			y += 8
+		}
 	}
 	gauge := bottom - 14
 	reassureTop := gauge - 8 - len(wrap(detail, c.t("conflict.reassure"), contentWidth))*pitch(detail)

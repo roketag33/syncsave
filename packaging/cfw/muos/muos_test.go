@@ -640,6 +640,25 @@ func TestHaltWrapperExitsZeroWithoutTheRealScript(t *testing.T) {
 	}
 }
 
+// Followup review of story 6.2: the power-off is never blocked by a
+// missing syncsave binary (a package half copied): the real shutdown
+// script, under a path with a space, still runs with its arguments.
+func TestHaltWrapperWithoutSyncSave(t *testing.T) {
+	sh := posixShell(t)
+	app := filepath.Join(t.TempDir(), "My Apps", "SyncSave")
+	logPath := filepath.Join(app, "calls.log")
+	wrapper := writeFile(t, filepath.Join(app, "hooks", "halt-wrapper.sh"), []byte(lf(string(haltWrapper))), 0o755)
+	realHalt := writeFile(t, filepath.Join(app, "run", "real", "halt"), []byte("#!/bin/sh\necho \"halt $*\" >> \"$SYNCSAVE_APP_DIR/calls.log\"\n"), 0o755)
+	cmd := exec.Command(sh, wrapper, "poweroff")
+	cmd.Env = append(os.Environ(), "SYNCSAVE_APP_DIR="+app, "SYNCSAVE_HALT_REAL="+realHalt)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("wrapper: %v, want exit 0\n%s", err, out)
+	}
+	if got := readLines(logPath); strings.Join(got, "|") != "halt poweroff" {
+		t.Errorf("calls %q, want the real shutdown script", got)
+	}
+}
+
 // E06-REQ-36: the halt wrapper bounds syncsave shutdown with the timeout
 // syntax that works ("timeout 25", or "timeout -t 25" of old busybox
 // builds), and runs it alone when neither works.

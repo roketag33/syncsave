@@ -182,3 +182,33 @@ Status: built
 
 - Correctifs de revue intégrés le 2026-12-10 (`ad231cc`, les dix) : appels de la porte bornés à 5 s, repli de la syntaxe `timeout` de busybox, six jeux à l'accueil, focus stable, cause générique d'un échec, tests ajoutés (extinction sur vrai état, verrou relâché, réponse de commit perdue, sauvegarde instable, RetroArch ouvert), identifiants corrigés. Vérifications : gofmt, go vet (hôte, windows, linux/arm64), go mod tidy -diff, go build. Tests en CI seulement.
 - followup_review_recommended: true
+
+## Revue de suivi (2026-12-10)
+
+Relecture critique des tests contre le code (aucun test lancé sur ce poste, règle Defender) et des garde-fous INV-3, extinction bornée, porte, INV-6/16.
+
+**Constats corrigés**
+
+- `[moyen]` CI rouge, `TestHoldConfirm799And800` : la confirmation `conflict.done` est un paragraphe qui passe sur deux lignes ; le test attendait un seul texte. Le test lit désormais les lignes ensemble (le rendu est juste).
+- `[moyen]` CI rouge, `TestManualSyncMakesTheSessionAttended` : la donnée `progress` (8 octets) rétrécissait la sauvegarde de 18 octets du PC de plus de moitié : garde E02-REQ-35, `shrink_unconfirmed`. Données de test allongées (`progress of the console`, puis `more progress of the console`) ; les autres scénarios de `offline_test.go` restent au-dessus de la moitié.
+- `[moyen]` ECR-43 débordait : avec un titre sur deux lignes et un refus de trois lignes (`desktop.conflict.error.service_unreachable` en fr/es, `generic` partout), `conflict.reassure` tombait sur la barre d'aide (calculé avec les vraies métriques de Go Regular/Bold : interligne 33 px à 24 px, 40 px à 30 px, 30 px à 22 px). Le titre tient sur une ligne (nom de jeu abrégé par une ellipse), l'avis du moment (refus ou hors ligne) remplace « Les deux sont à l'abri. » qu'il répète, plus d'espace après la dernière version. Test `TestConflictScreenFitsAboveTheGauge` (trois langues, quatre refus, hors ligne, version avec date et avertissement d'horloge).
+- `[moyen]` `TestShutdownWithAHangingServiceKeepsTheQueue` non déterministe : l'horloge, poussée jusqu'à une minute toutes les 2 ms, pouvait dépasser 20 s entre la fin de la commande et la vérification, et le chien de garde dur pouvait rendre la main avec un `Sync` encore actif dans le dossier temporaire. L'horloge s'arrête à 18 s : la commande doit finir sans plus de temps, sans travail laissé derrière.
+- `[bas]` Test ajouté : `halt-wrapper.sh` sans binaire `syncsave` (paquet à moitié copié) lance quand même le vrai script d'arrêt, chemin avec espace.
+
+**Vérifié sans défaut**
+
+- `TestHomeKeepsSixGames` : titre 24→64 (+12), état, cause, « À trancher », « Synchroniser », six jeux ; le dernier jeu finit à 402 px, filet de l'aide à 418 px, textes d'aide à 430 px : le test passe dans les trois langues.
+- `TestGateCallsAreBounded`, tests de `conflict_test.go` et `home_test.go` : horloges simulées, pas d'ordre de goroutines (le seul délai réel est l'échéance de 10 ms d'un appel bloqué, borné).
+- `TestGateTakesTheLockOnceReleased` : `flock` lie le verrou au descripteur, deux prises dans le même processus se refusent (Linux comme `LockFileEx` sous Windows) ; console sans compte : le prepare échoue aussitôt (`failed`), jamais l'écran hors ligne qui attendrait une horloge arrêtée.
+- `muos_test.go` : les tests `sh` sautent sous Windows (`posixShell`) et le job « Windows tests » ne lance pas `./packaging/...` ; faux `timeout`, faux `mount` par le PATH sous Linux seulement.
+- INV-3 : `fsx.checkRunning` refuse toute écriture si la liste des processus est illisible ; un commit dont la réponse est perdue est idempotent (Tête déjà égale à la Version : servicetest comme le magasin) ; `state.json` écrit par temporaire, fsync, renommage, fsync du dossier.
+- Extinction : chien de garde sur l'horloge monotone, 18 s puis 20 s ; Démon figé (sonde de 1 s puis `Status` annulé à 18 s), Service qui pend, carte en lecture seule (le verrou ne se prend pas : sortie 0 immédiate) ; `halt-wrapper.sh` : `set -u`, guillemets, `|| true`, `exec` du vrai script, `timeout 25` en seconde borne.
+- Porte : attente du verrou décomptée des 10 s ; B toujours actif sur ECR-43, appels bornés à 5 s ; une manette ou un écran en panne lancent le jeu.
+- INV-6/16 : aucun `time.Now` ni date de modification dans le code de la story ; l'ordre d'ECR-43 est « cet appareil, puis l'ordre du Service ».
+
+**Restes**
+
+- `[bas]` ECR-43 avec une version de quatre lignes (date de l'appareil et avertissement d'horloge) ET un refus de trois lignes déborderait encore ; inatteignable tant que le Service ne fournit pas `device_saved_at` (E06-REQ-48 différé).
+- `[bas]` `halt-wrapper.sh` qui se trouve lié sur lui-même sort en 1 sans lancer de script d'arrêt ; impossible avec les témoins du script d'init (fichier réel non vide, `cmp`), gardé tel quel.
+- `[bas]` Sur une carte FAT/exFAT, une coupure pendant le renommage de `state.json` peut ramener l'état précédent : la Version reste protégée (détection par l'empreinte au démarrage suivant, INV-3/INV-6), mais la mesure OKR-4 en cours peut se perdre. `[HYPOTHÈSE : acceptable, à confirmer sur une vraie console]`
+- Contrats, i18n, migrations : aucun changement.
