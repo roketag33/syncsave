@@ -120,7 +120,7 @@ func (c *canvas) draw(key, s string, st style, x, top int) image.Rectangle {
 	w := d.MeasureString(s).Ceil()
 	d.DrawString(s)
 	r := image.Rect(x, top, x+w, top+asc+desc)
-	c.texts = append(c.texts, DrawnText{Key: key, Text: s, PX: st.px, Rect: r})
+	c.texts = append(c.texts, DrawnText{Key: key, Text: s, PX: st.px, Rect: r, Color: st.col})
 	return r
 }
 

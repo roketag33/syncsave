@@ -27,5 +27,17 @@
   "console.help.retry": "{button}: reintentar",
   "console.help.scroll": "{button}: moverse",
   "console.help.continue": "{button}: continuar",
-  "console.help.wait": "Espera un momento…"
+  "console.help.wait": "Espera un momento…",
+  "console.home.to_decide": "Por decidir ({n})",
+  "console.global.failed": "Error",
+  "console.help.cancel_launch": "{button}: cancelar el inicio",
+  "console.help.hold_take": "Mantén {button}: retomar esta",
+  "console.help.later": "{button}: más tarde",
+  "console.conflict.safe": "Las dos están a salvo.",
+  "console.conflict.sent": "subida",
+  "console.conflict.not_sent": "no subida",
+  "console.conflict.saved": "Partida guardada: {date}",
+  "console.shutdown.sending_one": "Subiendo {n} partida guardada… No apagues la consola.",
+  "console.shutdown.sending_other": "Subiendo {n} partidas guardadas… No apagues la consola.",
+  "console.shutdown.offline": "Envío pendiente. Se hará en el próximo inicio con Wi-Fi."
 }

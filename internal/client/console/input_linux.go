@@ -23,7 +23,7 @@ var errInputClosed = errors.New("the console buttons are closed")
 // evdevInput reads every /dev/input/event* device, one goroutine each.
 type evdevInput struct {
 	files []*os.File
-	ch    chan Button
+	ch    chan Event
 	stop  chan struct{}
 	once  sync.Once
 }
@@ -36,7 +36,7 @@ func OpenInput(keys map[string]uint16) (Input, error) {
 		return nil, err
 	}
 	km := keyMap(keys)
-	in := &evdevInput{ch: make(chan Button, 32), stop: make(chan struct{})}
+	in := &evdevInput{ch: make(chan Event, 32), stop: make(chan struct{})}
 	for _, p := range paths {
 		f, err := os.Open(p)
 		if err != nil {
@@ -61,33 +61,44 @@ func (in *evdevInput) read(f *os.File, km map[uint16]Button) {
 			return
 		}
 		for _, ev := range decodeEvents(buf[:n], eventSize) {
-			b := buttonOf(ev, km)
-			if b == ButtonNone {
+			e, ok := eventOf(ev, km)
+			if !ok {
+				continue
+			}
+			if !e.Down {
+				// A release is never dropped: a hold of A whose release is lost
+				// would choose a version the player let go of (CONF-6).
+				select {
+				case in.ch <- e:
+				case <-in.stop:
+					return
+				}
 				continue
 			}
 			select {
-			case in.ch <- b:
+			case in.ch <- e:
 			case <-in.stop:
 				return
-			default: // the application is behind: drop the press
+			default: // the application is behind: drop the event
 			}
 		}
 	}
 }
 
-// Next returns the next press, or ButtonNone after 250 ms without one.
-func (in *evdevInput) Next(ctx context.Context) (Button, error) {
-	t := time.NewTimer(inputWait)
+// Next returns the next press or release, or the zero Event after wait
+// without one.
+func (in *evdevInput) Next(ctx context.Context, wait time.Duration) (Event, error) {
+	t := time.NewTimer(max(wait, time.Millisecond))
 	defer t.Stop()
 	select {
-	case b := <-in.ch:
-		return b, nil
+	case e := <-in.ch:
+		return e, nil
 	case <-t.C:
-		return ButtonNone, nil
+		return Event{}, nil
 	case <-ctx.Done():
-		return ButtonNone, ctx.Err()
+		return Event{}, ctx.Err()
 	case <-in.stop:
-		return ButtonNone, errInputClosed
+		return Event{}, errInputClosed
 	}
 }
 

@@ -13,7 +13,9 @@ import (
 
 	"github.com/roketag33/syncsave/i18n"
 	"github.com/roketag33/syncsave/internal/client/console"
+	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/client/localapi"
+	"github.com/roketag33/syncsave/internal/client/lock"
 )
 
 // The local API client is all the console application needs (AD-03).
@@ -95,52 +97,200 @@ func runConsole(args []string, d deps) int {
 	return runConsoleApp(dir, d)
 }
 
+// GateCancelled is the exit code of syncsave console gate when the player
+// cancelled the launch with B on the offline screen (E06-REQ-33): the hook
+// of the firmware then starts neither the emulator nor finish. It is the
+// only code that stops the launch; every other one, an error included,
+// lets the game start.
+const GateCancelled = 3
+
+// gateLockWait is how long the gate waits for a lock held by another
+// process without a Daemon that answers (a finish run in its own process
+// after the previous game, story 6.2): within the 10 s of the gate.
+const gateLockWait = 5 * time.Second
+
+// errLockHeld says that another process kept the state folder.
+var errLockHeld = errors.New("another SyncSave process holds the state folder")
+
+// consoleClock is the clock of the console commands: the injected one, or
+// the monotonic clock of the process.
+func consoleClock(d deps) console.Clock {
+	if d.Clock != nil {
+		return d.Clock
+	}
+	return console.SystemClock()
+}
+
+// openDisplay opens the screen of the handheld: the injected one, or the
+// framebuffer.
+func openDisplay(d deps) (console.Display, error) {
+	if d.Display != nil {
+		return d.Display()
+	}
+	return console.OpenDisplay()
+}
+
+// openInput opens the buttons of the handheld: the injected ones, or
+// evdev.
+func openInput(d deps, keys map[string]uint16) (console.Input, error) {
+	if d.Input != nil {
+		return d.Input(keys)
+	}
+	return console.OpenInput(keys)
+}
+
+// waitExecutor returns the operations as executor does, but waits up to
+// wait on clock while the lock is held by a process that serves no local
+// API (story 6.2, rest of the review of story 6.1: a finish of the
+// previous game, run in its own process, held the lock and the game
+// relaunched at once started without a prepare). A Daemon that answers,
+// even late, is used at once.
+func waitExecutor(ctx context.Context, dir string, d deps, clock console.Clock, wait time.Duration) (daemon.Executor, func(), error) {
+	start := clock.Now()
+	for {
+		l, err := lock.Acquire(filepath.Join(dir, LockFile))
+		switch {
+		case err == nil:
+			ops, err := daemon.New(opsConfig(dir, d, newLogger(d.Stderr).With("component", "cli")))
+			if err != nil {
+				_ = l.Release()
+				return nil, nil, err
+			}
+			return ops, func() { _ = l.Release() }, nil
+		case !errors.Is(err, lock.ErrLocked):
+			return nil, nil, err
+		}
+		if c, err := localapi.Dial(dir, nil); err == nil {
+			pctx, cancel := context.WithTimeout(ctx, consoleProbe)
+			_, err = c.Status(pctx)
+			cancel()
+			if err == nil || (errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil) {
+				return c, func() {}, nil
+			}
+		}
+		if clock.Now()-start >= wait {
+			return nil, nil, errLockHeld
+		}
+		if err := clock.Sleep(ctx, 200*time.Millisecond); err != nil {
+			return nil, nil, err
+		}
+	}
+}
+
+// screen draws models on the display of the handheld, opened at the first
+// one; a display that cannot open draws nothing.
+type screen struct {
+	d    deps
+	cat  *i18n.Catalog
+	cfg  console.Config
+	disp console.Display
+	err  error
+}
+
+func newScreen(d deps, cfg console.Config) *screen {
+	cat, err := i18n.Load()
+	return &screen{d: d, cat: cat, cfg: cfg, err: err}
+}
+
+// display opens the display once.
+func (s *screen) display() (console.Display, error) {
+	if s.disp == nil && s.err == nil {
+		s.disp, s.err = openDisplay(s.d)
+	}
+	return s.disp, s.err
+}
+
+func (s *screen) show(m console.Model) {
+	disp, err := s.display()
+	if err != nil {
+		return
+	}
+	m.Lang, m.Layout = s.cfg.Lang, s.cfg.ButtonLayout
+	_ = disp.Show(console.Render(s.cat, m).Image)
+}
+
+func (s *screen) close() {
+	if s.disp != nil {
+		_ = s.disp.Close()
+	}
+}
+
 // runGate prepares the saves of emulator before a game, under the gate of
 // the console: nothing shows during the first second, then the gate screen;
 // after 10 s the game starts with the save of this device (E06-REQ-21,
-// E06-REQ-22). It always exits with 0 so that the game starts.
+// E06-REQ-22). Story 6.2: without the Service, the offline screen stays
+// 3 s and B cancels the launch (E06-REQ-32, E06-REQ-33, exit code 3); with
+// an open Conflict, ECR-43 comes before the game (E06-REQ-43). Every other
+// end exits with 0 so that the game starts.
 func runGate(emulator, dir string, d deps) int {
 	logger := newLogger(d.Stderr).With("component", "console")
+	cfg, err := consoleConfig(d)
+	if err != nil {
+		logger.Warn("the console configuration cannot be read")
+	}
+	clock := consoleClock(d)
+	start := clock.Now()
 	exec, release := d.Executor, func() {}
 	if exec == nil {
-		var err error
-		exec, release, err = executor(dir, d)
+		exec, release, err = waitExecutor(d.Context, dir, d, clock, gateLockWait)
 		if err != nil {
 			logger.Warn("the saves could not be prepared before the game")
 			return 0
 		}
 	}
 	defer release()
-	cfg, err := consoleConfig(d)
-	if err != nil {
-		logger.Warn("the console configuration cannot be read")
-	}
-	var clock console.Clock = console.SystemClock()
-	if d.Clock != nil {
-		clock = d.Clock
-	}
-	show := func() {
-		cat, err := i18n.Load()
-		if err != nil {
-			return
-		}
-		disp, err := console.OpenDisplay()
-		if err != nil {
-			return
-		}
-		defer disp.Close()
-		_ = disp.Show(console.GateFrame(cat, cfg.Lang, cfg.ButtonLayout).Image)
-	}
-	out := console.RunGate(d.Context, clock, func(ctx context.Context) error {
+	scr := newScreen(d, cfg)
+	defer scr.close()
+	// The 10 s of the gate count the wait for the lock.
+	limit := console.GateLimit - (clock.Now() - start)
+	res := console.RunGateSync(d.Context, clock, limit, func(ctx context.Context) (daemon.SyncResult, error) {
 		// E06-REQ-22: the preparation ends 1 s before the gate gives up, so
 		// that a run in this process settles its Bindings (unverified) and
 		// saves them before the process exits.
-		ctx, cancel := context.WithTimeout(ctx, console.GateLimit-time.Second)
+		ctx, cancel := context.WithTimeout(ctx, max(limit-time.Second, 0))
 		defer cancel()
-		_, err := exec.Prepare(ctx, emulator)
-		return err
-	}, show)
-	logger.Info("launch gate", "outcome", string(out))
+		r, err := exec.Prepare(ctx, emulator)
+		if err == nil && ctx.Err() != nil {
+			// Out of time: a Service that does not answer is no reason for
+			// the offline screen, which would hold the game past 10 s.
+			err = ctx.Err()
+		}
+		return r, err
+	}, func() { scr.show(console.Model{Screen: console.ScreenGate}) })
+	logger.Info("launch gate", "outcome", string(res.Outcome))
+	switch res.Outcome {
+	case console.GateOffline:
+		in, err := openInput(d, cfg.Keys)
+		if err != nil {
+			in = nil
+		} else {
+			defer in.Close()
+		}
+		if console.RunOffline(d.Context, clock, in, cfg.ButtonLayout, func() {
+			scr.show(console.Model{Screen: console.ScreenOffline})
+		}) {
+			logger.Info("launch cancelled by the player")
+			return GateCancelled
+		}
+	case console.GateConflict:
+		// ECR-43: no time limit, the player is in front of the console and
+		// B is always offered. [HYPOTHÈSE]
+		disp, err := scr.display()
+		if err != nil {
+			logger.Warn("the conflict screen cannot be shown; the game starts with the save of this device")
+			return 0
+		}
+		in, err := openInput(d, cfg.Keys)
+		if err != nil {
+			logger.Warn("the buttons cannot be read; the game starts with the save of this device")
+			return 0
+		}
+		defer in.Close()
+		app := console.NewGateApp(exec, scr.cat, cfg, clock, res.Conflicts)
+		if err := console.Run(d.Context, app, scr.cat, disp, in, clock); err != nil {
+			logger.Warn("the conflict screen stopped; the game starts with the save of this device")
+		}
+	}
 	return 0
 }
 

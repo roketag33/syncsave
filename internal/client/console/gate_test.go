@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -168,7 +169,9 @@ func TestGateGivesUpAfterTenSeconds(t *testing.T) {
 
 func TestGateFailed(t *testing.T) {
 	clk := newGateClock()
-	prepare := func(context.Context) error { return context.DeadlineExceeded }
+	// Story 6.2: a context error is a preparation out of time
+	// (unverified); any other error is a failure.
+	prepare := func(context.Context) error { return errors.New("the state folder cannot be read") }
 	res := make(chan GateOutcome, 1)
 	go func() { res <- RunGate(context.Background(), clk, prepare, nil) }()
 	timeout := time.After(guard)

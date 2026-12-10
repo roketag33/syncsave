@@ -86,6 +86,30 @@ func TestButtonOf(t *testing.T) {
 	}
 }
 
+// Story 6.2, E06-REQ-45: the hold of A needs presses and releases; a
+// repeat means the key is still held.
+func TestEventOf(t *testing.T) {
+	keys := keyMap(nil)
+	tests := []struct {
+		ev   rawEvent
+		want Event
+		ok   bool
+	}{
+		{rawEvent{evKey, btnEast, 1}, Event{Button: ButtonEast, Down: true}, true},
+		{rawEvent{evKey, btnEast, 2}, Event{}, false}, // repeat: still held
+		{rawEvent{evKey, btnEast, 0}, Event{Button: ButtonEast}, true},
+		{rawEvent{evKey, 0x1, 0}, Event{}, false}, // unknown key
+		{rawEvent{evAbs, absHat0X, 1}, Event{Button: ButtonRight, Down: true}, true},
+		{rawEvent{evAbs, absHat0X, 0}, Event{}, false},
+	}
+	for _, tt := range tests {
+		got, ok := eventOf(tt.ev, keys)
+		if got != tt.want || ok != tt.ok {
+			t.Errorf("eventOf(%+v) = %+v, %v; want %+v, %v", tt.ev, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
 func TestPixelConversion(t *testing.T) {
 	tests := []struct {
 		c      color.RGBA

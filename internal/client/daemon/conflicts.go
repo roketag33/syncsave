@@ -51,6 +51,13 @@ type ConflictVersions struct {
 	SessionDurationMS *int64     `json:"session_duration_ms"`
 	ReceivedAt        *time.Time `json:"received_at"`
 	SizeBytes         *int64     `json:"size_bytes"`
+	// DeviceSavedAt is the date the Device gave for the Version, as
+	// information only: it never orders nor recommends a Version (INV-16,
+	// CONF-3). ClockDoubtful is true when the clock of that Device may be
+	// wrong (CONF-4). Story 6.2 shows them on the console; nothing fills
+	// them yet: the Service does not carry them.
+	DeviceSavedAt *time.Time `json:"device_saved_at,omitempty"`
+	ClockDoubtful bool       `json:"clock_doubtful,omitempty"`
 }
 
 // ResolveResult is the outcome of syncsave resolve --take: the Conflict is
