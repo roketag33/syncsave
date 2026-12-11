@@ -283,6 +283,8 @@ describe('typed client', () => {
     },
     { name: 'markFirstLaunch', run: (a) => a.markFirstLaunch(), want: { method: 'POST', path: '/v1/setup/launch', options: {} } },
     { name: 'finishSetup', run: (a) => a.finishSetup(), want: { method: 'POST', path: '/v1/setup/done', options: {} } },
+    // Story 6.3: a device leaves the account.
+    { name: 'unpair', run: (a) => a.unpair(), want: { method: 'POST', path: '/v1/devices/unpair', options: {} } },
   ];
 
   it('has one function per operation of the contract', () => {

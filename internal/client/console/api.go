@@ -22,6 +22,15 @@ type API interface {
 	Conflicts(ctx context.Context) (daemon.ConflictsResult, error)
 	Resolve(ctx context.Context, ref string) (daemon.ResolveResult, error)
 	Later(ctx context.Context, ref string) (daemon.LaterResult, error)
+	// Story 6.3: the history of a game and the restoration of a Version
+	// (ECR-44), "Get my saves" of ECR-27, the links of the web account
+	// space and of the purchase page, and the unpairing of ECR-46.
+	History(ctx context.Context, adapter, titleID string) (daemon.HistoryResult, error)
+	Restore(ctx context.Context, adapter, titleID, ref string) (daemon.RestoreResult, error)
+	Export(ctx context.Context, out string) (daemon.ExportResult, error)
+	AccountLink(ctx context.Context) (daemon.AccountLink, error)
+	PurchaseLink(ctx context.Context) (daemon.PurchaseLink, error)
+	Unpair(ctx context.Context) (daemon.UnpairResult, error)
 }
 
 // Clock is a monotonic clock (INV-16): Now is the time elapsed since a

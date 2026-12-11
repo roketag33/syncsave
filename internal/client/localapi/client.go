@@ -230,6 +230,12 @@ func (c *Client) RemoveDevice(ctx context.Context, ref string) (daemon.DeviceRes
 	return out, c.call(ctx, http.MethodPost, "/v1/devices/remove", RemoveRequest{Device: ref}, &out)
 }
 
+// Unpair runs Ops.Unpair in the Daemon.
+func (c *Client) Unpair(ctx context.Context) (daemon.UnpairResult, error) {
+	var out daemon.UnpairResult
+	return out, c.call(ctx, http.MethodPost, "/v1/devices/unpair", nil, &out)
+}
+
 // Catalog runs Ops.Catalog in the Daemon.
 func (c *Client) Catalog(ctx context.Context) (daemon.CatalogResult, error) {
 	var out daemon.CatalogResult

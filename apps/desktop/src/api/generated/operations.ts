@@ -42,6 +42,7 @@ export const routes = [
   { operationId: 'devices', method: 'GET', path: '/v1/devices' },
   { operationId: 'renameDevice', method: 'POST', path: '/v1/devices/rename' },
   { operationId: 'removeDevice', method: 'POST', path: '/v1/devices/remove' },
+  { operationId: 'unpair', method: 'POST', path: '/v1/devices/unpair' },
   { operationId: 'catalog', method: 'GET', path: '/v1/catalog' },
   { operationId: 'games', method: 'GET', path: '/v1/games' },
   { operationId: 'confirmGame', method: 'POST', path: '/v1/games/confirm' },
@@ -157,6 +158,9 @@ export function createLocalApi(t: CallTransport) {
     /** Remove a Device from the account */
     removeDevice: (body: JsonBody<'removeDevice'>) =>
       t.call<Json200<'removeDevice'>>('POST', '/v1/devices/remove', { body }),
+    /** Unpair this Device */
+    unpair: () =>
+      t.call<Json200<'unpair'>>('POST', '/v1/devices/unpair', {}),
     /** Catalogue of Adapters in use, without calling the Service */
     catalog: () =>
       t.call<Json200<'catalog'>>('GET', '/v1/catalog', {}),

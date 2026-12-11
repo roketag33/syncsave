@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"rsc.io/qr"
+
+	"github.com/roketag33/syncsave/internal/protocol"
 )
 
 const testPairURL = "https://saves.example.net/pair"
@@ -52,6 +54,44 @@ func sampleModel(s Screen, lang, layout string) Model {
 		m.Pending = 2
 	case ScreenOffline:
 		m.Err = ""
+	case ScreenGame:
+		// Story 6.3: a history longer than the screen, the current version
+		// first, a version of this console and versions of other devices.
+		m.Err = ""
+		m.Hold = HoldConfirm / 2
+		m.Game = &GameView{Name: "A game with a rather long name for the title"}
+		for i := range 5 {
+			h := HistoryLine{VersionID: fmt.Sprintf("sha256:v%d", i), Device: "Desktop PC", ReceivedAt: "2026-11-12 23:02",
+				SessionMS: ptr(int64(3900000)), Head: i == 0}
+			if i == 1 {
+				h.ThisDevice, h.ReceivedAt, h.SessionMS = true, "", nil
+			}
+			m.Game.Versions = append(m.Game.Versions, h)
+		}
+		m.Focus = 1
+	case ScreenSettings:
+		m.Err = ""
+		m.LicenceCause = protocol.CodeLicenceTrialEnded
+		m.CatalogVersion = 7
+		m.TrialDaysLeft = ptr(9)
+		m.Focus = 6
+		m.Hold = HoldConfirm / 2
+	case ScreenAccountQR:
+		m.Err = ""
+		m.QRURL = testServer + "/account/link/" + strings.Repeat("x", 43)
+	case ScreenHelp:
+		m.Err = ""
+	case ScreenUnpair:
+		m.QueueLength = 2
+		m.Hold = HoldConfirm / 2
+	case ScreenLicence:
+		m.Err = ""
+		m.LicenceCause = protocol.CodeLicenceTrialEnded
+		m.BuyURL = testServer + "/buy"
+		m.QRURL = testServer + "/buy/link/" + strings.Repeat("x", 43)
+	case ScreenNotice:
+		m.Err = ""
+		m.Notice = &NoticeView{Key: "console.licence.export_failed", Detail: "desktop.cause.storage_error", Failed: true}
 	}
 	if s == ScreenHome {
 		// Story 6.2: Conflicts to decide and a failure with its cause.

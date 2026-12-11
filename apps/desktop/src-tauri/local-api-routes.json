@@ -120,6 +120,11 @@
     "operationId": "removeDevice"
   },
   {
+    "method": "POST",
+    "path": "/v1/devices/unpair",
+    "operationId": "unpair"
+  },
+  {
     "method": "GET",
     "path": "/v1/catalog",
     "operationId": "catalog"

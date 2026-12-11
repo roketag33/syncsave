@@ -389,3 +389,68 @@ func TestFirstSyncInterruptedByAReboot(t *testing.T) {
 		t.Errorf("measure %v interrupted %v, want interrupted", st.FirstSyncDurationMS, st.FirstSyncInterrupted)
 	}
 }
+
+// E06-REQ-59: a muOS console unpairs itself: the Service removes it, the
+// state.json it keeps holds no device token, id nor licence token, while
+// the address of the Service and the Player stay; every file of the save
+// folder of RetroArch is byte-identical. A second unpairing answers
+// not_enrolled.
+func TestUnpairForgetsTokenKeepsSaves(t *testing.T) {
+	_, console, save, svc := muosPair(t)
+	tree := filepath.Dir(filepath.Dir(save))
+	before := snapshot(t, tree)
+	queue := len(console.state().Queue)
+
+	res, err := console.ops.Unpair(context.Background())
+	if err != nil || !res.Unpaired || res.QueueLength != queue {
+		t.Fatalf("unpair: %+v, %v", res, err)
+	}
+	if !svc.Removed(servicetest.DeviceID2) {
+		t.Errorf("the Service did not remove the console")
+	}
+	raw, err := os.ReadFile(filepath.Join(console.stateDir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st state.State
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.DeviceToken != "" || st.DeviceID != "" || st.LicenceToken != "" || st.Storage != nil || st.Enrolled() {
+		t.Errorf("state after unpairing keeps the link: token %v, device %q, licence %v", st.DeviceToken != "", st.DeviceID, st.LicenceToken != "")
+	}
+	if bytes.Contains(raw, []byte(servicetest.Token2)) {
+		t.Errorf("state.json still holds the device token")
+	}
+	if st.ServerURL != svc.URL || st.PlayerID != servicetest.PlayerID {
+		t.Errorf("state after unpairing: server %q player %q, want them kept", st.ServerURL, st.PlayerID)
+	}
+	sameTree(t, before, snapshot(t, tree))
+	if _, err := console.ops.Unpair(context.Background()); codeOf(err) != daemon.CodeNotEnrolled {
+		t.Errorf("second unpairing: %v, want not_enrolled", err)
+	}
+}
+
+// E06-REQ-59: without the Service the console forgets nothing
+// (service_unreachable); once the Service no longer knows its token (401),
+// the console forgets it all the same.
+func TestUnpairOfflineKeepsTokenRemovedForgets(t *testing.T) {
+	pc, console, _, svc := muosPair(t)
+	svc.Down()
+	if _, err := console.ops.Unpair(context.Background()); codeOf(err) != daemon.CodeServiceUnreachable {
+		t.Errorf("unpair offline: %v, want service_unreachable", err)
+	}
+	if st := console.state(); st.DeviceToken != servicetest.Token2 || st.DeviceID != servicetest.DeviceID2 {
+		t.Errorf("the console forgot its link offline")
+	}
+	svc.Up()
+	if _, err := pc.ops.RemoveDevice(context.Background(), servicetest.DeviceID2); err != nil {
+		t.Fatalf("remove the console from the PC: %v", err)
+	}
+	if res, err := console.ops.Unpair(context.Background()); err != nil || !res.Unpaired {
+		t.Fatalf("unpair a removed console: %+v, %v", res, err)
+	}
+	if st := console.state(); st.DeviceToken != "" || st.Enrolled() {
+		t.Errorf("a removed console kept its token")
+	}
+}

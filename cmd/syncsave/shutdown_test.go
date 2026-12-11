@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/roketag33/syncsave/i18n"
 	"github.com/roketag33/syncsave/internal/client/console"
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/client/lock"
@@ -243,13 +245,21 @@ func (c *manualClock) waitSleepers(t *testing.T, n int) {
 type fakeDisplay struct {
 	mu     sync.Mutex
 	frames int
+	last   *image.RGBA
 }
 
-func (d *fakeDisplay) Show(*image.RGBA) error {
+func (d *fakeDisplay) Show(img *image.RGBA) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.frames++
+	d.last = img
 	return nil
+}
+
+func (d *fakeDisplay) lastFrame() *image.RGBA {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.last
 }
 
 func (*fakeDisplay) Close() error { return nil }
@@ -349,6 +359,41 @@ func TestShutdownSendsTheQueue(t *testing.T) {
 	}
 	if disp.shown() != 1 {
 		t.Errorf("%d frames, want the message of the upload", disp.shown())
+	}
+}
+
+// Story 6.3, E06-REQ-56: the shutdown message speaks the language chosen
+// in the settings of the console.
+func TestShutdownSpeaksTheChosenLanguage(t *testing.T) {
+	h := newHandheld(t, "")
+	dir := filepath.Join(h.app, "state")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	settings := []byte(`{"lang":"es","button_layout":"nintendo"}`)
+	if err := os.WriteFile(filepath.Join(dir, console.SettingsFile), settings, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &handheldExec{queue: 2}
+	disp := &fakeDisplay{}
+	d := deps{Executor: f, Clock: &manualClock{}, NetworkUp: func() bool { return true },
+		Display: func() (console.Display, error) { return disp, nil }}
+	if r := waitResult(t, h.runAsync(d, "shutdown")); r.code != 0 {
+		t.Fatalf("exit code %d: %s", r.code, r.stderr)
+	}
+	got := disp.lastFrame()
+	if got == nil {
+		t.Fatal("no frame shown")
+	}
+	cat, err := i18n.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame := func(lang string) *image.RGBA {
+		return console.Render(cat, console.Model{Screen: console.ScreenShutdown, Pending: 2, Lang: lang, Layout: console.LayoutNintendo}).Image
+	}
+	if !bytes.Equal(got.Pix, frame("es").Pix) || bytes.Equal(got.Pix, frame("en").Pix) {
+		t.Error("the shutdown message is not the Spanish one")
 	}
 }
 
@@ -488,6 +533,43 @@ func TestGateShowsTheConflict(t *testing.T) {
 	}
 	if disp.shown() < 2 {
 		t.Errorf("%d frames, want ECR-43", disp.shown())
+	}
+}
+
+// Story 6.3, E06-REQ-57, E06-REQ-58: the layout and the simple press
+// chosen in the settings of the console apply to the gate: on the xbox
+// layout the bottom button is A, and one press chooses.
+func TestGateAppliesTheConsoleSettings(t *testing.T) {
+	h := newHandheld(t, "")
+	dir := filepath.Join(h.app, "state")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	settings := []byte(`{"button_layout":"xbox","simple_press":true}`)
+	if err := os.WriteFile(filepath.Join(dir, console.SettingsFile), settings, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	k := protocol.SaveKey{System: "snes", TitleID: "T", FormatFamily: "sram", Slot: "0"}
+	f := &handheldExec{}
+	f.prepare = daemon.SyncResult{Items: []daemon.SyncItem{{Key: k, Adapter: "retroarch-snes9x", State: daemon.StateConflict}}}
+	f.conflicts = daemon.ConflictsResult{Conflicts: []daemon.ConflictEntry{{
+		Key: k, ConflictID: conflictID, KnownHere: true,
+		Versions: []daemon.ConflictVersions{
+			{VersionID: versionPC, DeviceName: "PC"},
+			{VersionID: versionHere, ThisDevice: true, Adapter: "retroarch-snes9x"},
+		},
+	}}}
+	clk := &manualClock{}
+	in := &fakeButtons{clk: clk, at: time.Second, b: console.ButtonSouth}
+	d := deps{Executor: f, Clock: clk,
+		Display: func() (console.Display, error) { return &fakeDisplay{}, nil },
+		Input:   func(map[string]uint16) (console.Input, error) { return in, nil }}
+	r := waitResult(t, h.runAsync(d, "console", "gate", "retroarch"))
+	if r.code != 0 {
+		t.Fatalf("exit code %d: %s", r.code, r.stderr)
+	}
+	if got := f.recorded(); !slices.Contains(got, "resolve "+versionHere) || slices.Contains(got, "later "+conflictID) {
+		t.Errorf("calls %q, want the version of this console chosen by one press", got)
 	}
 }
 

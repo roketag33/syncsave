@@ -48,6 +48,22 @@ type Config struct {
 	// name: key_south, key_east, key_north, key_west, key_up, key_down,
 	// key_left, key_right, key_menu.
 	Keys map[string]uint16
+
+	// Fields of story 6.3.
+
+	// SimplePress is `simple_press` (true or false, false by default): one
+	// press of A chooses or restores a version instead of a hold of 800 ms
+	// (E06-REQ-58). The settings of the console override it.
+	SimplePress bool
+	// ExportDir is `export_dir`: the folder under which "Get my saves"
+	// writes each export, in its first free <n> subfolder (E06-REQ-64).
+	// syncsave console defaults it to <application folder>/exports.
+	// [HYPOTHÈSE]
+	ExportDir string
+	// BuyURL is `buy_url`: the purchase page shown as text on ECR-27, and
+	// as a QR code when the Daemon gives no purchase link of its own. It
+	// defaults to Server + "/buy".
+	BuyURL string
 }
 
 // ReadConfig reads the configuration file at path. A missing file is an
@@ -92,6 +108,16 @@ func ParseConfig(r io.Reader) (Config, error) {
 			cfg.ButtonLayout = value
 		case key == "lang":
 			cfg.Lang = value
+		case key == "simple_press":
+			on, err := strconv.ParseBool(value)
+			if err != nil {
+				return Config{}, fmt.Errorf("line %d: simple_press must be true or false", n)
+			}
+			cfg.SimplePress = on
+		case key == "export_dir":
+			cfg.ExportDir = value
+		case key == "buy_url":
+			cfg.BuyURL = value
 		case keyNames[key] != ButtonNone:
 			code, err := strconv.ParseUint(value, 0, 16)
 			if err != nil {
@@ -114,6 +140,9 @@ func normalizeConfig(cfg Config) Config {
 	cfg.Server = strings.TrimSpace(cfg.Server)
 	if cfg.PairURL == "" && cfg.Server != "" {
 		cfg.PairURL = strings.TrimRight(cfg.Server, "/") + "/pair"
+	}
+	if cfg.BuyURL == "" && cfg.Server != "" {
+		cfg.BuyURL = strings.TrimRight(cfg.Server, "/") + "/buy"
 	}
 	if strings.EqualFold(cfg.ButtonLayout, LayoutXbox) {
 		cfg.ButtonLayout = LayoutXbox

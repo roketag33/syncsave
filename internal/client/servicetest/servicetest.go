@@ -254,6 +254,7 @@ func New(t testing.TB) *Service {
 	mux.HandleFunc("GET /v1/devices", s.auth(s.listDevices))
 	mux.HandleFunc("PATCH /v1/devices/{device_id}", s.auth(s.renameDevice))
 	mux.HandleFunc("DELETE /v1/devices/{device_id}", s.auth(s.removeDevice))
+	mux.HandleFunc("DELETE /v1/devices/current", s.auth(s.removeCurrentDevice))
 	mux.HandleFunc("GET /v1/catalog", s.auth(s.getCatalog))
 	mux.HandleFunc("GET /v1/game-bindings", s.auth(s.listGameBindings))
 	mux.HandleFunc("PUT /v1/game-bindings", s.auth(s.putGameBinding))

@@ -139,6 +139,10 @@ type Executor interface {
 	RenameDevice(ctx context.Context, ref, name string) (DeviceResult, error)
 	// RemoveDevice removes a Device of the Player (E07-REQ-17).
 	RemoveDevice(ctx context.Context, ref string) (DeviceResult, error)
+	// Unpair removes this Device at the Service, then forgets its token,
+	// without touching any save of the emulator folders (story 6.3,
+	// E06-REQ-59).
+	Unpair(ctx context.Context) (UnpairResult, error)
 	// Catalog describes the catalogue of Adapters in use, the emulators the
 	// last accepted catalogue made the Daemon find and the last check
 	// (E03-REQ-16, E03-REQ-17).

@@ -306,3 +306,30 @@ func (s *Service) removeDevice(w http.ResponseWriter, r *http.Request, d device)
 		writeJSON(w, http.StatusOK, record(dv, d.id))
 	}
 }
+
+// removeCurrentDevice answers DELETE /v1/devices/current (story 6.3): the
+// Device of the token removes itself; its token stops working.
+func (s *Service) removeCurrentDevice(w http.ResponseWriter, _ *http.Request, d device) {
+	s.devMu.Lock()
+	defer s.devMu.Unlock()
+	for _, dv := range s.devs {
+		if dv.id == d.id {
+			dv.removed = true
+			writeJSON(w, http.StatusOK, record(dv, d.id))
+			return
+		}
+	}
+	problem(w, http.StatusUnauthorized, protocol.CodeInvalidDeviceToken)
+}
+
+// Removed reports whether the Device of id was removed.
+func (s *Service) Removed(id string) bool {
+	s.devMu.Lock()
+	defer s.devMu.Unlock()
+	for _, dv := range s.devs {
+		if dv.id == id {
+			return dv.removed
+		}
+	}
+	return false
+}

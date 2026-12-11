@@ -40,6 +40,61 @@ type fakeAPI struct {
 	resolveErr   error
 	resolved     []string
 	laters       []string
+	// Story 6.3: the history, the restorations, the exports, the links and
+	// the unpairing.
+	history     daemon.HistoryResult
+	historyErr  error
+	historyReqs []string
+	restoreRes  daemon.RestoreResult
+	restoreErr  error
+	restored    []string
+	exportRes   daemon.ExportResult
+	exportErr   error
+	exports     []string
+	link        daemon.AccountLink
+	linkErr     error
+	purchase    daemon.PurchaseLink
+	purchaseErr error
+	unpairErr   error
+	unpairs     int
+}
+
+func (f *fakeAPI) History(_ context.Context, adapter, titleID string) (daemon.HistoryResult, error) {
+	f.calls = append(f.calls, "History")
+	f.historyReqs = append(f.historyReqs, adapter+" "+titleID)
+	return f.history, f.historyErr
+}
+
+func (f *fakeAPI) Restore(_ context.Context, adapter, titleID, ref string) (daemon.RestoreResult, error) {
+	f.calls = append(f.calls, "Restore")
+	f.restored = append(f.restored, adapter+" "+titleID+" "+ref)
+	return f.restoreRes, f.restoreErr
+}
+
+func (f *fakeAPI) Export(_ context.Context, out string) (daemon.ExportResult, error) {
+	f.calls = append(f.calls, "Export")
+	f.exports = append(f.exports, out)
+	return f.exportRes, f.exportErr
+}
+
+func (f *fakeAPI) AccountLink(context.Context) (daemon.AccountLink, error) {
+	f.calls = append(f.calls, "AccountLink")
+	return f.link, f.linkErr
+}
+
+func (f *fakeAPI) PurchaseLink(context.Context) (daemon.PurchaseLink, error) {
+	f.calls = append(f.calls, "PurchaseLink")
+	return f.purchase, f.purchaseErr
+}
+
+func (f *fakeAPI) Unpair(context.Context) (daemon.UnpairResult, error) {
+	f.calls = append(f.calls, "Unpair")
+	f.unpairs++
+	if f.unpairErr != nil {
+		return daemon.UnpairResult{}, f.unpairErr
+	}
+	f.status.Enrolled = false
+	return daemon.UnpairResult{Unpaired: true}, nil
 }
 
 func (f *fakeAPI) Conflicts(context.Context) (daemon.ConflictsResult, error) {
@@ -561,8 +616,18 @@ func TestHomeStates(t *testing.T) {
 	app, _, _ := newTestApp(t, api, LayoutNintendo)
 	m := app.Start(context.Background())
 	want := []GameLine{{Name: "Game 1", StateKey: "state.conflict"}, {Name: "REF2", StateKey: "state.ok"}}
-	if !slices.Equal(m.Games, want) {
+	if len(m.Games) != len(want) {
 		t.Fatalf("games %+v, want %+v", m.Games, want)
+	}
+	for i, g := range m.Games {
+		if g.Name != want[i].Name || g.StateKey != want[i].StateKey {
+			t.Fatalf("games %+v, want %+v", m.Games, want)
+		}
+	}
+	// Story 6.3: a game line keeps the key and the emulator of its Save,
+	// for its history (ECR-44).
+	if g := m.Games[0]; g.Key == nil || *g.Key != key || g.Adapter != "a" {
+		t.Errorf("game line %+v, want the key and the first emulator of its Save", g)
 	}
 	if m.Global != "console.global.attention" {
 		t.Fatalf("global %q, want attention", m.Global)

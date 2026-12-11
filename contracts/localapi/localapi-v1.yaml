@@ -1118,6 +1118,51 @@ paths:
           $ref: '#/components/responses/ServiceError'
         '503':
           $ref: '#/components/responses/ServiceUnreachable'
+  /v1/devices/unpair:
+    post:
+      operationId: unpair
+      summary: Unpair this Device
+      description: |
+        Story 6.3 (E06-REQ-59): asks the Service to remove this Device
+        (`DELETE /v1/devices/current`), then forgets its device token, its
+        id, its licence token and the access to the storage of the Player.
+        No file outside the state of the Daemon changes: the saves stay in
+        the emulator folders, and the vault, the queue, the address of the
+        Service and the Player stay (joining the same account again keeps
+        the queue). A Service that no longer knows the token (401) lets the
+        Device forget it all the same; a Service out of reach forgets
+        nothing. The body is empty or `{}`.
+      responses:
+        '200':
+          description: This Device is no longer linked to an account.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnpairResult'
+        '400':
+          description: '`invalid_request`: a body that is not an empty JSON object.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '409':
+          description: '`not_enrolled`: this Device is not linked to an account.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
   /v1/catalog:
     get:
       operationId: catalog
@@ -3141,6 +3186,20 @@ components:
             not revoke by itself; the text tells to revoke it in Nextcloud,
             then to reconnect the storage (`POST /v1/storage/reconnect`).
             Absent otherwise.
+    UnpairResult:
+      type: object
+      required: [unpaired, queue_length]
+      properties:
+        unpaired:
+          type: boolean
+          description: True once this Device forgot its device token.
+        queue_length:
+          type: integer
+          minimum: 0
+          description: |
+            Versions of this device still waiting in the queue: they stay in
+            their emulator folders and go once the device joins the same
+            account again.
     DeviceRef:
       type: string
       minLength: 8
