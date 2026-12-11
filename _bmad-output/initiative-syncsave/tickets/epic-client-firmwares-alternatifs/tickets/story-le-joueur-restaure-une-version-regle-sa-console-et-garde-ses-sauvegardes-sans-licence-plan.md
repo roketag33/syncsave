@@ -160,3 +160,55 @@ Status: built
 - Revue rapide : 11 constats, 9 correctifs intégrés (tests des critères, achat seulement quand il aide, ligne d'essai masquée, langue de l'écran d'extinction, export_dir relatif, code mort), 2 rejetés.
 - Vérifications après correctifs (2026-12-11) : gofmt, go vet (hôte, windows, linux/arm64), go mod tidy -diff, CGO_ENABLED=0 go build. Tests en CI seulement (règle Defender) ; les tests de place n'ont jamais tourné.
 - followup_review_recommended: true
+
+## Revue de suivi (2026-12-11)
+
+Revue critique des stories 6.3 et 6.4 ensemble, après leur fusion sur `main` (e12d72e). Aucun test ni binaire n'a été lancé sur ce poste (règle Defender) : chaque test de la 6.3 a été relu contre le code, pas à pas, et les tests de place ont été recalculés hors de Go. La partie installation de la 6.4 est dans le plan 6.4.
+
+### Méthode des tests de place
+
+Un script Python (fontTools) rejoue la mise en page de `render_menu.go` avec les fichiers `Go-Regular.ttf` et `Go-Bold.ttf` du module `golang.org/x/image` v0.49.0. Il reprend les règles de `opentype` en `HintingFull` : avances arrondies au pixel, ascendante et descendante arrondies au pixel supérieur. Les polices Go n'ont ni table `kern` ni `GPOS`. Le script retrouve les interlignes des revues précédentes (33 px à 24 px, 40 px à 30 px, 30 px à 22 px), puis reprend `wrap` et `fit` et les textes réels de `i18n/{en,fr,es}`. Il calcule la limite des tests : haut de la barre d'aide (430 px), moins 34, soit 396 px.
+
+### Constats corrigés
+
+- `[moyen]` Fermeture des sessions web au retrait de soi : aucun test. `DELETE /v1/devices/current` appelle `store.RemoveDevice` sans Appareil courant, pour que toutes les sessions web ouvertes par la console se ferment. Ni le test d'API ni celui du magasin ne le vérifiaient, et l'effet sur un autre Joueur n'était pas vérifié non plus. `TestRemovingADeviceClosesItsWebSessions` (`internal/server/store/accountweb_test.go`) couvre maintenant le retrait de soi : les deux sessions de la console sont fermées et celles des autres Appareils restent. Retirer l'Appareil d'un autre Joueur répond `ErrDeviceNotFound` sans fermer sa session. Le code ne change pas.
+
+### Vérifié sans défaut
+
+- **Tests de place, 640 × 480, en/fr/es, pire cas.** Aucun texte ne passe sous 396 px :
+  - ECR-44 : titre, refus de 3 lignes et 3 versions de 2 lignes, fin à 352 px.
+  - ECR-46 : 7 entrées et `save_failed` sur 2 lignes, 377 px.
+  - Désappairage en français (2 en attente, hors ligne) : 360 px.
+  - ECR-27 (cinq causes, colonne de 383 px à côté du QR, ligne d'achat, erreur) : 371 px.
+  - Aide sur le save state : 315 px.
+  - Espace compte : 237 px, à côté d'un QR de 180 px.
+  - Avis d'export : le chemin `/mnt/mmc/MUOS/application/SyncSave/exports/12.` tient sur une ligne en gras, donc l'assertion « exports/12 » tient.
+
+  Aucune entrée d'ECR-46 n'est abrégée. Aucune aide n'est coupée, y compris « Mantén A: retomar esta » sur la moitié de barre et « A : récupérer mes sauvegardes » à la suite. `TestRenderEveryScreen` (clés connues, aucun `{}`, rien sous 20 px) est tenu par les modèles d'échantillon. Aucune mise en page n'a eu besoin d'être réduite.
+- **Logique des tests relue contre le code** : `TestHistoryKeepsTheOrderOfTheDaemon`, `TestRestoreHold799And800`, `TestUnpairNeedsTwoHolds`, `TestSinglePressNeverActsByDefault`, `TestSettingsPersistAcrossStarts`, `TestRecoverMySaves`, `TestLicenceScreenAtStart` et les autres de `menu_test.go`. Chaque appui, maintien, `Tick` et `Release` mène à l'état attendu. Seule l'horloge simulée (`fakeClock`) compte, et aucun test n'a de goroutine. Côté `cmd` : `TestConsoleExportFolder`, `TestGateWithALicenceCause`, `TestGateAppliesTheConsoleSettings`, `TestShutdownSpeaksTheChosenLanguage`. Côté Démon : `TestUnpairForgetsTokenKeepsSaves`, `TestUnpairOfflineKeepsTokenRemovedForgets`, `TestTrialDaysLeftFromServiceTime` (heure du Service, horloge murale en 1970).
+- **`TestSettingsAndHelpLeaveTheMuOSTreeAlone`** : la racine remonte de 7 niveaux depuis `jeu.srm`. L'instantané couvre tout le rootfs simulé, `HOME` (`<rootfs>/root`) et `retroarch.cfg` compris. L'état du Démon et `console-settings.json` sont hors du rootfs. Le parcours (accueil, X, quatre fois ↓, A, B) ne fait que des lectures. L'horloge système ne sert à rien sur ces écrans.
+- **Un seul appui ne fait rien par défaut (CONF-6)** :
+  - restauration et désappairage passent par `confirm`, c'est-à-dire un maintien de 800 ms ;
+  - le désappairage demande deux maintiens, ou deux appuis avec l'appui simple ;
+  - les répétitions de touche (evdev 2) ne sont pas des appuis, donc un maintien continu ne saute pas la confirmation ;
+  - ←/→/A ne changent rien pendant un maintien.
+- **Restauration (INV-3, INV-7)** : par `Ops.Restore` du Démon (coffre avant écriture, `fsx` refuse d'écrire si l'émulateur tourne, avis `on_close`). Rien n'est restauré sur la Version actuelle. L'ordre est celui du Démon, sans tri (INV-4, INV-5, INV-16).
+- **Désappairage (E06-REQ-59, INV-3)** : `Ops.Unpair` sous `o.mu`. Le Démon oublie jeton, `device_id`, jeton de licence et accès au stockage. Il garde la file, le coffre, `ServerURL` et `PlayerID` (un retour sur le même compte renvoie les versions en attente). Hors ligne, il n'oublie rien ; sur un `401`, il oublie quand même. Aucun fichier hors de `state.json` n'est touché. Le client du Service est reconstruit depuis l'état à chaque appel : aucun jeton ne reste en mémoire.
+- **Route `DELETE /v1/devices/current`** : jeton d'Appareil exigé (`dispatch`, puis `authenticate`). Un jeton de session web est refusé (`DeviceByToken`). Le chemin littéral a son propre `dispatch`, donc PATCH répond 405 avec `Allow: DELETE` comme le test l'attend. Le retrait est borné au Joueur du jeton.
+- **Export (E06-REQ-64)** : `NextExportDir` prend le premier `<n>` absent, sans horloge, et le Démon refuse un dossier non vide (`export_target_not_empty`). Un export précédent n'est jamais écrasé.
+- **INV-15** : la porte (`TestGateWithALicenceCause`), la restauration (`TestRestoreWithALicenceCause`) et l'export restent possibles sous une cause de licence. La console affiche, elle ne décide rien. Aucun écran ne propose de saisir une clé ni d'acheter.
+- **i18n (INV-13)** : en, fr et es ont le même ensemble de clés. Chaque clé ne figure que dans un seul fichier par langue, le même dans les trois, avec les mêmes variables. Chaque clé citée par `internal/client/console` et `cmd/syncsave` existe. Vouvoiement en fr, tutoiement en es.
+- **Contrats** : `npm ci` puis `npm run generate` dans `apps/desktop` redonnent exactement le client commité après la fusion 6.3 + 6.4.
+
+### Restes
+
+- `[bas]` Après un désappairage depuis la console, le mot de passe d'application du stockage du joueur reste valable chez Nextcloud. Il est oublié sur la console, mais la console n'affiche pas l'avis `RemovedDeviceStorageNotice` que donne un retrait depuis un autre appareil. `[HYPOTHÈSE : acceptable tant que E08 n'est pas livré ; à afficher sur l'écran de confirmation si l'utilisateur le souhaite.]`
+- `[bas]` Une `simple_press` mal écrite dans `syncsave.conf` fait refuser tout le fichier : l'application s'arrête, la porte prend la configuration par défaut. C'est le même comportement que pour les codes de touches.
+- `[bas]` L'ouverture automatique d'ECR-27 et la restauration appellent le Démon sans borne propre à l'écran : un Service qui pend fige l'écran jusqu'à la limite du client de l'API locale.
+- `[bas]` B depuis ECR-27 ouvert par Réglages > Licence ramène à l'accueil, pas aux réglages.
+
+### Journal
+
+- 2026-12-11 : `_bmad/custom/config.user.toml` recréé. Lecture d'AGENTS.md, des stories 6.3 et 6.4, de leurs plans et des revues de suivi 6.1, 6.2 et 4.1. Partie installation de la 6.4 confiée à un sous-agent, dans le même worktree, sur des fichiers disjoints.
+- Fichier modifié pour la 6.3 : `internal/server/store/accountweb_test.go`. Contrats, i18n, client de bureau et migrations inchangés.
+- Contrôles locaux : `gofmt -l` vide ; `go vet ./...` ; `GOOS=windows go vet ./...` ; `GOOS=linux GOARCH=arm64 go vet` de console, cmd/syncsave, packaging et daemon ; `go mod tidy -diff` vide ; `CGO_ENABLED=0 go build ./...` ; `sh -n` des scripts muOS ; `npm ci` et `npm run generate` stables.

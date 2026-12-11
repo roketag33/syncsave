@@ -13,8 +13,8 @@ package muos
 //  2. every entry of the package but syncsave.conf (written only when it
 //     is absent: the player may have edited it) goes to <dest>.new, synced;
 //  3. the binary in place is copied to syncsave.old (a temporary file,
-//     synced, then renamed): the shell scripts put it back if the binary
-//     ever goes missing or empty;
+//     synced, then renamed), unless it is the new binary already: the
+//     shell scripts put it back if the binary ever goes missing or empty;
 //  4. the journal .update-commit, written whole by a rename, lists the
 //     entries: it is the commit point;
 //  5. each <dest>.new is renamed to <dest>, the binary last;
@@ -263,9 +263,12 @@ func Install(appDir, pkg, version string) error {
 		}
 	}
 
-	// 3. The binary in place, kept as syncsave.old.
+	// 3. The binary in place, kept as syncsave.old. A binary in place equal
+	// to the new one (the same version installed again, after a cut or by
+	// a Daemon run from syncsave.old) is not copied: syncsave.old keeps the
+	// binary of the previous version, the only one known to run.
 	binPath := dest(appDir, binaryName)
-	if old, err := os.ReadFile(binPath); err == nil && len(old) > 0 {
+	if old, err := os.ReadFile(binPath); err == nil && len(old) > 0 && !bytes.Equal(old, content[bin.name]) {
 		oldPath := dest(appDir, OldBinary)
 		if err := writeSynced(oldPath+tmpSuffix, old, 0o755); err != nil {
 			return err
@@ -326,6 +329,15 @@ func commit(appDir string, rels []string, after func(string) error) error {
 	}
 	syncDir(appDir)
 	return nil
+}
+
+// Pending reports whether the journal of an installation is in appDir: a
+// cut stopped the renames after the commit point, and Recover will finish
+// them. The Daemon that finds it at start runs an old binary beside new
+// files: once Recover has run, it runs the installed binary instead.
+func Pending(appDir string) bool {
+	_, err := os.Lstat(dest(appDir, Journal))
+	return err == nil
 }
 
 // Recover finishes or undoes an installation that a cut stopped: with the

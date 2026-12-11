@@ -75,7 +75,13 @@ func TestRecoverPackageFinishesAnUpdate(t *testing.T) {
 		}
 	}
 	var log bytes.Buffer
-	recoverPackage(app, newLogger(&log))
+	if !recoverPackage(app, newLogger(&log)) {
+		t.Error("recoverPackage did not report the finished update: the old binary would keep running")
+	}
+	// Nothing left to finish: the installed binary, run again, goes on.
+	if recoverPackage(app, newLogger(&log)) {
+		t.Error("recoverPackage reported an update with no journal: the Daemon would run itself again")
+	}
 	for name, want := range map[string]string{"VERSION": "0.3.0\n", "syncsave": "new"} {
 		if got, _ := os.ReadFile(filepath.Join(app, name)); string(got) != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
@@ -86,6 +92,27 @@ func TestRecoverPackageFinishesAnUpdate(t *testing.T) {
 	}
 	if strings.Contains(log.String(), app) {
 		t.Errorf("the log names the application folder: %s", log.String())
+	}
+}
+
+// Story 6.4: a Daemon run from syncsave.old (the installed binary could
+// not run) is recognised, so that it checks no update by itself and never
+// loops on a signed binary that does not run.
+func TestRunsPreviousBinary(t *testing.T) {
+	exe := func(p string, err error) func() (string, error) {
+		return func() (string, error) { return p, err }
+	}
+	app := filepath.Join(t.TempDir(), "SyncSave")
+	if !runsPreviousBinary(exe(filepath.Join(app, muos.OldBinary), nil)) {
+		t.Error("syncsave.old not recognised")
+	}
+	for _, p := range []string{filepath.Join(app, "syncsave"), filepath.Join(app, "syncsave.older")} {
+		if runsPreviousBinary(exe(p, nil)) {
+			t.Errorf("%s taken for syncsave.old", filepath.Base(p))
+		}
+	}
+	if runsPreviousBinary(exe("", errors.New("unknown"))) {
+		t.Error("an unknown executable taken for syncsave.old")
 	}
 }
 
