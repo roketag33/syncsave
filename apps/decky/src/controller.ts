@@ -6,9 +6,31 @@
 // (internal/client/console/gate.go): nothing during the first second, then
 // a message; the game starts when the preparation ends or after 10 s, and
 // never waits for a frozen Daemon.
-import { guarded, unreachable, type Backend, type Outcome, type ShortcutLink, type SyncCounts, type SyncResult } from './backend';
+//
+// Story 5.2: a conflict the gate finds opens the conflict modal before the
+// game (E05-REQ-48); in the fallback mode, a conflict at the exit opens the
+// same modal (E05-REQ-20). Every conflict modal goes through decide(), which
+// never opens one over another.
+import {
+  guarded,
+  unreachable,
+  type Backend,
+  type ConflictEntry,
+  type ConflictsResult,
+  type Outcome,
+  type ShortcutLink,
+  type StatusResult,
+  type SyncCounts,
+  type SyncItem,
+  type SyncResult,
+} from './backend';
 import { createTranslator, defaultLanguage, type Lang, type Translate } from './i18n';
+import { ConflictFlow, matchConflicts, resolvable, type ConflictMode, type FlowResult } from './model/conflicts';
+import { emulatorNames } from './model/format';
 import { isShortcut, type ExitSignal, type LaunchSignal, type SteamPort, type Unsubscribe } from './steam';
+import { realTimers, type Timers } from './timers';
+
+export type { Timers } from './timers';
 
 /** How long the gate stays invisible (E05-REQ-14). */
 export const gateShowAfterMs = 1_000;
@@ -23,17 +45,12 @@ export const slowFinishMs = 30_000;
 /** How long an exit of a closed session is still recognised as a duplicate. */
 const closedMemoryMs = 60_000;
 
-export interface Timers {
-  setTimeout(fn: () => void, ms: number): unknown;
-  clearTimeout(handle: unknown): void;
-  /** Monotonic clock in milliseconds. */
-  now(): number;
-}
-
 export interface Screen {
   /** Shows the non-interactive gate message; returns what closes it. */
   showModal(text: string): () => void;
   toast(text: string): void;
+  /** Shows the conflict modal of flow; it closes once flow.finished settles. */
+  showConflicts(flow: ConflictFlow): void;
 }
 
 export interface ControllerDeps {
@@ -41,13 +58,9 @@ export interface ControllerDeps {
   steam: SteamPort;
   screen: Screen;
   timers?: Timers;
+  /** The simple press of the settings (E05-REQ-58), read at each modal. */
+  simplePress?: () => boolean;
 }
-
-const realTimers: Timers = {
-  setTimeout: (fn, ms) => globalThis.setTimeout(fn, ms),
-  clearTimeout: (handle) => globalThis.clearTimeout(handle as ReturnType<typeof globalThis.setTimeout>),
-  now: () => globalThis.performance.now(),
-};
 
 type LinkState = { kind: 'pending' } | { kind: 'linked'; name: string } | { kind: 'unlinked' } | { kind: 'unknown' };
 
@@ -58,11 +71,17 @@ interface Session {
   linked: Promise<void>;
   /** Settles when the gate is over: prepare settled, or its 10 s cap. */
   ready: Promise<void>;
-  /** A conflict seen at the gate: the game started on the Deck's save (E05-REQ-18). */
+  /** A conflict seen at the gate and left open: the game started on the Deck's save (E05-REQ-18). */
   conflict: boolean;
+  /** The gate holds the game (false: the fallback mode, the game runs at once). */
+  blocking: boolean;
+  /** The items in conflict the prepare answered, to find their Conflicts at the exit. */
+  items: SyncItem[];
   /** The game runs: at once without a gate, else once run() was called. A
    *  held game cannot exit, so exit signals before it are not its own. */
   running: boolean;
+  /** The gate is over: ready settled. */
+  gateOver: boolean;
   /** Starts a game the gate still holds (nothing once it started). */
   release: () => void;
 }
@@ -87,10 +106,14 @@ function matchesApp(gameId: string, appId: number): boolean {
   return appIdsOf(gameId).some((id) => id === app && id !== 0n);
 }
 
-function hasState(result: Outcome<SyncResult>, state: string, cause?: string): boolean {
-  if (!result.ok) return false;
+function itemsOf(result: Outcome<SyncResult>): SyncItem[] {
+  if (!result.ok) return [];
   const items = Array.isArray(result.result?.items) ? result.result.items : [];
-  return items.some((item) => item?.state === state && (cause === undefined || item.cause === cause));
+  return items.filter((item): item is SyncItem => Boolean(item) && typeof item === 'object');
+}
+
+function hasState(result: Outcome<SyncResult>, state: string, cause?: string): boolean {
+  return itemsOf(result).some((item) => item.state === state && (cause === undefined || item.cause === cause));
 }
 
 export class Controller {
@@ -98,7 +121,15 @@ export class Controller {
   private readonly steam: SteamPort;
   private readonly screen: Screen;
   private readonly timers: Timers;
+  private readonly simplePress: () => boolean;
   private t: Translate = createTranslator(defaultLanguage);
+  private lang: Lang = defaultLanguage;
+  /** Display names of the emulators, as the panel last read them. */
+  private names: ReadonlyMap<string, string> = new Map();
+  /** The conflict modal shown, if any: never a modal over a modal. */
+  private flow: ConflictFlow | undefined;
+  /** A decide() is reading the emulator names before its modal opens. */
+  private opening = false;
   private readonly sessions = new Map<string, Session>();
   /** Recently closed sessions: gameID → when; their late exit signals are ignored. */
   private readonly closed = new Map<string, number>();
@@ -112,6 +143,96 @@ export class Controller {
     this.steam = deps.steam;
     this.screen = deps.screen;
     this.timers = deps.timers ?? realTimers;
+    this.simplePress = deps.simplePress ?? (() => false);
+  }
+
+  /** The language of Steam once start() read it. */
+  get language(): Lang {
+    return this.lang;
+  }
+
+  /** The emulator names of the status, for the emulator line of the cards. */
+  setEmulatorNames(names: ReadonlyMap<string, string>): void {
+    this.names = names;
+  }
+
+  /** True while a conflict modal is shown. */
+  get deciding(): boolean {
+    return this.flow !== undefined || this.opening;
+  }
+
+  /**
+   * Shows the conflict modal for entries, one Conflict per screen, and
+   * settles once the player went through them all. null when nothing was
+   * shown: no entry, the controller stopped, a modal is already open, or
+   * (from the panel) a game is still at its gate.
+   */
+  async decide(entries: readonly ConflictEntry[], mode: ConflictMode, gameId?: string): Promise<FlowResult | null> {
+    if (this.stopped || this.deciding || entries.length === 0) return null;
+    // A choice from the panel would write a save the gate is preparing
+    // (INV-3): it waits until every gate is over.
+    if (mode === 'panel' && [...this.sessions.values()].some((s) => !s.running || !s.gateOver)) return null;
+    if (this.names.size === 0) {
+      // The cards name the emulator; the panel may not have read the status yet.
+      this.opening = true;
+      try {
+        const status = await guarded<StatusResult>(() => this.backend.status());
+        if (status.ok) this.names = emulatorNames(status.result);
+      } catch {
+        // The cards show the adapter ids.
+      } finally {
+        this.opening = false;
+      }
+      if (this.stopped || this.flow !== undefined) return null;
+    }
+    const gameName = gameId === undefined ? undefined : () => this.gameNameOf(gameId);
+    const flow = new ConflictFlow(entries, mode, {
+      backend: this.backend,
+      timers: this.timers,
+      t: this.t,
+      lang: this.lang,
+      names: this.names,
+      gameName,
+      toast: (text) => {
+        if (!this.stopped) this.safely(() => this.screen.toast(text));
+      },
+      simplePress: this.readSimplePress(),
+    });
+    this.flow = flow;
+    try {
+      try {
+        this.screen.showConflicts(flow);
+      } catch {
+        flow.close();
+      }
+      return await flow.finished;
+    } finally {
+      this.flow = undefined;
+    }
+  }
+
+  private readSimplePress(): boolean {
+    try {
+      return this.simplePress();
+    } catch {
+      return false;
+    }
+  }
+
+  private gameNameOf(gameId: string): string | undefined {
+    try {
+      return this.steam.gameName(gameId);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The open Conflicts that items name and that can be decided now; none when the read fails. */
+  private async conflictsFor(items: readonly SyncItem[]): Promise<ConflictEntry[]> {
+    const answer = await guarded<ConflictsResult>(() => this.backend.conflicts());
+    if (!answer.ok || answer.result?.offline === true) return [];
+    const list = Array.isArray(answer.result?.conflicts) ? answer.result.conflicts : [];
+    return matchConflicts(items, list.filter((e) => e && typeof e === 'object')).filter(resolvable);
   }
 
   /** Subscribes to Steam at once, then picks the language of Steam (E05-REQ-09). */
@@ -128,12 +249,15 @@ export class Controller {
     } catch {
       // English.
     }
+    this.lang = lang;
     this.t = createTranslator(lang);
   }
 
   /** Starts every game a gate still holds, unsubscribes everything and drops the timers. */
   stop(): void {
     this.stopped = true;
+    // The modal closes: its Conflicts stay open, and a held game starts.
+    if (this.flow) this.safely(() => this.flow?.close());
     for (const session of this.sessions.values()) this.safely(session.release);
     for (const unsubscribe of this.unsubscribes.splice(0)) {
       try {
@@ -207,8 +331,15 @@ export class Controller {
       linked,
       ready,
       conflict: false,
+      blocking,
+      items: [],
       running: !blocking,
+      gateOver: false,
       release: () => startGame(),
+    };
+    const endGate = (): void => {
+      session.gateOver = true;
+      endReady();
     };
     this.sessions.set(gameId, session);
 
@@ -217,13 +348,16 @@ export class Controller {
           if (!started && !settled) closeModal = this.screen.showModal(this.t('gate.fetching'));
         })
       : () => {};
-    const startGame = (): void => {
+    const closeGateModal = (): void => {
       cancelShow();
       if (closeModal) {
         const close = closeModal;
         closeModal = undefined;
         this.safely(close);
       }
+    };
+    const startGame = (): void => {
+      closeGateModal();
       if (!blocking || started) return;
       started = true;
       session.running = true;
@@ -231,7 +365,7 @@ export class Controller {
     };
     const cancelCap = this.after(gateLimitMs, () => {
       startGame();
-      endReady();
+      endGate();
     });
 
     const run = async (): Promise<void> => {
@@ -269,6 +403,27 @@ export class Controller {
       const prepared = await guarded<SyncResult>(() => this.backend.prepare(name, leftMs / 1000));
       const late = started;
       settled = true;
+      session.items = itemsOf(prepared).filter((i) => i.state === 'conflict' || i.action === 'conflict');
+      if (!late && blocking && session.items.length > 0) {
+        // E05-REQ-48: the Conflicts of the game are read while the cap still
+        // runs; once the modal opens, the prepare is over and nothing writes
+        // until the player chooses, so the cap is suspended [HYPOTHÈSE : the
+        // modal suspends the 10 s cap and stays open until a choice or B].
+        // The gate message closes first: never a modal over a modal.
+        const entries = await this.conflictsFor(session.items);
+        if (!started && !this.stopped && entries.length > 0 && !this.deciding) {
+          cancelCap();
+          closeGateModal();
+          const decided = await this.decide(entries, 'gate', gameId);
+          // Without a choice, the game starts on the Deck's save and the
+          // Conflict stays open (INV-18, E05-REQ-18); so does one of an item
+          // no shown entry named.
+          const unshown = session.items.some((item) => matchConflicts([item], entries).length === 0);
+          session.conflict = decided === null || decided.open > 0 || unshown;
+          startGame();
+          return;
+        }
+      }
       startGame();
       if (hasState(prepared, 'conflict')) session.conflict = true;
       // Once the cap started the game, a late answer only records a conflict.
@@ -288,7 +443,7 @@ export class Controller {
       .finally(() => {
         endLinked();
         cancelCap();
-        endReady();
+        endGate();
       });
   }
 
@@ -327,13 +482,13 @@ export class Controller {
       await session.ready;
       const name = await this.nameOf(session);
       if (name === undefined) {
-        if (session.conflict) this.toastConflict(session.gameId);
+        if (session.conflict) await this.conflictAtExit(session, []);
         return;
       }
       const begin = this.timers.now();
       const finished = await guarded<SyncResult>(() => this.backend.finish(name));
       const took = this.timers.now() - begin;
-      this.toastFinish(finished, session, took);
+      await this.toastFinish(finished, session, took);
     } catch {
       // Never reached: guarded() does not throw.
     }
@@ -363,14 +518,29 @@ export class Controller {
     this.toast('decky.toast.conflict_next_launch', { game: game ?? this.t('decky.game_fallback') });
   }
 
+  /**
+   * A conflict at the exit. In the fallback mode the game ran without a
+   * gate, so the conflict modal opens now when its Conflicts are found (B
+   * closes it, the Conflict stays open; E05-REQ-20); otherwise, and when
+   * none is found, the toast of story 5.1.
+   */
+  private async conflictAtExit(session: Session, finishItems: readonly SyncItem[]): Promise<void> {
+    if (!session.blocking && !this.stopped && this.flow === undefined) {
+      const items = [...session.items, ...finishItems.filter((i) => i.state === 'conflict' || i.action === 'conflict')];
+      const entries = await this.conflictsFor(items);
+      if (entries.length > 0 && (await this.decide(entries, 'exit', session.gameId)) !== null) return;
+    }
+    this.toastConflict(session.gameId);
+  }
+
   /** At most one toast per exit: failed > conflict > pending > uploaded. */
-  private toastFinish(result: Outcome<SyncResult>, session: Session, took: number): void {
+  private async toastFinish(result: Outcome<SyncResult>, session: Session, took: number): Promise<void> {
     if (!result.ok && result.code === unreachable) {
       this.toast('decky.toast.daemon_unreachable');
     } else if (!result.ok || hasState(result, 'failed')) {
       this.toast('decky.toast.upload_failed');
     } else if (session.conflict || hasState(result, 'conflict')) {
-      this.toastConflict(session.gameId);
+      await this.conflictAtExit(session, itemsOf(result));
     } else if (hasState(result, 'upload_pending')) {
       this.toast('decky.toast.upload_pending');
     } else if (took > slowFinishMs) {

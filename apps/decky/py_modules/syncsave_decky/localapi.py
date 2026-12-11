@@ -11,6 +11,7 @@ import json
 import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 UNREACHABLE = "unreachable"
@@ -238,3 +239,103 @@ def sync(home, env=None):
     failed = sum(1 for i in items if i.get("state") == "failed")
     pending = sum(1 for i in items if i.get("state") == "upload_pending")
     return {"ok": True, "result": {"sent": sent, "failed": failed, "pending": pending}}
+
+
+# Story 5.2: the panel, the conflict modal, the history and the pairing.
+# Every operation below relays one operation of the local API; the Daemon
+# archives before it writes (INV-7), the plugin writes nothing itself.
+
+# Reads (status, conflicts, history) answer within 5 s; a choice and a
+# restoration synchronise and may download a save; the account and the
+# pairing ask the Service.
+READ_TIMEOUT = 5.0
+WRITE_TIMEOUT = 120.0
+ACCOUNT_TIMEOUT = 30.0
+
+INVALID_REQUEST = "invalid_request"
+DEVICE_TYPE = "steam_deck"
+
+
+def _texts(*values):
+    """True when every value is a non-empty string."""
+    return all(isinstance(v, str) and v != "" for v in values)
+
+
+def _invalid():
+    return {"ok": False, "code": INVALID_REQUEST}
+
+
+def panel_status(home, env=None):
+    """GET /v1/status for the panel."""
+    return status(home, env, READ_TIMEOUT)
+
+
+def conflicts(home, env=None):
+    """GET /v1/conflicts: the open Conflicts in the order of the Service."""
+    return request(home, "GET", "/v1/conflicts", None, READ_TIMEOUT, env)
+
+
+def resolve(home, version, env=None):
+    """POST /v1/resolutions: the explicit choice of the player (INV-5)."""
+    if not _texts(version):
+        return _invalid()
+    return request(home, "POST", "/v1/resolutions", {"version": version}, WRITE_TIMEOUT, env)
+
+
+def later(home, ref, env=None):
+    """POST /v1/postponements for one Conflict. An empty ref would postpone
+    every Conflict: the plugin never sends it (no grouped action)."""
+    if not _texts(ref):
+        return _invalid()
+    return request(home, "POST", "/v1/postponements", {"ref": ref}, READ_TIMEOUT, env)
+
+
+def history(home, adapter, title_id, env=None):
+    """GET /v1/history?adapter=&title_id=, newest reception first."""
+    if not _texts(adapter, title_id):
+        return _invalid()
+    query = urllib.parse.urlencode({"adapter": adapter, "title_id": title_id})
+    return request(home, "GET", "/v1/history?" + query, None, READ_TIMEOUT, env)
+
+
+def restore(home, adapter, title_id, version, env=None):
+    """POST /v1/restorations: an older Version becomes the Head again."""
+    if not _texts(adapter, title_id, version):
+        return _invalid()
+    body = {"adapter": adapter, "title_id": title_id, "version": version}
+    return request(home, "POST", "/v1/restorations", body, WRITE_TIMEOUT, env)
+
+
+def create_account(home, env=None):
+    """POST /v1/account: a new account with the Deck as its first Device,
+    without any input (INV-20)."""
+    return request(home, "POST", "/v1/account", {"device_type": DEVICE_TYPE}, ACCOUNT_TIMEOUT, env)
+
+
+def start_join(home, env=None):
+    """POST /v1/join: asks for a pairing code to show."""
+    return request(home, "POST", "/v1/join", {"device_type": DEVICE_TYPE}, ACCOUNT_TIMEOUT, env)
+
+
+def join_status(home, env=None):
+    """GET /v1/join: asks the Service once whether the code was approved."""
+    return request(home, "GET", "/v1/join", None, ACCOUNT_TIMEOUT, env)
+
+
+def cancel_join(home, env=None):
+    """DELETE /v1/join: forgets the pairing in progress."""
+    return request(home, "DELETE", "/v1/join", None, READ_TIMEOUT, env)
+
+
+def pair(home, code, env=None):
+    """POST /v1/approvals: approves the code another Device shows, sent as
+    typed (the Daemon ignores spaces, dashes and case)."""
+    if not _texts(code):
+        return _invalid()
+    return request(home, "POST", "/v1/approvals", {"pairing_code": code}, ACCOUNT_TIMEOUT, env)
+
+
+def mark_first_launch(home, env=None):
+    """POST /v1/setup/launch: the start of the measure of the first
+    synchronisation (OKR-5); the Daemon records it once."""
+    return request(home, "POST", "/v1/setup/launch", None, READ_TIMEOUT, env)

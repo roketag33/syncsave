@@ -113,6 +113,51 @@ func TestSetupMeasuresTheFirstSync(t *testing.T) {
 	}
 }
 
+// E05-REQ-61, OKR-5, INV-16, INV-19: the Decky plugin records its first
+// opening on a Deck without an account (POST /v1/setup/launch), the player
+// starts on the Deck (POST /v1/account, device_type steam_deck, no input),
+// and the first synchronisation 90 seconds later on the monotonic clock is
+// measured as 90 000 ms. Without the agreement, nothing goes to the relay.
+func TestE05REQ61FirstSyncNinetySecondsAfterThePlugin(t *testing.T) {
+	svc := servicetest.New(t)
+	svc.AcceptTelemetry()
+	boot := &fakeBoot{since: 2 * time.Minute, id: "boot-deck"}
+	f := setupFixture(t, svc, boot)
+	ctx := context.Background()
+
+	st, err := f.ops.RecordFirstLaunch(ctx)
+	if err != nil || !st.FirstLaunchRecorded {
+		t.Fatalf("first opening of the plugin: %+v, %v", st, err)
+	}
+	// A second opening of the plugin changes nothing.
+	boot.since += 30 * time.Second
+	if _, err := f.ops.RecordFirstLaunch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	boot.since -= 30 * time.Second
+
+	acc, err := f.ops.CreateAccount(ctx, daemon.AccountRequest{DeviceType: "steam_deck"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if acc.DeviceType != "steam_deck" {
+		t.Errorf("device type %q, want steam_deck", acc.DeviceType)
+	}
+
+	boot.since += 90 * time.Second
+	f.sync()
+	st = f.setup()
+	if st.FirstSyncDurationMS == nil || *st.FirstSyncDurationMS != 90000 || st.FirstSyncInterrupted || !st.FirstSyncDone {
+		t.Fatalf("after the first sync: %+v, want 90 000 ms", st)
+	}
+	if got := f.state().FirstSyncDurationMS; got == nil || *got != 90000 {
+		t.Errorf("state.json holds %v, want 90000", got)
+	}
+	if n := svc.Calls("POST", telemetryPath); n != 0 {
+		t.Errorf("%d requests to the relay without the agreement", n)
+	}
+}
+
 // E04-REQ-75: a restart of the device between the first launch and the
 // first synchronisation marks the measure interrupted, never completed.
 func TestSetupMeasureInterruptedByARestart(t *testing.T) {

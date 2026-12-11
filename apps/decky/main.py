@@ -84,3 +84,43 @@ class Plugin:
 
     async def sync(self):
         return await _in_thread(localapi.sync, _home())
+
+    # Story 5.2. The arguments go to localapi as received: it refuses
+    # anything but a non-empty string without a request. No answer holds
+    # the token of the local API, which stays in this backend.
+
+    async def status(self):
+        return await _in_thread(localapi.panel_status, _home())
+
+    async def conflicts(self):
+        return await _in_thread(localapi.conflicts, _home())
+
+    async def resolve(self, version=None):
+        return await _in_thread(localapi.resolve, _home(), version)
+
+    async def later(self, ref=None):
+        return await _in_thread(localapi.later, _home(), ref)
+
+    async def history(self, adapter=None, title_id=None):
+        return await _in_thread(localapi.history, _home(), adapter, title_id)
+
+    async def restore(self, adapter=None, title_id=None, version=None):
+        return await _in_thread(localapi.restore, _home(), adapter, title_id, version)
+
+    async def create_account(self):
+        return await _in_thread(localapi.create_account, _home())
+
+    async def start_join(self):
+        return await _in_thread(localapi.start_join, _home())
+
+    async def join_status(self):
+        return await _in_thread(localapi.join_status, _home())
+
+    async def cancel_join(self):
+        return await _in_thread(localapi.cancel_join, _home())
+
+    async def pair(self, code=None):
+        return await _in_thread(localapi.pair, _home(), code)
+
+    async def mark_first_launch(self):
+        return await _in_thread(localapi.mark_first_launch, _home())

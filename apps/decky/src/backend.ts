@@ -17,14 +17,24 @@ export interface ShortcutLink {
   name: string;
 }
 
+/** SaveKey of the contract: the logical Save. */
+export interface SaveKey {
+  system: string;
+  title_id: string;
+  format_family: string;
+  slot: string;
+}
+
 /** An item of SyncResult (localapi-v1.yaml); only the fields the plugin reads. */
 export interface SyncItem {
+  key?: SaveKey;
   adapter: string;
   state: string;
   cause?: string;
   action?: string;
   version_id?: string;
   head?: string;
+  conflict_id?: string;
 }
 
 export interface SyncResult {
@@ -38,12 +48,121 @@ export interface SyncCounts {
   pending: number;
 }
 
+/** StatusBinding (subset). */
+export interface StatusBinding {
+  adapter: string;
+  display_name?: string;
+  state: string;
+  cause?: string;
+}
+
+/** StatusSave (subset): no key when the Adapter left the catalogue. */
+export interface StatusSave {
+  key?: SaveKey;
+  bindings: StatusBinding[];
+  conflict?: { conflict_id?: string; versions: Array<{ version_id: string; adapter: string }> };
+}
+
+/** Session (subset): oldest first in StatusResult. */
+export interface StatusSession {
+  adapter: string;
+}
+
+/** StatusResult (subset). */
+export interface StatusResult {
+  enrolled: boolean;
+  saves: StatusSave[];
+  sessions?: StatusSession[] | null;
+  offline?: boolean;
+}
+
+/** ConflictVersions: a Version of a Conflict; a field the Device does not know is null. */
+export interface ConflictVersion {
+  version_id: string;
+  this_device: boolean;
+  adapter: string;
+  device_name: string;
+  session_duration_ms: number | null;
+  received_at: string | null;
+  size_bytes: number | null;
+  device_saved_at?: string | null;
+  clock_doubtful?: boolean;
+}
+
+/** ConflictEntry: its Versions in the order of the Service (INV-16). */
+export interface ConflictEntry {
+  key: SaveKey;
+  conflict_id: string;
+  postponed: boolean;
+  known_here: boolean;
+  versions: ConflictVersion[];
+}
+
+export interface ConflictsResult {
+  conflicts: ConflictEntry[] | null;
+  offline: boolean;
+}
+
+/** HistoryEntry: a Version of the history, newest reception first. */
+export interface HistoryEntry extends ConflictVersion {
+  head: boolean;
+  in_open_conflict: boolean;
+}
+
+export interface HistoryResult {
+  key: SaveKey;
+  versions: HistoryEntry[] | null;
+}
+
+export interface ResolveResult {
+  chosen: string;
+  head: string;
+}
+
+export interface RestoreResult {
+  key?: SaveKey;
+  version_id: string;
+  head: string;
+  sync?: SyncResult;
+}
+
+/** JoinStatus: the pairing of this Device. */
+export interface JoinStatus {
+  state: 'none' | 'waiting' | 'linked' | string;
+  pairing_code?: string;
+  expires_in_ms: number;
+  server_url?: string;
+  device_name?: string;
+}
+
+export interface AccountResult {
+  device_name: string;
+}
+
+export interface PairResult {
+  device_name: string;
+  device_type: string;
+}
+
 export interface Backend {
   linkShortcut(gameId: string): Promise<Outcome<ShortcutLink>>;
   /** timeoutS: how long the request may stay open, in seconds (the time left before the 10 s cap). */
   prepare(adapter: string, timeoutS: number): Promise<Outcome<SyncResult>>;
   finish(adapter: string): Promise<Outcome<SyncResult>>;
   sync(): Promise<Outcome<SyncCounts>>;
+  // Story 5.2: one method per operation of the local API.
+  status(): Promise<Outcome<StatusResult>>;
+  conflicts(): Promise<Outcome<ConflictsResult>>;
+  resolve(version: string): Promise<Outcome<ResolveResult>>;
+  later(ref: string): Promise<Outcome<unknown>>;
+  history(adapter: string, titleId: string): Promise<Outcome<HistoryResult>>;
+  restore(adapter: string, titleId: string, version: string): Promise<Outcome<RestoreResult>>;
+  createAccount(): Promise<Outcome<AccountResult>>;
+  startJoin(): Promise<Outcome<JoinStatus>>;
+  joinStatus(): Promise<Outcome<JoinStatus>>;
+  cancelJoin(): Promise<Outcome<JoinStatus>>;
+  pair(code: string): Promise<Outcome<PairResult>>;
+  markFirstLaunch(): Promise<Outcome<unknown>>;
 }
 
 type Callable = <Args extends unknown[], R>(route: string) => (...args: Args) => Promise<R>;
@@ -83,10 +202,34 @@ export function createBackend(callable: Callable, wallNow: () => number = () => 
   const prepare = callable<[string, number, number], unknown>('prepare');
   const finish = callable<[string], unknown>('finish');
   const sync = callable<[], unknown>('sync');
+  const status = callable<[], unknown>('status');
+  const conflicts = callable<[], unknown>('conflicts');
+  const resolve = callable<[string], unknown>('resolve');
+  const later = callable<[string], unknown>('later');
+  const history = callable<[string, string], unknown>('history');
+  const restore = callable<[string, string, string], unknown>('restore');
+  const createAccount = callable<[], unknown>('create_account');
+  const startJoin = callable<[], unknown>('start_join');
+  const joinStatus = callable<[], unknown>('join_status');
+  const cancelJoin = callable<[], unknown>('cancel_join');
+  const pair = callable<[string], unknown>('pair');
+  const markFirstLaunch = callable<[], unknown>('mark_first_launch');
   return {
     linkShortcut: (gameId) => guarded(() => link(gameId)),
     prepare: (adapter, timeoutS) => guarded(() => prepare(adapter, timeoutS, Math.round(wallNow() + timeoutS * 1000))),
     finish: (adapter) => guarded(() => finish(adapter)),
     sync: () => guarded(() => sync()),
+    status: () => guarded(() => status()),
+    conflicts: () => guarded(() => conflicts()),
+    resolve: (version) => guarded(() => resolve(version)),
+    later: (ref) => guarded(() => later(ref)),
+    history: (adapter, titleId) => guarded(() => history(adapter, titleId)),
+    restore: (adapter, titleId, version) => guarded(() => restore(adapter, titleId, version)),
+    createAccount: () => guarded(() => createAccount()),
+    startJoin: () => guarded(() => startJoin()),
+    joinStatus: () => guarded(() => joinStatus()),
+    cancelJoin: () => guarded(() => cancelJoin()),
+    pair: (code) => guarded(() => pair(code)),
+    markFirstLaunch: () => guarded(() => markFirstLaunch()),
   };
 }
