@@ -19,6 +19,7 @@ import (
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/api"
 	"github.com/roketag33/syncsave/internal/server/credentials"
+	"github.com/roketag33/syncsave/internal/server/store"
 )
 
 // testStorageURL is the normalised address of the storage of the tests.
@@ -944,4 +945,57 @@ func TestAPICommitStorageChanged(t *testing.T) {
 		CompressedBytes: 10, SizeBytes: 10, FileCount: 1, StorageURL: testStorageURL, StorageUsername: "alice",
 	}}), http.StatusUnprocessableEntity, protocol.CodeBlobMissing)
 	noPasswordInLogs(t, logs, pw)
+}
+
+// changingStore changes the storage of the Player just before an archive
+// is recorded: the change made on the web account space between the check
+// of a commit and the record of its archive (follow-up review of story
+// 8.4).
+type changingStore struct {
+	*store.Store
+	t      *testing.T
+	player string
+	url    string
+}
+
+func (c changingStore) RecordBlob(ctx context.Context, playerID string, b store.BlobRecord) (bool, error) {
+	if _, err := c.Store.PutStorageConnection(ctx, store.StorageConnection{
+		PlayerID: c.player, Kind: protocol.StorageKindWebDAV, URL: c.url, Username: "alice", PasswordSealed: []byte("sealed"),
+	}); err != nil {
+		c.t.Errorf("change of storage: %v", err)
+	}
+	return c.Store.RecordBlob(ctx, playerID, b)
+}
+
+// Follow-up review of story 8.4, INV-8: a storage replaced between the
+// check of a commit and the record of its archive refuses the commit with
+// 409 storage_changed and records nothing: the archive is not declared in
+// a storage the other Devices no longer read.
+func TestAPICommitStorageChangedWhileRecording(t *testing.T) {
+	e, _ := newStorageEnv(t, 0, testSealer(t))
+	e.connectStorage(e.token, storagePassword(t))
+	const moved = "https://moved.example/remote.php/dav/files/alice/"
+	h, err := api.New(api.Options{
+		Store:   changingStore{Store: e.st, t: t, player: e.player, url: moved},
+		Blobs:   e.blobs,
+		Storage: e.st, Sealer: testSealer(t),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	e.srv = srv
+
+	id := playerVersionID("written to the former storage")
+	r := e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: id, Blob: &protocol.CommitBlob{
+		CompressedBytes: 10, SizeBytes: 10, FileCount: 1, StorageURL: testStorageURL, StorageUsername: "alice",
+	}})
+	problem(t, r, http.StatusConflict, protocol.CodeStorageChanged)
+	if n := e.countRows(`SELECT count(*) FROM blobs WHERE version_id = $1`, id); n != 0 {
+		t.Errorf("%d blob rows, want 0", n)
+	}
+	if n := e.countRows(`SELECT count(*) FROM versions WHERE version_id = $1`, id); n != 0 {
+		t.Errorf("%d version rows, want 0", n)
+	}
 }

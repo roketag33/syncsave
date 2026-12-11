@@ -203,3 +203,33 @@ Status: built
 - Livré : panneau Stockage de l'espace compte web (WebDAV, Nextcloud par Login Flow v2 mené par le Service, test réel avant enregistrement, identifiant chiffré, état en erreur), migration 0013 `storage_error.sql`, `POST /v1/storage/refusal`, `storage_changed` à la validation d'une archive écrite dans un stockage qui n'est plus le bon.
 - Vérifications après correctifs : gofmt vide, go vet (linux et windows), go mod tidy -diff, CGO_ENABLED=0 go build, `npm run generate`. Tests en CI seulement (règle Defender).
 - followup_review_recommended: true
+
+## Revue de suivi (2026-12-11)
+
+Revue critique, sécurité d'abord, du code fusionné (`4f0abdf`). Aucun test n'a pu tourner sur ce poste (règle Defender) : `gofmt`, `go vet` (Linux et Windows), `go mod tidy -diff` et `CGO_ENABLED=0 go build ./...` passent ; les tests ajoutés tourneront dans la CI.
+
+**Points vérifiés sans défaut.**
+- SSRF : chaque requête du Service vers l'adresse saisie passe par `webdav.NewGuardedHTTPClient` (test WebDAV, `StartLogin`, URL de sondage, lecture OCS sur le `server` renvoyé par Nextcloud). La résolution se fait à la connexion, qui vise l'adresse résolue sans seconde résolution (DNS rebinding), sans proxy ni redirection suivie. Le `server` renvoyé par Nextcloud repasse par `CheckStorageCredential` (https seulement) avant le test.
+- CSRF : les quatre routes POST du panneau passent par `withSession` (jeton de la session 7.3). `confirm_other` ne contourne pas la règle des archives : `connectStorage` la vérifie avant la case, et `PutStorageConnection` la revérifie sous verrou.
+- `POST /v1/storage/refusal` : limité au Joueur de l'Appareil, comparaison en temps constant, 204 dans les deux cas, marquage du seul identifiant scellé observé (un signalement en retard ne marque pas l'identifiant neuf).
+- `storage_changed` : refus de licence avant ; un seul nouvel essai côté Démon, puis entrée gardée en file (INV-3).
+- Le champ du mot de passe est toujours rendu vide ; les journaux ne portent que le code de la cause.
+
+**Constats corrigés.**
+1. Moyen (INV-20). Un Login Flow expiré, et le mot de passe d'application qu'un Login approuvé garde, restaient en mémoire sans limite tant que la table n'était pas pleine ; le lien expiré restait affiché. Correction dans `internal/server/web/storage.go` : purge des entrées expirées à chaque usage de la table ; minuteur qui oublie chaque Login 20 min après son départ, même si personne ne revient (un numéro par Login : le minuteur d'un ancien Login ne touche pas le suivant de la même session) ; entrée expirée jamais remise ; lien masqué une fois expiré ; identifiant retiré de l'entrée à l'annulation, à l'expiration et à la purge. Test : `TestStorageLoginsDoNotOutliveTheirTTL`.
+2. Moyen (INV-20). La déconnexion de la session web laissait son Login Flow en mémoire. Correction : `handleAccountLogout` l'oublie (`internal/server/web/account.go`). Test : `TestStorageLogoutForgetsLogin`.
+3. Moyen (INV-8). Course entre le contrôle `storage_changed` et l'enregistrement de l'archive : un changement d'adresse fait sur le web entre les deux (permis, aucune archive n'étant encore gardée) laissait déclarer l'archive dans l'ancien stockage, où les autres Appareils ne la trouvent plus. Correction : `RecordBlob` reçoit l'adresse et l'identifiant déclarés et les compare à la ligne du stockage verrouillée `FOR SHARE`, dans la transaction de l'insertion. Un changement passe soit avant (409 `storage_changed`, rien d'enregistré), soit après (il voit l'archive et répond `storage_change_unsupported`) (`internal/server/store/sync.go`, `internal/server/api/storage.go`). Tests : `TestRecordBlobChecksStorage`, `TestRecordBlobWaitsForAChangeOfStorage`, `TestAPICommitStorageChangedWhileRecording`. L'hypothèse de la story sur cette course est levée pour les Démons qui nomment leur stockage.
+
+**Restes (gravité faible, non corrigés).**
+- Le sondage de « Continuer » ne passe pas par le limiteur : un serveur Nextcloud choisi par le joueur peut faire envoyer au Service un POST vers une adresse publique à chaque clic (les adresses internes restent refusées par la garde).
+- `protocol.ValidateStorageURL` accepte `http://` vers le bouclage pour le lien, l'URL de sondage et le `server` du Login Flow. La garde refuse le bouclage en production ; exiger https explicitement serait une défense de plus.
+- Une annulation pendant un « Continuer » en cours est perdue : le « Continuer » remet le Login, oublié au plus tard à 20 min.
+- Les chaînes Go ne s'effacent pas : le mot de passe n'est plus référencé, sans garantie d'écrasement en mémoire.
+- Un ancien Démon qui ne nomme pas son stockage garde la course de la 8.1.
+- L'empreinte du signalement est un SHA-256 sans sel : sans enjeu, tout Appareil du Joueur lit déjà l'identifiant en clair par `GET /v1/storage`.
+
+**Hypothèses.**
+- `[HYPOTHÈSE : le minuteur qui oublie un Login Flow suit l'horloge réelle du Service, l'expiration vue par le joueur suit l'horloge injectable ; les deux valent 20 min en production.]`
+- `[HYPOTHÈSE : la fermeture de la session web oublie son Login Flow, approuvé ou non ; le joueur le relance depuis une nouvelle session.]`
+
+Contrats et i18n inchangés (aucun nouveau code, aucun nouveau texte) ; client de bureau non régénéré.

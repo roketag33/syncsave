@@ -50,6 +50,15 @@ type storageEnv struct {
 	clock    *moveClock
 	resolver *fakeResolver
 	sess     *http.Cookie
+	// panel is the Storage panel the account space built.
+	panel *accountStorage
+}
+
+// waitingLogins is the number of Login Flows the panel keeps in memory.
+func (e *storageEnv) waitingLogins() int {
+	e.panel.mu.Lock()
+	defer e.panel.mu.Unlock()
+	return len(e.panel.logins)
 }
 
 // newStorageEnv is the account space with the Storage panel, reaching the
@@ -72,8 +81,10 @@ func newStorageEnv(t *testing.T, sealed bool) *storageEnv {
 		}
 		sealer = s
 	}
+	var panel *accountStorage
 	e := newAccountEnv(t, func(a *Account) {
 		a.Storage = &AccountStorage{
+			built:      func(as *accountStorage) { panel = as },
 			Store:      a.Store.(AccountStorageStore),
 			Sealer:     sealer,
 			HTTPClient: webdav.NewGuardedHTTPClient(webdav.GuardOptions{Resolver: resolver, AllowLoopback: true, TLSConfig: tlsConfig}),
@@ -81,7 +92,7 @@ func newStorageEnv(t *testing.T, sealed bool) *storageEnv {
 			Now:        clock.Now,
 		}
 	})
-	se := &storageEnv{accountEnv: e, wd: wd, clock: clock, resolver: resolver}
+	se := &storageEnv{accountEnv: e, wd: wd, clock: clock, resolver: resolver, panel: panel}
 	se.sess = e.open("en")
 	return se
 }
@@ -484,5 +495,90 @@ func TestStorageWithoutKeyAndForgery(t *testing.T) {
 	}
 	if n := e.rows(); n != 0 {
 		t.Errorf("%d rows", n)
+	}
+}
+
+// Follow-up review of story 8.4, INV-20: nothing of a Login Flow, the app
+// password an approved one keeps included, outlives storageLoginTTL: an
+// expired Login is purged at the next use of the table, its link is no
+// longer shown, and a timer forgets it even when nobody uses the table;
+// the timer of a former Login leaves the next one of the session alone.
+func TestStorageLoginsDoNotOutliveTheirTTL(t *testing.T) {
+	clock := &moveClock{now: accountStart}
+	var timers []func()
+	as := newAccountStorage(&AccountStorage{Now: clock.Now})
+	as.afterFunc = func(d time.Duration, f func()) {
+		if d != storageLoginTTL {
+			t.Errorf("timer of %v, want %v", d, storageLoginTTL)
+		}
+		timers = append(timers, f)
+	}
+	approved := &storageLogin{login: &webdav.Login{URL: "https://cloud.example/login/v2/flow/a"}, started: clock.Now(),
+		cred: &webdav.Credentials{URL: "https://cloud.example/dav/", Username: "alice", Password: "app-password"}}
+	if !as.startLogin("a", approved) {
+		t.Fatal("startLogin a refused")
+	}
+	if as.loginURL("a") == "" {
+		t.Fatal("no link for a waiting Login")
+	}
+	clock.Add(storageLoginTTL)
+	if u := as.loginURL("a"); u != "" {
+		t.Errorf("link of an expired Login = %q", u)
+	}
+	if !as.startLogin("b", &storageLogin{login: &webdav.Login{URL: "https://cloud.example/login/v2/flow/b"}, started: clock.Now()}) {
+		t.Fatal("startLogin b refused")
+	}
+	if _, ok := as.logins["a"]; ok || approved.cred != nil {
+		t.Errorf("expired Login still kept (%v) or its credential still held (%v)", ok, approved.cred != nil)
+	}
+	// An expired Login is not put back after a "Continue".
+	stale := &storageLogin{login: &webdav.Login{URL: "https://cloud.example/login/v2/flow/s"}, started: clock.Now().Add(-storageLoginTTL),
+		cred: &webdav.Credentials{Password: "app-password"}}
+	if !as.putLogin("s", stale) || as.logins["s"] != nil || stale.cred != nil {
+		t.Error("an expired Login was put back")
+	}
+
+	// The timer forgets a Login nobody asks for again; the timer of a
+	// former Login of the session leaves the next one alone.
+	first := &storageLogin{login: &webdav.Login{URL: "https://cloud.example/login/v2/flow/c1"}, started: clock.Now()}
+	second := &storageLogin{login: &webdav.Login{URL: "https://cloud.example/login/v2/flow/c2"}, started: clock.Now(),
+		cred: &webdav.Credentials{Password: "app-password"}}
+	as.startLogin("c", first)
+	as.startLogin("c", second)
+	timers[len(timers)-2]()
+	if as.logins["c"] != second {
+		t.Fatal("the timer of a former Login dropped the next one")
+	}
+	timers[len(timers)-1]()
+	if as.logins["c"] != nil || second.cred != nil {
+		t.Error("the timer did not forget the Login and its credential")
+	}
+
+	// forgetLogin drops the credential too.
+	kept := &storageLogin{login: &webdav.Login{URL: "https://cloud.example/login/v2/flow/d"}, started: clock.Now(),
+		cred: &webdav.Credentials{Password: "app-password"}}
+	as.startLogin("d", kept)
+	as.forgetLogin("d")
+	if as.logins["d"] != nil || kept.cred != nil {
+		t.Error("forgetLogin kept the Login or its credential")
+	}
+}
+
+// Follow-up review of story 8.4: closing the web session forgets its
+// Nextcloud Login Flow at once.
+func TestStorageLogoutForgetsLogin(t *testing.T) {
+	e := newStorageEnv(t, true)
+	e.wd.LoginFlow(e.wd.User, e.wd.Password)
+	if rec := e.form("/en/account/storage/nextcloud", e.sess, url.Values{"server_url": {e.wd.Origin}}); rec.Code != http.StatusSeeOther {
+		t.Fatalf("start: %d\n%s", rec.Code, rec.Body.String())
+	}
+	if n := e.waitingLogins(); n != 1 {
+		t.Fatalf("%d Logins waiting, want 1", n)
+	}
+	if rec := e.form("/en/account/logout", e.sess, nil); rec.Code != http.StatusSeeOther {
+		t.Fatalf("logout: %d", rec.Code)
+	}
+	if n := e.waitingLogins(); n != 0 {
+		t.Errorf("%d Logins waiting after the logout, want 0", n)
 	}
 }
