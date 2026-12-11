@@ -153,3 +153,30 @@ Status: built
 - Vérification locale après correctifs (2026-12-11) : tsc, eslint, vitest (346 tests), go mod tidy -diff, gofmt, go vet (linux et windows), go build ; la génération du client reste stable. Rust, tests Go et Playwright : CI seulement.
 - Risques : le code Rust n'a jamais été compilé ici (plugins opener et notification, winreg) ; l'installateur NSIS n'a pas été construit.
 - followup_review_recommended: true
+
+## Revue de suivi (2026-12-11)
+
+Relecture critique après fusion (345ee93), sans rien compiler ni lancer (règle Defender) : Rust relu contre la documentation des versions épinglées, modèle NSIS de tauri-bundler lu sur le dépôt de Tauri (`installer.nsi`, `includes/pages/reinstall.nsh`), application de bureau relue contre la matrice.
+
+**Constats corrigés**
+
+- `[haute]` Démarrage réactivé contre l'avis du joueur après une réinstallation sous Windows (le report de la revue, tranché). `reinstall.nsh` lance l'ancien désinstalleur avant d'installer une autre version quand le joueur garde le premier choix de la page « déjà installé » (par défaut) ou en mode passif, et sans `/UPDATE` (en mode `/UPDATE`, il ne désinstalle pas du tout). Le `NSIS_HOOK_POSTUNINSTALL` effaçait alors `AutostartDisabled`, puis le `POSTINSTALL` de la nouvelle version réécrivait `Run`. Le hook ne peut pas distinguer cette désinstallation de celle du joueur : il garde désormais le marqueur et n'efface plus que la valeur `Run` (`packaging/windows/installer-hooks.nsh`). `[HYPOTHÈSE : le marqueur AutostartDisabled survit à la désinstallation, comme le dossier d'état ; une réinstallation après désinstallation garde le démarrage coupé, le joueur le rallume dans les Réglages]`. Une installation silencieuse (`/S`) ne passe pas par la page et écrase sur place : le marqueur était déjà respecté.
+- `[moyenne]` Aucun test du marqueur. `packaging/windows/test-install.ps1` (job `package-windows`) : étape 3b, marqueur posé et `Run` retirée, réinstallation silencieuse sans `Run`, puis marqueur retiré et réinstallation qui la réécrit ; étape 5, le marqueur survit à la désinstallation, puis le test nettoie `HKCU\Software\SyncSave`.
+- Documentation alignée : en-tête du hook, commentaire de `src-tauri/src/autostart.rs`, ligne 4.6 du registre `decisions-deleguees-2026-12-07.md`.
+
+**Vérifié sans défaut**
+
+- Rust : `tauri_plugin_opener::OpenerExt::opener().open_url(url, None::<&str>)` (signature 2.7.3 : `open_url(&self, impl Into<String>, Option<impl Into<String>>)`), `NotificationExt::notification().builder().title().body().show()` (2.8.1, `show` du bloc bureau), `app.package_info().version` ; `winreg` 0.56.0 existe (mars 2026) avec `predef`, `open_subkey_with_flags`, `create_subkey -> (RegKey, RegDisposition)`, `get_value`, `set_value(&T)`, `delete_value`, et `enums::{HKEY_CURRENT_USER, KEY_READ}` ; `cfg(windows)` et `cfg(target_os = "linux")` couvrent chaque plateforme, rien de mort sous Linux pour `clippy --all-targets -D warnings`. Plugins enregistrés côté Rust ; `capabilities/default.json` inchangé (trois permissions de base) : la vue web ne gagne aucune permission.
+- `Cargo.lock` : non commité, la CI le résout et le publie en artefact (job `desktop`, `upload Cargo.lock`), sans `--locked` : rien à faire.
+- `open_url` : `http(s)` seulement, sans `user@` ni `\` dans l'autorité, sans contrôle ni espace, ≤ 2048 octets ; l'URL vient de `accountLink`/`purchaseLink` du Démon, jamais journalisée. INV-20 : la clé ne vit que dans l'état du champ (`type="password"`, `maxLength` 256 comme `MaxLicenceKeyLength`), part dans le corps de `POST /v1/licence/key`, est vidée à l'envoi ; `localStorage` ne garde que la cause ECR-27 vue et l'`upload_until` notifié.
+- INV-15 : ECR-27 est une modale fermable, aucun bouton (restauration, export, appareils, synchro) ne dépend de `upload_suspended`. INV-16 : jours d'essai du Démon sur l'heure du Service, durées des notifications sur l'horloge monotone injectée.
+- Tests : vitest (346) déterministes (`localStorage` vidé par `src/test/setup.ts`, horloge injectée) ; e2e `onboarding.spec.ts` cohérent avec le bouton bascule `setup-key` ; clés i18n en/fr/es alignées (778 chacune) et sans doublon entre fichiers.
+
+**Restes (basse gravité, non corrigés)**
+
+- Sous Windows, `autostart_state` ne lit que `Run` : un démarrage coupé depuis le Gestionnaire des tâches (`StartupApproved\Run`) s'affiche « activé ». Jamais réactivé contre l'avis du joueur, seulement mal affiché.
+- ECR-27 peut s'ouvrir avant la lecture des Conflits et retarder jusqu'à sa fermeture la modale d'un jeu qui attend un choix (une seule modale à la fois).
+- Le plugin opener injecte son script de clic sur les liens externes ; sans permission il échoue, et l'application ne rend aucun lien `<a href>` : sans effet.
+- Rust, NSIS et Playwright restent à confirmer par la CI (cargo fmt, clippy, test, build ; `test-install.ps1`).
+
+**Vérification locale** : `npx tsc --noEmit -p .`, `npx eslint .`, `npx vitest run` (346 tests) ; aucun fichier Go ni contrat touché, client généré inchangé.

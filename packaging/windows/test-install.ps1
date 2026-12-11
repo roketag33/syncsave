@@ -8,7 +8,10 @@ E04-REQ-27). Meant for a throwaway runner: it installs, then uninstalls.
 2. A silent install (/S) writes its uninstall entry under HKCU, in a folder
    under LOCALAPPDATA (never Program Files, never the state folder of the
    Daemon), with the application, syncsave.exe and uninstall.exe.
-3. The Run value SyncSave of HKCU names the installed application.
+3. The Run value SyncSave of HKCU names the installed application. With
+   the marker HKCU\Software\SyncSave\AutostartDisabled = 1 (start turned off
+   in the Settings tab, story 4.6), installing again writes no Run value;
+   without it, installing again writes it back.
 4. A synchronised device is simulated: a state.json in the default state
    folder of the Daemon (LOCALAPPDATA\SyncSave) and a save folder under
    TEMP. The installed Daemon is started on a separate state folder, as
@@ -16,7 +19,7 @@ E04-REQ-27). Meant for a throwaway runner: it installs, then uninstalls.
    must stop it to remove its file.
 5. A silent uninstall exits with code 0, removes the application, the
    Daemon, the uninstaller, the uninstall entry and the Run value, stops
-   the running Daemon, and keeps the state folder, its state.json and the
+   the running Daemon, keeps the AutostartDisabled marker, and keeps the state folder, its state.json and the
    save folder byte for byte (INV-3). When it fails, the test prints why:
    the exit code of the uninstaller and its console output, the state of
    the Daemon, the syncsave.exe processes, the processes that hold the
@@ -38,6 +41,9 @@ Set-StrictMode -Version Latest
 $uninstallRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runValue = 'SyncSave'
+# The marker of the Settings tab (story 4.6, apps/desktop/src-tauri/src/autostart.rs).
+$settingsKey = 'HKCU:\Software\SyncSave'
+$autostartOff = 'AutostartDisabled'
 # Longer than the worst case of the hooks of the uninstaller (Restart
 # Manager, 30 s, taskkill, 15 s), so that its own verdict is read.
 $uninstallTimeout = [TimeSpan]::FromSeconds(300)
@@ -357,6 +363,40 @@ if (-not [string]::Equals($run, $expectedRun, [System.StringComparison]::Ordinal
 }
 Step "Run value $runValue = $run"
 
+# --- 3b. The start turned off in the Settings tab (story 4.6) ---------------
+# The application sets the marker and removes the Run value; installing again
+# (an update) keeps the Run value away; without the marker it comes back.
+
+function Get-AutostartOff {
+    $item = Get-ItemProperty -LiteralPath $settingsKey -Name $autostartOff -ErrorAction SilentlyContinue
+    if ($null -eq $item) {
+        return $null
+    }
+    return $item.$autostartOff
+}
+
+function Install-Again([string] $why) {
+    $again = Start-Process -FilePath $installerPath -ArgumentList '/S' -Wait -PassThru
+    if ($again.ExitCode -ne 0) {
+        Fail "the installer exited with code $($again.ExitCode) ($why)"
+    }
+}
+
+New-Item -Path $settingsKey -Force | Out-Null
+New-ItemProperty -LiteralPath $settingsKey -Name $autostartOff -PropertyType DWord -Value 1 -Force | Out-Null
+Remove-ItemProperty -LiteralPath $runKey -Name $runValue
+Install-Again 'start turned off'
+if ($null -ne (Get-RunValue)) {
+    Fail "installing again wrote the Run value back although $autostartOff = 1"
+}
+Remove-ItemProperty -LiteralPath $settingsKey -Name $autostartOff
+Install-Again 'start turned on'
+$run = Get-RunValue
+if (-not [string]::Equals($run, $expectedRun, [System.StringComparison]::OrdinalIgnoreCase)) {
+    Fail "without $autostartOff, installing again gave the Run value '$run', expected $expectedRun"
+}
+Step "the marker $autostartOff keeps the Run value away across an install; without it the Run value comes back"
+
 # --- 4. A synchronised device -----------------------------------------------
 
 New-Item -ItemType Directory -Path (Join-Path $stateDir 'archives') -Force | Out-Null
@@ -413,6 +453,9 @@ Step "device simulated; installed Daemon running (process $($daemon.Id))"
 # it waits for the uninstall itself and reads its exit code. The copy's
 # console output is read too: Tauri writes there why a silent uninstall
 # aborts, when the console can be reached.
+# The player turned the start off before uninstalling: the marker outlives
+# the uninstall (story 4.6, installer-hooks.nsh).
+New-ItemProperty -LiteralPath $settingsKey -Name $autostartOff -PropertyType DWord -Value 1 -Force | Out-Null
 $uninstallCopyDir = Join-Path $env:TEMP ('syncsave-ci-uninstall-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $uninstallCopyDir -Force | Out-Null
 $uninstallCopy = Join-Path $uninstallCopyDir 'uninstall.exe'
@@ -449,6 +492,10 @@ if (Test-Path -LiteralPath $entryKey.PSPath) {
 if ($null -ne (Get-RunValue)) {
     Fail-Uninstall "the Run value $runValue is still there after the uninstall"
 }
+if ((Get-AutostartOff) -ne 1) {
+    Fail-Uninstall "the uninstall removed the marker $autostartOff"
+}
+Remove-Item -LiteralPath $settingsKey -Recurse -Force -ErrorAction SilentlyContinue
 
 # The hooks waited until the Daemon file was released, so its process is
 # gone or going.

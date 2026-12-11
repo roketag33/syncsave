@@ -20,9 +20,13 @@
 //! respects at every launch; turning it on writes the entry again. On
 //! Windows: the `Run` value of HKCU, and a marker
 //! `HKCU\Software\SyncSave\AutostartDisabled` (DWORD 1) that the installer
-//! reads so that an update does not write the `Run` value back
+//! reads so that an update does not write the `Run` value back, and that the
+//! uninstaller keeps (Tauri's installer runs the uninstaller of the version
+//! in place before an update, without telling it so)
 //! [HYPOTHÈSE : désactiver le démarrage sous Windows pose un marqueur que
-//! l'installateur respecte]. Elsewhere the setting is not supported.
+//! l'installateur respecte] [HYPOTHÈSE : le marqueur AutostartDisabled
+//! survit à la désinstallation, comme le dossier d'état]. Elsewhere the
+//! setting is not supported.
 //!
 //! Nothing here fails the application: an error is logged (an
 //! `io::ErrorKind`, never a path) and the application goes on.
