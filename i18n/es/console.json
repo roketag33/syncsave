@@ -83,5 +83,6 @@
   "console.licence.buy": "Para comprar la licencia, escanea el código con tu móvil o ve a {url}.",
   "console.licence.exported": "Tus partidas se han copiado en {path}.",
   "console.licence.export_partial": "Algunas partidas no se han podido copiar. Las demás están en {path}.",
-  "console.licence.export_failed": "No se han podido copiar tus partidas."
+  "console.licence.export_failed": "No se han podido copiar tus partidas.",
+  "console.update.refused": "Actualización rechazada, sin cambios"
 }

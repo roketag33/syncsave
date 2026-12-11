@@ -83,5 +83,6 @@
   "console.licence.buy": "Pour acheter la licence, scannez le code avec votre téléphone ou allez sur {url}.",
   "console.licence.exported": "Vos sauvegardes ont été copiées dans {path}.",
   "console.licence.export_partial": "Certaines sauvegardes n'ont pas pu être copiées. Les autres sont dans {path}.",
-  "console.licence.export_failed": "Vos sauvegardes n'ont pas pu être copiées."
+  "console.licence.export_failed": "Vos sauvegardes n'ont pas pu être copiées.",
+  "console.update.refused": "Mise à jour refusée, version gardée"
 }

@@ -83,5 +83,6 @@
   "console.licence.buy": "To buy the licence, scan the code with your phone or go to {url}.",
   "console.licence.exported": "Your saves were copied to {path}.",
   "console.licence.export_partial": "Some saves couldn't be copied. The others are in {path}.",
-  "console.licence.export_failed": "Your saves couldn't be copied."
+  "console.licence.export_failed": "Your saves couldn't be copied.",
+  "console.update.refused": "Update refused, this version is kept"
 }

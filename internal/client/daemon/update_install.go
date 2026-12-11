@@ -10,6 +10,7 @@ import (
 	"runtime"
 
 	"github.com/roketag33/syncsave/internal/core/releasesign"
+	"github.com/roketag33/syncsave/packaging/cfw/muos"
 )
 
 // SystemInstaller installs a verified file on this device (story 4.1):
@@ -28,7 +29,10 @@ import (
 //   - a desktop file on Linux is the verified AppImage, which replaces the
 //     file named by $APPIMAGE the same way as the executable above.
 //     Assumption, to be confirmed by the user: the AppImage the application
-//     runs from is writable by the player.
+//     runs from is writable by the player;
+//   - a muos file (story 6.4) is the verified package of the console,
+//     whose content muos.Install checks before it replaces the files of
+//     the application folder; the Daemon then runs the new binary.
 //
 // It never touches the state folder nor any save folder (INV-3).
 type SystemInstaller struct {
@@ -41,6 +45,10 @@ type SystemInstaller struct {
 	// Launch starts the installer detached; nil means the launcher of the
 	// system.
 	Launch func(path string, args ...string) error
+	// AppDir is the application folder of a muOS package (story 6.4): a
+	// muos file is the verified .muxzip, installed there by muos.Install,
+	// a transaction of renames that a power cut leaves old or new, whole.
+	AppDir string
 }
 
 // Install installs req.
@@ -82,6 +90,15 @@ func (s SystemInstaller) Install(_ context.Context, req InstallRequest) error {
 			}
 			return ReplaceExecutable(appimage, req.Path)
 		}
+	case releasesign.KindMuOS:
+		if s.AppDir == "" {
+			return errors.New("no application folder: nothing to replace")
+		}
+		if err := muos.Install(s.AppDir, req.Path, req.Version); err != nil {
+			return err
+		}
+		_ = os.Remove(req.Path)
+		return nil
 	}
 	return errUnsupportedInstall(req.Kind, goos)
 }

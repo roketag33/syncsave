@@ -286,6 +286,25 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+// TestValidateMuOS: story 6.4, E06-REQ-67. The muOS package is a kind of
+// its own, beside the Daemon of the same target.
+func TestValidateMuOS(t *testing.T) {
+	m := manifest()
+	m.Files = append(m.Files,
+		fileOf(releasesign.KindMuOS, releasesign.TargetLinuxARM64, "SyncSave-1.2.3-arm64.muxzip", []byte("package")),
+		fileOf(releasesign.KindDaemon, releasesign.TargetLinuxARM64, "syncsave-linux-arm64", []byte("daemon arm64")))
+	if err := m.Validate(); err != nil {
+		t.Fatalf("manifest with a muOS package refused: %v", err)
+	}
+	if f, ok := m.Lookup(releasesign.KindMuOS, releasesign.TargetLinuxARM64); !ok || f.Name != "SyncSave-1.2.3-arm64.muxzip" {
+		t.Errorf("Lookup(muos) = %+v, %v", f, ok)
+	}
+	m.Files = append(m.Files, fileOf(releasesign.KindMuOS, releasesign.TargetLinuxARM64, "other.muxzip", []byte("x")))
+	if err := m.Validate(); err == nil {
+		t.Error("two muOS packages for linux-arm64 accepted")
+	}
+}
+
 func TestVerify(t *testing.T) {
 	data := []byte("the binary of a release")
 	f := fileOf(releasesign.KindDaemon, releasesign.TargetLinuxAMD64, "syncsave", data)

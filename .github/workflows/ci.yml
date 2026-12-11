@@ -95,6 +95,38 @@ jobs:
           sudo apt-get install -y qemu-user-static
           qemu-aarch64-static ./syncsave-arm64 version
           GOARCH=arm64 go test -count=1 -exec qemu-aarch64-static ./internal/client/console/... ./internal/core/detect/... ./packaging/cfw/muos/...
+          # Story 6.4, E06-REQ-68 to E06-REQ-72: the update of the console by
+          # the signed distribution, run by the arm64 Daemon under qemu.
+          GOARCH=arm64 go test -count=1 -exec qemu-aarch64-static -run 'TestMuOSUpdate' ./internal/client/daemon/
+
+      # Story 6.4, E06-REQ-67: the muOS package of a release enters the
+      # signed manifest with kind muos, target linux-arm64, its size and its
+      # SHA-256. The key pair is made for this run, outside the repository,
+      # and removed at once: no private key is kept anywhere.
+      - name: muOS package in the signed manifest
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          version=0.0.1
+          GOOS=linux GOARCH=arm64 go build -trimpath \
+            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Version=$version" \
+            -o "$RUNNER_TEMP/syncsave-$version-arm64" ./cmd/syncsave
+          pkg="$RUNNER_TEMP/SyncSave-$version-arm64.muxzip"
+          go run ./packaging/cfw/muos/build -bin "$RUNNER_TEMP/syncsave-$version-arm64" -server https://syncsave.test -version "$version" -out "$pkg"
+          out="$(go run ./cmd/release-tool keygen --out "$RUNNER_TEMP/muos-test.pem")"
+          pub="$(sed -n 's/^public_key: //p' <<<"$out")"
+          go run ./cmd/release-tool sign --key "$RUNNER_TEMP/muos-test.pem" --version "$version" \
+            --file "muos:linux-arm64:$pkg" --out "$RUNNER_TEMP/release-muos"
+          rm -f "$RUNNER_TEMP/muos-test.pem"
+          verified="$(go run ./cmd/release-tool verify --dir "$RUNNER_TEMP/release-muos" --public-key "$pub")"
+          printf '%s\n' "$verified"
+          size="$(stat -c %s "$pkg")"
+          sum="$(sha256sum "$pkg" | cut -d ' ' -f 1)"
+          want="file: muos linux-arm64 SyncSave-$version-arm64.muxzip $size $sum"
+          if ! grep -qxF "$want" <<<"$verified"; then
+            echo "E06-REQ-67: the verified manifest does not list '$want'"
+            exit 1
+          fi
 
   # The Daemon runs on the PC of the player: the Core, the Daemon and its CLI
   # are tested on Windows too (lock, state folder, Windows paths). These

@@ -36,7 +36,7 @@ Le message signé est la chaîne `syncsave-signed-release-v1`, puis un saut de l
 - `format` vaut `syncsave-release-manifest-v1`.
 - `version` est une version stricte `X.Y.Z` : nombres sans zéro de tête, ni préfixe `v`, ni préversion, ni métadonnée de construction.
 - `files` nomme de 1 à 64 fichiers (`MaxFiles`), chacun avec :
-  - `kind` : `daemon` (le Démon seul) ou `desktop` (l'installateur de l'application et du Démon : NSIS sur `windows-amd64`, AppImage sur `linux-amd64`) ;
+  - `kind` : `daemon` (le Démon seul), `desktop` (l'installateur de l'application et du Démon : NSIS sur `windows-amd64`, AppImage sur `linux-amd64`) ou `muos` (le paquet `.muxzip` de la console muOS sur `linux-arm64`, story 6.4 ; voir « Paquet muOS ») ;
   - `target` : `windows-amd64`, `linux-amd64`, `linux-arm64` ou `linux-armv7` ;
   - `name` : 1 à 128 lettres ASCII, chiffres, `.`, `_` ou `-`, commençant par une lettre ou un chiffre, jamais `manifest.json` ; c'est le nom sous lequel le Service sert le fichier ;
   - `size` : de 1 octet à 2 Gio (`MaxFileBytes`) ;
@@ -98,7 +98,7 @@ Rien de publié, un nom absent du manifeste ou un fichier manquant répondent 40
 
 ## Démon
 
-- **Genre et cible.** Le Démon installe des fichiers `desktop` quand il a été compilé pour l'application (`buildinfo.Packaging` vaut `desktop`), sinon des fichiers `daemon`. Sa cible vient de `GOOS` et `GOARCH`.
+- **Genre et cible.** Le Démon installe des fichiers `desktop` quand il a été compilé pour l'application (`buildinfo.Packaging` vaut `desktop`), sinon des fichiers `muos` quand `SYNCSAVE_APP_DIR` est posé (le paquet muOS le pose, story 6.4), sinon des fichiers `daemon`. Sa cible vient de `GOOS` et `GOARCH`.
 - **Vérification** (`syncsave update check`, `POST /v1/update/check`). Sans clé embarquée : `disabled`, `update_no_trusted_key`, aucune requête. Avant toute inscription : `disabled`, `not_enrolled`. Sinon le Démon demande le manifeste sans envoyer son jeton, hors du verrou des opérations, et le vérifie. 404 : `up_to_date` (rien n'est publié). Service injoignable ou en erreur : `refused`, `update_unreachable`.
 - **Ordre des versions** (INV-16). La version du manifeste est comparée à celle du Démon selon la précédence de la gestion sémantique de version (`0.3.0-dev` précède `0.3.0`, la métadonnée de construction est ignorée) :
   - plus récente : `available` si le manifeste nomme un fichier pour ce genre et cette cible, sinon `refused`, `update_no_file` ;
@@ -110,7 +110,20 @@ Rien de publié, un nom absent du manifeste ou un fichier manquant répondent 40
   - `desktop` sous Linux : l'AppImage vérifiée remplace le fichier désigné par `$APPIMAGE`, de la même façon que l'exécutable `[HYPOTHÈSE : l'AppImage d'où tourne l'application est inscriptible par le joueur ; à confirmer]`.
   - Échec : `refused`, `update_install_failed`, la version en place est gardée.
   - Succès : `installed`, `restart_required` vaut `true`. Le Démon répond, puis s'arrête proprement ; systemd (`Restart=always`) ou l'application lance la nouvelle version.
+- **Console muOS** (story 6.4). Voir « Paquet muOS » ci-dessous : report pendant un jeu, installation par transaction, relance par `exec`, vérification automatique.
 - **Refus visibles** (INV-9). Le dernier refus est gardé en mémoire par le processus du Démon et rendu par `GET /v1/status` dans `update_failure` (`code`, et `version` quand la signature a été vérifiée), jusqu'à une vérification ou une installation réussie ; `syncsave status` l'affiche et l'application le liste dans Problèmes. Un état `disabled` ne remplace pas un refus.
+
+## Paquet muOS
+
+Story 6.4 (E06-REQ-67 à E06-REQ-72). La CI ou le fondateur publie le paquet de la console avec `release-tool sign --file muos:linux-arm64:SyncSave-X.Y.Z-arm64.muxzip`, à côté des autres fichiers de la version ; le genre `muos` est le seul ajout au manifeste (enveloppe, préfixe signé, clé et champs inchangés). `[HYPOTHÈSE : un Démon antérieur à la 6.4 refuserait tout manifeste qui porte ce genre ; sans effet aujourd'hui, aucune clé de distribution n'étant publiée.]`
+
+- **Contenu du paquet.** Avant toute écriture, le Démon exige la liste exacte des entrées que construit `packaging/cfw/muos` (`mux_launch.sh`, `syncsave`, `syncsave.conf`, `hooks/retroarch-wrapper.sh`, `hooks/halt-wrapper.sh`, `VERSION` sous le dossier d'application, et le script d'init), chacune une fois, fichier ordinaire ; `VERSION` égale à la version du manifeste ; `syncsave` un exécutable ELF 64 bits petit-boutiste pour arm64. Sinon : `refused`, `update_invalid_package`, rien n'est écrit.
+- **Jamais pendant un jeu** (E06-REQ-71). Si un émulateur du catalogue tourne, ou si la liste des processus est illisible, rien n'est téléchargé : `postponed`, `update_game_running` ; la vérification est refaite sous le verrou des opérations juste avant l'installation. Un report n'est pas un refus : il ne remplace pas `update_failure`.
+- **Installation** (E06-REQ-70), sous le verrou des opérations, dans le dossier d'application : reprise d'une installation interrompue ; chaque entrée, sauf `syncsave.conf` (écrit seulement s'il manque), écrite en `<fichier>.new` et synchronisée ; copie du binaire en place en `syncsave.old` ; journal `.update-commit` (liste des entrées, écrit par renommage) comme point de validation ; renommages `.new` → fichier, binaire en dernier ; journal retiré. Le script d'init va dans `<dossier d'application>/../../init/` s'il existe `[HYPOTHÈSE]`. Rien d'autre n'est écrit : ni `state/` (`state.json`, coffre, file), ni `run/`, ni un dossier de sauvegarde (INV-3).
+- **Coupure.** Au démarrage du Démon, et avant chaque installation, la reprise achève les renommages si le journal est là, et retire les `.new` sinon : tous les fichiers anciens ou tous nouveaux. Si le binaire manque ou est vide, `mux_launch.sh` et le script d'init remettent `syncsave.old` avant de lancer le Démon.
+- **Relance.** Le Démon de la console n'a pas de superviseur : après `installed`, il s'arrête proprement, libère son verrou et fait `exec` du binaire installé avec les mêmes arguments.
+- **Vérification automatique** `[HYPOTHÈSE : au démarrage du Démon puis toutes les 24 h de son horloge monotone quelle que soit l’issue, Service injoignable compris (au plus une fois par jour) ; seulement Wi-Fi levé ; persister l'instant exigerait une horloge de la console (INV-16)]`. Elle installe directement une version plus récente ; un report est rejoué au premier tour sans jeu. Le Démon seul et l'application de bureau ne se mettent à jour que sur demande.
+- **Refus visible** (INV-9). Tant que `update_failure` est posé et qu'aucun échec de synchronisation n'est affiché, l'accueil de la console montre `console.update.refused`.
 
 ## Codes
 
@@ -126,6 +139,8 @@ Rien de publié, un nom absent du manifeste ou un fichier manquant répondent 40
 | `update_no_file` | Démon | aucun fichier pour ce genre et cette cible, ou fichier non servi |
 | `update_unreachable` | Démon | Service injoignable, en erreur, ou téléchargement coupé |
 | `update_install_failed` | Démon | le fichier vérifié n'a pas pu être gardé ou installé |
+| `update_invalid_package` | Démon | paquet muOS vérifié mais au contenu refusé : entrée absente, inattendue ou répétée, `VERSION` différente du manifeste, binaire non arm64 (story 6.4) |
+| `update_game_running` | Démon | un jeu tourne sur la console : mise à jour reportée, état `postponed` (story 6.4) |
 | `not_enrolled` | Démon | l'appareil n'a pas encore de compte ; rien n'est demandé |
 | `release_not_found` | Service | rien n'est publié, ou nom absent du manifeste publié |
 

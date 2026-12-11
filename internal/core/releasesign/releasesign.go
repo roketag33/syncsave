@@ -72,6 +72,9 @@ const (
 	// KindDesktop is the installer of the application and of the Daemon:
 	// NSIS on windows-amd64, AppImage on linux-amd64.
 	KindDesktop = "desktop"
+	// KindMuOS is the .muxzip package of the muOS console (story 6.4): the
+	// application folder with the Daemon, on linux-arm64.
+	KindMuOS = "muos"
 )
 
 // Targets of a file.
@@ -83,7 +86,7 @@ const (
 )
 
 var (
-	kinds   = []string{KindDaemon, KindDesktop}
+	kinds   = []string{KindDaemon, KindDesktop, KindMuOS}
 	targets = []string{TargetWindowsAMD64, TargetLinuxAMD64, TargetLinuxARM64, TargetLinuxARMv7}
 )
 
@@ -236,7 +239,7 @@ func EmbeddedKeys() (*KeySet, error) { return ParseKeys(keys.Distribution()) }
 
 // File is a binary named by a manifest.
 type File struct {
-	// Kind is KindDaemon or KindDesktop.
+	// Kind is KindDaemon, KindDesktop or KindMuOS.
 	Kind string `json:"kind"`
 	// Target is one of the targets, such as linux-amd64.
 	Target string `json:"target"`

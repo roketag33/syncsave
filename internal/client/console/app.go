@@ -697,6 +697,14 @@ func (a *App) refresh(ctx context.Context) {
 		// E06-REQ-51: a failure always shows a cause.
 		a.m.Cause = "desktop.cause.generic"
 	}
+	if f := st.UpdateFailure; global != "console.global.failed" && f != nil &&
+		f.Code != daemon.CodeUpdateUnreachable && f.Code != daemon.CodeUpdateNoFile {
+		// Story 6.4, INV-9: a refused update shows while it lasts, under
+		// a state that names no failure of a synchronisation. A Service out
+		// of reach or a release without a file for the console refuses
+		// nothing.
+		a.m.Cause = "console.update.refused"
+	}
 	// E06-REQ-49, E06-REQ-50: Conflicts born while sending only show as
 	// this count; no screen opens by itself.
 	first := a.m.firstGame()

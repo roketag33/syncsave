@@ -54,6 +54,17 @@ HALT_SCRIPT=$(conf_value halt_script)
 
 mkdir -p "$APP_DIR/run/real" "$APP_DIR/state"
 
+# Story 6.4: an update cut by a power loss, on a card whose file system
+# does not keep a rename whole, may leave the binary missing or empty; the
+# binary of the previous version, kept as syncsave.old, goes back before
+# anything runs it.
+if [ ! -s "$APP_DIR/syncsave" ] && [ -s "$APP_DIR/syncsave.old" ]; then
+	if cp "$APP_DIR/syncsave.old" "$APP_DIR/syncsave.restore"; then
+		chmod 0755 "$APP_DIR/syncsave.restore" 2>/dev/null || true
+		mv -f "$APP_DIR/syncsave.restore" "$APP_DIR/syncsave" || rm -f "$APP_DIR/syncsave.restore"
+	fi
+fi
+
 chmod 0755 "$RETROARCH_WRAPPER" "$HALT_WRAPPER" "$APP_DIR/syncsave" 2>/dev/null || true
 
 # hook DECLARED WRAPPER REAL binds the file DECLARED onto REAL, then

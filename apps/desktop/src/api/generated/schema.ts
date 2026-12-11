@@ -2226,27 +2226,33 @@ export interface components {
              *     verified and installed; it runs once the Daemon restarts.
              *     `refused`: `code` says why; the version in place is kept.
              *     `disabled`: nothing was asked of the Service (`code`).
+             *     `postponed`: a game runs on the console (story 6.4); nothing was
+             *     downloaded nor installed, `code` is `update_game_running`; the
+             *     Daemon tries again once no game runs.
              * @enum {string}
              */
-            state: "up_to_date" | "available" | "installed" | "refused" | "disabled";
+            state: "up_to_date" | "available" | "installed" | "refused" | "disabled" | "postponed";
             /** @description Version of this Daemon. */
             current_version: string;
             /** @description Version of the manifest, present once its signature is verified. */
             available_version?: string;
             /**
-             * @description Kind of file this Daemon installs; `desktop` for the Daemon of the desktop application.
+             * @description Kind of file this Daemon installs; `desktop` for the Daemon of the
+             *     desktop application, `muos` for the Daemon of the muOS package
+             *     (story 6.4).
              * @enum {string}
              */
-            kind: "daemon" | "desktop";
+            kind: "daemon" | "desktop" | "muos";
             /** @description Target of this Daemon (windows-amd64, linux-amd64, linux-arm64, linux-armv7); empty when the distribution has none. */
             target: string;
             /**
-             * @description Stable code of a refusal or of a disabled update, never a path nor
-             *     a key (INV-9): update_invalid_manifest, update_no_trusted_key,
-             *     update_untrusted_key, update_invalid_signature,
-             *     update_size_mismatch, update_digest_mismatch, update_downgrade,
-             *     update_no_file, update_unreachable, update_install_failed,
-             *     not_enrolled.
+             * @description Stable code of a refusal, of a disabled or of a postponed update,
+             *     never a path nor a key (INV-9): update_invalid_manifest,
+             *     update_no_trusted_key, update_untrusted_key,
+             *     update_invalid_signature, update_size_mismatch,
+             *     update_digest_mismatch, update_downgrade, update_no_file,
+             *     update_unreachable, update_install_failed,
+             *     update_invalid_package, update_game_running, not_enrolled.
              */
             code?: string;
             /** @description True once a version is installed. */
