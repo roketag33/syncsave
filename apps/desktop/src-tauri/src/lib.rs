@@ -8,6 +8,8 @@
 pub mod autostart;
 pub mod daemon;
 pub mod http;
+pub mod links;
+pub mod notify;
 pub mod redact;
 pub mod routes;
 pub mod tray;
@@ -19,7 +21,10 @@ use tauri::image::Image;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, State, Window, WindowEvent};
+use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
 
+use crate::autostart::AutostartState;
 use crate::daemon::{lock, DaemonState, RelayResponse, Supervisor};
 use crate::redact::log_line;
 use crate::tray::{icon_bytes, window_mode, TrayModel, WindowMode};
@@ -37,7 +42,8 @@ const ENV_NO_TRAY: &str = "SYNCSAVE_NO_TRAY";
 /// Rejection of a command, as the web view receives it: `{ "code": "..." }`,
 /// one of `daemon_unreachable`, `daemon_timeout` (a call outlasted its wait
 /// while the Daemon still answers), `route_not_allowed`,
-/// `invalid_tray_model` or `internal_error`.
+/// `invalid_tray_model`, `invalid_url`, `invalid_notification`,
+/// `autostart_unsupported`, `autostart_failed` or `internal_error`.
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 struct CommandError {
     code: String,
@@ -160,6 +166,73 @@ async fn pick_folder() -> Option<String> {
 #[tauri::command]
 fn show_window(app: AppHandle) {
     show_main(&app);
+}
+
+/// Opens a link the Daemon gave (the account space, the purchase page) in
+/// the browser of the system (story 4.6, E04-REQ-90, E04-REQ-93). Anything
+/// but an `http(s)` link without credentials is refused as `invalid_url`
+/// ([`links::valid_url`]). The link carries a single-use code: it is never
+/// logged.
+#[tauri::command]
+fn open_url(app: AppHandle, url: String) -> Result<(), CommandError> {
+    if !links::valid_url(&url) {
+        return Err(CommandError::new("invalid_url"));
+    }
+    let opened = app.opener().open_url(url, None::<&str>);
+    opened.map_err(|_| {
+        log_line("could not open a link in the browser", "");
+        CommandError::new("internal_error")
+    })
+}
+
+/// Shows a system notification whose texts the web view translated
+/// (story 4.6, ECR-23); `invalid_notification` for a blank title or a text
+/// too long ([`notify::valid_texts`]).
+#[tauri::command]
+fn show_notification(app: AppHandle, title: String, body: String) -> Result<(), CommandError> {
+    if !notify::valid_texts(&title, &body) {
+        return Err(CommandError::new("invalid_notification"));
+    }
+    let builder = app.notification().builder();
+    let shown = builder.title(title).body(body).show();
+    shown.map_err(|_| {
+        log_line("could not show a system notification", "");
+        CommandError::new("internal_error")
+    })
+}
+
+/// What the About section shows (story 4.6).
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+struct AppInfo {
+    version: String,
+}
+
+/// The version of the application.
+#[tauri::command]
+fn app_info(app: AppHandle) -> AppInfo {
+    AppInfo {
+        version: app.package_info().version.to_string(),
+    }
+}
+
+/// Whether the application starts with the session, where the shell can
+/// set it (story 4.6, ECR-26): `{ supported, enabled }`.
+#[tauri::command]
+async fn autostart_state() -> Result<AutostartState, CommandError> {
+    run_blocking(autostart::state).await
+}
+
+/// Turns the start with the session on or off, then reads it again:
+/// `autostart_unsupported` where the shell cannot set it, `autostart_failed`
+/// when the system refused.
+#[tauri::command]
+async fn set_autostart(enabled: bool) -> Result<AutostartState, CommandError> {
+    run_blocking(move || autostart::set(enabled))
+        .await?
+        .map_err(|err| match err.kind() {
+            std::io::ErrorKind::Unsupported => CommandError::new("autostart_unsupported"),
+            _ => CommandError::new("autostart_failed"),
+        })
 }
 
 /// Rebuilds the menu (entries in the model's order, a separator after the
@@ -316,6 +389,10 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app);
         }))
+        // Called from the commands below only: the web view gets no opener nor
+        // notification permission (capabilities/default.json).
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(supervisor)
         .manage(TrayState(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
@@ -326,7 +403,12 @@ pub fn run() {
             quit_in_window,
             quit,
             show_window,
-            pick_folder
+            pick_folder,
+            open_url,
+            show_notification,
+            app_info,
+            autostart_state,
+            set_autostart
         ])
         .on_window_event(handle_window_event)
         .setup(move |app| {

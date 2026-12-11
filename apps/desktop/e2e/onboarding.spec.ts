@@ -63,6 +63,17 @@ test.describe.serial('setup of the application', () => {
     await expect(page.getByRole('button', { name: msg('desktop.action.sync_now') })).toHaveCount(0);
     await expect(page.getByTestId('setup-consent')).not.toBeChecked();
     await expectNoSecretField(page);
+
+    // Story 4.6, E04-REQ-85: a licence key the Service does not know is
+    // refused with licence.key_invalid; the welcome stays, the field is
+    // cleared. The choice closes again before the account is created.
+    await page.getByTestId('setup-key').click();
+    await page.getByTestId('licence-key-input').fill('SYNT-HETI-CUNK-NOWN');
+    await page.getByRole('button', { name: msg('account.key_action') }).click();
+    await expect(page.getByTestId('licence-key-error')).toHaveText(msg('licence.key_invalid'), settle);
+    await expect(page.getByTestId('licence-key-input')).toHaveValue('');
+    await page.getByTestId('setup-key').click();
+    await expectNoSecretField(page);
     await page.getByRole('button', { name: msg('account.start') }).click();
 
     // ECR-11: the Service, tested.

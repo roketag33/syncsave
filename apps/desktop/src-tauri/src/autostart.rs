@@ -9,10 +9,20 @@
 //! writes the `Run` value (packaging/windows/installer-hooks.nsh); on other
 //! systems, and outside an AppImage, nothing is done.
 //!
-//! [HYPOTHÈSE : the setting to turn it off comes with story 4.6.] Until
-//! then, an entry the player turned off from the desktop's settings
-//! (`Hidden=true` or `X-GNOME-Autostart-enabled=false`) is left as it is;
-//! a deleted entry comes back at the next launch from an AppImage.
+//! An entry the player turned off, from the desktop's settings or from the
+//! Settings tab (`Hidden=true` or `X-GNOME-Autostart-enabled=false`), is
+//! left as it is; a deleted entry comes back at the next launch from an
+//! AppImage.
+//!
+//! Story 4.6 (ECR-26): the Settings tab reads and sets the start with the
+//! session through [`state`] and [`set`]. On Linux, from an AppImage only:
+//! turning it off writes the entry with `Hidden=true`, which [`turned_off`]
+//! respects at every launch; turning it on writes the entry again. On
+//! Windows: the `Run` value of HKCU, and a marker
+//! `HKCU\Software\SyncSave\AutostartDisabled` (DWORD 1) that the installer
+//! reads so that an update does not write the `Run` value back
+//! [HYPOTHÈSE : désactiver le démarrage sous Windows pose un marqueur que
+//! l'installateur respecte]. Elsewhere the setting is not supported.
 //!
 //! Nothing here fails the application: an error is logged (an
 //! `io::ErrorKind`, never a path) and the application goes on.
@@ -20,6 +30,8 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+
+use serde::Serialize;
 
 use crate::redact::log_line;
 
@@ -137,6 +149,50 @@ pub fn write_entry(path: &Path, content: &str) -> io::Result<Outcome> {
             return Ok(Outcome::TurnedOff);
         }
     }
+    replace_entry(path, content).map(|()| Outcome::Written)
+}
+
+/// The content of the entry turned off from the Settings tab: the entry of
+/// [`entry_content`], not started (`X-GNOME-Autostart-enabled=false`) and
+/// hidden (`Hidden=true`), which [`turned_off`] recognises.
+pub fn disabled_content(appimage: &str) -> Option<String> {
+    let content = entry_content(appimage)?;
+    let on = "X-GNOME-Autostart-enabled=true\n";
+    let off = "X-GNOME-Autostart-enabled=false\nHidden=true\n";
+    Some(content.replace(on, off))
+}
+
+/// Whether the entry at `path` starts the application: it exists and was
+/// not turned off.
+pub fn entry_enabled(path: &Path) -> bool {
+    match fs::read(path) {
+        Ok(existing) => !turned_off(&String::from_utf8_lossy(&existing)),
+        Err(_) => false,
+    }
+}
+
+/// Turns the entry at `path` on or off for the AppImage at `appimage`,
+/// whatever the entry held before (the choice of the Settings tab).
+pub fn set_entry(path: &Path, appimage: &str, enabled: bool) -> io::Result<()> {
+    let content = if enabled {
+        entry_content(appimage)
+    } else {
+        disabled_content(appimage)
+    };
+    let Some(content) = content else {
+        return Err(io::Error::from(io::ErrorKind::InvalidInput));
+    };
+    if let Ok(existing) = fs::read(path) {
+        if existing == content.as_bytes() {
+            return Ok(());
+        }
+    }
+    replace_entry(path, &content)
+}
+
+/// Writes `content` at `path` through a temporary file of the same folder
+/// and a rename; the temporary file is removed on failure.
+fn replace_entry(path: &Path, content: &str) -> io::Result<()> {
     let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(io::Error::from(io::ErrorKind::InvalidInput));
     };
@@ -150,7 +206,7 @@ pub fn write_entry(path: &Path, content: &str) -> io::Result<Outcome> {
     if written.is_err() {
         let _ = fs::remove_file(&tmp);
     }
-    written.map(|()| Outcome::Written)
+    written
 }
 
 /// Creates (or truncates) `path` with `bytes`, flushed to the disk.
@@ -186,6 +242,167 @@ pub fn ensure_from_env() {
             &format!("could not write the autostart entry: {:?}", err.kind()),
             "",
         );
+    }
+}
+
+/// The start with the session as the Settings tab shows it (story 4.6):
+/// `supported` false where the shell cannot set it.
+#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AutostartState {
+    pub supported: bool,
+    pub enabled: bool,
+}
+
+pub const UNSUPPORTED: AutostartState = AutostartState {
+    supported: false,
+    enabled: false,
+};
+
+/// The AppImage and the path of its autostart entry, from an AppImage whose
+/// path can go in an entry; none otherwise.
+pub fn linux_entry(getenv: &dyn Fn(&str) -> Option<String>) -> Option<(String, PathBuf)> {
+    let appimage = getenv(ENV_APPIMAGE).filter(|value| !value.is_empty())?;
+    entry_content(&appimage)?;
+    let path = entry_path_from(getenv)?;
+    Some((appimage, path))
+}
+
+/// Reads the start with the session; never fails (a failure reads as off).
+pub fn state() -> AutostartState {
+    platform::state()
+}
+
+/// Turns the start with the session on or off, then reads it again. An
+/// error of the system is logged (its `io::ErrorKind` only) and returned;
+/// `Unsupported` where the shell cannot set it.
+pub fn set(enabled: bool) -> io::Result<AutostartState> {
+    let done = platform::set(enabled);
+    if let Err(err) = &done {
+        log_line(
+            &format!(
+                "could not change the start with the session: {:?}",
+                err.kind()
+            ),
+            "",
+        );
+    }
+    done.map(|()| state())
+}
+
+/// Linux: the XDG entry, from an AppImage only.
+#[cfg(target_os = "linux")]
+mod platform {
+    use std::io;
+
+    use super::{entry_enabled, linux_entry, set_entry, AutostartState, UNSUPPORTED};
+
+    fn getenv(key: &str) -> Option<String> {
+        std::env::var(key).ok()
+    }
+
+    pub fn state() -> AutostartState {
+        match linux_entry(&getenv) {
+            Some((_, path)) => AutostartState {
+                supported: true,
+                enabled: entry_enabled(&path),
+            },
+            None => UNSUPPORTED,
+        }
+    }
+
+    pub fn set(enabled: bool) -> io::Result<()> {
+        let Some((appimage, path)) = linux_entry(&getenv) else {
+            return Err(io::Error::from(io::ErrorKind::Unsupported));
+        };
+        set_entry(&path, &appimage, enabled)
+    }
+}
+
+/// Windows: the `Run` value of HKCU and its marker.
+#[cfg(windows)]
+mod platform {
+    use std::io;
+
+    use super::{windows, AutostartState};
+
+    pub fn state() -> AutostartState {
+        AutostartState {
+            supported: true,
+            enabled: windows::enabled(),
+        }
+    }
+
+    pub fn set(enabled: bool) -> io::Result<()> {
+        windows::set(enabled)
+    }
+}
+
+/// Any other system: not supported.
+#[cfg(not(any(target_os = "linux", windows)))]
+mod platform {
+    use std::io;
+
+    use super::{AutostartState, UNSUPPORTED};
+
+    pub fn state() -> AutostartState {
+        UNSUPPORTED
+    }
+
+    pub fn set(_enabled: bool) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+}
+
+/// The `Run` value of HKCU and the marker that keeps it off across updates
+/// (read by packaging/windows/installer-hooks.nsh).
+#[cfg(windows)]
+mod windows {
+    use std::io;
+
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ};
+    use winreg::RegKey;
+
+    use super::APP_NAME;
+
+    const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    const MARKER_VALUE: &str = "AutostartDisabled";
+
+    /// `Software\SyncSave`, the product name spelled in two parts.
+    fn marker_key() -> String {
+        format!(r"Software\{APP_NAME}")
+    }
+
+    /// Whether the `Run` value exists.
+    pub fn enabled() -> bool {
+        RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey_with_flags(RUN_KEY, KEY_READ)
+            .and_then(|run| run.get_value::<String, _>(APP_NAME))
+            .is_ok()
+    }
+
+    /// Ignores a value that was already absent.
+    fn absent_ok(done: io::Result<()>) -> io::Result<()> {
+        match done {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
+    }
+
+    /// On: the `Run` value names this executable, the marker goes. Off: the
+    /// marker is set, then the `Run` value goes.
+    pub fn set(enabled: bool) -> io::Result<()> {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let (run, _) = hkcu.create_subkey(RUN_KEY)?;
+        let (marker, _) = hkcu.create_subkey(marker_key())?;
+        if enabled {
+            let exe = std::env::current_exe()?;
+            let command = format!("\"{}\"", exe.display());
+            run.set_value(APP_NAME, &command)?;
+            absent_ok(marker.delete_value(MARKER_VALUE))
+        } else {
+            marker.set_value(MARKER_VALUE, &1u32)?;
+            absent_ok(run.delete_value(APP_NAME))
+        }
     }
 }
 
@@ -392,5 +609,76 @@ mod tests {
         assert_eq!(names, [ENTRY_FILE_NAME]);
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_disabled_entry_is_turned_off() {
+        let off = disabled_content("/home/player/app.AppImage").unwrap();
+        assert!(turned_off(&off));
+        assert!(off.contains("Hidden=true\n"));
+        assert!(off.contains("X-GNOME-Autostart-enabled=false\n"));
+        assert!(!off.contains("X-GNOME-Autostart-enabled=true"));
+        assert_eq!(disabled_content("app.AppImage"), None);
+    }
+
+    #[test]
+    fn the_settings_turn_the_entry_off_and_on() {
+        let dir = std::env::temp_dir().join(format!(
+            "syncsave-desktop-autostart-settings-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("autostart").join(ENTRY_FILE_NAME);
+        let appimage = "/home/player/app.AppImage";
+        assert!(!entry_enabled(&path));
+
+        // Turned off from the Settings tab: the next launch keeps it off.
+        set_entry(&path, appimage, false).unwrap();
+        assert!(!entry_enabled(&path));
+        let on = entry_content(appimage).unwrap();
+        assert_eq!(write_entry(&path, &on).unwrap(), Outcome::TurnedOff);
+        assert!(!entry_enabled(&path));
+
+        // Turned on again: the entry starts the AppImage.
+        set_entry(&path, appimage, true).unwrap();
+        assert!(entry_enabled(&path));
+        assert_eq!(fs::read_to_string(&path).unwrap(), on);
+        assert_eq!(write_entry(&path, &on).unwrap(), Outcome::Unchanged);
+
+        // An entry the desktop turned off is turned on by the setting.
+        fs::write(&path, format!("{on}Hidden=true\n")).unwrap();
+        assert!(!entry_enabled(&path));
+        set_entry(&path, appimage, true).unwrap();
+        assert!(entry_enabled(&path));
+
+        // A path that cannot go in an entry is refused, nothing written.
+        let err = set_entry(&path, "relative/app.AppImage", false).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert!(entry_enabled(&path));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_entry_needs_an_appimage_and_a_folder() {
+        let getenv = env(&[
+            ("APPIMAGE", "/home/player/app.AppImage"),
+            ("HOME", "/home/player"),
+        ]);
+        let (appimage, path) = linux_entry(&getenv).unwrap();
+        assert_eq!(appimage, "/home/player/app.AppImage");
+        assert_eq!(
+            Some(path),
+            expected(PathBuf::from("/home/player").join(".config"))
+        );
+        assert_eq!(linux_entry(&env(&[("HOME", "/home/player")])), None);
+        assert_eq!(
+            linux_entry(&env(&[("APPIMAGE", ""), ("HOME", "/home/player")])),
+            None
+        );
+        assert_eq!(
+            linux_entry(&env(&[("APPIMAGE", "/home/player/app.AppImage")])),
+            None
+        );
     }
 }

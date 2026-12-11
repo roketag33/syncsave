@@ -230,6 +230,67 @@ func TestLicenceRenewedOnOnlineSync(t *testing.T) {
 	}
 }
 
+// E04-REQ-89, INV-16: a trial started 3 days ago on the clock of the
+// Service (the token renewed then says so) has 11 days left, whatever the
+// system clock says; after its end, no day left is shown, never a negative
+// number.
+func TestE04REQ89TrialDaysLeftOnTheServiceClock(t *testing.T) {
+	d := licensed(t)
+	if ls := d.status().Licence; ls.TrialDaysLeft == nil || *ls.TrialDaysLeft != 14 {
+		t.Fatalf("days left at the start of the trial: %+v", ls.TrialDaysLeft)
+	}
+	d.svc.Advance(3 * 24 * time.Hour)
+	// A system clock in 1970 changes nothing.
+	d.wall.set(time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC))
+	d.sync()
+	ls := d.status().Licence
+	if ls.LicenceState != protocol.LicenceTrial || ls.TrialDaysLeft == nil || *ls.TrialDaysLeft != 11 {
+		t.Errorf("days left after 3 days: %+v (%v)", ls, ls.TrialDaysLeft)
+	}
+	// Nor does a system clock a year later, read by the status only.
+	d.wall.set(d.svc.Now().AddDate(1, 0, 0))
+	if ls := d.status().Licence; ls.TrialDaysLeft == nil || *ls.TrialDaysLeft != 11 {
+		t.Errorf("days left with a clock a year later: %v", ls.TrialDaysLeft)
+	}
+	d.wall.set(time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	// Half a day later on the Service: still 11 days, rounded up.
+	d.svc.Advance(12 * time.Hour)
+	d.sync()
+	if ls := d.status().Licence; ls.TrialDaysLeft == nil || *ls.TrialDaysLeft != 11 {
+		t.Errorf("days left after 3.5 days: %v", ls.TrialDaysLeft)
+	}
+
+	// Past the trial: the token says trial_ended, no day count.
+	d.svc.Advance(20 * 24 * time.Hour)
+	d.sync()
+	if ls := d.status().Licence; ls.LicenceState != protocol.LicenceTrialEnded || ls.TrialDaysLeft != nil {
+		t.Errorf("after the trial: %+v (%v)", ls, ls.TrialDaysLeft)
+	}
+}
+
+// E04-REQ-89: without a verified token (no trusted key, or a token altered)
+// the Daemon gives no day count.
+func TestE04REQ89NoTrialDaysWithoutAVerifiedToken(t *testing.T) {
+	d := licensed(t)
+	st := d.state()
+	st.LicenceToken = tamper(st.LicenceToken)
+	if err := state.Save(d.stateDir, st); err != nil {
+		t.Fatal(err)
+	}
+	if ls := d.status().Licence; ls.TrialDaysLeft != nil || ls.LicenceState != "" {
+		t.Errorf("altered token: %+v (%v)", ls, ls.TrialDaysLeft)
+	}
+
+	f := newFixture(t)
+	f.licenceKeys = licence.NewKeySet()
+	f.reopen()
+	f.enroll(servicetest.New(t))
+	if ls := f.status().Licence; ls.Checked || ls.TrialDaysLeft != nil {
+		t.Errorf("unchecked licence: %+v (%v)", ls, ls.TrialDaysLeft)
+	}
+}
+
 // E07-REQ-26: offline, a valid token held lets the Versions wait as
 // upload_pending and go once the Service is back; a token whose signature
 // was altered suspends the upload (local_changes, licence_invalid), found

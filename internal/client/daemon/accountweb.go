@@ -151,6 +151,10 @@ func (o *Ops) recoverByKey(ctx context.Context, st *state.State, req LicenceKeyR
 		return LicenceKeyResult{}, opErr(CodeServiceError, "the Service answered the licence key without a valid device token")
 	}
 	adopt(st, base, resp.DeviceToken, resp.DeviceID, resp.PlayerID)
+	// The setup goes on: a new account chooses its storage, a joined one
+	// takes the storage of the account over (as createAccount and join).
+	st.SetupPending = true
+	st.StorageChosen = resp.Outcome == protocol.KeyJoined
 	if err := o.save(st); err != nil {
 		return LicenceKeyResult{}, err
 	}

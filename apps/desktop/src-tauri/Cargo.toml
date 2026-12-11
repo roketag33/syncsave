@@ -30,3 +30,14 @@ tauri-plugin-single-instance = "=2.5.5"
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Story 4.6: the links of the Service opened in the browser of the system
+# (account space, purchase page) and the system notifications (ECR-23).
+# Rust only: called from the shell's own commands (`open_url`, `show_notification`),
+# the web view gets no permission of these plugins.
+tauri-plugin-opener = "=2.7.3"
+tauri-plugin-notification = "=2.8.1"
+
+# Story 4.6: the start with the session on Windows, the `Run` value of HKCU
+# and its marker (src/autostart.rs).
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"

@@ -4,7 +4,9 @@
 // local API does not answer. One modal state at most: a dialog never opens
 // over another. Before it, the setup of story 4.5 (ECR-10 to ECR-15) while
 // the Device has no account or has not ended its setup; the Devices tab
-// (ECR-21) beside the Games tab.
+// (ECR-21) beside the Games tab. Story 4.6: the Settings tab (ECR-26), ECR-27
+// while the licence suspends the upload, and the system notifications
+// (ECR-23, through useDaemon).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createClient, type ConflictEntry, type HistoryEntry, type LocalApi, type SaveKey } from './api/client';
 import { DaemonUnreachableError, LocalApiError, type Transport } from './api/transport';
@@ -16,9 +18,11 @@ import { DevicesView } from './components/DevicesView';
 import { GameDetail } from './components/GameDetail';
 import { GameList } from './components/GameList';
 import { Header } from './components/Header';
+import { LicencePaused, rememberLicenceCause, seenLicenceCause } from './components/LicencePaused';
 import { Onboarding, type SetupState } from './components/Onboarding';
 import { ProblemsView } from './components/ProblemsView';
 import { RestoreDialog } from './components/RestoreDialog';
+import { SettingsView } from './components/SettingsView';
 import { Toasts, toastText } from './components/Toast';
 import { useDaemon, type RestartState, type ToastArg } from './hooks/useDaemon';
 import { createTranslator, storageKey, type Lang } from './i18n';
@@ -29,7 +33,9 @@ import { forgetNotTaken, restoreToast, waitingUpload } from './model/history';
 import { allProblems, withActiveProblem } from './model/problems';
 import { trayModel } from './model/tray';
 
-type Screen = 'games' | 'problems' | 'conflicts' | 'game' | 'devices';
+type Screen = 'games' | 'problems' | 'conflicts' | 'game' | 'devices' | 'settings';
+/** The tabs the main window may open on. */
+export type Tab = 'games' | 'devices' | 'settings';
 
 /**
  * The open dialog, with the id of the last toast shown when it opened: the
@@ -38,10 +44,12 @@ type Screen = 'games' | 'problems' | 'conflicts' | 'game' | 'devices';
 type ModalState =
   | { kind: 'conflict'; entry: ConflictEntry; toastFloor: number; launchId?: string }
   | { kind: 'restore'; save: RowSave; entry: HistoryEntry; toastFloor: number }
+  | { kind: 'licence'; cause: string | undefined; toastFloor: number }
   | null;
 type ModalRequest =
   | { kind: 'conflict'; entry: ConflictEntry }
-  | { kind: 'restore'; save: RowSave; entry: HistoryEntry };
+  | { kind: 'restore'; save: RowSave; entry: HistoryEntry }
+  | { kind: 'licence'; cause: string | undefined };
 
 /** Who the toast of a choice names: the Device that sent the Version kept. */
 function chosenDevice(entry: ConflictEntry, versionId: string): ToastArg {
@@ -56,18 +64,28 @@ function MainWindow({
   lang,
   initialTab,
   onConnected,
+  onLang = () => undefined,
+  setup = null,
+  onSetup = () => undefined,
 }: {
   transport: Transport;
   api: LocalApi;
   lang: Lang;
   /** The tab the window opens on; the Games tab by default. */
-  initialTab?: 'games' | 'devices';
+  initialTab?: Tab;
   /** The local API answers a status, at first or after the stopped screen. */
   onConnected?: () => void;
+  /** The player chose another language in Settings: every text changes, without a restart (E04-REQ-87). */
+  onLang?: (lang: Lang) => void;
+  /** The setup the Daemon keeps (the agreement to the reports, story 4.6). */
+  setup?: SetupState | null;
+  onSetup?: (setup: SetupState) => void;
 }) {
   const t = useMemo(() => createTranslator(lang), [lang]);
-  const [view, actions] = useDaemon(api, transport);
+  const [view, actions] = useDaemon(api, transport, undefined, t);
   const [screen, setScreen] = useState<Screen>(initialTab ?? 'games');
+  // Settings opened from ECR-27 "Enter a licence key": the key field takes the focus.
+  const [focusLicence, setFocusLicence] = useState(false);
   // Once the local API answers a status (again), the setup is read again
   // when it could not be (story 4.5).
   const connected = useRef(false);
@@ -183,6 +201,8 @@ function MainWindow({
   const { launches, conflicts: conflictsRead, conflictsLoading } = view;
   const launchToken = (l: { launch_id: string; conflicts: readonly SaveKey[] }) =>
     `${l.launch_id} ${l.conflicts.map(saveKeyId).join(',')}`;
+  // A dialog opened by this render: no second one opens beside it.
+  let opening = false;
   if (modal === null && !view.unreachable && conflictsRead !== null && !conflictsLoading) {
     const next = launches.find((l) => !launchesSeen.includes(launchToken(l)));
     if (next) {
@@ -190,10 +210,28 @@ function MainWindow({
       const entry = next.conflicts
         .map((key) => findEntry(conflictsRead.conflicts, key))
         .find((e): e is ConflictEntry => e !== undefined);
-      if (entry) setModal({ kind: 'conflict', entry, toastFloor: lastToast, launchId: next.launch_id });
-      else setLaunchesUnshown([...launchesUnshown, next.launch_id]);
+      if (entry) {
+        opening = true;
+        setModal({ kind: 'conflict', entry, toastFloor: lastToast, launchId: next.launch_id });
+      } else setLaunchesUnshown([...launchesUnshown, next.launch_id]);
     }
   }
+
+  // Story 4.6, E04-REQ-91: while the licence suspends the upload, ECR-27
+  // opens once for each new cause, when no other dialog is open; the cause
+  // shown is kept across launches. Settings > Licence opens it again.
+  const licence = view.status?.licence;
+  const [licenceSeen, setLicenceSeen] = useState<string | null>(() => seenLicenceCause());
+  if (modal === null && !opening && !view.unreachable && licence?.upload_suspended) {
+    const cause = licence.cause ?? 'unknown';
+    if (cause !== licenceSeen) {
+      setLicenceSeen(cause);
+      setModal({ kind: 'licence', cause: licence.cause, toastFloor: lastToast });
+    }
+  }
+  useEffect(() => {
+    if (licenceSeen !== null) rememberLicenceCause(licenceSeen);
+  }, [licenceSeen]);
   const launchesReleased = useRef(new Set<string>());
   useEffect(() => {
     for (const id of launchesUnshown) {
@@ -214,7 +252,24 @@ function MainWindow({
   const game = screen === 'game' ? rows.find((r) => r.id === gameId) : undefined;
 
   let content;
-  if (screen === 'devices') {
+  if (screen === 'settings') {
+    content = (
+      <SettingsView
+        api={api}
+        transport={transport}
+        t={t}
+        lang={lang}
+        onLang={onLang}
+        setup={setup}
+        onSetup={onSetup}
+        licence={licence}
+        focusLicence={focusLicence}
+        onShowLicence={() => openModal({ kind: 'licence', cause: licence?.cause })}
+        onUnreachable={actions.refresh}
+        onRefresh={actions.refresh}
+      />
+    );
+  } else if (screen === 'devices') {
     content = (
       <DevicesView
         api={api}
@@ -324,6 +379,24 @@ function MainWindow({
         }}
       />
     );
+  } else if (modal?.kind === 'licence') {
+    dialog = (
+      <LicencePaused
+        api={api}
+        transport={transport}
+        t={t}
+        cause={modal.cause}
+        live={live}
+        onClose={() => setModal(null)}
+        onEnterKey={() => {
+          setModal(null);
+          setFocusLicence(true);
+          setScreen('settings');
+        }}
+        onUnreachable={actions.refresh}
+        onSynced={actions.refresh}
+      />
+    );
   } else if (modal?.kind === 'restore') {
     const { save, entry } = modal;
     const bindings = view.status?.saves.find((s) => s.key && sameKey(s.key, save.key))?.bindings ?? [];
@@ -387,6 +460,18 @@ function MainWindow({
             >
               {t('desktop.tab.devices')}
             </button>
+            <button
+              type="button"
+              className="tab"
+              aria-current={screen === 'settings' ? 'page' : undefined}
+              onClick={() => {
+                setFocusLicence(false);
+                setScreen('settings');
+              }}
+              data-testid="tab-settings"
+            >
+              {t('desktop.tab.settings')}
+            </button>
           </nav>
           <main className="app__main">{content}</main>
           {dialog}
@@ -426,7 +511,7 @@ export function App({ transport, lang: initialLang }: { transport: Transport; la
   const [setupMissed, setSetupMissed] = useState(false);
   // The setup read failed for another reason: an error with Retry, no tabs.
   const [setupFailed, setSetupFailed] = useState(false);
-  const [tab, setTab] = useState<'games' | 'devices'>('games');
+  const [tab, setTab] = useState<Tab>('games');
   // A Daemon that stopped during the setup: the stopped screen, then the setup.
   const [stopped, setStopped] = useState(false);
   const [restart, setRestart] = useState<RestartState>('idle');
@@ -558,5 +643,17 @@ export function App({ transport, lang: initialLang }: { transport: Transport; la
       </div>
     );
   }
-  return <MainWindow key={tab} transport={transport} api={api} lang={lang} initialTab={tab} onConnected={setupMissed ? onConnected : undefined} />;
+  return (
+    <MainWindow
+      key={tab}
+      transport={transport}
+      api={api}
+      lang={lang}
+      initialTab={tab}
+      onConnected={setupMissed ? onConnected : undefined}
+      onLang={chooseLang}
+      setup={setup}
+      onSetup={setSetup}
+    />
+  );
 }

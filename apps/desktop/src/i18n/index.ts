@@ -3,7 +3,8 @@
 // messages that landing.json already defines for the page (a key is defined
 // in one file only); for the setup of story 4.5, account.start and
 // account.join of console.json, account.no_password of account.json and the
-// catalog.* messages of catalog.json. {name} arguments are replaced; {product} is always
+// catalog.* messages of catalog.json; for story 4.6, the licence key and
+// licence messages of account.json. {name} arguments are replaced; {product} is always
 // product.name; a key with _one/_other forms is chosen by Intl.PluralRules
 // on the argument n.
 import enAccount from '../../../../i18n/en/account.json';
@@ -48,7 +49,29 @@ export const pageConflictMessages: Readonly<Record<Lang, Messages>> = {
 };
 
 /** The keys of other files the setup shows (story 4.5): defined there, shared as they are. */
-export const sharedSetupKeys: readonly string[] = ['account.start', 'account.join', 'account.no_password'];
+export const sharedSetupKeys: readonly string[] = [
+  'account.start',
+  'account.join',
+  'account.no_password',
+  // Story 4.6: the licence key and the licence of account.json (ECR-10, ECR-26, ECR-27).
+  'licence.key_invalid',
+  'account.key_title',
+  'account.key_label',
+  'account.key_action',
+  'account.key_limit',
+  'account.key_other_account',
+  'account.done_key_attached',
+  'account.done_key_already',
+  'account.licence_title',
+  'account.licence_trial',
+  'account.licence_trial_ended',
+  'account.licence_preordered',
+  'account.licence_active',
+  'account.licence_refunded',
+  'account.trial_days_left',
+  'account.trial_day_left',
+  'licence.paused',
+];
 /** The prefix of the catalogue messages the setup shares (a game to confirm). */
 export const sharedCatalogPrefix = 'catalog.';
 
