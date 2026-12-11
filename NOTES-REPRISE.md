@@ -1,6 +1,6 @@
 # Notes de reprise — SyncSave
 
-À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-08 après-midi, sur le second PC de l'utilisateur. Le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4. Le 2026-12-08 : stories 2.2 et 2.3, chacune avec sa revue et ses correctifs.
+À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-11, sur le second PC de l'utilisateur. Le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4. Le 2026-12-08 : stories 2.2 et 2.3, puis affinage de E03 à E08. Du 2026-12-08 au 2026-12-11 : toutes les stories prêtes de E03 à E08 construites, chacune avec sa revue rapide, puis une revue de suivi indépendante, et fusionnées CI verte. Ne restent que les stories que seul l'utilisateur peut débloquer (section 4).
 
 ## 1. Où on en est
 
@@ -19,7 +19,14 @@ Le projet est piloté avec la BMad Method 7.2.1 (modules Core Tools et Method), 
 | PRD (John) | fait, v1.7.0, en brouillon ; décisions déléguées reportées | `prd-syncsave/prd-syncsave.md` |
 | Architecture (Winston) | faite, v1.2.0, en brouillon (AD-01 à AD-24) ; plus de MinIO, 7 états, exception d'INV-16 écrite | `arch-spine-syncsave/arch-spine-syncsave.md` |
 | Expérience utilisateur (Sally) | faite, v1.2.0, en brouillon (ECR, PARC, CONF) ; inscription simple, prix, confidentialité | `ux-system-syncsave/` (`EXPERIENCE.md`, `DESIGN.md`) |
-| Découpage en epics et stories (Sofia) | fait : 10 epics, 28 stories ; E01 et E02 affinés, E03 à E10 en `refined: false` ; alignés sur les décisions déléguées | `initiative-syncsave.md`, `tickets/` |
+| Découpage en epics et stories (Sofia) | fait : 10 epics ; E01 à E08 affinés en 37 stories ; E09 (option hébergée) et E10 (Android) pas encore découpés | `initiative-syncsave.md`, `tickets/` |
+| E03 Catalogue et identité des jeux | 6/6 construites (3.1 à 3.6) | `catalog/`, `internal/core/{adapters,catalogsign,detect,identity,romhash}`, `internal/server/catalog` |
+| E04 Application de bureau | 6/6 construites (4.1 à 4.6) ; Tauri 2 + React, installateurs NSIS et paquets Linux construits en CI seulement | `apps/desktop`, `packaging/{windows,linux}` |
+| E05 Steam Deck en mode Jeu | 3/3 construites (5.1 à 5.3) ; plugin Decky jamais essayé sur un vrai Deck | `apps/decky`, `packaging/steamos` |
+| E06 Consoles à firmware alternatif (muOS) | 4/4 construites (6.1 à 6.4) ; jamais essayé sur une vraie console | `internal/client/console`, `packaging/cfw/muos` |
+| E07 Comptes, appareils, licences | 4/4 construites (7.1 à 7.4) ; marchand en mode test, aucune clé de production | `internal/server/{api,web,billing}`, `internal/core/licence` |
+| E08 Stockage du joueur | 3/4 construites (8.1, 8.3, 8.4) ; 8.2 (Google Drive, Dropbox) attend des applications OAuth | `internal/server/{credentials,blob}`, `internal/client/blobtargets` |
+| E01 et E02, stories restantes | 1.2 (précommandes), 1.3 (page sur roketlab) et 2.4 (roketlab et copie hors site) bloquées par l'utilisateur | — |
 | AGENTS.md (`bmad-project-context`) | fait puis rafraîchi après le premier code (commandes de la CI, pièges) | `AGENTS.md` à la racine, importé par `CLAUDE.md` |
 | Story 1.1 : page et liste d'attente | construite (`built`), CI verte ; le Verify avec Docker Compose n'a jamais tourné | `cmd/syncsave-server`, `internal/server/`, `i18n/`, `web/`, `deploy/roketlab/` |
 | Story 2.1 : le Démon trouve Eden et Lichii et envoie une Version | construite (`built`), revue de suivi faite et corrigée, CI verte (Linux et Windows, run 11) ; le Verify manuel sur le PC du fondateur n'a pas tourné | `cmd/syncsave`, `internal/core/`, `internal/client/`, `internal/server/{api,blob}`, `contracts/`, `catalog/` |
@@ -93,15 +100,28 @@ Ce sont des exigences. Il ne faut pas les reposer comme questions.
 
 Les autres questions (prix, nom de travail, canaux de vente, second appareil de test, etc.) sont tranchées par délégation : voir le registre. Restent les faits qu'il est seul à connaître et les actes à son nom :
 
-- **OQ-4, le domaine** : proposition `syncsave.<domaine déjà servi par Traefik sur roketlab>`, lu dans `SYNCSAVE_PUBLIC_URL`. Bloque la story 1.3.
-- **OQ-31, l'identité de l'éditeur** (nom ou raison sociale, contact) pour les mentions légales : obligatoire en France ; pas d'ouverture publique de la page sans elle.
-- **Porte 1** : ouvrir les comptes Paddle et Polar, faire la recherche de marques (et choisir le nom définitif parmi les candidats). Bloque la story 1.2.
-- **OQ-5 et OQ-6, la copie hors machine** : choisir la machine ; la clé d'hôte SSH de « takehome » a changé et seul lui peut la vérifier.
-- **Le nom d'hôte de GlitchTip** (reste d'OQ-28) : le DSN est facultatif, rien n'est envoyé sans lui.
-- **Ses comptes et son poste** : `gh auth login` s'il veut que les agents lisent la CI sans Chrome ; une exception Defender relève de son informatique, pas des agents.
-- **Le matériel de test plus tard** : un Steam Deck (E05), une console muOS (E06), un compte Nextcloud (E08), un Windows et un Linux réels (E04). Depuis le 2026-12-08, ils ne bloquent plus la construction : tout se teste avec des simulations en CI, et ces essais réels sont des contrôles manuels différés.
-- **Un constat reporté de la story 2.3** : quand un envoi hors ligne avance la Tête pendant qu'un Conflit reste ouvert, `resolve` peut la faire reculer. La Version dépassée n'a jamais été proposée au choix, ce qui est un écart à INV-5. Rien n'est perdu : elle reste dans l'historique et dans le coffre. Le corriger demande une règle du Service : un envoi qui continue un côté du Conflit fait avancer ce côté (INV-18). À décider : le corriger dans une prochaine story, ou l'accepter.
-- **Relire les décisions déléguées et les hypothèses** qu'il veut reprendre ; le bilan de la session du 2026-12-07 en liste les principales.
+**Bloquent des stories :**
+- **OQ-4, le domaine** : proposition `syncsave.<domaine déjà servi par Traefik sur roketlab>`, lu dans `SYNCSAVE_PUBLIC_URL`. Bloque les stories 1.3 et 2.4. Avec lui, créer la variable de dépôt GitHub `SYNCSAVE_SERVICE_URL` : les paquets construits en CI y lisent l'adresse du Service par défaut (story 4.5).
+- **Porte 1** : ouvrir les comptes Paddle et Polar, faire la recherche de marques (et choisir le nom définitif parmi les candidats), puis choisir le marchand et valider la page de paiement Paddle.js. Bloque la story 1.2 ; la 7.4 tourne en mode test.
+- **OQ-5 et OQ-6, la copie hors machine** : choisir la machine ; la clé d'hôte SSH de « takehome » a changé et seul lui peut la vérifier. Bloque la 2.4.
+- **Applications OAuth Google Drive et Dropbox** (comptes développeur à son nom). Bloque la story 8.2.
+
+**Avant une ouverture publique :**
+- **OQ-31, l'identité de l'éditeur** (nom ou raison sociale, contact) pour les mentions légales : obligatoire en France.
+- **Les clés de production**, générées et gardées par lui : clé de signature des licences, du catalogue et de la distribution (mises à jour du bureau et de la console). Sans elles, la vérification de licence, le catalogue signé à distance et les mises à jour restent désactivés.
+- **Les certificats** : signature de code Windows (sinon SmartScreen avertit) ; certificat de roketlab pour les consoles sans horloge fiable (registre, story 6.1).
+- **Sur roketlab** : régler `SYNCSAVE_TRUSTED_PROXIES` sur l'adresse de Traefik (registre, revue 7.3) ; le nom d'hôte de GlitchTip (reste d'OQ-28 ; le DSN est facultatif, rien n'est envoyé sans lui).
+
+**Choix à trancher (registre des décisions) :**
+- la politique de `catalog_version` (story 3.4) ;
+- le mode de repli de la porte du Deck quand le Démon ne répond pas (revue 5.1) ;
+- s'il faut commiter `apps/desktop/src-tauri/Cargo.lock` (la CI le résout sans `--locked` et le publie en artefact) ;
+- le constat reporté de la story 2.3 : quand un envoi hors ligne avance la Tête pendant qu'un Conflit reste ouvert, `resolve` peut la faire reculer. La Version dépassée n'a jamais été proposée au choix (écart à INV-5) ; rien n'est perdu, elle reste dans l'historique et le coffre. Le corriger demande une règle du Service : un envoi qui continue un côté du Conflit fait avancer ce côté (INV-18). À corriger dans une prochaine story, ou à accepter ;
+- relire les décisions déléguées et les hypothèses `[HYPOTHÈSE]` du registre, une ligne par story.
+
+**Essais réels, qui ne bloquent pas la construction** (tout est simulé en CI) : un Steam Deck (E05 : API de Steam et de Decky, clavier, QR codes), une console muOS (E06 : script d'arrêt, `timeout` de busybox, carte FAT, mise à jour), un compte Nextcloud (E08), un Windows et un Linux réels (E04 : installateurs, démarrage avec la session, jonction de dossiers, EmuDeck).
+
+**Son poste** : `gh auth login` s'il veut que les agents lisent la CI sans Chrome ; une exception Defender relève de son informatique, pas des agents ; « bmad setup » si `tickets.py` signale des scripts du module `method` manquants ou périmés.
 
 ## 5. Façon de travailler voulue par l'utilisateur
 
@@ -111,28 +131,20 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 - **Donner un budget de temps à chaque sous-agent** et une revue légère. Les deux recherches ont pris environ 2 heures chacune, ce que l'utilisateur a trouvé trop long. Lui donner des points d'étape courts.
 - **Commiter et pousser sur `main` après chaque phase**, avec une ligne `Co-Authored-By` en fin de message de commit.
 - La recherche n'a pas pu lire Reddit. La voix des joueurs repose sur GitHub, des forums et Hacker News.
-- **Sous-agents (consigne du 2026-12-07)** : toujours Opus ; effort « xhigh » pour le travail technique (construction de stories, revue de code, CI), effort « medium » pour les tâches créatives (documents, UX, textes, tickets).
+- **Sous-agents (consigne du 2026-12-10, qui remplace celle du 2026-12-07)** : toujours Opus, effort « medium » pour tout, revues et tâches créatives comprises, jamais « high » ni « xhigh » ; 3 ou 4 sous-agents en même temps au plus.
 
 ## 6. Prochaines étapes, dans l'ordre
 
-Fait le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées et leur report dans tous les documents, stories 1.1, 2.1 (avec sa revue de suivi) et 1.4. Fait le 2026-12-08 : stories 2.2 et 2.3 (chacune avec sa revue de suivi) ; affinage de E03 (6 stories), E07 (4), puis E04 (6), E05 (3), E06 (4) et E08 (4) par Sofia, toutes les portes d'epic derrière E02 levées. Le 2026-12-08, l'utilisateur a écrit « je te laisse gérer, la V1 doit être prête sans moi » : on enchaîne affinages et constructions sans l'attendre, en ne laissant de côté que ce qu'il est seul à pouvoir faire (registre des décisions, section du 2026-12-08). Il reste :
+Fait du 2026-12-07 au 2026-12-11 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées ; stories 1.1, 1.4, 2.1 à 2.3 ; affinage de E03 à E08 ; construction de toutes les stories prêtes de E03 à E08, chacune avec revue rapide, revue de suivi indépendante en effort medium, et CI verte. `uv run _bmad/method/scripts/tickets.py next` ne propose plus rien à construire. Il reste :
 
-1. **Construire les stories prêtes jusqu'à la CI verte**, en parallèle quand elles ne se touchent pas (worktrees git ; `core.longpaths` est activé dans ce dépôt) :
-   - prêtes au 2026-12-08 : 3.1 (catalogue signé), 7.1 (compte et appairage), 4.4 (coque Tauri de l'application de bureau) ;
-   - ordres : E03 = 3.2, 3.3, 3.5, 3.6, 3.4 ; E07 = 7.2, 7.4, 7.3 ; E04 = 4.4, 4.1, 4.2, 4.5, 4.6, 4.3 ; E05 = 5.1, 5.2, 5.3 ; E06 = 6.1 à 6.4 ; E08 = 8.1, 8.3, 8.4 (8.2 en seconde vague, `refined: false`) ;
-   - `uv run _bmad/method/scripts/tickets.py next` donne ce qui est prêt ;
-   - E09 n'est pas affiné : il n'ouvre que si la page montre une demande (OQ-9) et sa copie hors site attend OQ-5 ;
-   - restent bloquées par l'utilisateur : 1.3 et 2.4 (domaine OQ-4), 1.2 (comptes Paddle et Polar).
-2. **Les Verify manuels jamais lancés**, à faire sur une machine qui a Docker et peut exécuter les binaires :
-   - la pile `deploy/roketlab/compose.dev.yaml` (page, migrations 0001 à 0004, volume des blobs en écriture pour l'utilisateur nonroot) ;
-   - sur le PC du fondateur : `admin enroll`, `syncsave enroll`, `scan`, `push`, et un push à base périmée qui doit ouvrir un Conflit ;
-   - le Verify de la 2.2, sur une copie de la sauvegarde : Service arrêté, `syncsave finish`, progression retrouvée dans Lichii, puis `syncsave status` ;
-   - le spike OQ-23 sur les 25 fichiers réels ;
-   - l'essai de la 2.3 sur la VM Windows de roketlab : enrôler la VM ; `scan` ; `prepare`, qui ouvre un Conflit à deux Versions ; `conflicts`, qui n'en recommande aucune ; `resolve --take` ; `history`, puis `restore` ; et aucune écriture tant qu'Eden est ouvert.
-3. **Les relectures recommandées** :
-   - hypothèses de la story 2.2 (Implementation Notes de son plan : orphelins `.syncsave-orphan-` jamais supprimés, causes réessayées toutes les 30 s, journaux JSON de la CLI sur la sortie d'erreur…) ;
-   - hypothèses de la story 2.3 (Implementation Notes de son plan : `prepare` n'écrit que dans un dossier de titre qui existe déjà, `prepare` sans argument n'ouvre pas de session, session abandonnée après 6 h, `conflicts` liste tous les Conflits du compte, élagage toutes les heures qui garde 30 jours une Version devenue Tête…) ; correctifs F1 et F2 de la story 1.4 ; traductions anglaise et espagnole de la page, à faire relire par un locuteur ; texte de confidentialité, à faire relire par un juriste avant l'ouverture publique.
-4. **Facultatif** : Winston fait un `arch-epic` pour E02, E03 (schéma du catalogue signé) et E07 (colonnes, routes, format du jeton de licence) ; Sally fait le `website-design` de la page et un `ux-epic` pour E07 (ECR-06, ECR-27).
+1. **Les stories bloquées par l'utilisateur**, dès qu'il a fourni ce qui manque (section 4) : 1.3 et 2.4 (domaine, copie hors site), 1.2 (marchand), 8.2 (OAuth). Puis découper E09 (option hébergée, seulement si la page montre une demande, OQ-9) et E10 (Android, juste après le MVP) avec Sofia.
+2. **Les Verify manuels jamais lancés**, sur une machine qui a Docker et peut exécuter les binaires, puis sur le vrai matériel (section 4) :
+   - la pile `deploy/roketlab/compose.dev.yaml` (page, migrations 0001 à 0013, volume des blobs en écriture pour l'utilisateur nonroot) ;
+   - sur le PC du fondateur : installer l'application de bureau, faire la mise en route, synchroniser Eden et Lichii, provoquer un Conflit et le trancher ; le spike OQ-23 sur les 25 fichiers réels ;
+   - le Deck, la console muOS et Nextcloud, avec les points listés dans le registre pour chaque story.
+3. **Les relectures recommandées** : le registre des décisions et ses hypothèses ; traductions anglaise et espagnole, à faire relire par un locuteur ; texte de confidentialité, à faire relire par un juriste avant l'ouverture publique ; textes provisoires des variantes « Remboursée » et « Non vérifiable » de l'écran de licence suspendue (ECR-27).
+4. **Facultatif** : Sally fait le `website-design` de la page et un `ux-epic` pour E07 (ECR-06, ECR-27) ; une rétrospective par epic (`bmad-retrospective`).
+5. **Ménage local** : les worktrees de sous-agents sous `.claude/worktrees/` dont la branche est fusionnée peuvent être supprimés.
 
 ## Annexe A — Prompt du sous-agent PRD (John)
 

@@ -15,4 +15,15 @@ Le projet est piloté avec la [BMad Method](https://docs.bmad-method.org/). Les 
 
 Les consignes pour les agents de code sont dans [AGENTS.md](AGENTS.md).
 
-Statut : planification faite (documents en brouillon) ; premières stories construites : la page et sa liste d'attente (stories 1.1 et 1.4), le Démon Go qui trouve les sauvegardes d'Eden et de Lichii et en envoie une Version au Service (story 2.1), puis fait passer la sauvegarde d'Eden à Lichii sur le même PC, même hors réseau (story 2.2), et la fait reprendre sur un second appareil, un conflit gardant les deux versions (story 2.3). Les décisions prises par délégation le 2026-12-07 sont dans le [registre](_bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md). Pour reprendre le travail, lire [NOTES-REPRISE.md](NOTES-REPRISE.md) et utiliser [PROMPT-REPRISE.md](PROMPT-REPRISE.md).
+Statut au 2026-12-11 : planification faite (documents en brouillon) ; 33 des 37 stories affinées sont construites, revues et vertes en CI :
+
+- la page et sa liste d'attente ;
+- le Démon Go et la synchro Switch sur PC (Eden, Lichii, conflits qui gardent les deux versions) ;
+- le catalogue signé et la détection de RetroArch, Dolphin, PCSX2, PPSSPP, des forks de Ryujinx et des portages ;
+- l'application de bureau Tauri pour Windows et Linux ;
+- le plugin Steam Deck en mode Jeu ;
+- le client des consoles muOS ;
+- les comptes, appareils et licences ;
+- le stockage du joueur par WebDAV ou Nextcloud.
+
+Restent les stories que seul le fondateur peut débloquer (domaine, marchand, copie hors site, OAuth), et les essais sur du vrai matériel. Les décisions prises par délégation le 2026-12-07 sont dans le [registre](_bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md). Pour reprendre le travail, lire [NOTES-REPRISE.md](NOTES-REPRISE.md) et utiliser [PROMPT-REPRISE.md](PROMPT-REPRISE.md).
