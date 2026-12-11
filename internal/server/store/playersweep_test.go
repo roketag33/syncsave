@@ -351,6 +351,26 @@ func versionRows(t *testing.T, pool *pgxpool.Pool, saveID string) []string {
 	return out
 }
 
+// allVersionRows lists the Version rows of every Player, as pairs of
+// Player and Version.
+func allVersionRows(t *testing.T, pool *pgxpool.Pool) map[[2]string]struct{} {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `SELECT player_id::text, version_id FROM versions`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	out := map[[2]string]struct{}{}
+	for rows.Next() {
+		var p, v string
+		if err := rows.Scan(&p, &v); err != nil {
+			t.Fatal(err)
+		}
+		out[[2]string{p, v}] = struct{}{}
+	}
+	return out
+}
+
 // E08-REQ-28, INV-8 (property, risk high): over random histories of
 // Versions kept in the storage of the Player (commits, Conflicts opened
 // and resolved, restorations, random gaps on the Service clock) and random
@@ -420,11 +440,22 @@ func TestSweepPlayerBlobsNeverDeletesAKeptVersion(t *testing.T) {
 				return
 			}
 			before := versionRows(t, pool, saveID)
+			allBefore := allVersionRows(t, pool)
 			protected = protectedVersions(t, pool, saveID, clock.Now())
 			if _, err := st.PruneHistory(ctx); err != nil {
 				t.Fatalf("iteration %d: PruneHistory: %v", iter, err)
 			}
 			after := versionRows(t, pool, saveID)
+			// PruneHistory covers every Player: a Version of a Player of an
+			// earlier iteration pruned now is recorded as pruned now.
+			allAfter := allVersionRows(t, pool)
+			for pv := range allBefore {
+				if _, ok := allAfter[pv]; !ok && pv[0] != dev.PlayerID {
+					if m := removedBefore[pv[0]]; m != nil {
+						m[pv[1]] = clock.Now()
+					}
+				}
+			}
 			for _, id := range before {
 				if !slices.Contains(after, id) {
 					if protected[id] {
