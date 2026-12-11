@@ -229,7 +229,10 @@ export function SettingsView({
   const stateKey = licence?.checked ? licenceStateKey(licence.licence_state) : null;
   const daysLine = licence?.checked ? trialDaysLine(t, licence) : null;
   const suspended = licence?.upload_suspended === true;
-  const active = licence?.licence_state === 'active';
+  // Buying makes sense for a trial, an ended trial, a refund or an upload
+  // suspended; not for a licence paid (active, preordered) nor one this
+  // Daemon does not know.
+  const buyable = suspended || ['trial', 'trial_ended', 'refunded'].includes(licence?.licence_state ?? '');
 
   return (
     <section className="settings" aria-labelledby="settings-title" data-testid="settings-view">
@@ -318,7 +321,7 @@ export function SettingsView({
             </button>
           </>
         ) : null}
-        {!active ? (
+        {buyable ? (
           <button
             type="button"
             className="button button--primary"

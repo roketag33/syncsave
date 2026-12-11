@@ -101,6 +101,11 @@ describe('nextNotifications', () => {
     r = nextNotifications(r.state, { status: back, problems: 0 }, 6_000);
     r = nextNotifications(r.state, { status: away, problems: 2 }, 8_000);
     expect(kinds(r)).toEqual(['storage']);
+    // A storage already away at the first status is not told (each launch).
+    r = nextNotifications(initialNotifyState(), { status: away, problems: 2 }, 0);
+    expect(r.notifications).toEqual([]);
+    r = nextNotifications(r.state, { status: away, problems: 2 }, 2_000);
+    expect(r.notifications).toEqual([]);
     // Another failure is no storage that went away.
     const other = statusOf([save(titleA, [binding('eden', 'failed', { cause: 'write_error' })])]);
     r = nextNotifications(initialNotifyState(), { status: other, problems: 1 }, 0);

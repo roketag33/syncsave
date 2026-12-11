@@ -3,7 +3,7 @@ title: "Le joueur règle l'application, saisit sa clé et garde ses sauvegardes 
 type: feature
 ticket: '6'
 created: '2026-12-11'
-status: in-review
+status: built
 baseline_revision: 'c73368ef94377e1dcb0ad47dec2ee4618ff204c7'
 route: full
 route_source: auto
@@ -146,9 +146,10 @@ deferred: []
 
 ## Auto Run Result
 
-Status: in-review
+Status: built
 
 - Livré : onglet Réglages, clé de licence à l'accueil et dans les Réglages, ECR-27 par cause avec récupération (synchro) et export, notifications système limitées, `trial_days_left` du Démon, commandes natives (lien, notification, démarrage avec la session).
-- Revue rapide : 6 constats. Correctifs intégrés : `recoverByKey` pose SetupPending, l'issue `joined` est prise en compte, la clé et « Commencer » ne partent plus ensemble. Restent à intégrer au moment du commit : la notification de stockage au premier statut, et le bouton « Acheter » limité à trial, trial_ended, refunded ou à une suspension. Un report : le marqueur NSIS en mode mise à jour, non vérifié.
-- Vérification locale : tsc, eslint, vitest (345 tests), gofmt, go vet (linux et windows), go build ; la génération du client reste stable. Rust, tests Go et Playwright : CI seulement.
+- Revue rapide : 6 constats. Les cinq correctifs `patch` sont intégrés (recoverByKey pose SetupPending, issue `joined`, clé et « Commencer » exclusifs, notification de stockage seulement sur un changement après le premier statut, bouton « Acheter » limité à trial, trial_ended, refunded ou à une suspension). Un report : le marqueur NSIS en mode mise à jour, non vérifié.
+- Vérification locale après correctifs (2026-12-11) : tsc, eslint, vitest (346 tests), go mod tidy -diff, gofmt, go vet (linux et windows), go build ; la génération du client reste stable. Rust, tests Go et Playwright : CI seulement.
 - Risques : le code Rust n'a jamais été compilé ici (plugins opener et notification, winreg) ; l'installateur NSIS n'a pas été construit.
+- followup_review_recommended: true

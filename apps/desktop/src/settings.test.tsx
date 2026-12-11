@@ -5,7 +5,7 @@
 // space and the purchase page opened with the link the Daemon gave, the
 // start with the session, the licence key that never stays anywhere
 // (INV-20). Synthetic data only.
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from './App';
@@ -108,6 +108,25 @@ describe('Settings tab (ECR-26)', () => {
     await user.click(screen.getByTestId('settings-buy'));
     await waitFor(() => expect(fake.opened).toEqual([accountLinkUrl, purchaseLinkUrl]));
     expect(fake.callsTo('POST', '/v1/purchases')).toHaveLength(1);
+  });
+
+  it('offers the purchase only for a trial, an ended trial, a refund or a suspended upload', async () => {
+    const cases: [Parameters<typeof licence>[0], boolean][] = [
+      [{ licence_state: 'trial' }, true],
+      [{ licence_state: 'trial_ended' }, true],
+      [{ licence_state: 'refunded' }, true],
+      [{ licence_state: 'active', upload_suspended: true }, true],
+      [{ licence_state: 'active' }, false],
+      [{ licence_state: 'preordered' }, false],
+      [{ checked: false, licence_state: undefined }, false],
+    ];
+    for (const [extra, shown] of cases) {
+      const fake = new FakeTransport();
+      fake.status = statusOf([], { licence: licence(extra) });
+      await openSettings(fake);
+      expect(screen.queryByTestId('settings-buy') !== null).toBe(shown);
+      cleanup();
+    }
   });
 
   it('says when the Service sells nothing yet, and when the shell refuses a link', async () => {

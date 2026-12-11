@@ -34,14 +34,14 @@ export interface NotifyState {
   problemsSince: number | null;
   /** The current run of problems was told. */
   problemsTold: boolean;
-  /** The storage was away at the previous status. */
-  storageAway: boolean;
+  /** The storage was away at the previous status; null before the first one (a storage already away at launch is not told). */
+  storageAway: boolean | null;
   /** The upload_until of the trial already told; kept across launches by the caller. */
   trialTold: string | null;
 }
 
 export function initialNotifyState(trialTold: string | null = null): NotifyState {
-  return { conflicts: null, problemsSince: null, problemsTold: false, storageAway: false, trialTold };
+  return { conflicts: null, problemsSince: null, problemsTold: false, storageAway: null, trialTold };
 }
 
 export interface NotifyInput {
@@ -88,7 +88,7 @@ export function nextNotifications(
 
   // The storage went away: once each time it goes.
   const away = storageAway(input.status);
-  if (away && !prev.storageAway) out.push({ kind: 'storage', bodyKey: 'desktop.notify.storage' });
+  if (away && prev.storageAway === false) out.push({ kind: 'storage', bodyKey: 'desktop.notify.storage' });
 
   // A trial about to end: once per end of the trial the Service gives.
   let trialTold = prev.trialTold;
