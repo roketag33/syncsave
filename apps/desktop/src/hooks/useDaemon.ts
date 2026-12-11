@@ -37,8 +37,30 @@ import {
   type Activity,
   type GameNames,
 } from '../model/games';
+import type { Translate } from '../i18n';
 import { rememberNotTaken, restoreKeptInConflict } from '../model/history';
-import { isSettled, requestProblemId } from '../model/problems';
+import { initialNotifyState, nextNotifications, type NotifyState } from '../model/notifications';
+import { allProblems, isSettled, requestProblemId } from '../model/problems';
+
+/** Where the end of the trial already told is kept (ECR-23): one notification per end. */
+export const trialNotifiedStorageKey = 'syncsave.notified_trial';
+
+function readTrialTold(): string | null {
+  try {
+    return localStorage.getItem(trialNotifiedStorageKey);
+  } catch {
+    return null;
+  }
+}
+
+function writeTrialTold(value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(trialNotifiedStorageKey);
+    else localStorage.setItem(trialNotifiedStorageKey, value);
+  } catch {
+    // Not kept: the notification may come once more at the next launch.
+  }
+}
 
 /** Row ids and signatures do not depend on the language. */
 const keyOnly = (key: string) => key;
@@ -158,7 +180,17 @@ export function errorCode(err: unknown): string {
   return 'daemon_error';
 }
 
-export function useDaemon(api: LocalApi, transport: Transport, now: () => number = monotonic): [DaemonView, DaemonActions] {
+/**
+ * translate, when given, turns the system notifications of each status
+ * (ECR-23, model/notifications.ts) into texts of the window's language;
+ * without it no notification is shown.
+ */
+export function useDaemon(
+  api: LocalApi,
+  transport: Transport,
+  now: () => number = monotonic,
+  translate?: Translate,
+): [DaemonView, DaemonActions] {
   const [view, setView] = useState<DaemonView>({
     status: null,
     unreachable: false,
@@ -456,6 +488,28 @@ export function useDaemon(api: LocalApi, transport: Transport, now: () => number
       if (timer.current !== null) clearTimeout(timer.current);
     };
   }, [poll, schedule]);
+
+  // System notifications (ECR-23, E04-REQ-94): the rule reads each status
+  // with its monotonic time and the active problems; a successful upload is
+  // never one of its inputs (E04-REQ-95). Shown whether the window is
+  // visible or not [HYPOTHÈSE : notifications émises fenêtre visible ou non].
+  const translateRef = useRef(translate);
+  useEffect(() => {
+    translateRef.current = translate;
+  }, [translate]);
+  const notifyState = useRef<NotifyState | null>(null);
+  const { status: notifyStatus, statusAt: notifyAt, requestError: notifyRequestError } = view;
+  useEffect(() => {
+    const tr = translateRef.current;
+    if (notifyStatus === null || tr === undefined) return;
+    const prev = notifyState.current ?? initialNotifyState(readTrialTold());
+    const rows = buildRows(notifyStatus, keyOnly, 'en');
+    const problems = allProblems(rows, notifyRequestError, notifyStatus.update_failure).length;
+    const { state, notifications } = nextNotifications(prev, { status: notifyStatus, problems }, notifyAt);
+    notifyState.current = state;
+    if (state.trialTold !== prev.trialTold) writeTrialTold(state.trialTold);
+    for (const n of notifications) void transport.notify(tr('product.name'), tr(n.bodyKey, n.args)).catch(() => undefined);
+  }, [notifyStatus, notifyAt, notifyRequestError, transport]);
 
   /** A stopped Daemon met by a request: the stopped screen shows at once. */
   const markUnreachable = useCallback(() => {

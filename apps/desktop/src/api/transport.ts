@@ -71,7 +71,34 @@ export interface Transport extends CallTransport {
    * string goes as it is to `POST /v1/links`, where the Daemon checks it.
    */
   pickFolder(): Promise<string | null>;
+  /**
+   * Opens a link the Daemon gave (the account space, the purchase page) in
+   * the browser of the system (story 4.6, E04-REQ-90, E04-REQ-93). The shell
+   * refuses anything but an http(s) link without credentials: rejects with a
+   * LocalApiError whose code is `invalid_url` or `internal_error`.
+   */
+  openUrl(url: string): Promise<void>;
+  /** Shows a system notification with texts already translated (ECR-23); never fails. */
+  notify(title: string, body: string): Promise<void>;
+  /** Whether the application starts with the session, where the system allows the setting; never fails. */
+  autostart(): Promise<AutostartState>;
+  /** Turns the start with the session on or off; rejects with a LocalApiError when the system refused. */
+  setAutostart(enabled: boolean): Promise<AutostartState>;
+  /** The version of the application; null when the shell cannot tell. */
+  appInfo(): Promise<AppInfo | null>;
 }
+
+/** The start with the session (ECR-26): `supported` false where the shell cannot set it. */
+export interface AutostartState {
+  supported: boolean;
+  enabled: boolean;
+}
+
+export interface AppInfo {
+  version: string;
+}
+
+const noAutostart: AutostartState = { supported: false, enabled: false };
 
 /** Characters a query value may keep; everything else is percent-encoded. */
 const unreserved = /[A-Za-z0-9._~-]/;
@@ -186,6 +213,28 @@ export function tauriTransport(): Transport {
       const folder = await invoke<string | null>('pick_folder').catch(() => null);
       return typeof folder === 'string' && folder !== '' ? folder : null;
     },
+    async openUrl(url: string) {
+      try {
+        await invoke('open_url', { url });
+      } catch (err) {
+        throw new LocalApiError(0, rejectionCode(err));
+      }
+    },
+    async notify(title: string, body: string) {
+      await invoke('show_notification', { title, body }).catch(() => undefined);
+    },
+    autostart: () => invoke<AutostartState>('autostart_state').catch(() => noAutostart),
+    async setAutostart(enabled: boolean) {
+      try {
+        return await invoke<AutostartState>('set_autostart', { enabled });
+      } catch (err) {
+        throw new LocalApiError(0, rejectionCode(err));
+      }
+    },
+    async appInfo() {
+      const info = await invoke<AppInfo>('app_info').catch(() => null);
+      return info && typeof info.version === 'string' ? info : null;
+    },
   };
 }
 
@@ -248,6 +297,23 @@ export function browserTransport(base = ''): Transport {
       } catch {
         return null;
       }
+    },
+    async openUrl(url: string) {
+      // The same first rule as the shell: an http(s) link only.
+      if (!/^https?:\/\//i.test(url)) throw new LocalApiError(0, 'invalid_url');
+      window.open(url, '_blank', 'noopener,noreferrer');
+    },
+    async notify() {
+      // No system notification from a browser tab.
+    },
+    async autostart() {
+      return noAutostart;
+    },
+    async setAutostart() {
+      throw new LocalApiError(0, 'autostart_unsupported');
+    },
+    async appInfo() {
+      return null;
     },
   };
 }

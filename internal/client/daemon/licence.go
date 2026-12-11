@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
@@ -44,6 +45,12 @@ type LicenceStatus struct {
 	ExpiresAt    *string `json:"expires_at"`
 	UploadUntil  *string `json:"upload_until"`
 	HostingUntil *string `json:"hosting_until"`
+	// TrialDaysLeft is the number of days of trial left, rounded up and
+	// never negative, set only for a verified token of a trial whose
+	// upload_until reads (E04-REQ-89). Both ends come from the Service:
+	// upload_until, and the latest time of the Service seen (the issue of
+	// the token or a later Date), never the clock of the Device (INV-16).
+	TrialDaysLeft *int `json:"trial_days_left,omitempty"`
 }
 
 // licenceChecked reports whether this Daemon checks the licence: it holds
@@ -179,8 +186,42 @@ func (o *Ops) licenceStatus(st *state.State) LicenceStatus {
 		ls.ExpiresAt = copyID(&claims.ExpiresAt)
 		ls.UploadUntil = copyID(claims.Rights.UploadUntil)
 		ls.HostingUntil = copyID(claims.Rights.HostingUntil)
+		if claims.LicenceState == protocol.LicenceTrial {
+			ls.TrialDaysLeft = o.trialDaysLeft(st, claims)
+		}
 	}
 	return ls
+}
+
+// trialDaysLeft counts the days of trial left on the clock of the Service:
+// from the latest time of the Service seen (saved, or seen in this process)
+// to the upload_until of the token, rounded up, never negative. nil when
+// upload_until or every time of the Service is missing. Neither the system
+// time nor the bounded time is read (INV-16): an old reference can only
+// overstate the days left.
+func (o *Ops) trialDaysLeft(st *state.State, claims *protocol.LicenceClaims) *int {
+	if claims.Rights.UploadUntil == nil {
+		return nil
+	}
+	ends, err := licence.ParseTime(*claims.Rights.UploadUntil)
+	if err != nil {
+		return nil
+	}
+	ref, _ := licence.ParseTime(st.LastServiceTime)
+	if t := o.serviceTime(); t.After(ref) {
+		ref = t
+	}
+	if issued, err := licence.ParseTime(claims.IssuedAt); err == nil && issued.After(ref) {
+		ref = issued
+	}
+	if ref.IsZero() {
+		return nil
+	}
+	days := 0
+	if left := ends.Sub(ref); left > 0 {
+		days = int((left + 24*time.Hour - 1) / (24 * time.Hour))
+	}
+	return &days
 }
 
 // withLicence gives the state of a Binding the licence cause: content that

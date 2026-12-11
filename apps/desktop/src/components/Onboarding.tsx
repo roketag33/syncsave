@@ -17,6 +17,7 @@ import { gameLabel, gameNames as namesOfGames, pills, type GameInfo } from '../m
 import { causeKey } from '../model/problems';
 import { ConflictDialog } from './ConflictDialog';
 import { ConflictList } from './ConflictList';
+import { LicenceKeyForm } from './LicenceKeyForm';
 
 export type SetupState = components['schemas']['SetupState'];
 type JoinStatus = components['schemas']['JoinStatus'];
@@ -49,7 +50,7 @@ export function setupErrorKey(code: string): string {
 }
 
 /** Names of the languages, each in its own language (not translated). */
-const languageNames: Readonly<Record<Lang, string>> = { en: 'English', fr: 'Français', es: 'Español' };
+export const languageNames: Readonly<Record<Lang, string>> = { en: 'English', fr: 'Français', es: 'Español' };
 
 /** The step the setup opens at, from the state the Daemon keeps. */
 export function stepOf(setup: SetupState): SetupStep {
@@ -269,6 +270,10 @@ export function WelcomeStep({
   // The countdown runs on this window from the last expires_in_ms read.
   const [left, setLeft] = useState(0);
   const [consentBusy, setConsentBusy] = useState(false);
+  // Story 4.6: the third choice, a licence key (ECR-10, E04-REQ-84).
+  const [keyOpen, setKeyOpen] = useState(false);
+  // The key request of LicenceKeyForm, in flight: Start and Join wait.
+  const [keyBusy, setKeyBusy] = useState(false);
 
   const fail = useCallback(
     (err: unknown) => {
@@ -279,7 +284,7 @@ export function WelcomeStep({
   );
 
   const start = async () => {
-    if (busy) return;
+    if (busy || keyBusy) return;
     setBusy(true);
     setError(null);
     try {
@@ -294,7 +299,7 @@ export function WelcomeStep({
   };
 
   const startJoin = async () => {
-    if (busy) return;
+    if (busy || keyBusy) return;
     setBusy(true);
     setError(null);
     try {
@@ -416,7 +421,7 @@ export function WelcomeStep({
           type="button"
           className="button button--primary"
           onClick={() => void start()}
-          aria-disabled={busy || undefined}
+          aria-disabled={busy || keyBusy || undefined}
         >
           {t('account.start')}
         </button>
@@ -424,11 +429,40 @@ export function WelcomeStep({
           type="button"
           className="button button--secondary"
           onClick={() => void startJoin()}
-          aria-disabled={busy || undefined}
+          aria-disabled={busy || keyBusy || undefined}
         >
           {t('account.join')}
         </button>
+        <button
+          type="button"
+          className="button button--secondary"
+          onClick={() => {
+            if (busy || keyBusy) return;
+            setKeyOpen((open) => !open);
+          }}
+          aria-expanded={keyOpen}
+          aria-disabled={busy || keyBusy || undefined}
+          data-testid="setup-key"
+        >
+          {t('account.key')}
+        </button>
       </div>
+      {keyOpen ? (
+        <LicenceKeyForm
+          api={api}
+          t={t}
+          focusOnMount
+          beforeSubmit={beforeAccount}
+          disabled={busy}
+          onBusy={setKeyBusy}
+          onUnreachable={onUnreachable}
+          onDone={async (result) => {
+            // A new account, or the account the key is attached to (joined:
+            // its storage is taken over): the setup goes on as the Daemon says.
+            if (mounted.current) await onLinked(result.outcome === 'joined');
+          }}
+        />
+      ) : null}
       <p className="setup__secondary" role="status">
         {busy ? t('desktop.setup.working') : ''}
       </p>

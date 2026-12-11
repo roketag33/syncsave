@@ -170,6 +170,102 @@ describe('welcome (ECR-10)', () => {
     expect(fake.callsTo('DELETE', '/v1/join')).toHaveLength(1);
     expect(fake.callsTo('POST', '/v1/account')).toHaveLength(0);
   });
+
+  // Story 4.6, E04-REQ-84, INV-20: the third choice, a licence key pasted
+  // with its spaces and dashes, sent as pasted (the Service normalises it),
+  // after the first launch is recorded; the setup goes on, and the key stays
+  // nowhere.
+  it('takes a pasted licence key as the third choice and goes on with the setup', async () => {
+    const user = userEvent.setup();
+    const fake = newDevice();
+    start(fake);
+    await user.click(await screen.findByTestId('setup-key'));
+    expect(screen.getByTestId('setup-key')).toHaveTextContent(t('account.key'));
+    const input = screen.getByTestId('licence-key-input');
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute('type', 'password');
+    const submit = screen.getByRole('button', { name: t('account.key_action') });
+    expect(submit).toBeDisabled();
+    const pasted = ' ab12-cd34 ef ';
+    await user.paste(pasted);
+    await user.click(submit);
+    expect(await screen.findByRole('heading', { name: t('desktop.setup.storage_title') })).toBeInTheDocument();
+    expect(fake.callsTo('POST', '/v1/licence/key').map((c) => c.options.body)).toEqual([{ licence_key: 'ab12-cd34 ef' }]);
+    const launch = fake.calls.findIndex((c) => c.path === '/v1/setup/launch');
+    const key = fake.calls.findIndex((c) => c.path === '/v1/licence/key');
+    expect(launch).toBeGreaterThanOrEqual(0);
+    expect(launch).toBeLessThan(key);
+    expect(fake.callsTo('POST', '/v1/account')).toHaveLength(0);
+    for (let i = 0; i < localStorage.length; i++) {
+      expect(localStorage.getItem(localStorage.key(i) ?? '') ?? '').not.toContain('ab12');
+    }
+    expect(JSON.stringify(fake.calls.filter((c) => c.path !== '/v1/licence/key'))).not.toContain('ab12');
+  });
+
+  // A key attached to an account: the Device joins it and takes its storage
+  // over, as a code would (E04-REQ-66), even if the setup still asked for one.
+  it('skips the storage when the key joins an account', async () => {
+    const user = userEvent.setup();
+    const fake = newDevice();
+    fake.onLicenceKey = async () => {
+      fake.setup = setupState({ setup_pending: true, storage_chosen: false, storage_needed: true });
+      return { outcome: 'joined', licence_state: 'active' };
+    };
+    start(fake);
+    await user.click(await screen.findByTestId('setup-key'));
+    await user.type(screen.getByTestId('licence-key-input'), 'SYNT-HETI-CKEY');
+    await user.click(screen.getByRole('button', { name: t('account.key_action') }));
+    expect(await screen.findByRole('heading', { name: t('desktop.setup.detection_title') }, slow)).toBeInTheDocument();
+    expect(fake.callsTo('POST', '/v1/setup/storage')).toHaveLength(0);
+  });
+
+  it('refuses Start, Join and the key choice while the key is sent', async () => {
+    const user = userEvent.setup();
+    const fake = newDevice();
+    let answer: (value: unknown) => void = () => {};
+    fake.onLicenceKey = () => new Promise((resolve) => (answer = resolve));
+    start(fake);
+    await user.click(await screen.findByTestId('setup-key'));
+    await user.type(screen.getByTestId('licence-key-input'), 'SYNT-HETI-CKEY');
+    await user.click(screen.getByRole('button', { name: t('account.key_action') }));
+    await waitFor(() => expect(fake.callsTo('POST', '/v1/licence/key')).toHaveLength(1));
+    await user.click(screen.getByRole('button', { name: t('account.start') }));
+    await user.click(screen.getByRole('button', { name: t('account.join') }));
+    await user.click(screen.getByTestId('setup-key'));
+    expect(screen.getByTestId('setup-key')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByTestId('setup-key')).toHaveAttribute('aria-disabled', 'true');
+    expect(fake.callsTo('POST', '/v1/account')).toHaveLength(0);
+    expect(fake.callsTo('POST', '/v1/join')).toHaveLength(0);
+    await act(async () => {
+      fake.setup = setupState({ setup_pending: true, storage_chosen: false, storage_needed: true });
+      answer({ outcome: 'created', licence_state: 'active' });
+    });
+    expect(await screen.findByRole('heading', { name: t('desktop.setup.storage_title') })).toBeInTheDocument();
+  });
+
+  it('tells a refused key, clears the field and stays on the welcome (E04-REQ-85)', async () => {
+    const user = userEvent.setup();
+    const cases: [number, string, string][] = [
+      [404, 'licence_key_invalid', 'licence.key_invalid'],
+      [429, 'too_many_key_attempts', 'account.key_limit'],
+      [500, 'internal_error', 'desktop.licence.key_error'],
+    ];
+    for (const [status, code, key] of cases) {
+      const fake = newDevice();
+      fake.onLicenceKey = async () => {
+        throw new LocalApiError(status, code, 'detail without the key');
+      };
+      const view = start(fake);
+      await user.click(await screen.findByTestId('setup-key'));
+      await user.type(screen.getByTestId('licence-key-input'), 'WRONG-KEY1');
+      await user.click(screen.getByRole('button', { name: t('account.key_action') }));
+      expect(await screen.findByTestId('licence-key-error')).toHaveTextContent(t(key));
+      expect(screen.getByTestId('licence-key-input')).toHaveValue('');
+      expect(screen.getByRole('heading', { name: t('desktop.setup.welcome_title') })).toBeInTheDocument();
+      expect(document.body.textContent ?? '').not.toContain('WRONG-KEY1');
+      view.unmount();
+    }
+  });
 });
 
 describe('storage (ECR-11)', () => {

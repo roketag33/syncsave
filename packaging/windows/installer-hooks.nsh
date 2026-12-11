@@ -11,18 +11,25 @@
 ;   temporary file and a rename: being stopped loses nothing.
 ; - NSIS_HOOK_POSTINSTALL makes the application start with the session of
 ;   the user (E04-REQ-26): a value of the Run key of HKCU naming the
-;   installed application. NSIS_HOOK_POSTUNINSTALL removes that value.
+;   installed application, unless the player turned the start with the
+;   session off in the Settings tab (story 4.6): the application then sets
+;   the DWORD AutostartDisabled = 1 under HKCU\Software\SyncSave, and an
+;   update keeps the Run value away. NSIS_HOOK_POSTUNINSTALL removes the Run
+;   value and that marker.
 ; - E04-REQ-27, INV-3: these hooks never name, change nor remove the state
 ;   folder of the Daemon nor any save folder; the uninstaller removes only
 ;   the files it installed.
 ;
 ; [HYPOTHÈSE : OQ-31] No publisher identity is set: Tauri derives the
 ; publisher from the identifier until the user chooses one.
-; [HYPOTHÈSE : the setting to turn the session start off comes with story
-; 4.6] Until then, every install writes the Run value.
+; [HYPOTHÈSE : désactiver le démarrage sous Windows pose un marqueur que
+; l'installateur respecte] (story 4.6).
 
 !define SYNCSAVE_RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define SYNCSAVE_RUN_VALUE "SyncSave"
+; The marker of the Settings tab (apps/desktop/src-tauri/src/autostart.rs).
+!define SYNCSAVE_SETTINGS_KEY "Software\SyncSave"
+!define SYNCSAVE_AUTOSTART_OFF "AutostartDisabled"
 !define SYNCSAVE_DAEMON_EXE "syncsave.exe"
 !define SYNCSAVE_DAEMON_NAME "SyncSave Daemon"
 
@@ -53,6 +60,7 @@ Var SyncSaveRmIndex
 Var SyncSaveRmEntry
 Var SyncSaveRmOurs
 Var SyncSaveRmResult
+Var SyncSaveAutostartOff
 
 ; Sets $SyncSaveLocked to 1 while the installed Daemon file cannot be opened
 ; for writing (a running process maps it), to 0 otherwise or when it is
@@ -244,8 +252,15 @@ Var SyncSaveRmResult
   !ifndef MAINBINARYNAME
     !error "installer-hooks.nsh: Tauri's installer.nsi no longer defines MAINBINARYNAME"
   !endif
-  ; The quoted path of the installed application, which starts the Daemon.
-  WriteRegStr HKCU "${SYNCSAVE_RUN_KEY}" "${SYNCSAVE_RUN_VALUE}" '"$INSTDIR\${MAINBINARYNAME}.exe"'
+  ; The quoted path of the installed application, which starts the Daemon,
+  ; unless the player turned the start with the session off (story 4.6). A
+  ; missing marker reads as empty and sets the error flag, cleared here.
+  ClearErrors
+  ReadRegDWORD $SyncSaveAutostartOff HKCU "${SYNCSAVE_SETTINGS_KEY}" "${SYNCSAVE_AUTOSTART_OFF}"
+  ClearErrors
+  ${If} $SyncSaveAutostartOff != 1
+    WriteRegStr HKCU "${SYNCSAVE_RUN_KEY}" "${SYNCSAVE_RUN_VALUE}" '"$INSTDIR\${MAINBINARYNAME}.exe"'
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -254,4 +269,6 @@ Var SyncSaveRmResult
 
 !macro NSIS_HOOK_POSTUNINSTALL
   DeleteRegValue HKCU "${SYNCSAVE_RUN_KEY}" "${SYNCSAVE_RUN_VALUE}"
+  DeleteRegValue HKCU "${SYNCSAVE_SETTINGS_KEY}" "${SYNCSAVE_AUTOSTART_OFF}"
+  DeleteRegKey /ifempty HKCU "${SYNCSAVE_SETTINGS_KEY}"
 !macroend

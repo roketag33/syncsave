@@ -369,6 +369,53 @@ func TestNoReportWithoutTheAgreement(t *testing.T) {
 	}
 }
 
+// E04-REQ-88, INV-19: the player agreed, the relay refused the first
+// report (the measure stays unsent), then the player unticks the reports:
+// neither a new synchronisation nor a new process sends anything, even
+// once the relay accepts the reports.
+func TestE04REQ88WithdrawnAgreementStopsTheReport(t *testing.T) {
+	svc := servicetest.New(t)
+	boot := &fakeBoot{since: time.Second, id: "boot-1"}
+	f := setupFixture(t, svc, boot)
+	ctx := context.Background()
+	if _, err := f.ops.RecordFirstLaunch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ops.SetReportsConsent(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.ops.CreateAccount(ctx, daemon.AccountRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	boot.since += time.Minute
+	f.sync()
+	if n := svc.Calls("POST", telemetryPath); n != 1 {
+		t.Fatalf("%d requests to the relay, want 1", n)
+	}
+	if st := f.setup(); st.FirstSyncReported || st.FirstSyncDurationMS == nil {
+		t.Fatalf("after a refused report: %+v, want the measure kept", st)
+	}
+
+	if st, err := f.ops.SetReportsConsent(ctx, false); err != nil || st.ReportsConsent {
+		t.Fatalf("withdrawal: %+v, %v", st, err)
+	}
+	svc.AcceptTelemetry()
+	f.sync()
+	f.reopen()
+	f.sync()
+	f.reopen()
+	f.sync()
+	if n := svc.Calls("POST", telemetryPath); n != 1 {
+		t.Errorf("%d requests to the relay after the withdrawal, want still 1", n)
+	}
+	if len(svc.TelemetryEvents()) != 0 {
+		t.Errorf("events reached the relay after the withdrawal: %v", svc.TelemetryEvents())
+	}
+	if f.setup().ReportsConsent {
+		t.Error("the withdrawal did not last across a restart")
+	}
+}
+
 // E04-REQ-66: a Device linked by a code takes the storage of the account
 // over: the setup goes on without the choice of the storage.
 func TestJoinedDeviceSkipsTheStorage(t *testing.T) {

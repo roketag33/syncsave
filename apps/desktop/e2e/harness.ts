@@ -55,7 +55,11 @@ export function frenchSetupMessages(): Record<string, string> {
     JSON.parse(readFileSync(path.join(repoRoot, 'i18n', 'fr', file), 'utf8')) as Record<string, string>;
   const keep = (m: Record<string, string>) =>
     Object.fromEntries(
-      Object.entries(m).filter(([key]) => ['account.start', 'account.join', 'account.no_password'].includes(key) || key.startsWith('catalog.')),
+      Object.entries(m).filter(
+        ([key]) =>
+          ['account.start', 'account.join', 'account.no_password', 'licence.key_invalid', 'account.key_action'].includes(key) ||
+          key.startsWith('catalog.'),
+      ),
     );
   return { ...frenchMessages(), ...keep(read('console.json')), ...keep(read('account.json')), ...keep(read('catalog.json')) };
 }

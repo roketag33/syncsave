@@ -5,11 +5,14 @@ import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { knownCauses } from '../model/problems';
+import { knownCauses, knownUpdateCodes, updateCauseKey } from '../model/problems';
 import { pills } from '../model/games';
 import { resolveErrorCodes, resolveErrorKey, restoreErrorCodes, restoreErrorKey, rowLabelKeys } from '../model/conflicts';
 import { setupErrorCodes, setupErrorKey } from '../components/Onboarding';
 import { deviceErrorCodes, deviceErrorKey, deviceTypeKey, deviceTypes } from '../components/DevicesView';
+import { licenceKeyErrorCodes, licenceKeyErrorKey } from '../components/LicenceKeyForm';
+import { exportErrorCodes, exportErrorKey, licenceBodyKeys } from '../components/LicencePaused';
+import { licenceStateKey, licenceStates, linkErrorCodes, linkErrorKey, storageStateKey, storageStates } from '../components/SettingsView';
 import {
   catalog,
   chooseLanguage,
@@ -149,7 +152,7 @@ describe('catalogue', () => {
     walk(srcDir);
     const used = new Set<string>();
     for (const file of files) {
-      for (const m of readFileSync(file, 'utf8').matchAll(/['"]((?:desktop|state|product|conflict|restore)\.[a-z0-9_.]*[a-z0-9_])['"]/g)) {
+      for (const m of readFileSync(file, 'utf8').matchAll(/['"]((?:desktop|state|product|conflict|restore|account|licence)\.[a-z0-9_.]*[a-z0-9_])['"]/g)) {
         if (m[1]) used.add(m[1]);
       }
     }
@@ -162,6 +165,15 @@ describe('catalogue', () => {
     for (const code of [...setupErrorCodes, 'other']) used.add(setupErrorKey(code));
     for (const code of [...deviceErrorCodes, 'other']) used.add(deviceErrorKey(code));
     for (const type of [...deviceTypes, 'other']) used.add(deviceTypeKey(type));
+    // Story 4.6: the licence, the storage, the links, the export and the updates.
+    for (const code of [...licenceKeyErrorCodes, 'other']) used.add(licenceKeyErrorKey(code));
+    for (const code of [...linkErrorCodes, 'other']) used.add(linkErrorKey(code));
+    for (const code of [...exportErrorCodes, 'other']) used.add(exportErrorKey(code));
+    for (const code of [...knownUpdateCodes, 'other']) used.add(updateCauseKey(code));
+    for (const state of licenceStates) used.add(licenceStateKey(state) ?? '');
+    for (const state of [...storageStates, null]) used.add(storageStateKey(state));
+    for (const key of Object.values(licenceBodyKeys)) used.add(key);
+    for (const kind of ['conflict', 'trial']) used.add(`desktop.notify.${kind}`);
     // The messages of the setup outside the desktop.* prefix.
     for (const key of ['account.trial_hint', 'storage.later', 'detection.never', 'detection.found', 'first_sync.done', ...sharedSetupKeys, 'catalog.unknown_title']) used.add(key);
     expect(used.size).toBeGreaterThan(20);

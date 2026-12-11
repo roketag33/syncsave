@@ -171,6 +171,9 @@ func TestEnterLicenceKeyRecovers(t *testing.T) {
 	if err != nil || len(list.Devices) != 3 {
 		t.Errorf("devices after joining: %+v, %v", list, err)
 	}
+	if setup, err := f.ops.Setup(ctx); err != nil || !setup.SetupPending || setup.StorageNeeded {
+		t.Errorf("setup after joining by key: %+v, %v, want pending without storage", setup, err)
+	}
 
 	g := newFixture(t)
 	g.logger = logger
@@ -189,6 +192,9 @@ func TestEnterLicenceKeyRecovers(t *testing.T) {
 	}
 	if st := g.state(); st.DeviceToken != dev.Token || st.PlayerID != res.PlayerID {
 		t.Errorf("state %s %s, want the new account", st.DeviceID, st.PlayerID)
+	}
+	if setup, err := g.ops.Setup(ctx); err != nil || !setup.SetupPending || !setup.StorageNeeded {
+		t.Errorf("setup after a new account by key: %+v, %v, want pending with storage", setup, err)
 	}
 
 	// Without a Service address, nor one known: invalid_server_url, before

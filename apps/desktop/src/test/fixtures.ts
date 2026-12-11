@@ -18,8 +18,18 @@ import type { SetupState } from '../components/Onboarding';
 
 type JoinStatus = components['schemas']['JoinStatus'];
 type DeviceItem = components['schemas']['DeviceItem'];
+type LicenceStatus = components['schemas']['LicenceStatus'];
 import type { CallOptions, HttpMethod } from '../api/generated/operations';
-import { DaemonUnreachableError, routePath, type DaemonStatus, type Transport, type TrayAction, type TrayModel } from '../api/transport';
+import {
+  DaemonUnreachableError,
+  routePath,
+  type AppInfo,
+  type AutostartState,
+  type DaemonStatus,
+  type Transport,
+  type TrayAction,
+  type TrayModel,
+} from '../api/transport';
 
 export const titleA = '0100000000010000';
 export const titleB = '0100000000020000';
@@ -256,6 +266,51 @@ export class FakeTransport implements Transport {
   /** What the native folder picker gives; null is a cancel. */
   pickedFolder: string | null = null;
   folderPicks = 0;
+  /**
+   * Story 4.6: POST /v1/licence/key. By default a Device without an account
+   * gets a new account whose licence is active (created), a linked one
+   * attaches the key.
+   */
+  onLicenceKey: (body: unknown) => Promise<unknown> = async () => {
+    if (!this.setup.enrolled) {
+      this.setup = { ...this.setup, enrolled: true, setup_pending: true, storage_chosen: false, storage_needed: true };
+      return { outcome: 'created', licence_state: 'active', ...accountResult() };
+    }
+    return { outcome: 'attached', licence_state: 'active' };
+  };
+  onAccountLink: () => Promise<unknown> = async () => ({ url: accountLinkUrl, expires_at: '2026-12-01T10:10:00Z' });
+  onPurchaseLink: () => Promise<unknown> = async () => ({ url: purchaseLinkUrl, expires_at: '2026-12-01T10:30:00Z' });
+  onExport: (body: unknown) => Promise<unknown> = async (body) => ({
+    out: (body as { out: string }).out,
+    saves: [{ key: saveKey(titleA), version_id: versionA, folder: '/synthetic/export/switch' }],
+    offline: false,
+    missing: [],
+  });
+  onStorage: () => Promise<unknown> = async () => ({ state: 'connected', kind: 'webdav', url: 'https://cloud.example/remote.php/dav' });
+  onUpdateCheck: () => Promise<unknown> = async () => ({
+    state: 'up_to_date',
+    current_version: '0.1.0',
+    kind: 'desktop',
+    target: 'windows-amd64',
+    restart_required: false,
+  });
+  onUpdateApply: () => Promise<unknown> = async () => ({
+    state: 'installed',
+    current_version: '0.1.0',
+    available_version: '0.2.0',
+    kind: 'desktop',
+    target: 'windows-amd64',
+    restart_required: true,
+  });
+  /** The links opened in the browser, the system notifications shown, in order. */
+  opened: string[] = [];
+  openUrlFailure: unknown = null;
+  notifications: { title: string; body: string }[] = [];
+  /** The start with the session as the shell reports it; setAutostart fails with autostartFailure when set. */
+  autostartState: AutostartState = { supported: true, enabled: true };
+  autostartFailure: unknown = null;
+  autostartSets: boolean[] = [];
+  appVersion: string | null = '0.1.0';
 
   private joinIndex = 0;
   private nextJoin(): JoinStatus {
@@ -349,6 +404,20 @@ export class FakeTransport implements Transport {
         return (await this.onConfirmGame(options.body)) as T;
       case 'POST /v1/games/ignore':
         return (await this.onIgnoreGame(options.body)) as T;
+      case 'POST /v1/licence/key':
+        return structuredClone(await this.onLicenceKey(options.body)) as T;
+      case 'POST /v1/account/link':
+        return (await this.onAccountLink()) as T;
+      case 'POST /v1/purchases':
+        return (await this.onPurchaseLink()) as T;
+      case 'POST /v1/exports':
+        return (await this.onExport(options.body)) as T;
+      case 'GET /v1/storage':
+        return (await this.onStorage()) as T;
+      case 'POST /v1/update/check':
+        return (await this.onUpdateCheck()) as T;
+      case 'POST /v1/update/apply':
+        return (await this.onUpdateApply()) as T;
       default:
         throw new Error(`unexpected call ${method} ${path}`);
     }
@@ -408,6 +477,48 @@ export class FakeTransport implements Transport {
     this.folderPicks++;
     return this.pickedFolder;
   }
+
+  async openUrl(url: string): Promise<void> {
+    if (this.openUrlFailure) throw this.openUrlFailure;
+    this.opened.push(url);
+  }
+
+  async notify(title: string, body: string): Promise<void> {
+    this.notifications.push({ title, body });
+  }
+
+  async autostart(): Promise<AutostartState> {
+    return { ...this.autostartState };
+  }
+
+  async setAutostart(enabled: boolean): Promise<AutostartState> {
+    this.autostartSets.push(enabled);
+    if (this.autostartFailure) throw this.autostartFailure;
+    this.autostartState = { ...this.autostartState, enabled };
+    return { ...this.autostartState };
+  }
+
+  async appInfo(): Promise<AppInfo | null> {
+    return this.appVersion === null ? null : { version: this.appVersion };
+  }
+}
+
+/** The links of the account space and of the purchase page the fake Daemon gives (synthetic). */
+export const accountLinkUrl = 'https://sync.example/account/open?code=acl_SYNTHETIC';
+export const purchaseLinkUrl = 'https://sync.example/buy?ref=spr_SYNTHETIC';
+
+/** The licence part of a status (story 7.2): by default a checked trial with 11 days left. */
+export function licence(extra: Partial<LicenceStatus> = {}): LicenceStatus {
+  return {
+    checked: true,
+    upload_suspended: false,
+    licence_state: 'trial',
+    expires_at: '2026-12-31T12:00:00Z',
+    upload_until: '2026-12-15T12:00:00Z',
+    hosting_until: null,
+    trial_days_left: 11,
+    ...extra,
+  };
 }
 
 /** A setup of GET /v1/setup: by default a linked Device whose setup is ended. */

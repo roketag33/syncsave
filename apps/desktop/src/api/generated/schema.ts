@@ -1963,6 +1963,15 @@ export interface components {
              * @description End of the hosted option in the token held; null without one.
              */
             hosting_until: string | null;
+            /**
+             * @description Days of trial left, rounded up, never negative (E04-REQ-89):
+             *     from the latest time of the Service seen (the issue of the token
+             *     held or a later Date of the Service) to `upload_until`, both on
+             *     the clock of the Service, never the clock of the Device
+             *     (INV-16). Present only for a verified token of a trial with an
+             *     `upload_until`; absent otherwise.
+             */
+            trial_days_left?: number | null;
         };
         PurchaseLink: {
             /**
