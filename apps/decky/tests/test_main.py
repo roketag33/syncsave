@@ -55,6 +55,57 @@ class PluginTest(unittest.TestCase):
         answer = asyncio.run(self.plugin.finish("dolphin-emu"))
         self.assertEqual(answer, {"ok": True, "result": {"items": [{"adapter": "dolphin", "state": "up_to_date"}]}})
 
+    def story_5_2_calls(self):
+        p = self.plugin
+        version = "sha256:" + "2" * 64
+        return [
+            p.status(),
+            p.conflicts(),
+            p.resolve(version),
+            p.later(version),
+            p.history("dolphin", "GALE01"),
+            p.restore("dolphin", "GALE01", version),
+            p.create_account(),
+            p.start_join(),
+            p.join_status(),
+            p.cancel_join(),
+            p.pair("7K4M-Q2XD"),
+            p.mark_first_launch(),
+        ]
+
+    def test_story_5_2_unreachable_without_daemon(self):
+        for call in self.story_5_2_calls():
+            self.assertEqual(asyncio.run(call), {"ok": False, "code": "unreachable"})
+
+    def test_story_5_2_answers_never_hold_the_token(self):
+        # Every route answers, and one of them even echoes the request: the
+        # token sent to the Daemon never comes back to the frontend.
+        daemon = FakeDaemon()
+        self.addCleanup(daemon.close)
+        for method, path in (
+            ("GET", "/v1/status"), ("GET", "/v1/conflicts"), ("POST", "/v1/resolutions"),
+            ("POST", "/v1/postponements"), ("GET", "/v1/history?adapter=dolphin&title_id=GALE01"),
+            ("POST", "/v1/restorations"), ("POST", "/v1/account"), ("POST", "/v1/join"), ("GET", "/v1/join"),
+            ("DELETE", "/v1/join"), ("POST", "/v1/approvals"), ("POST", "/v1/setup/launch"),
+        ):
+            daemon.routes[(method, path)] = (200, {"state": "none", "expires_in_ms": 0})
+        self.t.write_endpoint(daemon.addr)
+        answers = [asyncio.run(call) for call in self.story_5_2_calls()]
+        self.assertEqual(len(daemon.requests), 12)
+        for answer in answers:
+            self.assertTrue(answer["ok"], answer)
+            self.assertNotIn(TOKEN, repr(answer))
+        self.assert_logs_clean()
+
+    def test_story_5_2_odd_arguments_send_nothing(self):
+        daemon = FakeDaemon()
+        self.addCleanup(daemon.close)
+        self.t.write_endpoint(daemon.addr)
+        for call in (self.plugin.resolve(None), self.plugin.later(""), self.plugin.history("dolphin"),
+                     self.plugin.restore("dolphin", "GALE01"), self.plugin.pair(None)):
+            self.assertEqual(asyncio.run(call), {"ok": False, "code": "invalid_request"})
+        self.assertEqual(daemon.requests, [])
+
     def test_prepare_passes_the_time_left(self):
         with mock.patch.object(self.main.localapi, "prepare", return_value={"ok": True, "result": None}) as prepare:
             asyncio.run(self.plugin.prepare("dolphin-emu", 6.5, 1_700_000_006_500))

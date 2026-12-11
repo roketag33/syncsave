@@ -220,6 +220,106 @@ class LocalApiTest(unittest.TestCase):
                 self.assertTrue(localapi.status(self.t.home, self.env)["ok"])
         self.assertEqual([r[2] for r in target.requests], ["Bearer " + TOKEN])
 
+    def test_story_5_2_relays_each_operation(self):
+        # Story 5.2: one request per operation, with its method, path, body
+        # and timeout; the answer is relayed and never holds the token.
+        version = "sha256:" + "1" * 64
+        routes = {
+            ("GET", "/v1/status"): (200, {"enrolled": True, "saves": [], "queue_length": 0, "upload_delays": [], "sessions": []}),
+            ("GET", "/v1/conflicts"): (200, {"conflicts": [], "offline": False}),
+            ("POST", "/v1/resolutions"): (200, {"chosen": version}),
+            ("POST", "/v1/postponements"): (200, {"conflicts": []}),
+            ("GET", "/v1/history?adapter=dolphin&title_id=GALE01"): (200, {"versions": []}),
+            ("POST", "/v1/restorations"): (200, {"version_id": version}),
+            ("POST", "/v1/account"): (200, {"device_name": "Deck"}),
+            ("POST", "/v1/join"): (200, {"state": "waiting", "pairing_code": "7K4M-Q2XD", "expires_in_ms": 600000}),
+            ("GET", "/v1/join"): (200, {"state": "linked", "expires_in_ms": 0}),
+            ("DELETE", "/v1/join"): (200, {"state": "none", "expires_in_ms": 0}),
+            ("POST", "/v1/approvals"): (200, {"device_name": "PC", "device_type": "pc"}),
+            ("POST", "/v1/setup/launch"): (200, {"enrolled": False}),
+        }
+        daemon = self.serve(routes)
+        timeouts = []
+        real = localapi.request
+
+        def spy(home, method, path, body=None, timeout=localapi.STATUS_TIMEOUT, env=None):
+            timeouts.append((method, path.split("?")[0], timeout))
+            return real(home, method, path, body, timeout, env)
+
+        h, e = self.t.home, self.env
+        calls = [
+            lambda: localapi.panel_status(h, e),
+            lambda: localapi.conflicts(h, e),
+            lambda: localapi.resolve(h, version, e),
+            lambda: localapi.later(h, "c0ffee00-0000-4000-8000-000000000001", e),
+            lambda: localapi.history(h, "dolphin", "GALE01", e),
+            lambda: localapi.restore(h, "dolphin", "GALE01", version, e),
+            lambda: localapi.create_account(h, e),
+            lambda: localapi.start_join(h, e),
+            lambda: localapi.join_status(h, e),
+            lambda: localapi.cancel_join(h, e),
+            lambda: localapi.pair(h, "ab cd-2345", e),
+            lambda: localapi.mark_first_launch(h, e),
+        ]
+        with mock.patch.object(localapi, "request", side_effect=spy):
+            answers = [call() for call in calls]
+        for answer in answers:
+            self.assertTrue(answer["ok"], answer)
+            self.assertNotIn(TOKEN, repr(answer))
+        bodies = [(r[0], r[1], r[3]) for r in daemon.requests]
+        self.assertEqual(
+            bodies,
+            [
+                ("GET", "/v1/status", None),
+                ("GET", "/v1/conflicts", None),
+                ("POST", "/v1/resolutions", {"version": version}),
+                ("POST", "/v1/postponements", {"ref": "c0ffee00-0000-4000-8000-000000000001"}),
+                ("GET", "/v1/history?adapter=dolphin&title_id=GALE01", None),
+                ("POST", "/v1/restorations", {"adapter": "dolphin", "title_id": "GALE01", "version": version}),
+                ("POST", "/v1/account", {"device_type": "steam_deck"}),
+                ("POST", "/v1/join", {"device_type": "steam_deck"}),
+                ("GET", "/v1/join", None),
+                ("DELETE", "/v1/join", None),
+                ("POST", "/v1/approvals", {"pairing_code": "ab cd-2345"}),
+                ("POST", "/v1/setup/launch", None),
+            ],
+        )
+        self.assertTrue(all(r[2] == "Bearer " + TOKEN for r in daemon.requests))
+        self.assertEqual(
+            [t[2] for t in timeouts],
+            [5.0, 5.0, 120.0, 5.0, 5.0, 120.0, 30.0, 30.0, 30.0, 5.0, 30.0, 5.0],
+        )
+
+    def test_story_5_2_history_encodes_its_query(self):
+        daemon = self.serve({("GET", "/v1/history?adapter=a+b&title_id=x%26y%3Dz"): (200, {"versions": []})})
+        self.assertTrue(localapi.history(self.t.home, "a b", "x&y=z", self.env)["ok"])
+        self.assertEqual(daemon.requests[0][1], "/v1/history?adapter=a+b&title_id=x%26y%3Dz")
+
+    def test_story_5_2_refuses_empty_or_odd_arguments_without_a_request(self):
+        daemon = self.serve({})
+        h, e = self.t.home, self.env
+        refused = {"ok": False, "code": "invalid_request"}
+        for bad in ("", None, 42, ["x"]):
+            self.assertEqual(localapi.resolve(h, bad, e), refused)
+            # An empty ref would postpone every Conflict: never sent.
+            self.assertEqual(localapi.later(h, bad, e), refused)
+            self.assertEqual(localapi.history(h, bad, "GALE01", e), refused)
+            self.assertEqual(localapi.history(h, "dolphin", bad, e), refused)
+            self.assertEqual(localapi.restore(h, "dolphin", "GALE01", bad, e), refused)
+            self.assertEqual(localapi.restore(h, bad, "GALE01", "1a2b3c4d", e), refused)
+            self.assertEqual(localapi.pair(h, bad, e), refused)
+        self.assertEqual(daemon.requests, [])
+
+    def test_story_5_2_problem_codes_are_relayed(self):
+        for path, method, code, call in (
+            ("/v1/approvals", "POST", "pairing_code_expired", lambda: localapi.pair(self.t.home, "7K4M-Q2XD", self.env)),
+            ("/v1/account", "POST", "too_many_accounts", lambda: localapi.create_account(self.t.home, self.env)),
+            ("/v1/restorations", "POST", "conflict_open",
+             lambda: localapi.restore(self.t.home, "dolphin", "GALE01", "1a2b3c4d", self.env)),
+        ):
+            self.serve({(method, path): (409, {"code": code})})
+            self.assertEqual(call(), {"ok": False, "code": code})
+
     def test_addr_and_token_are_read_at_each_call(self):
         self.t.write_endpoint("127.0.0.1:%d" % closed_port())
         self.assertFalse(localapi.answers(self.t.home, self.env))
