@@ -15,7 +15,16 @@
 ;   session off in the Settings tab (story 4.6): the application then sets
 ;   the DWORD AutostartDisabled = 1 under HKCU\Software\SyncSave, and an
 ;   update keeps the Run value away. NSIS_HOOK_POSTUNINSTALL removes the Run
-;   value and that marker.
+;   value but keeps that marker: Tauri's installer.nsi (tauri-bundler 2.x,
+;   includes/pages/reinstall.nsh) runs the uninstaller of the version in
+;   place before installing a new one ("uninstall before installing", the
+;   first choice of its reinstall page, and the passive mode) without
+;   /UPDATE, so the hook cannot tell that uninstall from the player's own;
+;   a marker removed there would let the POSTINSTALL of the new version
+;   write the Run value back against the choice of the player. Like the
+;   state folder, the choice outlives an uninstall
+;   [HYPOTHÈSE : le marqueur AutostartDisabled survit à la désinstallation,
+;   comme le dossier d'état ; une réinstallation garde le démarrage coupé].
 ; - E04-REQ-27, INV-3: these hooks never name, change nor remove the state
 ;   folder of the Daemon nor any save folder; the uninstaller removes only
 ;   the files it installed.
@@ -268,7 +277,6 @@ Var SyncSaveAutostartOff
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+  ; The marker SYNCSAVE_AUTOSTART_OFF stays: see the head of this file.
   DeleteRegValue HKCU "${SYNCSAVE_RUN_KEY}" "${SYNCSAVE_RUN_VALUE}"
-  DeleteRegValue HKCU "${SYNCSAVE_SETTINGS_KEY}" "${SYNCSAVE_AUTOSTART_OFF}"
-  DeleteRegKey /ifempty HKCU "${SYNCSAVE_SETTINGS_KEY}"
 !macroend
