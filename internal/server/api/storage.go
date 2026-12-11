@@ -231,16 +231,30 @@ func (s *server) playerStorage(ctx context.Context, playerID string) (bool, erro
 // sameStorage reports whether the storage a commit names in b is the one
 // conn keeps. A field left out (an older Daemon) matches.
 func sameStorage(conn *store.StorageConnection, b *protocol.CommitBlob) bool {
-	if b.StorageURL != "" {
-		u, err := protocol.ValidateStorageURL(b.StorageURL)
-		if err != nil {
-			u = b.StorageURL
-		}
-		if u != conn.URL {
-			return false
-		}
+	if u := declaredStorageURL(b); u != "" && u != conn.URL {
+		return false
 	}
 	return b.StorageUsername == "" || b.StorageUsername == conn.Username
+}
+
+// declaredStorageURL is the storage address a commit names in b, normalised
+// as the Service keeps it; "" when b names none. An address that does not
+// validate is returned as it is: it matches no kept storage.
+func declaredStorageURL(b *protocol.CommitBlob) string {
+	if b.StorageURL == "" {
+		return ""
+	}
+	u, err := protocol.ValidateStorageURL(b.StorageURL)
+	if err != nil {
+		return b.StorageURL
+	}
+	return u
+}
+
+// storageChanged answers 409 storage_changed.
+func (s *server) storageChanged(w http.ResponseWriter, r *http.Request) {
+	s.problem(w, r, http.StatusConflict, protocol.CodeStorageChanged,
+		"the storage of the player changed: ask for its credential again and write the archive there")
 }
 
 // checkBlobStorage refuses, with 409 storage_changed, a commit whose blob
@@ -260,8 +274,7 @@ func (s *server) checkBlobStorage(w http.ResponseWriter, r *http.Request, dev st
 		return false
 	}
 	if conn != nil && !sameStorage(conn, b) {
-		s.problem(w, r, http.StatusConflict, protocol.CodeStorageChanged,
-			"the storage of the player changed: ask for its credential again and write the archive there")
+		s.storageChanged(w, r)
 		return false
 	}
 	return true
@@ -301,10 +314,19 @@ func (s *server) recordPlayerBlob(w http.ResponseWriter, r *http.Request, dev st
 		s.problem(w, r, http.StatusRequestEntityTooLarge, protocol.CodeVersionTooLarge, "the version is larger than the limit")
 		return false
 	}
-	if _, err := s.store.RecordBlob(r.Context(), dev.PlayerID, store.BlobRecord{
+	// The storage the commit names is checked again as the archive is
+	// recorded, under the lock of the storage row: a change of storage made
+	// meanwhile on the web account space cannot slip between the check of
+	// checkBlobStorage and this record (follow-up review of story 8.4).
+	_, err = s.store.RecordBlob(r.Context(), dev.PlayerID, store.BlobRecord{
 		VersionID: versionID, CompressedBytes: b.CompressedBytes, SizeBytes: b.SizeBytes, FileCount: b.FileCount,
-		Location: protocol.BlobLocationPlayer,
-	}); err != nil {
+		Location: protocol.BlobLocationPlayer, StorageURL: declaredStorageURL(b), StorageUsername: b.StorageUsername,
+	})
+	switch {
+	case errors.Is(err, store.ErrStorageChanged):
+		s.storageChanged(w, r)
+		return false
+	case err != nil:
 		s.internalError(w, r, err)
 		return false
 	}

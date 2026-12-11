@@ -49,6 +49,10 @@ type AccountStorage struct {
 	Attempts *AttemptLimiter
 	// Now is the clock of the Login Flow; nil means time.Now.
 	Now func() time.Time
+
+	// built, when not nil, receives the panel built from this
+	// configuration: a probe for the tests.
+	built func(*accountStorage)
 }
 
 const (
@@ -79,8 +83,14 @@ type accountStorage struct {
 
 	mu sync.Mutex
 	// logins are the Login Flows waiting for their approval, by the id of
-	// the web session that started them; in memory only.
+	// the web session that started them; in memory only, never past
+	// storageLoginTTL (follow-up review of story 8.4).
 	logins map[string]*storageLogin
+	// seq numbers the Login Flows started, so that the timer of one never
+	// drops the next Login of the same session.
+	seq uint64
+	// afterFunc runs f after d: time.AfterFunc, replaced by the tests.
+	afterFunc func(d time.Duration, f func())
 }
 
 // storageLogin is a Login Flow waiting for the approval of the player.
@@ -88,6 +98,8 @@ type storageLogin struct {
 	login   *webdav.Login
 	started time.Time
 	confirm bool
+	// seq is the number of this Login Flow (accountStorage.seq).
+	seq uint64
 	// cred is the credential of an approved Login whose connection was
 	// refused for a reason worth retrying; nil until then.
 	cred *webdav.Credentials
@@ -98,7 +110,7 @@ func newAccountStorage(a *AccountStorage) *accountStorage {
 		return nil
 	}
 	as := &accountStorage{st: a.Store, sealer: a.Sealer, hc: a.HTTPClient, attempts: a.Attempts, now: a.Now,
-		logins: map[string]*storageLogin{}}
+		logins: map[string]*storageLogin{}, afterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) }}
 	if as.now == nil {
 		as.now = time.Now
 	}
@@ -108,45 +120,100 @@ func newAccountStorage(a *AccountStorage) *accountStorage {
 	if as.attempts == nil {
 		as.attempts = NewAttemptLimiter(MaxWrongAttemptsPerHour, as.now)
 	}
+	if a.built != nil {
+		a.built(as)
+	}
 	return as
 }
 
+// purgeLocked forgets the Login Flows older than storageLoginTTL, with the
+// app password an approved one may keep: nothing of a Login outlives it
+// (follow-up review of story 8.4). as.mu is held.
+func (as *accountStorage) purgeLocked(now time.Time) {
+	for k, v := range as.logins {
+		if now.Sub(v.started) >= storageLoginTTL {
+			v.cred = nil
+			delete(as.logins, k)
+		}
+	}
+}
+
 // takeLogin removes the Login Flow of the session and returns it, or nil:
-// two clicks on "Continue" never poll the same Login together.
+// two clicks on "Continue" never poll the same Login together. An expired
+// Login of the session is still returned once, so that the player learns
+// that it expired; those of the other sessions are purged.
 func (as *accountStorage) takeLogin(id string) *storageLogin {
 	as.mu.Lock()
 	defer as.mu.Unlock()
 	l := as.logins[id]
 	delete(as.logins, id)
+	as.purgeLocked(as.now())
 	return l
 }
 
+// forgetLogin removes the Login Flow of the session and the credential it
+// may keep: on "Cancel", and when the session is closed.
+func (as *accountStorage) forgetLogin(id string) {
+	as.mu.Lock()
+	defer as.mu.Unlock()
+	if l := as.logins[id]; l != nil {
+		l.cred = nil
+		delete(as.logins, id)
+	}
+}
+
+// startLogin keeps a new Login Flow for the session, replacing its former
+// one, and arms a timer that forgets it storageLoginTTL later even when
+// nobody asks for it again; false when there is no room.
+func (as *accountStorage) startLogin(id string, l *storageLogin) bool {
+	as.mu.Lock()
+	as.seq++
+	l.seq = as.seq
+	as.mu.Unlock()
+	if !as.putLogin(id, l) {
+		return false
+	}
+	seq := l.seq
+	as.afterFunc(storageLoginTTL, func() { as.dropLogin(id, seq) })
+	return true
+}
+
+// dropLogin forgets the Login Flow numbered seq of the session if it still
+// waits; a later Login of the same session is left alone.
+func (as *accountStorage) dropLogin(id string, seq uint64) {
+	as.mu.Lock()
+	defer as.mu.Unlock()
+	if l := as.logins[id]; l != nil && l.seq == seq {
+		l.cred = nil
+		delete(as.logins, id)
+	}
+}
+
 // putLogin keeps the Login Flow of the session, replacing its former one.
-// A full table is purged of its expired Logins first; false when there is
-// still no room.
+// The expired Logins are purged first, and an expired l is not kept;
+// false when there is no room left (maxStorageLogins).
 func (as *accountStorage) putLogin(id string, l *storageLogin) bool {
 	as.mu.Lock()
 	defer as.mu.Unlock()
+	now := as.now()
+	as.purgeLocked(now)
+	if now.Sub(l.started) >= storageLoginTTL {
+		l.cred = nil
+		return true
+	}
 	if _, ok := as.logins[id]; !ok && len(as.logins) >= maxStorageLogins {
-		now := as.now()
-		for k, v := range as.logins {
-			if now.Sub(v.started) >= storageLoginTTL {
-				delete(as.logins, k)
-			}
-		}
-		if len(as.logins) >= maxStorageLogins {
-			return false
-		}
+		return false
 	}
 	as.logins[id] = l
 	return true
 }
 
-// loginURL is the address of the Login Flow of the session, or "".
+// loginURL is the address of the Login Flow of the session, or "" when none
+// waits or it expired.
 func (as *accountStorage) loginURL(id string) string {
 	as.mu.Lock()
 	defer as.mu.Unlock()
-	if l := as.logins[id]; l != nil {
+	if l := as.logins[id]; l != nil && as.now().Sub(l.started) < storageLoginTTL {
 		return l.login.URL
 	}
 	return ""
@@ -405,7 +472,7 @@ func (s *server) handleStorageNextcloud(w http.ResponseWriter, r *http.Request, 
 		s.refuseStorage(w, r, lang, sess, causeOfCode(code), form)
 		return
 	}
-	if !as.putLogin(sess.Device.ID, &storageLogin{login: login, started: as.now(), confirm: r.PostForm.Get("confirm_other") != ""}) {
+	if !as.startLogin(sess.Device.ID, &storageLogin{login: login, started: as.now(), confirm: r.PostForm.Get("confirm_other") != ""}) {
 		s.refuseStorage(w, r, lang, sess, storageCause{"account.storage_login_busy", http.StatusServiceUnavailable}, form)
 		return
 	}
@@ -430,6 +497,7 @@ func (s *server) handleStorageContinue(w http.ResponseWriter, r *http.Request, l
 		return
 	}
 	if as.now().Sub(l.started) >= storageLoginTTL {
+		l.cred = nil
 		s.refuseStorage(w, r, lang, sess, storageCause{"account.storage_login_expired", http.StatusGone}, storageForm{})
 		return
 	}
@@ -491,7 +559,7 @@ var storageLoginRetry = map[string]bool{
 // handleStorageCancel forgets the Login Flow of the session.
 func (s *server) handleStorageCancel(w http.ResponseWriter, r *http.Request, lang string, sess *session) {
 	if as := s.account.storage; as != nil {
-		as.takeLogin(sess.Device.ID)
+		as.forgetLogin(sess.Device.ID)
 	}
 	w.Header().Set("Location", "/"+lang+"/account")
 	w.WriteHeader(http.StatusSeeOther)

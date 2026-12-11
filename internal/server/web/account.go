@@ -593,6 +593,11 @@ func (s *server) handleAccountLogout(w http.ResponseWriter, r *http.Request, lan
 		s.renderError(w, r, http.StatusInternalServerError, errGeneric)
 		return
 	}
+	// A Nextcloud Login Flow of the session, and the app password it may
+	// keep, end with it (follow-up review of story 8.4).
+	if as := s.account.storage; as != nil {
+		as.forgetLogin(sess.Device.ID)
+	}
 	s.clearCookie(w, sessionCookie)
 	w.Header().Set("Location", "/"+lang+"/account")
 	w.WriteHeader(http.StatusSeeOther)

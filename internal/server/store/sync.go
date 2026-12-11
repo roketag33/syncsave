@@ -147,10 +147,28 @@ type BlobRecord struct {
 	// archive in the storage of the Player. RecordBlob takes "" as
 	// BlobLocationService; Blob always fills it.
 	Location string
+	// StorageURL and StorageUsername, when one of them is set on an archive
+	// kept in the storage of the Player, name the storage the archive was
+	// written to (the normalised address): RecordBlob checks, with the row
+	// of that storage locked, that the Player still keeps this storage,
+	// else answers ErrStorageChanged and records nothing (follow-up review
+	// of story 8.4). An empty field is not compared. Blob never fills them.
+	StorageURL      string
+	StorageUsername string
 }
 
+// ErrStorageChanged reports an archive declared in another storage than
+// the one the Player keeps now (story 8.4): nothing was recorded.
+var ErrStorageChanged = errors.New("store: the archive was written to another storage than the one the player keeps")
+
 // RecordBlob records a checked archive. created is false when the Player
-// already had it; the first record is kept, its location included.
+// already had it; the first record is kept, its location included. An
+// archive in the storage of the Player that names its storage
+// (BlobRecord.StorageURL, StorageUsername) is recorded only while that
+// storage is still the one kept, decided under the lock of its row: a
+// change of storage (PutStorageConnection) runs either before, and the
+// archive is refused with ErrStorageChanged, or after, and then sees the
+// archive and refuses the change.
 func (s *Store) RecordBlob(ctx context.Context, playerID string, b BlobRecord) (created bool, err error) {
 	location := b.Location
 	if location == "" {
@@ -159,15 +177,45 @@ func (s *Store) RecordBlob(ctx context.Context, playerID string, b BlobRecord) (
 	if location != protocol.BlobLocationService && location != protocol.BlobLocationPlayer {
 		return false, errors.New("store: unknown blob location")
 	}
-	tag, err := s.pool.Exec(ctx, `
+	const insert = `
 		INSERT INTO blobs (player_id, version_id, compressed_bytes, size_bytes, file_count, created_at, location)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (player_id, version_id) DO NOTHING`,
-		playerID, b.VersionID, b.CompressedBytes, b.SizeBytes, b.FileCount, s.now().UTC(), location)
-	if err != nil {
+		ON CONFLICT (player_id, version_id) DO NOTHING`
+	args := []any{playerID, b.VersionID, b.CompressedBytes, b.SizeBytes, b.FileCount, s.now().UTC(), location}
+	if location != protocol.BlobLocationPlayer || (b.StorageURL == "" && b.StorageUsername == "") {
+		tag, err := s.pool.Exec(ctx, insert, args...)
+		if err != nil {
+			return false, fmt.Errorf("record blob: %w", err)
+		}
+		return tag.RowsAffected() == 1, nil
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var url, username string
+		err := tx.QueryRow(ctx, `
+			SELECT url, username FROM storage_connections WHERE player_id = $1 FOR SHARE`, playerID,
+		).Scan(&url, &username)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return ErrStorageChanged
+		case err != nil:
+			return err
+		case b.StorageURL != "" && b.StorageURL != url, b.StorageUsername != "" && b.StorageUsername != username:
+			return ErrStorageChanged
+		}
+		tag, err := tx.Exec(ctx, insert, args...)
+		if err != nil {
+			return err
+		}
+		created = tag.RowsAffected() == 1
+		return nil
+	})
+	switch {
+	case errors.Is(err, ErrStorageChanged):
+		return false, err
+	case err != nil:
 		return false, fmt.Errorf("record blob: %w", err)
 	}
-	return tag.RowsAffected() == 1, nil
+	return created, nil
 }
 
 // Blob returns the archive record of a Player, or ErrBlobMissing.

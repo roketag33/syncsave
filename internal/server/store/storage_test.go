@@ -222,6 +222,127 @@ func TestRecordBlobLocation(t *testing.T) {
 	}
 }
 
+// Follow-up review of story 8.4, INV-8: an archive that names the storage
+// it was written to is recorded only while the Player keeps that storage;
+// another address, another user name or no storage at all answers
+// ErrStorageChanged and records nothing. An archive that names no storage
+// (an older Daemon) is recorded as before.
+func TestRecordBlobChecksStorage(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	pc := enroll(t, st, "", "PC")
+	const kept = "https://cloud.example/remote.php/dav/files/alice/"
+	record := func(id, url, username string) (bool, error) {
+		return st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{
+			VersionID: id, CompressedBytes: 5, SizeBytes: 9, FileCount: 1, Location: protocol.BlobLocationPlayer,
+			StorageURL: url, StorageUsername: username,
+		})
+	}
+	rows := func(id string) int {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM blobs WHERE version_id = $1`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	if _, err := record(vid("no storage"), kept, "alice"); !errors.Is(err, store.ErrStorageChanged) {
+		t.Errorf("without a storage: err = %v, want ErrStorageChanged", err)
+	}
+	if _, err := st.PutStorageConnection(ctx, store.StorageConnection{
+		PlayerID: pc.PlayerID, Kind: protocol.StorageKindWebDAV, URL: kept, Username: "alice", PasswordSealed: []byte{1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string][2]string{
+		"another address":   {"https://other.example/dav/", "alice"},
+		"another user name": {kept, "bob"},
+		"another user only": {"", "bob"},
+	} {
+		id := vid(name)
+		if _, err := record(id, c[0], c[1]); !errors.Is(err, store.ErrStorageChanged) {
+			t.Errorf("%s: err = %v, want ErrStorageChanged", name, err)
+		}
+		if n := rows(id); n != 0 {
+			t.Errorf("%s: %d blob rows, want 0", name, n)
+		}
+	}
+	for name, c := range map[string][2]string{
+		"the kept storage": {kept, "alice"},
+		"its address only": {kept, ""},
+		"no storage named": {"", ""},
+	} {
+		id := vid(name)
+		if created, err := record(id, c[0], c[1]); err != nil || !created {
+			t.Errorf("%s: %v, %v; want recorded", name, created, err)
+		}
+	}
+	// A storage named on an archive hosted at the Service is not compared.
+	if created, err := st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{
+		VersionID: vid("hosted"), CompressedBytes: 5, SizeBytes: 9, FileCount: 1, StorageURL: "https://other.example/dav/",
+	}); err != nil || !created {
+		t.Errorf("hosted archive: %v, %v", created, err)
+	}
+}
+
+// Follow-up review of story 8.4, INV-8: a change of storage that holds the
+// row of the storage makes a concurrent record of an archive wait, then
+// refuse it with ErrStorageChanged: the archive is never declared in the
+// storage just replaced.
+func TestRecordBlobWaitsForAChangeOfStorage(t *testing.T) {
+	st, pool := setup(t)
+	ctx := context.Background()
+	pc := enroll(t, st, "", "PC")
+	const kept = "https://cloud.example/remote.php/dav/files/alice/"
+	if _, err := st.PutStorageConnection(ctx, store.StorageConnection{
+		PlayerID: pc.PlayerID, Kind: protocol.StorageKindWebDAV, URL: kept, Username: "alice", PasswordSealed: []byte{1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `UPDATE storage_connections SET url = 'https://moved.example/dav/' WHERE player_id = $1`, pc.PlayerID); err != nil {
+		t.Fatal(err)
+	}
+	id := vid("raced")
+	done := make(chan error, 1)
+	go func() {
+		_, err := st.RecordBlob(ctx, pc.PlayerID, store.BlobRecord{
+			VersionID: id, CompressedBytes: 5, SizeBytes: 9, FileCount: 1, Location: protocol.BlobLocationPlayer,
+			StorageURL: kept, StorageUsername: "alice",
+		})
+		done <- err
+	}()
+	// The record waits for the lock of the row (no real wait: the state
+	// of the database says so).
+	for waiting := false; !waiting; {
+		select {
+		case err := <-done:
+			t.Fatalf("the record did not wait for the change of storage: %v", err)
+		default:
+		}
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted)`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !errors.Is(err, store.ErrStorageChanged) {
+		t.Errorf("record after the change: err = %v, want ErrStorageChanged", err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM blobs WHERE version_id = $1`, id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("%d blob rows, want 0", n)
+	}
+}
+
 // E08-REQ-18, E08-REQ-25: the history and the Versions of a Conflict tell
 // where each archive is kept; a hosted Version stays "service" once the
 // next ones go to the storage of the Player. Commit is unchanged: two
