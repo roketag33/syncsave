@@ -115,6 +115,7 @@
   "decky.licence.recover_nothing": "Vos sauvegardes sur cet appareil sont déjà les plus récentes.",
   "decky.licence.recover_kept": "Les versions de cet appareil pas encore envoyées ont été gardées.",
   "decky.licence.recover_failed": "Vos sauvegardes n'ont pas pu être récupérées. Rien n'a été modifié sur cet appareil.",
+  "decky.licence.recover_conflict": "Une sauvegarde attend votre choix : ouvrez « À trancher ».",
   "decky.licence.buy_title": "Acheter la licence",
   "decky.licence.buy_body": "Ouvrez cette adresse sur votre téléphone ou votre PC :",
   "decky.licence.account_title": "Espace compte",

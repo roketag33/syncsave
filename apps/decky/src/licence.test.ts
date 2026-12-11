@@ -114,6 +114,17 @@ describe('licence screen', () => {
     const view = r.panel.view();
     expect(view.licence?.text).toBe(en('hosting.ended', { date: 'March 1, 2027' }));
     expect(view.rows.slice(0, 2).map((x) => x.label)).toEqual([en('decky.licence.recover'), en('decky.licence.renew')]);
+    // The purchase screen says what its row said.
+    await r.focusOn('buy');
+    await r.tap('A');
+    expect(r.panel.view().title).toBe(en('decky.licence.renew'));
+    expect(r.panel.view().link?.url).toBe(purchaseUrl);
+    await r.tap('B');
+    backend.statusAnswer = () => ({ ok: true, result: withLicence(suspended('licence_trial_ended')) });
+    await r.panel.load();
+    await r.focusOn('buy');
+    await r.tap('A');
+    expect(r.panel.view().title).toBe(en('decky.licence.buy_title'));
   });
 
   it('E05-REQ-63: a token valid offline shows no licence screen, and no licence toast at the gate nor at the exit', async () => {
@@ -339,6 +350,43 @@ describe('download my saves', () => {
     await r.tap('A');
     await flush(30);
     expect(r.panel.view().message).toBe(en('decky.panel.sync_failed'));
+  });
+
+  it('INV-3, INV-4/5: a kept version or a Conflict is never "already the latest"', async () => {
+    const backend = new FakeBackend();
+    backend.statusAnswer = () => ({ ok: true, result: withLicence(suspended('licence_trial_ended')) });
+    const r = await rig(backend);
+    await r.panel.load();
+    await r.focusOn('recover');
+    backend.recoverAnswer = () => ({ ok: true, result: { written: 0, kept: 1, conflict: 0, failed: 0 } });
+    await r.tap('A');
+    await flush(30);
+    expect(r.panel.view().message).toBe(en('decky.licence.recover_kept'));
+    backend.recoverAnswer = () => ({ ok: true, result: { written: 0, kept: 0, conflict: 1, failed: 0 } });
+    await r.tap('A');
+    await flush(30);
+    expect(r.panel.view().message).toBe(en('decky.licence.recover_conflict'));
+    expect(r.panel.view().message).not.toContain(en('decky.licence.recover_nothing'));
+  });
+
+  it('a recovery that ends on another screen says nothing there', async () => {
+    const backend = new FakeBackend();
+    backend.statusAnswer = () => ({ ok: true, result: withLicence(suspended('licence_trial_ended')) });
+    const pending = deferred<Outcome<RecoverCounts>>();
+    backend.recoverAnswer = () => pending.promise;
+    const r = await rig(backend);
+    await r.panel.load();
+    await r.focusOn('recover');
+    await r.tap('A');
+    await r.focusOn('buy');
+    await r.tap('A');
+    expect(r.panel.view().depth).toBe(1);
+    pending.resolve({ ok: true, result: { written: 1, kept: 0, conflict: 0, failed: 0 } });
+    await flush(30);
+    const view = r.panel.view();
+    expect(view.message).toBeUndefined();
+    expect(view.link?.url).toBe(purchaseUrl);
+    expect(view.loading).toBe(false);
   });
 });
 

@@ -115,6 +115,7 @@
   "decky.licence.recover_nothing": "Your saves on this device are already the latest.",
   "decky.licence.recover_kept": "This device's versions not sent yet were kept.",
   "decky.licence.recover_failed": "Your saves couldn't be downloaded. Nothing was changed on this device.",
+  "decky.licence.recover_conflict": "A save is waiting for your choice: open \"To decide\".",
   "decky.licence.buy_title": "Buy the licence",
   "decky.licence.buy_body": "Open this address on your phone or your PC:",
   "decky.licence.account_title": "Account space",

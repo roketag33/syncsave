@@ -8,9 +8,9 @@ baseline_revision: '2a6fd3b8e410315853f0b62891cd803dee93e2ce'
 route: full
 route_source: auto
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: quick
+review_source: pinned
+lenses_ran: [quick]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -103,10 +103,20 @@ deferred: []
 - `[HYPOTHÈSE : texte `decky.licence.hosting_ended_nodate` sans date (« elles seront supprimées après un délai »), et clé ajoutée `decky.licence.account_body` (« Elle ne sert qu'une fois ») pour l'écran Espace compte.]`
 - L'anglais existant de `account.trial_days_left` dit « {days} trial days left » ; repris tel quel.
 - `RowItem.tsx` inchangé : les nouvelles lignes sont des lignes ordinaires.
+- `[HYPOTHÈSE : « Acheter la licence » reste proposé pour licence_device_limit et licence_no_upload ; à confirmer par l'utilisateur]`
 
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-11 — Review pass
+- verdicts: 5 findings — high 0, medium 1, low 4, false 0, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` `recover()` ignorait le compte `conflict` : un Conflit affichait « déjà les plus récentes », et `kept>0` sans écriture donnait un message contradictoire — corrigé : `recover_nothing` seulement si tout vaut 0, nouvelle clé `decky.licence.recover_conflict` (en/fr/es), test ajouté.
+  - `[low]` `[patch]` Variante hébergée : la ligne dit « Renouveler l'option hébergée » mais l'écran s'intitulait « Acheter la licence » — corrigé : titre pris du `buyKey` de la notice, test ajouté.
+  - `[low]` `[patch]` Une récupération finie après l'ouverture d'un autre écran y écrivait son message et coupait l'attente du lien — corrigé : message posé seulement si l'écran n'a pas changé, test ajouté.
+  - `[low]` `[patch]` « Acheter la licence » proposé pour `licence_device_limit` et `licence_no_upload` sans marque d'hypothèse (AGENTS.md) — corrigé : commentaire `[HYPOTHÈSE]` dans `licenceNotice` et ligne aux Implementation Notes.
+  - `[low]` `[reject]` Le garde du toast de sortie omet « synchronisée » dès qu'un item porte une cause de licence, même si d'autres items sont partis — sorties mêlées rares (refus du Service en cours de file), et le garde évite seulement d'annoncer un envoi incomplet ; aucun message faux n'est produit.
 
 ## Design Notes
 
@@ -132,3 +142,14 @@ deferred: []
 
 **Manual checks (if no CLI):**
 - Tests Go (`licence_test.go`, alignement i18n `Check`) : CI seulement (règle Defender) ; le test TypeScript d'alignement le double localement.
+
+## Auto Run Result
+
+Status: built
+
+- Livré : écran de licence (ECR-27) en tête du panneau Decky avec la cause de suspension, « Récupérer mes sauvegardes » (`POST /v1/sync`, comptes écrites/gardées/Conflits/échecs), « Acheter la licence » ou « Renouveler l'option hébergée » (adresse + QR code, niveau 1) ; jours d'essai et « Espace compte » (lien à usage unique + QR code, niveau 2) dans « Appareil et compte » ; trois champs de `LicenceStatus` calculés par le Démon sur l'heure du Service (`trial_days_left`, `hosting_ended`, `hosting_kept_until`).
+- Fichiers : `internal/client/daemon/licence.go` et `licence_test.go` (champs et tests Go, CI) ; `contracts/localapi/localapi-v1.yaml` et `apps/desktop/src/api/generated/schema.ts` (contrat, client régénéré) ; `apps/decky/py_modules/syncsave_decky/localapi.py`, `main.py`, `tests/*` (mandataires `purchase_link`, `account_link`, `recover`) ; `apps/decky/src/model/licence.ts`, `qr.ts`, `panelstate.ts`, `states.ts`, `backend.ts`, `controller.ts`, `i18n.ts`, `testing.ts`, `ui/*` (modèles, automate, vues) ; `i18n/*/account.json` (`licence.paused`, `hosting.ended`), `i18n/*/decky.json` (`decky.licence.*`) ; `apps/decky/package.json`, `package-lock.json` (`qrcode-generator`, `jsqr`).
+- Revue : 4 correctifs intégrés (1 medium, 3 low), 0 différé, 1 rejeté (garde du toast de sortie, voir le Review Triage Log).
+- followup_review_recommended: false (un seul medium corrigé, aucun high).
+- Vérifications après correctifs : `apps/decky` typecheck, lint, vitest (149 tests), unittest Python (46 tests, 3 sautés) ; `apps/desktop` `npm run generate` sans écart ; `gofmt` vide, `go vet` linux et windows, `go mod tidy -diff`, `CGO_ENABLED=0 go build ./...`. Tests Go en CI seulement (règle Defender).
+- Restes : tests Go à confirmer en CI ; lisibilité du QR code et comportement de `@decky/ui` à contrôler sur un vrai Deck ; textes « Remboursée » et « Non vérifiable » provisoires jusqu'au run `ux-epic` de E07.

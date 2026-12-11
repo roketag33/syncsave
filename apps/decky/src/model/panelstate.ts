@@ -364,8 +364,11 @@ export class PanelState {
   private linkView(kind: LinkKind, t: Translate): Pick<ScreenView, 'title' | 'rows' | 'loading' | 'link' | 'help'> {
     const link = this.link?.kind === kind ? this.link : undefined;
     const expires = formatDate(link?.expiresAt, this.deps.lang());
+    // The title says what the row said: "Renew the hosted option" in the hosted variant.
+    const notice = licenceNotice(this.status?.licence, t, this.deps.lang());
+    const buyTitle = notice?.variant === 'hosting' ? notice.buyKey : 'decky.licence.buy_title';
     return {
-      title: t(kind === 'purchase' ? 'decky.licence.buy_title' : 'decky.licence.account_title'),
+      title: t(kind === 'purchase' ? buyTitle : 'decky.licence.account_title'),
       rows: [],
       loading: link === undefined && this.messageText === undefined,
       link: link
@@ -585,21 +588,33 @@ export class PanelState {
     this.recovering = true;
     this.messageText = undefined;
     this.changed();
+    // The outcome is said on the screen the recovery started from, never on
+    // a screen opened meanwhile (a link screen, the history).
+    const screen = this.nav.top;
+    const depth = this.nav.depth;
     const answer = await guarded<RecoverCounts>(() => this.deps.backend.recover());
     this.recovering = false;
     await this.load();
+    if (this.nav.top !== screen || this.nav.depth !== depth) {
+      this.changed();
+      return;
+    }
     if (!answer.ok) {
       this.message(errorKey(answer.code, 'decky.licence.recover_failed'));
       return;
     }
     const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
     const written = count(answer.result?.written);
+    const kept = count(answer.result?.kept);
+    const conflict = count(answer.result?.conflict);
     const failed = count(answer.result?.failed);
     const t = this.t;
     const parts: string[] = [];
     if (written > 0) parts.push(t('decky.licence.recovered', { n: written }));
-    else if (failed === 0) parts.push(t('decky.licence.recover_nothing'));
-    if (count(answer.result?.kept) > 0) parts.push(t('decky.licence.recover_kept'));
+    if (written + kept + conflict + failed === 0) parts.push(t('decky.licence.recover_nothing'));
+    if (kept > 0) parts.push(t('decky.licence.recover_kept'));
+    // A Conflict stays the player's choice (INV-4, INV-5).
+    if (conflict > 0) parts.push(t('decky.licence.recover_conflict'));
     if (failed > 0) parts.push(t('decky.panel.sync_failed'));
     this.messageText = parts.join(' ');
     this.changed();

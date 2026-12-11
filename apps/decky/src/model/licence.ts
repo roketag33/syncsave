@@ -68,6 +68,7 @@ export function licenceNotice(licence: LicenceStatus | null | undefined, t: Tran
   const cause = typeof licence.cause === 'string' ? licence.cause : '';
   if (licence.upload_suspended === true || cause !== '') {
     const key = licenceCauseKeys[cause] ?? otherCauseKey;
+    // [HYPOTHÈSE : « Acheter la licence » reste proposé pour licence_device_limit et licence_no_upload ; à confirmer par l'utilisateur]
     return { variant: 'paused', key, text: t(key), buy: !unverifiable.has(cause), buyKey: 'decky.licence.buy' };
   }
   if (licence.hosting_ended === true) {
