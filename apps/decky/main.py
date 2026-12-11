@@ -124,3 +124,15 @@ class Plugin:
 
     async def mark_first_launch(self):
         return await _in_thread(localapi.mark_first_launch, _home())
+
+    # Story 5.3. The links carry a single-use reference: they are returned
+    # to the frontend and never logged.
+
+    async def purchase_link(self):
+        return await _in_thread(localapi.purchase_link, _home())
+
+    async def account_link(self):
+        return await _in_thread(localapi.account_link, _home())
+
+    async def recover(self):
+        return await _in_thread(localapi.recover, _home())

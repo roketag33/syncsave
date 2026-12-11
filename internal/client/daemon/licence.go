@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
@@ -44,7 +45,24 @@ type LicenceStatus struct {
 	ExpiresAt    *string `json:"expires_at"`
 	UploadUntil  *string `json:"upload_until"`
 	HostingUntil *string `json:"hosting_until"`
+	// TrialDaysLeft is the number of days of trial left, rounded up and
+	// never negative, counted on the latest time of the Service seen, never
+	// on the system time (E05-REQ-68, INV-16); null outside a trial, without
+	// an end of the right to upload in the token, or without a token
+	// verified.
+	TrialDaysLeft *int `json:"trial_days_left"`
+	// HostingEnded is true when the hosted option of the token ended at the
+	// latest time of the Service seen (INV-16).
+	HostingEnded bool `json:"hosting_ended"`
+	// HostingKeptUntil is the date until which the Service keeps the saves
+	// once the hosted option ended: its end plus hostingKept; null while the
+	// option runs or without one.
+	HostingKeptUntil *string `json:"hosting_kept_until"`
 }
+
+// hostingKept is how long the Service keeps the saves of a Player whose
+// hosted option ended (OQ-15, delegated decision).
+const hostingKept = 90 * 24 * time.Hour
 
 // licenceChecked reports whether this Daemon checks the licence: it holds
 // at least one trusted licence key.
@@ -179,8 +197,60 @@ func (o *Ops) licenceStatus(st *state.State) LicenceStatus {
 		ls.ExpiresAt = copyID(&claims.ExpiresAt)
 		ls.UploadUntil = copyID(claims.Rights.UploadUntil)
 		ls.HostingUntil = copyID(claims.Rights.HostingUntil)
+		if now, ok := o.lastServiceTime(st, claims); ok {
+			ls.TrialDaysLeft = trialDaysLeft(claims, now)
+			if end, err := parseOptTime(claims.Rights.HostingUntil); err == nil && !end.After(now) {
+				ls.HostingEnded = true
+				kept := licence.FormatTime(end.Add(hostingKept))
+				ls.HostingKeptUntil = &kept
+			}
+		}
 	}
 	return ls
+}
+
+// lastServiceTime is the latest time of the Service seen: the one saved,
+// the one seen in this process and the issued_at of the token held. Never
+// the system time (INV-16); ok is false when none reads.
+func (o *Ops) lastServiceTime(st *state.State, claims *protocol.LicenceClaims) (time.Time, bool) {
+	var now time.Time
+	if t, err := licence.ParseTime(st.LastServiceTime); err == nil {
+		now = t
+	}
+	if t := o.serviceTime(); t.After(now) {
+		now = t
+	}
+	if t, err := licence.ParseTime(claims.IssuedAt); err == nil && t.After(now) {
+		now = t
+	}
+	return now, !now.IsZero()
+}
+
+// parseOptTime reads an optional time of a token.
+func parseOptTime(s *string) (time.Time, error) {
+	if s == nil {
+		return time.Time{}, errors.New("no time")
+	}
+	return licence.ParseTime(*s)
+}
+
+// trialDaysLeft is the number of days of trial left at now, rounded up,
+// never negative, as the account page of the Service counts them: the end
+// of the trial is the end of the right to upload of a trial token. Nil
+// outside a trial or without that end.
+func trialDaysLeft(claims *protocol.LicenceClaims, now time.Time) *int {
+	if claims.LicenceState != protocol.LicenceTrial {
+		return nil
+	}
+	end, err := parseOptTime(claims.Rights.UploadUntil)
+	if err != nil {
+		return nil
+	}
+	days := 0
+	if left := end.Sub(now); left > 0 {
+		days = int((left + 24*time.Hour - 1) / (24 * time.Hour))
+	}
+	return &days
 }
 
 // withLicence gives the state of a Binding the licence cause: content that

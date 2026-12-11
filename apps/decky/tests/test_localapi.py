@@ -320,6 +320,59 @@ class LocalApiTest(unittest.TestCase):
             self.serve({(method, path): (409, {"code": code})})
             self.assertEqual(call(), {"ok": False, "code": code})
 
+    def test_story_5_3_links_and_recover(self):
+        buy = "https://sync.example/buy?ref=spr_" + "A" * 43
+        open_url = "https://sync.example/account/open?t=sal_" + "B" * 43
+        items = [
+            {"adapter": "eden", "state": "up_to_date", "action": "fetch", "written": True},
+            {"adapter": "lichii", "state": "local_changes", "cause": "licence_trial_ended", "action": "none", "written": False},
+            {"adapter": "dolphin", "state": "up_to_date", "action": "nothing", "written": False},
+            {"adapter": "ppsspp", "state": "conflict", "action": "conflict", "written": False},
+            {"adapter": "rpcs3", "state": "failed", "action": "none", "written": False},
+        ]
+        daemon = self.serve({
+            ("POST", "/v1/purchases"): (200, {"url": buy, "expires_at": "2026-12-11T13:00:00Z"}),
+            ("POST", "/v1/account/link"): (200, {"url": open_url, "expires_at": "2026-12-11T12:15:00Z"}),
+            ("POST", "/v1/sync"): (200, {"items": items}),
+        })
+        timeouts = []
+        real = localapi.request
+
+        def spy(home, method, path, body=None, timeout=localapi.STATUS_TIMEOUT, env=None):
+            timeouts.append(timeout)
+            return real(home, method, path, body, timeout, env)
+
+        h, e = self.t.home, self.env
+        with mock.patch.object(localapi, "request", side_effect=spy):
+            bought = localapi.purchase_link(h, e)
+            opened = localapi.account_link(h, e)
+            recovered = localapi.recover(h, e)
+        self.assertEqual(bought, {"ok": True, "result": {"url": buy, "expires_at": "2026-12-11T13:00:00Z"}})
+        self.assertEqual(opened, {"ok": True, "result": {"url": open_url, "expires_at": "2026-12-11T12:15:00Z"}})
+        self.assertEqual(recovered, {"ok": True, "result": {"written": 1, "kept": 1, "conflict": 1, "failed": 1}})
+        self.assertEqual(
+            [(r[0], r[1], r[3]) for r in daemon.requests],
+            [("POST", "/v1/purchases", None), ("POST", "/v1/account/link", None), ("POST", "/v1/sync", None)],
+        )
+        self.assertEqual(timeouts, [30.0, 30.0, 300.0])
+        for answer in (bought, opened, recovered):
+            self.assertNotIn(TOKEN, repr(answer))
+
+    def test_story_5_3_link_problems_and_odd_answers(self):
+        for path, status, code, call in (
+            ("/v1/purchases", 503, "purchase_unavailable", localapi.purchase_link),
+            ("/v1/purchases", 409, "not_enrolled", localapi.purchase_link),
+            ("/v1/account/link", 400, "invalid_device_token", localapi.account_link),
+            ("/v1/account/link", 503, "service_unreachable", localapi.account_link),
+            ("/v1/sync", 409, "not_enrolled", localapi.recover),
+        ):
+            self.serve({("POST", path): (status, {"code": code})})
+            self.assertEqual(call(self.t.home, self.env), {"ok": False, "code": code})
+        # An answer without a url is no link.
+        self.serve({("POST", "/v1/purchases"): (200, {"expires_at": "2026-12-11T13:00:00Z"})})
+        self.assertEqual(localapi.purchase_link(self.t.home, self.env), {"ok": False, "code": "unreachable"})
+        self.assertEqual(localapi.purchase_link(self.t.home + "-none", self.env), {"ok": False, "code": "unreachable"})
+
     def test_addr_and_token_are_read_at_each_call(self):
         self.t.write_endpoint("127.0.0.1:%d" % closed_port())
         self.assertFalse(localapi.answers(self.t.home, self.env))

@@ -14,6 +14,7 @@ import { realTimers } from '../timers';
 import { AllGames } from './AllGames';
 import { DeviceScreen } from './DeviceScreen';
 import { HistoryScreen } from './HistoryScreen';
+import { LinkScreen } from './LinkScreen';
 import { Pairing } from './Pairing';
 import { RowItem } from './RowItem';
 
@@ -72,6 +73,8 @@ export function Panel({ backend, controller, firstLaunch }: PanelProps) {
     body = <HistoryScreen state={state} view={view} />;
   } else if (top?.kind === 'device') {
     body = <DeviceScreen state={state} view={view} />;
+  } else if (top?.kind === 'purchase' || top?.kind === 'account_link') {
+    body = <LinkScreen view={view} />;
   } else {
     // The pairing wait (starting, joining before its code, linked) has only a note.
     body = (
@@ -101,6 +104,15 @@ export function Panel({ backend, controller, firstLaunch }: PanelProps) {
           <PanelSectionRow>
             <div style={{ ...text.body, color: toneColors[view.global.tone] }}>
               {view.global.icon} {view.global.label}
+            </div>
+          </PanelSectionRow>
+        )}
+        {/* Story 5.3: the licence screen at the head of the panel (ECR-27), never a modal nor a toast. */}
+        {view.licence && (
+          <PanelSectionRow>
+            <div role="status" style={{ ...text.body, borderLeft: `4px solid ${toneColors[view.licence.tone]}`, paddingLeft: 8 }}>
+              <div style={text.title}>{view.licence.title}</div>
+              <div>{view.licence.text}</div>
             </div>
           </PanelSectionRow>
         )}

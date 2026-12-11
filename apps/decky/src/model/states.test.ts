@@ -48,7 +48,11 @@ describe('states', () => {
 
   it('E05-REQ-38: a known cause has its own text, any other the generic one', () => {
     for (const cause of knownCauses) expect(causeKey(cause)).toBe(`decky.cause.${cause}`);
-    expect(causeKey('licence_trial_ended')).toBe('decky.cause.other');
+    // Story 5.3: every licence code has the short licence text, not the generic one.
+    for (const cause of ['licence_trial_ended', 'licence_refunded', 'licence_expired', 'licence_new_code']) {
+      expect(causeKey(cause)).toBe('decky.licence.cause_paused');
+    }
+    expect(causeKey('a_cause_of_tomorrow')).toBe('decky.cause.other');
     expect(causeKey(undefined)).toBe('decky.cause.other');
   });
 });

@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { catalog, languages } from './i18n';
 import { errorCodes } from './model/errors';
+import { licenceCauseKeys, otherCauseKey } from './model/licence';
 import { knownCauses, stateLooks } from './model/states';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -32,7 +33,7 @@ function sources(dir: string): string[] {
 /** Keys the code names as string literals. */
 function keysInCode(): string[] {
   const keys = new Set<string>();
-  const pattern = /'((?:decky|state|conflict|restore|account|pairing|gate|product)\.[a-z_.]+[a-z_])'/g;
+  const pattern = /'((?:decky|state|conflict|restore|account|pairing|gate|product|licence|hosting)\.[a-z_.]+[a-z_])'/g;
   for (const file of sources(here)) {
     for (const m of readFileSync(file, 'utf-8').matchAll(pattern)) keys.add(m[1] ?? '');
   }
@@ -69,6 +70,32 @@ describe('i18n', () => {
     for (const lang of languages) {
       for (const key of keys) expect(has(lang, key), `${lang} ${key}`).toBe(true);
     }
+  });
+
+  it('story 5.3, INV-13: the licence texts are in en, fr and es with the same variables; the UX texts are reused, not copied', () => {
+    const keys = [
+      ...Object.values(licenceCauseKeys),
+      otherCauseKey,
+      'hosting.ended',
+      'account.trial_days_left',
+      'account.trial_day_left',
+      'decky.licence.cause_paused',
+    ];
+    for (const key of keys) {
+      const reference = placeholders(catalog.en[key] ?? '');
+      for (const lang of languages) {
+        expect(catalog[lang][key], `${lang} ${key}`).toBeDefined();
+        expect(placeholders(catalog[lang][key] ?? ''), `${lang} ${key}`).toEqual(reference);
+      }
+    }
+    for (const lang of languages) {
+      const account = read(lang, 'account.json');
+      expect(placeholders(account['hosting.ended'] ?? ''), lang).toEqual(['date']);
+      expect(account['licence.paused'], lang).toBeDefined();
+    }
+    expect(catalog.fr['licence.paused']).toBe(
+      'Votre essai est terminé. La synchro est en pause, mais vos sauvegardes restent à vous : vous pouvez toujours les récupérer.',
+    );
   });
 
   it('the reused keys stay in their own file: decky.json never copies them', () => {

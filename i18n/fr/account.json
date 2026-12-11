@@ -119,5 +119,7 @@
   "account.storage_change_unsupported": "Vos sauvegardes sont gardées dans le stockage déjà connecté : seul son mot de passe d'application peut changer. Donnez la même adresse et le même identifiant. Rien n'a été enregistré.",
   "account.storage_confirm_required": "C'est un autre stockage. Les Versions déjà envoyées restent dans l'ancien stockage. Cochez la case pour confirmer. Rien n'a été enregistré.",
   "failure.storage": "Votre stockage refuse la connexion. Reconnectez-le pour reprendre la synchro.",
-  "licence.key_invalid": "Cette clé n'est pas reconnue. Vérifiez l'e-mail du vendeur."
+  "licence.key_invalid": "Cette clé n'est pas reconnue. Vérifiez l'e-mail du vendeur.",
+  "licence.paused": "Votre essai est terminé. La synchro est en pause, mais vos sauvegardes restent à vous : vous pouvez toujours les récupérer.",
+  "hosting.ended": "Votre option hébergée est terminée. Vos sauvegardes hébergées restent récupérables jusqu'au {date}, puis seront supprimées."
 }

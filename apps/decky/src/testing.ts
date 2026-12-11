@@ -8,8 +8,10 @@ import type {
   HistoryEntry,
   HistoryResult,
   JoinStatus,
+  LinkResult,
   Outcome,
   PairResult,
+  RecoverCounts,
   ResolveResult,
   RestoreResult,
   SaveKey,
@@ -19,7 +21,10 @@ import type {
   SyncResult,
 } from './backend';
 import type { Screen, Timers } from './controller';
+import jsQR from 'jsqr';
+
 import type { ConflictFlow } from './model/conflicts';
+import { qrSide, quietZone } from './model/qr';
 import type { Lang } from './i18n';
 import type { ExitSignal, LaunchSignal, SteamPort } from './steam';
 
@@ -144,6 +149,9 @@ export class FakeBackend implements Backend {
   cancelJoinAnswer: () => Answer<JoinStatus> = () => ({ ok: true, result: { state: 'none', expires_in_ms: 0 } });
   pairAnswer: (code: string) => Answer<PairResult> = () => ({ ok: true, result: { device_name: 'Living room PC', device_type: 'pc' } });
   firstLaunchAnswer: () => Answer<unknown> = () => ({ ok: true, result: {} });
+  purchaseAnswer: () => Answer<LinkResult> = () => ({ ok: true, result: { url: purchaseUrl, expires_at: '2026-12-11T13:00:00Z' } });
+  accountLinkAnswer: () => Answer<LinkResult> = () => ({ ok: true, result: { url: accountUrl, expires_at: '2026-12-11T12:15:00Z' } });
+  recoverAnswer: () => Answer<RecoverCounts> = () => ({ ok: true, result: { written: 0, kept: 0, conflict: 0, failed: 0 } });
 
   status() {
     this.calls.push('status');
@@ -195,6 +203,18 @@ export class FakeBackend implements Backend {
     this.calls.push('markFirstLaunch');
     return answer(this.firstLaunchAnswer());
   }
+  purchaseLink() {
+    this.calls.push('purchaseLink');
+    return answer(this.purchaseAnswer());
+  }
+  accountLink() {
+    this.calls.push('accountLink');
+    return answer(this.accountLinkAnswer());
+  }
+  recover() {
+    this.calls.push('recover');
+    return answer(this.recoverAnswer());
+  }
 
   linkShortcut(gameId: string) {
     this.calls.push(`link:${gameId}`);
@@ -216,6 +236,10 @@ export class FakeBackend implements Backend {
     return answer(this.syncAnswer());
   }
 }
+
+/** Synthetic links of story 5.3: a single-use reference in the query. */
+export const purchaseUrl = 'https://sync.example/buy?ref=spr_' + 'A'.repeat(43);
+export const accountUrl = 'https://sync.example/account/open?t=sal_' + 'B'.repeat(43);
 
 export function linked(gameId: string, name: string): ShortcutLink {
   return { game_id: gameId, linked: true, adapter: name, adapters: [name], name };
@@ -391,4 +415,22 @@ export function threeVersions(): HistoryEntry[] {
     v('2', '2026-12-08T20:00:00Z', '2026-12-09T23:00:00Z', false),
     v('3', '2026-12-07T20:00:00Z', '2026-11-20T08:00:00Z', false),
   ];
+}
+
+/** Draws the modules as the component does (black on white, quiet zone), scale px per module, and decodes them. */
+export function decodeQr(modules: boolean[][], scale = 4): string | undefined {
+  const side = qrSide(modules) * scale;
+  const data = new Uint8ClampedArray(side * side * 4).fill(255);
+  modules.forEach((row, r) =>
+    row.forEach((dark, c) => {
+      if (!dark) return;
+      for (let y = 0; y < scale; y++) {
+        for (let x = 0; x < scale; x++) {
+          const i = (((r + quietZone) * scale + y) * side + (c + quietZone) * scale + x) * 4;
+          data[i] = data[i + 1] = data[i + 2] = 0;
+        }
+      }
+    }),
+  );
+  return jsQR(data, side, side)?.data;
 }

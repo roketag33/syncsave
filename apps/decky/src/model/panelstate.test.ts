@@ -180,7 +180,8 @@ describe('panel state', () => {
     expect(r.panel.view().rows.some((x) => x.kind === 'join' || x.kind === 'start')).toBe(false);
     await r.focusOn('device');
     await r.tap('A');
-    expect(r.panel.view().rows.map((x) => x.kind)).toEqual(['simple_press', 'pair_code', 'pair_send']);
+    // Story 5.3 adds "Account space", a link to the web, not a pairing.
+    expect(r.panel.view().rows.map((x) => x.kind)).toEqual(['simple_press', 'pair_code', 'pair_send', 'account_space']);
     expect(backend.calls).not.toContain('startJoin');
   });
 

@@ -339,3 +339,61 @@ def mark_first_launch(home, env=None):
     """POST /v1/setup/launch: the start of the measure of the first
     synchronisation (OKR-5); the Daemon records it once."""
     return request(home, "POST", "/v1/setup/launch", None, READ_TIMEOUT, env)
+
+
+# Story 5.3: the licence screen. The purchase link and the access link to
+# the account space carry a single-use reference: they go to the frontend in
+# the answer only, never in a log line of this backend nor in an error.
+
+LINK_REQUEST_TIMEOUT = 30.0
+RECOVER_TIMEOUT = SYNC_TIMEOUT
+
+
+def _link(answer):
+    """The answer of a link operation, reduced to {url, expires_at}; an
+    answer without a string url is unreachable."""
+    if not answer.get("ok"):
+        return answer
+    result = answer.get("result")
+    if not isinstance(result, dict) or not _texts(result.get("url")):
+        return {"ok": False, "code": UNREACHABLE}
+    expires = result.get("expires_at")
+    return {"ok": True, "result": {"url": result["url"], "expires_at": expires if isinstance(expires, str) else None}}
+
+
+def purchase_link(home, env=None):
+    """POST /v1/purchases: the address of the purchase page on the Service.
+    No payment happens in the plugin (E05-REQ-65)."""
+    return _link(request(home, "POST", "/v1/purchases", None, LINK_REQUEST_TIMEOUT, env))
+
+
+def account_link(home, env=None):
+    """POST /v1/account/link: the single-use access link to the web account
+    space."""
+    return _link(request(home, "POST", "/v1/account/link", None, LINK_REQUEST_TIMEOUT, env))
+
+
+def recover(home, env=None):
+    """POST /v1/sync to get the saves of the account on the Deck while the
+    licence suspends the upload (E05-REQ-66, INV-15). The Daemon archives
+    before it writes and never writes over a version of this device not sent
+    yet (INV-3, INV-7).
+
+    Returns {"ok": True, "result": {"written", "kept", "conflict", "failed"}}:
+    the items written in a save folder, the items whose local version stays
+    (local_changes or upload_pending), those in conflict and those failed.
+    """
+    answer = request(home, "POST", "/v1/sync", None, RECOVER_TIMEOUT, env)
+    if not answer.get("ok"):
+        return answer
+    items = []
+    result = answer.get("result")
+    if isinstance(result, dict) and isinstance(result.get("items"), list):
+        items = [i for i in result["items"] if isinstance(i, dict)]
+    counts = {
+        "written": sum(1 for i in items if i.get("written") is True),
+        "kept": sum(1 for i in items if i.get("state") in ("local_changes", "upload_pending")),
+        "conflict": sum(1 for i in items if i.get("state") == "conflict"),
+        "failed": sum(1 for i in items if i.get("state") == "failed"),
+    }
+    return {"ok": True, "result": counts}

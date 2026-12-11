@@ -78,7 +78,11 @@ export const knownCauses = [
   'game_not_launched',
 ] as const;
 
+/** The short text of every licence code (licence_*): the upload waits, the save stays (story 5.3). */
+export const licenceCauseKey = 'decky.licence.cause_paused';
+
 export function causeKey(cause: string | undefined): string {
+  if (typeof cause === 'string' && cause.startsWith('licence_')) return licenceCauseKey;
   return cause !== undefined && (knownCauses as readonly string[]).includes(cause) ? `decky.cause.${cause}` : 'decky.cause.other';
 }
 
