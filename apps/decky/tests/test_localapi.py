@@ -329,6 +329,9 @@ class LocalApiTest(unittest.TestCase):
             {"adapter": "dolphin", "state": "up_to_date", "action": "nothing", "written": False},
             {"adapter": "ppsspp", "state": "conflict", "action": "conflict", "written": False},
             {"adapter": "rpcs3", "state": "failed", "action": "none", "written": False},
+            # Followup review: the emulator is open, nothing is written until it closes.
+            {"adapter": "pcsx2", "state": "behind", "cause": "emulator_running", "action": "fetch", "written": False},
+            {"adapter": "cemu", "state": "behind", "cause": "fetch_unavailable", "action": "none", "written": False},
         ]
         daemon = self.serve({
             ("POST", "/v1/purchases"): (200, {"url": buy, "expires_at": "2026-12-11T13:00:00Z"}),
@@ -349,7 +352,7 @@ class LocalApiTest(unittest.TestCase):
             recovered = localapi.recover(h, e)
         self.assertEqual(bought, {"ok": True, "result": {"url": buy, "expires_at": "2026-12-11T13:00:00Z"}})
         self.assertEqual(opened, {"ok": True, "result": {"url": open_url, "expires_at": "2026-12-11T12:15:00Z"}})
-        self.assertEqual(recovered, {"ok": True, "result": {"written": 1, "kept": 1, "conflict": 1, "failed": 1}})
+        self.assertEqual(recovered, {"ok": True, "result": {"written": 1, "kept": 1, "conflict": 1, "failed": 1, "waiting": 1, "missed": 1}})
         self.assertEqual(
             [(r[0], r[1], r[3]) for r in daemon.requests],
             [("POST", "/v1/purchases", None), ("POST", "/v1/account/link", None), ("POST", "/v1/sync", None)],

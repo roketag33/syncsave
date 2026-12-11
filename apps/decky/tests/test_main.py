@@ -124,7 +124,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(asyncio.run(self.plugin.purchase_link())["result"]["url"], buy)
         self.assertEqual(asyncio.run(self.plugin.account_link())["result"]["url"], open_url)
         recovered = asyncio.run(self.plugin.recover())
-        self.assertEqual(recovered, {"ok": True, "result": {"written": 1, "kept": 0, "conflict": 0, "failed": 0}})
+        self.assertEqual(recovered, {"ok": True, "result": {"written": 1, "kept": 0, "conflict": 0, "failed": 0, "waiting": 0, "missed": 0}})
         self.assertNotIn(TOKEN, repr(recovered))
         # A crash whose message holds the link logs only its type.
         with mock.patch.object(self.main.localapi, "purchase_link", side_effect=RuntimeError(buy)):

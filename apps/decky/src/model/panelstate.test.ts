@@ -406,3 +406,95 @@ describe('panel state', () => {
     expect(r.panel.view().rows.some((x) => x.kind === 'join' || x.kind === 'start')).toBe(false);
   });
 });
+
+describe('followup review (2026-12-11): the menu closes while a request is in flight', () => {
+  it('a pairing sent before the menu closed is not sent again, and its outcome shows at the next opening', async () => {
+    const backend = new FakeBackend();
+    backend.statusAnswer = () => ({ ok: true, result: sevenSaves() });
+    const pending = deferred<Outcome<PairResult>>();
+    backend.pairAnswer = () => pending.promise;
+    const r = await rig(backend);
+    r.panel.attach(() => {});
+    await flush();
+    await r.focusOn('device');
+    await r.tap('A');
+    r.panel.setPairText('ABCD-2345');
+    await r.focusOn('pair_send');
+    await r.tap('A');
+    r.panel.detach();
+    pending.resolve({ ok: true, result: { device_name: 'Living room PC', device_type: 'pc' } });
+    await flush();
+    r.panel.attach(() => {});
+    await flush();
+    // Back on the panel, with the outcome; "Device and account" again sends nothing twice.
+    expect(r.panel.view().depth).toBe(0);
+    expect(r.panel.view().message).toBe(en('decky.device.paired', { device: 'Living room PC' }));
+    expect(backend.calls.filter((c) => c.startsWith('pair:'))).toHaveLength(1);
+  });
+
+  it('an account asked before the menu closed: no second request, no already_linked message', async () => {
+    const backend = new FakeBackend();
+    let enrolled = false;
+    backend.statusAnswer = () => ({ ok: true, result: enrolled ? sevenSaves() : { enrolled: false, saves: [] } });
+    const created = deferred<Outcome<never>>();
+    backend.accountAnswer = () => created.promise;
+    const r = await rig(backend);
+    r.panel.attach(() => {});
+    await flush();
+    await r.focusOn('start');
+    await r.tap('A');
+    r.panel.detach();
+    r.panel.attach(() => {});
+    await flush();
+    // The wait shows, not the two choices: nothing can be asked twice.
+    expect(r.panel.view().rows.some((x) => x.kind === 'start')).toBe(false);
+    expect(r.panel.view().note).toBe(en('decky.pairing.wait'));
+    enrolled = true;
+    created.resolve({ ok: true, result: { device_name: 'Steam Deck' } } as never);
+    await flush(20);
+    expect(backend.calls.filter((c) => c === 'createAccount')).toHaveLength(1);
+    expect(r.panel.view().rows.some((x) => x.kind === 'sync')).toBe(true);
+  });
+
+  it('already_linked from the Daemon ends the pairing as linked, never as a failure', async () => {
+    const backend = new FakeBackend();
+    let enrolled = false;
+    backend.statusAnswer = () => ({ ok: true, result: enrolled ? sevenSaves() : { enrolled: false, saves: [] } });
+    backend.accountAnswer = () => {
+      enrolled = true;
+      return { ok: false, code: 'already_linked' };
+    };
+    const r = await rig(backend);
+    await r.panel.load();
+    await r.focusOn('start');
+    await r.tap('A');
+    await flush(20);
+    expect(r.panel.view().message).toBeUndefined();
+    expect(r.panel.view().rows.some((x) => x.kind === 'sync')).toBe(true);
+  });
+
+  it('a code shown when the menu closed: the poll stops while it is closed and goes on at the next opening', async () => {
+    const backend = new FakeBackend();
+    backend.statusAnswer = () => ({ ok: true, result: { enrolled: false, saves: [] } });
+    const r = await rig(backend);
+    r.panel.attach(() => {});
+    await flush();
+    await r.focusOn('join');
+    await r.tap('A');
+    await flush();
+    expect(r.panel.view().code?.code).toBe('7K4M-Q2XD');
+    const polls = () => backend.calls.filter((c) => c === 'joinStatus').length;
+    const before = polls();
+    r.panel.detach();
+    r.timers.advance(5 * joinPollMs);
+    await flush();
+    expect(polls()).toBe(before);
+    r.panel.attach(() => {});
+    await flush();
+    expect(r.panel.view().code?.code).toBe('7K4M-Q2XD');
+    r.timers.advance(joinPollMs);
+    await flush();
+    expect(polls()).toBe(before + 1);
+    expect(backend.calls.filter((c) => c === 'startJoin')).toHaveLength(1);
+  });
+});

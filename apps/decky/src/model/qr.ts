@@ -10,7 +10,14 @@ export const quietZone = 4;
 /** The modules of the QR code of text, dark = true, row by row. */
 export function qrModules(text: string): boolean[][] {
   const qr = qrcode(0, 'M');
-  qr.addData(text, 'Byte');
+  // Followup review (2026-12-11): the Byte mode of qrcode-generator keeps
+  // only the low byte of each UTF-16 unit, which garbles any character past
+  // Latin-1; the text goes in as its UTF-8 bytes, one per unit, so that the
+  // code carries exactly the address (phones read Byte mode as UTF-8).
+  const bytes = new TextEncoder().encode(text);
+  let latin = '';
+  for (const b of bytes) latin += String.fromCharCode(b);
+  qr.addData(latin, 'Byte');
   qr.make();
   const n = qr.getModuleCount();
   const rows: boolean[][] = [];

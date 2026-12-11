@@ -116,6 +116,8 @@
   "decky.licence.recover_kept": "Se han conservado las versiones de este dispositivo que aún no se han enviado.",
   "decky.licence.recover_failed": "No se pudieron descargar tus partidas. No se ha cambiado nada en este dispositivo.",
   "decky.licence.recover_conflict": "Una partida espera tu elección: abre «Por decidir».",
+  "decky.licence.recover_on_close": "Hay un emulador abierto: sus partidas se escribirán cuando lo cierres.",
+  "decky.licence.recover_later": "Algunas partidas aún no se han podido descargar. Se volverá a intentar.",
   "decky.licence.buy_title": "Comprar la licencia",
   "decky.licence.buy_body": "Abre esta dirección en tu móvil o en tu PC:",
   "decky.licence.account_title": "Espacio de cuenta",

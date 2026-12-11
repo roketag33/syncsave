@@ -173,14 +173,12 @@ export class Controller {
     // A choice from the panel would write a save the gate is preparing
     // (INV-3): it waits until every gate is over.
     if (mode === 'panel' && [...this.sessions.values()].some((s) => !s.running || !s.gateOver)) return null;
-    if (this.names.size === 0) {
-      // The cards name the emulator; the panel may not have read the status yet.
+    // Followup review (2026-12-11): the gate reads the names itself while
+    // its 10 s cap still runs; once the cap is suspended nothing more is read.
+    if (mode !== 'gate' && this.names.size === 0) {
       this.opening = true;
       try {
-        const status = await guarded<StatusResult>(() => this.backend.status());
-        if (status.ok) this.names = emulatorNames(status.result);
-      } catch {
-        // The cards show the adapter ids.
+        await this.loadNames();
       } finally {
         this.opening = false;
       }
@@ -209,6 +207,17 @@ export class Controller {
       return await flow.finished;
     } finally {
       this.flow = undefined;
+    }
+  }
+
+  /** The cards name the emulator; the panel may not have read the status yet. */
+  private async loadNames(): Promise<void> {
+    if (this.names.size > 0) return;
+    try {
+      const status = await guarded<StatusResult>(() => this.backend.status());
+      if (status.ok && status.result) this.names = emulatorNames(status.result);
+    } catch {
+      // The cards show the adapter ids.
     }
   }
 
@@ -412,6 +421,9 @@ export class Controller {
         // modal suspends the 10 s cap and stays open until a choice or B].
         // The gate message closes first: never a modal over a modal.
         const entries = await this.conflictsFor(session.items);
+        // The emulator names of the cards are read under the cap too: past
+        // it, the game started and no modal opens.
+        if (!started && !this.stopped && entries.length > 0) await this.loadNames();
         if (!started && !this.stopped && entries.length > 0 && !this.deciding) {
           cancelCap();
           closeGateModal();

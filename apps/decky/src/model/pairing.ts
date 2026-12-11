@@ -51,6 +51,8 @@ export class PairingFlow {
   private poll: unknown = undefined;
   private polling = false;
   private disposed = false;
+  /** The panel is closed: no poll, but an answer in flight still lands. */
+  private paused = false;
   /** Bumped by each new join or cancel: a late answer of an older one is dropped. */
   private generation = 0;
   state: PairingState = { step: 'choices', focus: 'join' };
@@ -130,6 +132,33 @@ export class PairingFlow {
     this.stopPolling();
   }
 
+  /**
+   * Followup review (2026-12-11): the panel closed. The poll stops, but a
+   * join or a start in flight is not forgotten: its answer still sets the
+   * step, so that the panel opened again shows its code or its outcome
+   * instead of the two choices (a second account request would be refused
+   * with already_linked, a false message).
+   */
+  pause(): void {
+    this.paused = true;
+    this.stopPolling();
+  }
+
+  /** The panel opened again: a code still waiting is checked again. */
+  unpause(): void {
+    if (this.disposed) return;
+    this.paused = false;
+    if (this.state.step === 'joining' && this.state.code) this.schedule(this.generation);
+  }
+
+  /** The Deck is linked: the pairing in progress, if any, is over. */
+  reset(): void {
+    if (this.state.step === 'choices' && this.state.errorKey === undefined) return;
+    this.generation++;
+    this.stopPolling();
+    this.set({ step: 'choices', focus: 'join' });
+  }
+
   private apply(status: JoinStatus | null | undefined, gen: number): void {
     const state = status?.state;
     if (state === 'linked') {
@@ -154,7 +183,7 @@ export class PairingFlow {
   }
 
   private schedule(gen: number): void {
-    if (this.poll !== undefined || this.polling) return;
+    if (this.poll !== undefined || this.polling || this.paused || this.disposed) return;
     this.poll = this.timers.setTimeout(() => {
       this.poll = undefined;
       void this.check(gen);
@@ -191,6 +220,13 @@ export class PairingFlow {
   }
 
   private fail(focus: Choice, code: string): void {
+    // Followup review (2026-12-11): the Daemon says this Deck is linked
+    // already (an answer lost earlier, a request sent twice): the pairing
+    // reached its end, never a failure message.
+    if (code === 'already_linked') {
+      this.linked();
+      return;
+    }
     this.set({ step: 'choices', focus, errorKey: errorKey(code, 'decky.error.pairing_failed') });
   }
 

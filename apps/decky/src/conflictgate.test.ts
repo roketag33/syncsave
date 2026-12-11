@@ -195,6 +195,35 @@ describe('conflict at the gate', () => {
     expect(r.backend.calls.filter((c) => c === 'status')).toHaveLength(1);
   });
 
+  it('followup review: the read of the emulator names stays under the 10 s cap', async () => {
+    const r = await rig();
+    withConflict(r.backend);
+    const status = deferred<Outcome<never>>();
+    r.backend.statusAnswer = () => status.promise;
+    r.steam.launch(GAME);
+    await advance(gateLimitMs - 1);
+    expect(r.steam.calls).toEqual(['cancel:1']);
+    await advance(1);
+    // The cap started the game: no modal opens over it, the Conflict stays open.
+    expect(r.steam.calls).toEqual(['cancel:1', `run:${GAME}`]);
+    status.resolve({ ok: false, code: 'unreachable' });
+    await advance();
+    expect(r.screen.flows).toEqual([]);
+    r.steam.terminate(GAME);
+    await advance();
+    expect(r.screen.toasts).toEqual([conflictToast]);
+  });
+
+  it('followup review: names that cannot be read are not asked again once the cap is suspended', async () => {
+    const r = await rig();
+    withConflict(r.backend);
+    r.backend.statusAnswer = () => ({ ok: false, code: 'unreachable' });
+    r.steam.launch(GAME);
+    await advance();
+    expect(r.screen.flows).toHaveLength(1);
+    expect(r.backend.calls.filter((c) => c === 'status')).toHaveLength(1);
+  });
+
   it('E05-REQ-57: three Conflicts of the game, one per screen, then the game', async () => {
     const r = await rig();
     const entries = [conflictEntry({}, 1), conflictEntry({ key: gameKey('G2') }, 2), conflictEntry({ key: gameKey('G3') }, 3)];
