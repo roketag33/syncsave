@@ -2,7 +2,7 @@
 // view of PanelState. X syncs, B goes up one level (on the panel itself it
 // lets Steam close the menu), and the help bar names the active buttons.
 import { Focusable, PanelSection, PanelSectionRow, type GamepadEvent } from '@decky/ui';
-import { useEffect, useReducer, useState } from 'react';
+import { useEffect, useReducer } from 'react';
 
 import type { Backend } from '../backend';
 import type { Controller } from '../controller';
@@ -20,31 +20,33 @@ import { RowItem } from './RowItem';
 
 const gaugeTickMs = 50;
 
-export interface PanelProps {
-  backend: Backend;
-  controller: Controller;
-  firstLaunch: FirstLaunch;
+/**
+ * The state of the panel, made once per load of the plugin: it outlives one
+ * opening of the menu, so that a request in flight when the menu closes is
+ * neither sent twice nor its outcome lost (followup review, 2026-12-11).
+ */
+export function createPanelState(backend: Backend, controller: Controller, firstLaunch: FirstLaunch): PanelState {
+  return new PanelState({
+    backend,
+    timers: realTimers,
+    lang: () => controller.language,
+    decide: (entries) => controller.decide(entries, 'panel'),
+    store: browserStore(),
+    onNames: (names) => controller.setEmulatorNames(names),
+    onStatus: (status) => void firstLaunch.onStatus(status),
+  });
 }
 
-export function Panel({ backend, controller, firstLaunch }: PanelProps) {
+export interface PanelProps {
+  state: PanelState;
+}
+
+export function Panel({ state }: PanelProps) {
   const [, render] = useReducer((n: number) => n + 1, 0);
-  const [state] = useState(
-    () =>
-      new PanelState({
-        backend,
-        timers: realTimers,
-        lang: () => controller.language,
-        decide: (entries) => controller.decide(entries, 'panel'),
-        store: browserStore(),
-        onNames: (names) => controller.setEmulatorNames(names),
-        onStatus: (status) => void firstLaunch.onStatus(status),
-        onChange: () => render(),
-      }),
-  );
 
   useEffect(() => {
-    void state.load();
-    return () => state.dispose();
+    state.attach(() => render());
+    return () => state.detach();
   }, [state]);
 
   // The gauge fills while A is held, and the pairing countdown moves.

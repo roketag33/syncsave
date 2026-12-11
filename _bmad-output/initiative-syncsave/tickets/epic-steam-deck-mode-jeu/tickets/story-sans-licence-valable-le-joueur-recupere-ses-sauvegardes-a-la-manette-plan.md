@@ -153,3 +153,22 @@ Status: built
 - followup_review_recommended: false (un seul medium corrigé, aucun high).
 - Vérifications après correctifs : `apps/decky` typecheck, lint, vitest (149 tests), unittest Python (46 tests, 3 sautés) ; `apps/desktop` `npm run generate` sans écart ; `gofmt` vide, `go vet` linux et windows, `go mod tidy -diff`, `CGO_ENABLED=0 go build ./...`. Tests Go en CI seulement (règle Defender).
 - Restes : tests Go à confirmer en CI ; lisibilité du QR code et comportement de `@decky/ui` à contrôler sur un vrai Deck ; textes « Remboursée » et « Non vérifiable » provisoires jusqu'au run `ux-epic` de E07.
+
+## Revue de suivi (2026-12-11)
+
+Revue critique commune des stories 5.2 et 5.3 (voir aussi la section du même nom dans le plan de la 5.2). Aucun constat de gravité haute. Aucun contrat ni code Go touché ; client de bureau non régénéré.
+
+**Constats corrigés (moyens) :**
+
+1. *Récupération pendant que l'émulateur tourne : faux « déjà les plus récentes ».* Le Démon n'écrit rien quand l'émulateur est ouvert (item `fetch`, `written: false`, cause `emulator_running`, écriture différée) ; `recover` ne comptait ni cet item ni un item resté `behind`/`unverified` sans écriture (`fetch_unavailable`, `fetch_failed`), et le panneau affichait `decky.licence.recover_nothing`. Correction : `localapi.recover` classe chaque item dans une seule catégorie et ajoute `waiting` (émulateur ouvert) et `missed` (encore en retard) ; le panneau ne dit « déjà les plus récentes » que si tout vaut 0, sinon `decky.licence.recover_on_close` ou `decky.licence.recover_later` (nouvelles clés en/fr/es, vous/tú). Tests : `test_localapi.py`, `test_main.py`, `licence.test.ts`.
+2. *Récupération ou synchro renvoyée après fermeture du menu.* L'état du panneau était recréé à chaque ouverture : un second `POST /v1/sync` pouvait partir pendant le premier et son résultat se perdait. Corrigé par l'état du panneau à la durée du plugin (`attach`/`detach`, voir le plan 5.2) ; le résultat arrivé menu fermé s'affiche à l'ouverture suivante. Test : `licence.test.ts` « a recovery still running when the menu closes… ».
+3. *QR code infidèle.* Le mode octet de `qrcode-generator` ne garde que l'octet bas de chaque caractère : une adresse avec un caractère hors Latin-1 donnait un QR code qui ne décode pas l'adresse affichée. Correction (`model/qr.ts`) : l'adresse est encodée en octets UTF-8. Une adresse trop longue pour un QR code ne laisse plus l'écran attendre sans fin : `decky.licence.link_failed`. Tests : `qr.test.ts` (décodé par `jsqr`), `licence.test.ts`.
+
+**Vérifié sans écart :** liens d'achat et d'espace compte absents des journaux Python (seul le type d'exception est journalisé) et de tout `console.*` ; demandés une fois par ouverture d'écran, oubliés au retour et à la fermeture, réponse tardive ignorée ; aucune date ni nombre de jours calculé avec l'horloge du Deck (INV-16) ; INV-15 respecté (porte, historique, restauration, Conflits et appairage indépendants de la licence) ; délais Python bornés (30 s liens, 300 s récupération) ; `i18n/*/decky.json` alignés (126 clés, mêmes variables), aucune clé en double entre fichiers d'une même langue.
+
+**Restes (bas, non corrigés) :**
+
+- `[HYPOTHÈSE : un item `behind` sans écriture hors émulateur ouvert est annoncé « un nouvel essai aura lieu » ; le Démon le retente à la synchro suivante]`.
+- Le garde du toast « synchronisée » à la sortie (rejet de la revue rapide) reste tel quel.
+
+**Vérifications :** `npm run typecheck`, `npm run lint`, `npx vitest run` (159 tests), unittest Python (46 tests, 3 sautés).

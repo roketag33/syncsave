@@ -174,3 +174,22 @@ Status: built
 - Livré : appairage du Deck à la manette (commencer, rejoindre par code, appairer un autre appareil), Conflit tranché à la manette (maintien de A, appui simple en réglage), historique et restauration, récents ; test Go d'OKR-5.
 - Vérifications après correctifs (2026-12-11) : typecheck, lint, vitest (123 tests), unittest Python (42 tests, 3 sautés), gofmt, go vet (linux et windows), go mod tidy -diff, CGO_ENABLED=0 go build. Test Go en CI seulement (règle Defender).
 - followup_review_recommended: true
+
+## Revue de suivi (2026-12-11)
+
+Revue critique commune des stories 5.2 et 5.3 (porte, modale de Conflit, panneau, appairage, historique, licence, backend Python, i18n). Aucun constat de gravité haute. Aucun contrat, aucun code Go touché ; client de bureau non régénéré.
+
+**Constats corrigés (moyens) :**
+
+1. *Plafond de 10 s dépassé à la porte (reste connu de la revue rapide, constat 12).* Les noms d'émulateurs étaient lus par `status()` (5 s au plus) dans `decide()`, après l'annulation du plafond : le jeu pouvait attendre jusqu'à 15 s avant la modale. Correction (`controller.ts`) : `loadNames()` est appelé par la porte juste après la lecture des Conflits, plafond encore armé ; si le plafond démarre le jeu pendant cette lecture, aucune modale ne s'ouvre (Conflit ouvert, toast 5.1 à la sortie) ; `decide()` ne relit plus les noms en mode `gate`. Tests : `conflictgate.test.ts` « the read of the emulator names stays under the 10 s cap » et « names that cannot be read are not asked again ».
+2. *Fermeture du menu pendant une requête : doublon et faux message.* `PanelState` était recréé à chaque ouverture du menu Decky, perdant ses gardes en vol (`pairingInFlight`, `syncing`, `restoring`, étape `starting` de l'appairage). Rouvrir le menu permettait de renvoyer le code d'un autre appareil (réponse `pairing_code_used` par-dessus un succès) ou de recréer le compte (`already_linked` affiché comme échec alors que le compte venait d'être créé). Correction : l'état du panneau vit autant que le plugin (`createPanelState` dans `index.tsx`), `attach()`/`detach()` à chaque ouverture/fermeture : la fermeture oublie l'écran, le maintien, le lien et le message et met le sondage de jonction en pause (`PairingFlow.pause/unpause`) sans oublier une réponse en vol ; le résultat arrivé menu fermé s'affiche à l'ouverture suivante ; un Deck relié entre-temps remet l'appairage à zéro (`PairingFlow.reset`). En outre, `already_linked` du Démon termine l'appairage comme relié, jamais comme un échec. `[HYPOTHÈSE : à la réouverture du menu, le panneau repart du niveau 0 et montre le résultat d'une requête finie menu fermé ; un code de jonction encore valable s'affiche de nouveau et son sondage reprend]`. Tests : `panelstate.test.ts` (bloc « followup review »).
+3. *QR code infidèle hors Latin-1 (partagé avec la 5.3, voir son plan).*
+
+**Restes (bas, non corrigés) :**
+
+- Depuis le panneau, « Synchroniser », une restauration ou un choix d'historique restent possibles pendant la porte d'un autre lancement ; le Démon sérialise les opérations (`o.mu`) et diffère toute écriture tant que l'émulateur tourne (`PendingWrite`, `emulator_running`), et la restauration archive avant d'écrire (INV-7) : pas d'écrasement, seulement une attente possible du `prepare`.
+- `Controller.stop()` (déchargement du plugin) démarre un jeu retenu même si un `resolve` est encore en vol.
+- « À trancher » pendant une porte : `decide()` rend `null` sans message ; l'entrée reste et marche une fois la porte passée.
+- Comportements `@decky/ui` (montage/démontage du contenu à chaque ouverture du menu, `onCancel` de `ModalRoot`) à contrôler sur un vrai Deck ; la persistance de l'état est correcte dans les deux cas.
+
+**Vérifications :** `npm run typecheck`, `npm run lint`, `npx vitest run` (159 tests), unittest Python (46 tests, 3 sautés). Aucun fichier Go modifié.

@@ -116,6 +116,8 @@
   "decky.licence.recover_kept": "Les versions de cet appareil pas encore envoyées ont été gardées.",
   "decky.licence.recover_failed": "Vos sauvegardes n'ont pas pu être récupérées. Rien n'a été modifié sur cet appareil.",
   "decky.licence.recover_conflict": "Une sauvegarde attend votre choix : ouvrez « À trancher ».",
+  "decky.licence.recover_on_close": "Un émulateur est ouvert : ses sauvegardes seront écrites à sa fermeture.",
+  "decky.licence.recover_later": "Des sauvegardes n'ont pas encore pu être récupérées. Un nouvel essai aura lieu.",
   "decky.licence.buy_title": "Acheter la licence",
   "decky.licence.buy_body": "Ouvrez cette adresse sur votre téléphone ou votre PC :",
   "decky.licence.account_title": "Espace compte",

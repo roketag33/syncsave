@@ -369,6 +369,59 @@ describe('download my saves', () => {
     expect(r.panel.view().message).not.toContain(en('decky.licence.recover_nothing'));
   });
 
+  it('followup review, INV-3: an open emulator or a save still behind is never "already the latest"', async () => {
+    const backend = new FakeBackend();
+    backend.statusAnswer = () => ({ ok: true, result: withLicence(suspended('licence_trial_ended')) });
+    const r = await rig(backend);
+    await r.panel.load();
+    await r.focusOn('recover');
+    backend.recoverAnswer = () => ({ ok: true, result: { written: 0, kept: 0, conflict: 0, failed: 0, waiting: 1, missed: 0 } });
+    await r.tap('A');
+    await flush(30);
+    expect(r.panel.view().message).toBe(en('decky.licence.recover_on_close'));
+    backend.recoverAnswer = () => ({ ok: true, result: { written: 1, kept: 0, conflict: 0, failed: 0, waiting: 0, missed: 2 } });
+    await r.tap('A');
+    await flush(30);
+    expect(r.panel.view().message).toBe(`${en('decky.licence.recovered', { n: 1 })} ${en('decky.licence.recover_later')}`);
+  });
+
+  it('a recovery still running when the menu closes is not sent again; its outcome shows at the next opening', async () => {
+    const backend = new FakeBackend();
+    backend.statusAnswer = () => ({ ok: true, result: withLicence(suspended('licence_trial_ended')) });
+    const pending = deferred<Outcome<RecoverCounts>>();
+    backend.recoverAnswer = () => pending.promise;
+    const r = await rig(backend);
+    r.panel.attach(() => {});
+    await flush();
+    await r.focusOn('recover');
+    await r.tap('A');
+    r.panel.detach();
+    r.panel.attach(() => {});
+    await flush();
+    await r.focusOn('recover');
+    await r.tap('A');
+    await r.focusOn('sync');
+    await r.tap('A');
+    expect(backend.calls.filter((c) => c === 'recover' || c === 'sync')).toEqual(['recover']);
+    pending.resolve({ ok: true, result: { written: 1, kept: 0, conflict: 0, failed: 0 } });
+    await flush(30);
+    expect(r.panel.view().message).toBe(en('decky.licence.recovered', { n: 1 }));
+  });
+
+  it('a link too long for a QR code is refused, never a wait without end', async () => {
+    const backend = new FakeBackend();
+    backend.statusAnswer = () => ({ ok: true, result: withLicence(suspended('licence_trial_ended')) });
+    backend.purchaseAnswer = () => ({ ok: true, result: { url: `https://sync.example/buy?ref=${'x'.repeat(4000)}`, expires_at: null } });
+    const r = await rig(backend);
+    await r.panel.load();
+    await r.focusOn('buy');
+    await r.tap('A');
+    await flush(10);
+    expect(r.panel.view().link).toBeUndefined();
+    expect(r.panel.view().loading).toBe(false);
+    expect(r.panel.view().message).toBe(en('decky.licence.link_failed'));
+  });
+
   it('a recovery that ends on another screen says nothing there', async () => {
     const backend = new FakeBackend();
     backend.statusAnswer = () => ({ ok: true, result: withLicence(suspended('licence_trial_ended')) });

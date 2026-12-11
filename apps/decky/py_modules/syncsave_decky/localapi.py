@@ -379,9 +379,13 @@ def recover(home, env=None):
     before it writes and never writes over a version of this device not sent
     yet (INV-3, INV-7).
 
-    Returns {"ok": True, "result": {"written", "kept", "conflict", "failed"}}:
-    the items written in a save folder, the items whose local version stays
-    (local_changes or upload_pending), those in conflict and those failed.
+    Returns {"ok": True, "result": {"written", "kept", "conflict", "failed",
+    "waiting", "missed"}}: the items written in a save folder, the items
+    whose local version stays (local_changes or upload_pending), those in
+    conflict, those failed, those whose emulator is open (nothing written,
+    the Daemon writes at its closing) and those still behind or unverified
+    without a write (followup review 2026-12-11: never "already the latest"
+    for a save that was not written).
     """
     answer = request(home, "POST", "/v1/sync", None, RECOVER_TIMEOUT, env)
     if not answer.get("ok"):
@@ -390,10 +394,19 @@ def recover(home, env=None):
     result = answer.get("result")
     if isinstance(result, dict) and isinstance(result.get("items"), list):
         items = [i for i in result["items"] if isinstance(i, dict)]
-    counts = {
-        "written": sum(1 for i in items if i.get("written") is True),
-        "kept": sum(1 for i in items if i.get("state") in ("local_changes", "upload_pending")),
-        "conflict": sum(1 for i in items if i.get("state") == "conflict"),
-        "failed": sum(1 for i in items if i.get("state") == "failed"),
-    }
+    counts = {"written": 0, "kept": 0, "conflict": 0, "failed": 0, "waiting": 0, "missed": 0}
+    for item in items:
+        state = item.get("state")
+        if item.get("written") is True:
+            counts["written"] += 1
+        elif state == "failed":
+            counts["failed"] += 1
+        elif state == "conflict":
+            counts["conflict"] += 1
+        elif item.get("cause") == "emulator_running":
+            counts["waiting"] += 1
+        elif state in ("local_changes", "upload_pending"):
+            counts["kept"] += 1
+        elif state in ("behind", "unverified"):
+            counts["missed"] += 1
     return {"ok": True, "result": counts}

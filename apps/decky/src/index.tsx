@@ -14,7 +14,7 @@ import { loadSimplePress } from './settings';
 import { createSteamPort } from './steam';
 import { text } from './styles';
 import { ConflictModal } from './ui/ConflictModal';
-import { Panel } from './ui/Panel';
+import { Panel, createPanelState } from './ui/Panel';
 
 function GateModal({ text: message }: { text: string }) {
   return (
@@ -66,13 +66,15 @@ export default definePlugin(() => {
   // E05-REQ-61: once per load, when the Deck has no account yet.
   const firstLaunch = new FirstLaunch(backend);
   void firstLaunch.atLoad();
+  const panel = createPanelState(backend, controller, firstLaunch);
 
   return {
     name: product,
     titleView: <div className={staticClasses.Title}>{product}</div>,
-    content: <Panel backend={backend} controller={controller} firstLaunch={firstLaunch} />,
+    content: <Panel state={panel} />,
     icon: <span>{product.charAt(0)}</span>,
     onDismount() {
+      panel.dispose();
       controller.stop();
     },
   };

@@ -177,6 +177,10 @@ export interface RecoverCounts {
   kept: number;
   conflict: number;
   failed: number;
+  /** Items whose emulator is open: nothing written, the Daemon writes at its closing. */
+  waiting?: number;
+  /** Items still behind (or unverified) without a write: tried again later. */
+  missed?: number;
 }
 
 export interface Backend {

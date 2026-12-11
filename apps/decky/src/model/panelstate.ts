@@ -181,6 +181,8 @@ export class PanelState {
   /** The link shown: forgotten when its screen is left or the panel closes. */
   private link: { kind: LinkKind; url: string; expiresAt: string | null; modules: boolean[][] } | undefined;
   private linkSeq = 0;
+  /** The opened panel to render again; none while the menu is closed. */
+  private listener: (() => void) | undefined;
   simplePress: boolean;
   pairText = '';
   focus = 0;
@@ -222,6 +224,9 @@ export class PanelState {
       // The panel shows the status anyway.
     }
     if (status.result.enrolled === true) {
+      // Linked meanwhile (a code approved while the menu was closed): the
+      // pairing is over, its code is never shown again.
+      this.pairing.reset();
       const conflicts = await guarded<ConflictsResult>(() => this.deps.backend.conflicts());
       if (seq !== this.loadSeq) return;
       this.conflicts = conflicts.ok && Array.isArray(conflicts.result?.conflicts) ? conflicts.result.conflicts : [];
@@ -240,11 +245,39 @@ export class PanelState {
     this.changed();
   }
 
-  /** The panel closed: polls and holds stop. */
+  /** The plugin unloads: polls and holds stop for good. */
   dispose(): void {
     this.pairing.dispose();
     this.hold.cancel();
     this.forgetLink();
+  }
+
+  /**
+   * Followup review (2026-12-11): the panel state lives as long as the
+   * plugin, not as long as one opening of the menu, so that a sync, a
+   * recovery, a restoration, an account or a pairing still in flight when
+   * the menu closes is not sent a second time from the menu opened again
+   * (a second answer would say pairing_code_used or already_linked over a
+   * success). Closing drops what is shown (screen, hold, link, message) and
+   * the poll; the requests in flight end, and an outcome that lands while
+   * the menu is closed shows at the next opening.
+   */
+  attach(onChange: () => void): void {
+    this.listener = onChange;
+    this.pairing.unpause();
+    void this.load();
+  }
+
+  detach(): void {
+    this.listener = undefined;
+    this.pairing.pause();
+    this.hold.cancel();
+    this.holdTarget = undefined;
+    this.forgetLink();
+    this.nav.reset();
+    this.messageText = undefined;
+    this.focus = 0;
+    this.resumed = false;
   }
 
   /** The link shown is dropped, and an answer still on its way is ignored. */
@@ -608,10 +641,17 @@ export class PanelState {
     const kept = count(answer.result?.kept);
     const conflict = count(answer.result?.conflict);
     const failed = count(answer.result?.failed);
+    const waiting = count(answer.result?.waiting);
+    const missed = count(answer.result?.missed);
     const t = this.t;
     const parts: string[] = [];
     if (written > 0) parts.push(t('decky.licence.recovered', { n: written }));
-    if (written + kept + conflict + failed === 0) parts.push(t('decky.licence.recover_nothing'));
+    // Followup review (2026-12-11): "already the latest" only when nothing
+    // is left to write; an open emulator writes nothing (the Daemon writes
+    // at its closing), a save still behind is tried again.
+    if (written + kept + conflict + failed + waiting + missed === 0) parts.push(t('decky.licence.recover_nothing'));
+    if (waiting > 0) parts.push(t('decky.licence.recover_on_close'));
+    if (missed > 0) parts.push(t('decky.licence.recover_later'));
     if (kept > 0) parts.push(t('decky.licence.recover_kept'));
     // A Conflict stays the player's choice (INV-4, INV-5).
     if (conflict > 0) parts.push(t('decky.licence.recover_conflict'));
@@ -638,7 +678,15 @@ export class PanelState {
       return;
     }
     const expiresAt = typeof answer.result?.expires_at === 'string' ? answer.result.expires_at : null;
-    this.link = { kind, url, expiresAt, modules: qrModules(url) };
+    let modules: boolean[][];
+    try {
+      modules = qrModules(url);
+    } catch {
+      // Too long for a QR code: no address without its code, never a wait forever.
+      this.message('decky.licence.link_failed');
+      return;
+    }
+    this.link = { kind, url, expiresAt, modules };
     this.changed();
   }
 
@@ -740,6 +788,7 @@ export class PanelState {
   private changed(): void {
     try {
       this.deps.onChange?.();
+      this.listener?.();
     } catch {
       // A screen error never breaks the panel.
     }

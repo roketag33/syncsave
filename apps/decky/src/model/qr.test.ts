@@ -13,6 +13,11 @@ describe('qr', () => {
     }
   });
 
+  it('followup review: a character past Latin-1 is encoded as UTF-8, never garbled', () => {
+    const url = 'https://sync.example/compte/accès?nom=Zoë&ville=東京';
+    expect(decodeQr(qrModules(url))).toBe(url);
+  });
+
   it('the path draws each dark module once, shifted by a quiet zone of 4 modules', () => {
     const modules = [
       [true, false],
