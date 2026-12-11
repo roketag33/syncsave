@@ -125,7 +125,7 @@ func TestLocalAPIStatusCarriesLicence(t *testing.T) {
 	}
 	raw, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	want := `"licence":{"checked":false,"upload_suspended":false,"expires_at":null,"upload_until":null,"hosting_until":null}`
+	want := `"licence":{"checked":false,"upload_suspended":false,"expires_at":null,"upload_until":null,"hosting_until":null,"trial_days_left":null,"hosting_ended":false,"hosting_kept_until":null}`
 	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), want) {
 		t.Errorf("GET /v1/status = %d %s; want %s", resp.StatusCode, raw, want)
 	}

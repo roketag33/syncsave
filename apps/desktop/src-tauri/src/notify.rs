@@ -24,7 +24,10 @@ mod tests {
     #[test]
     fn translated_texts_are_shown() {
         assert!(valid_texts("Product", "A save needs your choice."));
-        assert!(valid_texts("Produit", "Votre essai se termine dans 3 jours."));
+        assert!(valid_texts(
+            "Produit",
+            "Votre essai se termine dans 3 jours."
+        ));
         assert!(valid_texts("Product", ""));
         assert!(valid_texts("Product", "Line one\nLine two"));
     }
