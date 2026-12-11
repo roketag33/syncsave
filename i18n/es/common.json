@@ -55,5 +55,7 @@
   "error.generic_title": "Algo salió mal",
   "error.generic_body": "Un problema de nuestro lado interrumpió tu solicitud. Inténtalo de nuevo en unos minutos.",
   "error.bad_request_title": "No se pudo leer la solicitud",
-  "error.bad_request_body": "Vuelve a la página e inténtalo de nuevo."
+  "error.bad_request_body": "Vuelve a la página e inténtalo de nuevo.",
+  "licence.paused": "Tu prueba ha terminado. La sincronización está en pausa, pero tus partidas siguen siendo tuyas: siempre puedes descargarlas.",
+  "hosting.ended": "Tu opción alojada ha terminado. Puedes descargar tus partidas alojadas hasta el {date}; después se borrarán."
 }

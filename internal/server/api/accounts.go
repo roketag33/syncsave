@@ -260,6 +260,26 @@ func (s *server) handleRemoveDevice(w http.ResponseWriter, r *http.Request, dev 
 	writeJSON(w, http.StatusOK, deviceRecord(d, dev.ID))
 }
 
+// handleRemoveCurrentDevice answers DELETE /v1/devices/current: the Device
+// of the token removes itself (story 6.3, E06-REQ-59: a console unpaired
+// from its own settings). Its token is refused from now on, the web
+// sessions its access links opened close with it, and its Saves and
+// Versions stay with their origin, as for a removal from another Device.
+func (s *server) handleRemoveCurrentDevice(w http.ResponseWriter, r *http.Request, dev store.Device) {
+	// No current Device is given: the store then neither refuses the
+	// removal of the Device of the token nor spares one of its sessions.
+	d, err := s.store.RemoveDevice(r.Context(), dev.PlayerID, dev.ID, "")
+	switch {
+	case errors.Is(err, store.ErrDeviceNotFound):
+		s.unauthorized(w, r)
+		return
+	case err != nil:
+		s.internalError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, deviceRecord(d, dev.ID))
+}
+
 // deviceIdentity checks the name and type a joining Device declares and
 // returns the values to record; on failure it answers 400 invalid_request.
 func (s *server) deviceIdentity(w http.ResponseWriter, r *http.Request, name, typ string) (string, string, bool) {

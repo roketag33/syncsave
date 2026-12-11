@@ -11,6 +11,7 @@ import (
 	"rsc.io/qr"
 
 	"github.com/roketag33/syncsave/i18n"
+	"github.com/roketag33/syncsave/internal/protocol"
 )
 
 // Width and Height are the size of every frame: the screen of the muOS
@@ -104,10 +105,27 @@ const (
 	ScreenOffline
 	// ScreenShutdown is the message of the shutdown hook (ECR-45).
 	ScreenShutdown
+	// ScreenGame is the detail of a game and its history (ECR-44, story
+	// 6.3).
+	ScreenGame
+	// ScreenSettings is the settings screen (ECR-46).
+	ScreenSettings
+	// ScreenAccountQR shows the QR code of the web account space.
+	ScreenAccountQR
+	// ScreenHelp explains where to turn off the automatic save state.
+	ScreenHelp
+	// ScreenUnpair asks to confirm the unpairing by a hold.
+	ScreenUnpair
+	// ScreenLicence is the console variant of ECR-27.
+	ScreenLicence
+	// ScreenNotice shows the outcome of a restoration or of "Get my
+	// saves".
+	ScreenNotice
 )
 
 var allScreens = []Screen{ScreenWelcome, ScreenPairing, ScreenWifi, ScreenLinked, ScreenHome, ScreenGate, ScreenLoading,
-	ScreenConflict, ScreenConflictDone, ScreenOffline, ScreenShutdown}
+	ScreenConflict, ScreenConflictDone, ScreenOffline, ScreenShutdown,
+	ScreenGame, ScreenSettings, ScreenAccountQR, ScreenHelp, ScreenUnpair, ScreenLicence, ScreenNotice}
 
 // Model is everything a screen shows.
 type Model struct {
@@ -152,6 +170,60 @@ type Model struct {
 	// is true when it cannot send them (ECR-45).
 	Pending         int
 	ShutdownOffline bool
+
+	// Fields of story 6.3.
+
+	// SimplePress is true when one press of A chooses or restores
+	// (E06-REQ-58): the help bars then say so.
+	SimplePress bool
+	// Game is the game of ScreenGame (ECR-44); Focus is the focused
+	// Version and Scroll the first one shown.
+	Game *GameView
+	// LicenceCause is the licence code that suspends the upload, "" when
+	// none (E06-REQ-63, E06-REQ-65).
+	LicenceCause string
+	// CatalogVersion is the version of the catalogue of the Daemon
+	// (E06-REQ-60); TrialDaysLeft the days of trial left counted by the
+	// Service, nil outside a trial (E06-REQ-66); QueueLength the Versions
+	// waiting to be sent, named on the unpairing screen.
+	CatalogVersion int
+	TrialDaysLeft  *int
+	QueueLength    int
+	// QRURL is the address of the QR code of ScreenAccountQR or
+	// ScreenLicence, "" for none; BuyURL the purchase page ECR-27 names.
+	QRURL  string
+	BuyURL string
+	// Notice is the message of ScreenNotice.
+	Notice *NoticeView
+}
+
+// GameView is a game as ECR-44 shows it: its name and its Versions in the
+// order of the Daemon, or Info, the i18n key of why none shows.
+type GameView struct {
+	Name     string
+	Versions []HistoryLine
+	Info     string
+}
+
+// HistoryLine is a Version of the history: where it comes from, how long
+// its session lasted, when the Service received it (by the Service clock),
+// and whether it is the current version.
+type HistoryLine struct {
+	VersionID  string
+	ThisDevice bool
+	Device     string
+	SessionMS  *int64
+	ReceivedAt string
+	Head       bool
+}
+
+// NoticeView is a notice: an i18n key and its arguments, an optional
+// detail key under it; Failed draws it as an error.
+type NoticeView struct {
+	Key    string
+	Args   []string
+	Detail string
+	Failed bool
 }
 
 // ConflictView is a Conflict as ECR-43 shows it: the name of the game and
@@ -195,6 +267,11 @@ func (m Model) visibleGames() int { return VisibleGames }
 type GameLine struct {
 	Name     string
 	StateKey string
+	// Key and Adapter name the Save of the game and an emulator of this
+	// device that holds it, for its history (story 6.3, ECR-44); Key is
+	// nil when the Daemon gives none (a game to confirm).
+	Key     *protocol.SaveKey
+	Adapter string
 }
 
 // helpItem is an entry of the help bar: an i18n key and the glyph of its
@@ -232,6 +309,20 @@ func Render(cat *i18n.Catalog, m Model) Frame {
 		c.offline()
 	case ScreenShutdown:
 		c.shutdown(m)
+	case ScreenGame:
+		c.game(m)
+	case ScreenSettings:
+		c.settings(m)
+	case ScreenAccountQR:
+		c.accountQR(m)
+	case ScreenHelp:
+		c.saveStateHelp()
+	case ScreenUnpair:
+		c.unpairScreen(m)
+	case ScreenLicence:
+		c.licence(m)
+	case ScreenNotice:
+		c.notice(m)
 	default:
 		c.loading(m)
 	}
@@ -254,6 +345,19 @@ func (c *canvas) scrollItem() helpItem {
 // help draws the help bar at the bottom of the screen (E06-REQ-30) and
 // returns the bottom of the room left above it.
 func (c *canvas) help(items ...helpItem) int {
+	return c.helpBar(len(items) == 2, items)
+}
+
+// helpFlow draws the help bar with its items one after the other from the
+// left, even when there are two: for a long item that half of the bar
+// would cut (story 6.3).
+func (c *canvas) helpFlow(items ...helpItem) int {
+	return c.helpBar(false, items)
+}
+
+// helpBar draws the help bar: two items split on each half when split,
+// else every item one after the other from the left.
+func (c *canvas) helpBar(split bool, items []helpItem) int {
 	asc, desc := lineHeight(helpStyle)
 	top := Height - margin - asc - desc
 	rule := top - 12
@@ -266,7 +370,7 @@ func (c *canvas) help(items ...helpItem) int {
 			texts[i] = c.t(it.key, "button", it.glyph)
 		}
 	}
-	if len(items) == 2 {
+	if split {
 		half := (contentWidth - 24) / 2
 		c.line(items[0].key, texts[0], helpStyle, margin, top, half, alignLeft)
 		c.line(items[1].key, texts[1], helpStyle, Width-margin-half, top, half, alignRight)
@@ -422,7 +526,7 @@ func globalColor(key string) color.RGBA {
 	switch key {
 	case "console.global.ok":
 		return colOK
-	case "console.global.attention":
+	case "console.global.attention", "console.global.paused":
 		return colAttention
 	case "console.global.failed":
 		return colError
@@ -449,7 +553,8 @@ func stateColor(key string) color.RGBA {
 // lines (E06-REQ-19).
 func (c *canvas) home(m Model) {
 	y := c.title("console.home.title")
-	c.help(c.item("console.help.confirm", ActionConfirm), c.scrollItem(), c.item("console.help.quit", ActionBack))
+	// Story 6.3: the top button opens the settings (ECR-46).
+	c.help(c.item("console.help.confirm", ActionConfirm), c.item("console.help.settings", ActionOther), c.item("console.help.quit", ActionBack))
 	global := m.Global
 	if m.Syncing {
 		global = "state.syncing"
@@ -583,7 +688,7 @@ func (c *canvas) conflict(m Model) {
 	if v.Offline {
 		bottom = c.help(c.item("console.help.later", ActionBack))
 	} else {
-		bottom = c.help(c.item("console.help.hold_take", ActionConfirm), c.item("console.help.later", ActionBack))
+		bottom = c.help(c.item(takeKey(m), ActionConfirm), c.item("console.help.later", ActionBack))
 	}
 	label := style{px: bodyPX, bold: true, col: colInk}
 	detail := style{px: bodyPX, col: colInk2}

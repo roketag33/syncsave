@@ -574,6 +574,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/devices/unpair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unpair this Device
+         * @description Story 6.3 (E06-REQ-59): asks the Service to remove this Device
+         *     (`DELETE /v1/devices/current`), then forgets its device token, its
+         *     id, its licence token and the access to the storage of the Player.
+         *     No file outside the state of the Daemon changes: the saves stay in
+         *     the emulator folders, and the vault, the queue, the address of the
+         *     Service and the Player stay (joining the same account again keeps
+         *     the queue). A Service that no longer knows the token (401) lets the
+         *     Device forget it all the same; a Service out of reach forgets
+         *     nothing. The body is empty or `{}`.
+         */
+        post: operations["unpair"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/catalog": {
         parameters: {
             query?: never;
@@ -1816,6 +1844,16 @@ export interface components {
              */
             storage_notice?: string;
         };
+        UnpairResult: {
+            /** @description True once this Device forgot its device token. */
+            unpaired: boolean;
+            /**
+             * @description Versions of this device still waiting in the queue: they stay in
+             *     their emulator folders and go once the device joins the same
+             *     account again.
+             */
+            queue_length: number;
+        };
         /** @description A Device id, or its first 8 characters or more, letter case ignored, as `syncsave devices` prints it. */
         DeviceRef: string;
         RenameRequest: {
@@ -1963,6 +2001,15 @@ export interface components {
              * @description End of the hosted option in the token held; null without one.
              */
             hosting_until: string | null;
+            /**
+             * @description Story 6.3 (E06-REQ-66): for a verified token of a trial with a
+             *     right to upload, the days left until `upload_until` (the end of
+             *     the trial), in days of 24 hours rounded up, counted from the
+             *     latest time of the Service known (the `issued_at` of the token
+             *     or a later time of the Service seen), never from the clock of
+             *     the device (INV-16). Absent otherwise.
+             */
+            trial_days_left?: number;
         };
         PurchaseLink: {
             /**
@@ -3531,6 +3578,50 @@ export interface operations {
             403: components["responses"]["ForbiddenHost"];
             404: components["responses"]["UnknownDevice"];
             /** @description `not_enrolled`, `ambiguous_device` or `current_device`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            503: components["responses"]["ServiceUnreachable"];
+        };
+    };
+    unpair: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This Device is no longer linked to an account. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnpairResult"];
+                };
+            };
+            /** @description `invalid_request`: a body that is not an empty JSON object. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_enrolled`: this Device is not linked to an account. */
             409: {
                 headers: {
                     [name: string]: unknown;

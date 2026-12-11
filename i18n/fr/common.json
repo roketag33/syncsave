@@ -55,5 +55,7 @@
   "error.generic_title": "Un problème est survenu",
   "error.generic_body": "Un problème de notre côté a interrompu votre demande. Réessayez dans quelques minutes.",
   "error.bad_request_title": "Cette demande n'a pas pu être lue",
-  "error.bad_request_body": "Revenez à la page et réessayez."
+  "error.bad_request_body": "Revenez à la page et réessayez.",
+  "licence.paused": "Votre essai est terminé. La synchro est en pause, mais vos sauvegardes restent à vous : vous pouvez toujours les récupérer.",
+  "hosting.ended": "Votre option hébergée est terminée. Vos sauvegardes hébergées restent récupérables jusqu'au {date}, puis seront supprimées."
 }

@@ -252,6 +252,18 @@ func BoundedNow(system, build, lastService time.Time) time.Time {
 	return now
 }
 
+// TrialDaysLeft is the number of days of trial left at now, in days of 24
+// hours rounded up, never negative. now is a time of the Service (INV-16):
+// the web account space and the Daemon count the same days (story 6.3,
+// E06-REQ-66).
+func TrialDaysLeft(ends, now time.Time) int {
+	left := ends.Sub(now)
+	if left <= 0 {
+		return 0
+	}
+	return int((left + 24*time.Hour - 1) / (24 * time.Hour))
+}
+
 // Decide judges the right to upload of verified claims for the Device
 // deviceID of the Player playerID, at the bounded time now. It returns ""
 // when the Device may upload, else the cause, a stable code:

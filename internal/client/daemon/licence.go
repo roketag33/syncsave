@@ -44,6 +44,11 @@ type LicenceStatus struct {
 	ExpiresAt    *string `json:"expires_at"`
 	UploadUntil  *string `json:"upload_until"`
 	HostingUntil *string `json:"hosting_until"`
+	// TrialDaysLeft comes with story 6.3 (E06-REQ-66): for a verified token
+	// of a trial with a right to upload, the days left until upload_until
+	// (the end of the trial), counted from the latest time of the Service
+	// seen, never from the clock of this device (INV-16); absent otherwise.
+	TrialDaysLeft *int `json:"trial_days_left,omitempty"`
 }
 
 // licenceChecked reports whether this Daemon checks the licence: it holds
@@ -179,8 +184,37 @@ func (o *Ops) licenceStatus(st *state.State) LicenceStatus {
 		ls.ExpiresAt = copyID(&claims.ExpiresAt)
 		ls.UploadUntil = copyID(claims.Rights.UploadUntil)
 		ls.HostingUntil = copyID(claims.Rights.HostingUntil)
+		ls.TrialDaysLeft = o.trialDaysLeft(st, *claims)
 	}
 	return ls
+}
+
+// trialDaysLeft counts the days of trial left of verified claims, nil
+// unless they are a trial with a right to upload. During the trial,
+// upload_until is its end (the token holds the earliest of the end of the
+// trial and expires_at). The days count from the latest time of the
+// Service known: the issued_at of the token, the last time of the Service
+// saved or seen in this process; the system clock plays no part (INV-16).
+func (o *Ops) trialDaysLeft(st *state.State, c protocol.LicenceClaims) *int {
+	if c.LicenceState != protocol.LicenceTrial || c.Rights.UploadUntil == nil {
+		return nil
+	}
+	until, err := licence.ParseTime(*c.Rights.UploadUntil)
+	if err != nil {
+		return nil
+	}
+	now, _ := licence.ParseTime(c.IssuedAt)
+	if last, err := licence.ParseTime(st.LastServiceTime); err == nil && last.After(now) {
+		now = last
+	}
+	if t := o.serviceTime(); t.After(now) {
+		now = t
+	}
+	if now.IsZero() {
+		return nil
+	}
+	days := licence.TrialDaysLeft(until, now)
+	return &days
 }
 
 // withLicence gives the state of a Binding the licence cause: content that

@@ -764,3 +764,43 @@ func TestSuspendedResolveNamesLicenceAndExport(t *testing.T) {
 		t.Errorf("restore while a Version waits and the upload is refused: %v", err)
 	}
 }
+
+// E06-REQ-66, INV-16: during the trial, the status counts the days left
+// until upload_until from the time of the Service, rounded up (8 days and
+// 3 hours give 9), whatever the system clock says (1970 here); an active
+// licence has no trial days.
+func TestTrialDaysLeftFromServiceTime(t *testing.T) {
+	d := licensed(t)
+	c := d.claims()
+	if c.LicenceState != protocol.LicenceTrial || c.Rights.UploadUntil == nil {
+		t.Fatalf("first token: %+v", c)
+	}
+	until, err := licence.ParseTime(*c.Rights.UploadUntil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.svc.Advance(until.Add(-(8*24 + 3) * time.Hour).Sub(d.svc.Now()))
+	d.sync()
+	d.wall.set(time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC))
+	d.reopen()
+	ls := d.status().Licence
+	if ls.TrialDaysLeft == nil || *ls.TrialDaysLeft != 9 || ls.Cause != "" {
+		t.Errorf("licence status during the trial: %+v, want 9 trial days left", ls)
+	}
+
+	d.svc.SetLicence(protocol.LicenceActive, true, "")
+	d.sync()
+	if ls := d.status().Licence; ls.TrialDaysLeft != nil {
+		t.Errorf("an active licence has %d trial days left", *ls.TrialDaysLeft)
+	}
+
+	// A trial token without upload_until (no seat) counts no day.
+	d.svc.SetLicence(protocol.LicenceTrial, false, "")
+	d.sync()
+	if c := d.claims(); c.LicenceState != protocol.LicenceTrial || c.Rights.UploadUntil != nil {
+		t.Fatalf("token without upload_until: %+v", c)
+	}
+	if ls := d.status().Licence; ls.TrialDaysLeft != nil {
+		t.Errorf("a trial token without upload_until has %d trial days left", *ls.TrialDaysLeft)
+	}
+}

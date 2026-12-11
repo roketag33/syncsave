@@ -50,6 +50,29 @@ func consoleConfig(d deps) (console.Config, error) {
 	return console.ParseConfig(strings.NewReader(""))
 }
 
+// consoleSettings applies the settings the player chose on the console
+// (ECR-46, story 6.3), kept in the state folder dir, over cfg; settings
+// that cannot be read leave syncsave.conf as it is. "Get my saves" writes
+// under <application folder>/exports unless export_dir says otherwise.
+func consoleSettings(cfg console.Config, dir string, d deps) (console.Config, console.SettingsStore) {
+	store := console.SettingsIn(dir)
+	cfg = console.WithSettings(cfg, store)
+	// The Daemon refuses a relative folder: a relative export_dir is read
+	// from the application folder.
+	app := appDir(d)
+	switch {
+	case cfg.ExportDir == "" && app != "":
+		cfg.ExportDir = filepath.Join(app, "exports")
+	case cfg.ExportDir != "" && !filepath.IsAbs(cfg.ExportDir):
+		if app != "" {
+			cfg.ExportDir = filepath.Join(app, cfg.ExportDir)
+		} else {
+			cfg.ExportDir = ""
+		}
+	}
+	return cfg, store
+}
+
 // configServer is the address of the Service of syncsave.conf, "" without
 // an application folder or without the file (E06-REQ-05).
 func configServer(d deps) string {
@@ -228,6 +251,9 @@ func runGate(emulator, dir string, d deps) int {
 	if err != nil {
 		logger.Warn("the console configuration cannot be read")
 	}
+	// Story 6.3: the language, the layout and the simple press chosen in
+	// the settings apply to the gate too (E06-REQ-58 on ECR-43).
+	cfg, _ = consoleSettings(cfg, dir, d)
 	clock := consoleClock(d)
 	start := clock.Now()
 	exec, release := d.Executor, func() {}
@@ -334,6 +360,7 @@ func runConsoleApp(dir string, d deps) int {
 		fmt.Fprintf(d.Stderr, "syncsave console: %v\n", err)
 		return 1
 	}
+	cfg, settings := consoleSettings(cfg, dir, d)
 	var clock console.Clock = console.SystemClock()
 	if d.Clock != nil {
 		clock = d.Clock
@@ -361,6 +388,7 @@ func runConsoleApp(dir string, d deps) int {
 	}
 	defer in.Close()
 	app := console.NewApp(api, cat, cfg, clock, console.WifiUp)
+	app.SetSettings(settings)
 	if err := console.Run(d.Context, app, cat, disp, in, clock); err != nil {
 		fmt.Fprintf(d.Stderr, "syncsave console: %v\n", err)
 		return 1

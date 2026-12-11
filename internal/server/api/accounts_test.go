@@ -410,6 +410,34 @@ func TestAPIDevicesListRenameRemove(t *testing.T) {
 	}
 }
 
+// E06-REQ-59: a Device removes itself by DELETE /v1/devices/current; its
+// token answers 401 from then on, the other Device of the Player keeps its
+// own and lists it removed; without a token the route answers 401.
+func TestAPIRemoveCurrentDevice(t *testing.T) {
+	e := newEnv(t, 0)
+	token2, _, device2 := e.enroll(e.player)
+
+	problem(t, e.do(http.MethodDelete, "/v1/devices/current", "", nil), http.StatusUnauthorized, protocol.CodeInvalidDeviceToken)
+	r := e.do(http.MethodPatch, "/v1/devices/current", token2, nil)
+	problem(t, r, http.StatusMethodNotAllowed, protocol.CodeMethodNotAllowed)
+	if r.header.Get("Allow") != "DELETE" {
+		t.Errorf("Allow = %q", r.header.Get("Allow"))
+	}
+
+	removed := decode[protocol.DeviceRecord](t, e.do(http.MethodDelete, "/v1/devices/current", token2, nil), http.StatusOK)
+	if removed.DeviceID != device2 || removed.State != protocol.DeviceStateRemoved || !removed.Current {
+		t.Errorf("removed = %+v, want the Device of the token, removed", removed)
+	}
+	problem(t, e.do(http.MethodGet, "/v1/device", token2, nil), http.StatusUnauthorized, protocol.CodeInvalidDeviceToken)
+	problem(t, e.do(http.MethodDelete, "/v1/devices/current", token2, nil), http.StatusUnauthorized, protocol.CodeInvalidDeviceToken)
+
+	devices := decode[protocol.DevicesResponse](t, e.do(http.MethodGet, "/v1/devices", e.token, nil), http.StatusOK).Devices
+	if len(devices) != 2 || devices[0].DeviceID != e.device || devices[0].State != protocol.DeviceStateActive ||
+		devices[1].DeviceID != device2 || devices[1].State != protocol.DeviceStateRemoved {
+		t.Errorf("devices after the removal = %+v", devices)
+	}
+}
+
 // E07-REQ-14, INV-20: no property of the account, pairing and Device
 // schemas, nor any parameter of their routes, names a password or an email
 // address.
@@ -463,7 +491,7 @@ func TestAPIAccountRoutesHaveNoPasswordNorEmail(t *testing.T) {
 		}
 		walk(v)
 	}
-	for _, path := range []string{"/v1/accounts", "/v1/pairings", "/v1/pairings/token", "/v1/pairings/approval", "/v1/devices", "/v1/devices/{device_id}"} {
+	for _, path := range []string{"/v1/accounts", "/v1/pairings", "/v1/pairings/token", "/v1/pairings/approval", "/v1/devices", "/v1/devices/{device_id}", "/v1/devices/current"} {
 		v, ok := doc.Paths[path]
 		if !ok {
 			t.Errorf("path %s is not described", path)

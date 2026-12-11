@@ -109,3 +109,14 @@ func (c *Client) RemoveDevice(ctx context.Context, deviceID string) (protocol.De
 	err := c.do(ctx, http.MethodDelete, "/v1/devices/"+url.PathEscape(deviceID), nil, -1, "", &out)
 	return out, err
 }
+
+// RemoveCurrentDevice removes the Device of the token (DELETE
+// /v1/devices/current, story 6.3): its token stops working; its Saves and
+// Versions stay.
+func (c *Client) RemoveCurrentDevice(ctx context.Context) (protocol.DeviceRecord, error) {
+	var out protocol.DeviceRecord
+	ctx, cancel := c.metadata(ctx)
+	defer cancel()
+	err := c.do(ctx, http.MethodDelete, "/v1/devices/current", nil, -1, "", &out)
+	return out, err
+}

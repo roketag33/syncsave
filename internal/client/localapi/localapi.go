@@ -85,6 +85,7 @@ var routes = []Route{
 	{http.MethodGet, "/v1/devices"},
 	{http.MethodPost, "/v1/devices/rename"},
 	{http.MethodPost, "/v1/devices/remove"},
+	{http.MethodPost, "/v1/devices/unpair"},
 	{http.MethodGet, "/v1/catalog"},
 	{http.MethodGet, "/v1/games"},
 	{http.MethodPost, "/v1/games/confirm"},
@@ -262,6 +263,7 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/devices", s.method(http.MethodGet, s.devices))
 	mux.HandleFunc("/v1/devices/rename", s.method(http.MethodPost, s.renameDevice))
 	mux.HandleFunc("/v1/devices/remove", s.method(http.MethodPost, s.removeDevice))
+	mux.HandleFunc("/v1/devices/unpair", s.method(http.MethodPost, s.unpair))
 	mux.HandleFunc("/v1/catalog", s.method(http.MethodGet, s.catalog))
 	mux.HandleFunc("/v1/games", s.method(http.MethodGet, s.games))
 	mux.HandleFunc("/v1/games/confirm", s.method(http.MethodPost, s.confirmGame))
@@ -436,6 +438,17 @@ func (s *server) removeDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := s.exec.RemoveDevice(r.Context(), req.Device)
+	s.answer(w, res, err)
+}
+
+// unpair serves POST /v1/devices/unpair (story 6.3): this Device removes
+// itself at the Service and forgets its token. The body is empty or {}.
+func (s *server) unpair(w http.ResponseWriter, r *http.Request) {
+	var req struct{}
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	res, err := s.exec.Unpair(r.Context())
 	s.answer(w, res, err)
 }
 

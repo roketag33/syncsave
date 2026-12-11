@@ -645,6 +645,54 @@ func (o *Ops) RemoveDevice(ctx context.Context, ref string) (DeviceResult, error
 	return res, nil
 }
 
+// UnpairResult is this Device after it unpaired itself (story 6.3,
+// E06-REQ-59). QueueLength counts the Versions of this device still waiting
+// in the queue: they stay in their emulator folders and go once the device
+// joins the same account again.
+type UnpairResult struct {
+	Unpaired    bool `json:"unpaired"`
+	QueueLength int  `json:"queue_length"`
+}
+
+// Unpair asks the Service to remove this Device, then forgets its device
+// token, its id, its licence token and the access to the storage of the
+// Player (E06-REQ-59). No file outside the state is touched: the saves stay
+// in the emulator folders, the vault and the queue stay, and so do the
+// address of the Service and the Player (joining the same account again
+// keeps the queue; joining another one empties it, see adopt). A Service
+// that no longer knows the token forgets it all the same; a Service out of
+// reach forgets nothing (service_unreachable).
+func (o *Ops) Unpair(ctx context.Context) (UnpairResult, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return UnpairResult{}, err
+	}
+	c, err := o.client(st)
+	if err != nil {
+		return UnpairResult{}, err
+	}
+	if _, err := c.RemoveCurrentDevice(ctx); err != nil && !service.IsCode(err, protocol.CodeInvalidDeviceToken) {
+		return UnpairResult{}, accountError(err, "remove this device")
+	}
+	forgetDevice(st)
+	if err := o.save(st); err != nil {
+		return UnpairResult{}, err
+	}
+	o.cfg.Logger.Info("device unpaired", "queue_length", len(st.Queue))
+	return UnpairResult{Unpaired: true, QueueLength: len(st.Queue)}, nil
+}
+
+// forgetDevice drops what links this Device to the Service: its token, its
+// id, its licence token and the last licence refusal, and the storage
+// credential of the Player.
+func forgetDevice(st *state.State) {
+	st.DeviceToken, st.DeviceID = "", ""
+	st.LicenceToken, st.LicenceRefusal = "", ""
+	st.Storage = nil
+}
+
 // RemovedDeviceStorageNotice tells the player, after the removal of a
 // Device, that it still holds the app password of the storage of the
 // Player: SyncSave does not revoke it in Nextcloud by itself (follow-up

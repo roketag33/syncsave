@@ -26,7 +26,8 @@ info:
     in a path or a query, and the Service stores only their SHA-256 digests.
     `GET /v1/devices`, `PATCH /v1/devices/{device_id}` and
     `DELETE /v1/devices/{device_id}` list, rename and remove the Devices of
-    the Player. The account and pairing operations are limited per client
+    the Player; `DELETE /v1/devices/current` removes the Device of the token
+    itself (a console unpaired from its settings). The account and pairing operations are limited per client
     address (429, with `Retry-After`).
 
     **Client binaries (story 4.1, AD-24).** Two more public operations,
@@ -1864,6 +1865,37 @@ paths:
                         const: 409
                       code:
                         const: current_device
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/devices/current:
+    delete:
+      operationId: removeCurrentDevice
+      summary: Remove the Device of the token
+      description: |
+        The Device of the token removes itself (story 6.3, E06-REQ-59: a
+        console unpaired from its own settings). Its device token answers 401
+        `invalid_device_token` from then on, and the web sessions its access
+        links opened close with it. Its Saves and Versions stay, with the
+        Device and its name as their origin; it stays listed by
+        `GET /v1/devices` with the state `removed`. The literal path
+        `/v1/devices/current` takes precedence over
+        `/v1/devices/{device_id}`.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      responses:
+        '200':
+          description: The removed Device, with the state `removed` and `current` true.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceRecord'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':

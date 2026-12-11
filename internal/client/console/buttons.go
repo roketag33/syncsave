@@ -30,7 +30,16 @@ const (
 	ActionUp
 	ActionDown
 	ActionQuit
+	// ActionLeft and ActionRight come with story 6.3: the cross changes a
+	// value of the settings (ECR-46).
+	ActionLeft
+	ActionRight
 )
+
+// ActionOther is the top button (X on the nintendo layout, Y on the xbox
+// one), the button of ActionNewCode: on the home screen it opens the
+// settings (story 6.3).
+const ActionOther = ActionNewCode
 
 // ActionOf maps a button to its action in a layout. On the "nintendo"
 // layout (the default) A is the right button, B the bottom one and X the
@@ -44,6 +53,10 @@ func ActionOf(layout string, b Button) Action {
 		return ActionDown
 	case ButtonMenu:
 		return ActionQuit
+	case ButtonLeft:
+		return ActionLeft
+	case ButtonRight:
+		return ActionRight
 	}
 	if layout == LayoutXbox {
 		switch b {
@@ -86,6 +99,10 @@ func Label(layout string, a Action) string {
 		return "↓"
 	case ActionQuit:
 		return "Menu"
+	case ActionLeft:
+		return "←"
+	case ActionRight:
+		return "→"
 	}
 	return ""
 }

@@ -76,7 +76,29 @@ type App struct {
 	// callLimit bounds each call to the Daemon (0: none): the gate never
 	// leaves the player on a screen without an answer.
 	callLimit time.Duration
+
+	// Fields of story 6.3. settings keeps the choices of ECR-46 (nil: they
+	// apply for the session only); nextExport names the folder of each
+	// "Get my saves". status is the last state read from the Daemon.
+	// licenceShown is true once ECR-27 opened by itself in this session.
+	// homeFocus is the focus of the home screen to come back to; game*
+	// name the game of ECR-44; noticeBack is the screen a notice returns
+	// to.
+	settings     SettingsStore
+	nextExport   func() (string, error)
+	status       daemon.StatusResult
+	licenceShown bool
+	homeFocus    int
+	gameKey      protocol.SaveKey
+	gameAdapter  string
+	gameName     string
+	noticeBack   Screen
 }
+
+// SetSettings gives the application the store of the settings of ECR-46:
+// the choices of the player are saved there and survive a restart
+// (E06-REQ-56 to E06-REQ-58).
+func (a *App) SetSettings(store SettingsStore) { a.settings = store }
 
 // doneFor is how long the confirmation of a choice stays (CONF-8).
 const doneFor = 1500 * time.Millisecond
@@ -118,7 +140,9 @@ func NewApp(api API, cat *i18n.Catalog, cfg Config, clock Clock, wifi func() boo
 		wifi = func() bool { return false }
 	}
 	a := &App{api: api, cat: cat, cfg: cfg, clock: clock, wifi: wifi}
-	a.m = Model{Screen: ScreenLoading, Lang: cfg.Lang, Layout: cfg.ButtonLayout, PairURL: cfg.PairURL}
+	a.nextExport = func() (string, error) { return NextExportDir(a.cfg.ExportDir) }
+	a.m = Model{Screen: ScreenLoading, Lang: cfg.Lang, Layout: cfg.ButtonLayout, PairURL: cfg.PairURL,
+		SimplePress: cfg.SimplePress}
 	return a
 }
 
@@ -153,6 +177,12 @@ func (a *App) Start(ctx context.Context) Model {
 		return a.Model()
 	}
 	a.toHome(ctx)
+	// E06-REQ-63: a licence that suspends the upload shows ECR-27 once per
+	// session of the application; B then goes home.
+	if !a.licenceShown && a.m.LicenceCause != "" {
+		a.licenceShown = true
+		a.openLicence(ctx)
+	}
 	return a.Model()
 }
 
@@ -216,7 +246,12 @@ func (a *App) Press(ctx context.Context, b Button) Model {
 				// screen shows "Syncing…" first.
 				a.pendingSync = true
 				a.m.Syncing = true
+			case a.m.Focus >= a.m.firstGame() && a.m.Focus-a.m.firstGame() < len(a.m.Games):
+				// E06-REQ-54: the history of the game (ECR-44).
+				a.openGame(ctx, a.m.Games[a.m.Focus-a.m.firstGame()])
 			}
+		case ActionOther:
+			a.openSettings(ctx)
 		case ActionBack:
 			a.quit(ctx)
 		}
@@ -232,15 +267,17 @@ func (a *App) Press(ctx context.Context, b Button) Model {
 			}
 		case ActionConfirm:
 			// CONF-6: a press only starts the hold; nothing is chosen until
-			// it lasted 800 ms. No version can be chosen offline.
+			// it lasted 800 ms, unless the player chose the simple press
+			// (E06-REQ-58). No version can be chosen offline.
 			if a.m.Conflict != nil && !a.m.Conflict.Offline && !a.holding {
-				a.holding, a.holdStart, a.m.Hold = true, a.clock.Now(), 0
-				a.m.Err = ""
+				a.confirm(ctx)
 			}
 		case ActionBack:
 			a.cancelHold()
 			a.later(ctx)
 		}
+	case ScreenGame, ScreenSettings, ScreenUnpair, ScreenAccountQR, ScreenHelp, ScreenLicence, ScreenNotice:
+		a.pressMenu(ctx, act)
 	case ScreenConflictDone:
 		if act == ActionConfirm {
 			a.showConflict()
@@ -263,6 +300,17 @@ func (a *App) Press(ctx context.Context, b Button) Model {
 func (a *App) Tick(ctx context.Context) Model {
 	now := a.clock.Now()
 	a.m.Wifi = a.wifi()
+	// The hold of A (CONF-6), on every screen that has one: ECR-43, ECR-44
+	// and the unpairing of ECR-46.
+	if a.holding {
+		held := now - a.holdStart
+		if held >= HoldConfirm {
+			a.holding = false
+			a.holdDone(ctx)
+			return a.Model()
+		}
+		a.m.Hold = max(held, time.Millisecond)
+	}
 	switch a.m.Screen {
 	case ScreenPairing:
 		remaining := max(a.deadline-now, 0)
@@ -294,15 +342,6 @@ func (a *App) Tick(ctx context.Context) Model {
 		if now >= a.nextRetry {
 			return a.Start(ctx)
 		}
-	case ScreenConflict:
-		if a.holding {
-			if held := now - a.holdStart; held >= HoldConfirm {
-				a.holding = false
-				a.resolve(ctx)
-			} else {
-				a.m.Hold = max(held, time.Millisecond)
-			}
-		}
 	case ScreenConflictDone:
 		if now >= a.doneUntil {
 			a.showConflict()
@@ -312,20 +351,47 @@ func (a *App) Tick(ctx context.Context) Model {
 }
 
 // Release applies the release of a button: letting the confirm button go
-// before 800 ms chooses nothing (CONF-6, E06-REQ-45); at 800 ms or later it
-// chooses the focused version.
+// before 800 ms does nothing (CONF-6, E06-REQ-45); at 800 ms or later it
+// does what the hold asks (choose, restore or unpair).
 func (a *App) Release(ctx context.Context, b Button) Model {
-	if a.m.Screen != ScreenConflict || !a.holding || ActionOf(a.m.Layout, b) != ActionConfirm {
+	if !a.holding || ActionOf(a.m.Layout, b) != ActionConfirm {
 		return a.Model()
 	}
 	held := a.clock.Now() - a.holdStart
 	a.holding = false
 	if held >= HoldConfirm {
-		a.resolve(ctx)
+		a.holdDone(ctx)
 		return a.Model()
 	}
 	a.m.Hold = 0
 	return a.Model()
+}
+
+// confirm starts the hold of A, or with the simple press does at once what
+// the hold asks (E06-REQ-58). Without the simple press a single press never
+// chooses, restores nor unpairs anything (CONF-6).
+func (a *App) confirm(ctx context.Context) {
+	a.m.Err = ""
+	if a.cfg.SimplePress {
+		a.holdDone(ctx)
+		return
+	}
+	a.holding, a.holdStart, a.m.Hold = true, a.clock.Now(), 0
+}
+
+// holdDone does what a completed hold asks on the screen shown.
+func (a *App) holdDone(ctx context.Context) {
+	a.m.Hold = 0
+	switch a.m.Screen {
+	case ScreenConflict:
+		a.resolve(ctx)
+	case ScreenGame:
+		a.restore(ctx)
+	case ScreenSettings:
+		a.toUnpair()
+	case ScreenUnpair:
+		a.unpair(ctx)
+	}
 }
 
 func (a *App) cancelHold() {
@@ -624,6 +690,7 @@ func (a *App) refresh(ctx context.Context) {
 		return
 	}
 	a.m.Err = ""
+	a.applyStatus(st)
 	global, cause := globalKey(st)
 	a.m.Global, a.m.Cause = global, a.causeKey(cause)
 	if global == "console.global.failed" && cause == "" {
@@ -723,6 +790,12 @@ func globalKey(st daemon.StatusResult) (key, cause string) {
 			}
 		}
 	}
+	// Story 6.3 (E06-REQ-63): a licence that suspends the upload, after a
+	// failure and before offline. A token still valid offline gives no
+	// cause, hence no text (E06-REQ-65).
+	if st.Licence.Cause != "" {
+		return "console.global.paused", ""
+	}
 	if st.Offline {
 		return "console.global.offline", ""
 	}
@@ -747,15 +820,25 @@ func gameLines(st daemon.StatusResult, gs daemon.GamesResult) []GameLine {
 			name = g.Ref
 		}
 		state := daemon.StateUpToDate
+		line := GameLine{Name: name}
+		if len(g.Adapters) > 0 {
+			line.Adapter = g.Adapters[0]
+		}
 		if g.Key != nil {
+			key := *g.Key
+			line.Key = &key
 			for _, s := range st.Saves {
 				if s.Key == *g.Key {
 					state = saveState(s)
+					if len(s.Bindings) > 0 {
+						line.Adapter = s.Bindings[0].Adapter
+					}
 					break
 				}
 			}
 		}
-		lines = append(lines, GameLine{Name: name, StateKey: stateKeys[state]})
+		line.StateKey = stateKeys[state]
+		lines = append(lines, line)
 	}
 	return lines
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/roketag33/syncsave/i18n"
+	"github.com/roketag33/syncsave/internal/core/licence"
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/blob"
@@ -756,7 +757,7 @@ func (s *server) renderDashboard(w http.ResponseWriter, r *http.Request, lang st
 	page.CSRF = sessionCSRF(sess.token)
 	page.LicenceKey = "account.licence_" + ent.State
 	if ent.State == protocol.LicenceTrial && !ent.TrialEndsAt.IsZero() {
-		days := trialDaysLeft(ent.TrialEndsAt, ent.Now)
+		days := licence.TrialDaysLeft(ent.TrialEndsAt, ent.Now)
 		if days == 1 {
 			page.TrialLine = s.cat.T(lang, "account.trial_day_left")
 		} else {
@@ -780,16 +781,6 @@ func (s *server) renderDashboard(w http.ResponseWriter, r *http.Request, lang st
 		page.Devices = append(page.Devices, item)
 	}
 	s.renderAccount(w, r, lang, status, page)
-}
-
-// trialDaysLeft is the number of days of trial left at now, rounded up,
-// never negative.
-func trialDaysLeft(ends, now time.Time) int {
-	left := ends.Sub(now)
-	if left <= 0 {
-		return 0
-	}
-	return int((left + 24*time.Hour - 1) / (24 * time.Hour))
 }
 
 // formatDate writes a date of the Service, in UTC, in the language: day,

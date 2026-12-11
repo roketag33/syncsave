@@ -21,7 +21,8 @@ func TestActionOf(t *testing.T) {
 		{"xbox", ButtonDown, ActionDown},
 		{"nintendo", ButtonMenu, ActionQuit},
 		{"xbox", ButtonMenu, ActionQuit},
-		{"nintendo", ButtonLeft, ActionNone},
+		{"nintendo", ButtonLeft, ActionLeft},
+		{"xbox", ButtonRight, ActionRight},
 		{"xbox", ButtonNone, ActionNone},
 	}
 	for _, tt := range tests {

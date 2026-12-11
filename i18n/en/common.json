@@ -55,5 +55,7 @@
   "error.generic_title": "Something went wrong",
   "error.generic_body": "A problem on our side stopped your request. Try again in a few minutes.",
   "error.bad_request_title": "This request couldn't be read",
-  "error.bad_request_body": "Go back to the page and try again."
+  "error.bad_request_body": "Go back to the page and try again.",
+  "licence.paused": "Your trial has ended. Syncing is paused, but your saves are still yours: you can always download them.",
+  "hosting.ended": "Your hosted option has ended. You can download your hosted saves until {date}; after that, they'll be deleted."
 }

@@ -114,6 +114,8 @@ func shutdownWork(ctx context.Context, dir string, d deps, clock console.Clock, 
 		return
 	}
 	cfg, _ := consoleConfig(d)
+	// Story 6.3: the language and the layout chosen in ECR-46 (E06-REQ-56).
+	cfg, _ = consoleSettings(cfg, dir, d)
 	var scr *screen
 	if d.GOOS == "linux" || d.Display != nil {
 		scr = newScreen(d, cfg)
