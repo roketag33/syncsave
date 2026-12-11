@@ -202,6 +202,10 @@ type deps struct {
 	// 6.4: the Daemon of a muOS package runs the update it installed);
 	// nil means execve on a Unix system.
 	Reexec func(path string, argv []string) error
+	// Executable returns the path of the binary of this process; nil means
+	// os.Executable (story 6.4: a Daemon run from syncsave.old checks no
+	// update by itself).
+	Executable func() (string, error)
 }
 
 func main() {
@@ -319,8 +323,24 @@ func runDaemon(args []string, d deps) int {
 	// Story 6.4: an update of a muOS package cut by a power loss is
 	// finished or undone before anything else runs.
 	appDir := d.Getenv(EnvAppDir)
+	autoUpdate := true
 	if appDir != "" {
-		recoverPackage(appDir, logger)
+		if recoverPackage(appDir, logger) {
+			// The renames of a committed update were finished: this process
+			// is the old binary beside the new files; the installed binary
+			// runs instead. It finds no journal, so it never comes back here.
+			_ = l.Release()
+			logger.Info("daemon running the installed update")
+			if err := runInstalled(appDir, args, d.Reexec); err != nil {
+				logger.Error("the installed update could not be run")
+				return 1
+			}
+			return 0
+		}
+		if runsPreviousBinary(d.Executable) {
+			autoUpdate = false
+			logger.Warn("daemon running the binary of the previous version: no automatic update")
+		}
 	}
 	var reexec atomic.Bool
 	// Story 4.1: once an update is installed, the Daemon stops cleanly; the
@@ -391,7 +411,7 @@ func runDaemon(args []string, d deps) int {
 				"profile_choices", len(res.ProfileChoices))
 		}
 		// Then the loop: a catch-up sync (E02-REQ-38), then ticks (E02-REQ-36).
-		runLoop(loopCtx, ops, d.TickEvery, logger)
+		runLoop(loopCtx, ops, d.TickEvery, autoUpdate, logger)
 	}()
 	err = localapi.Serve(daemonCtx, ln, ops, dir, logger)
 	stopLoop()
@@ -415,8 +435,14 @@ func runDaemon(args []string, d deps) int {
 
 // runLoop is the loop of the Daemon: one catch-up sync, then a tick every
 // period (5 s by default) until ctx ends. Logs hold codes and counts only,
-// never a path nor a token.
-func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, logger *slog.Logger) {
+// never a path nor a token. autoUpdate false skips the automatic update of
+// a muOS console (story 6.4: a Daemon run from syncsave.old).
+func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, autoUpdate bool, logger *slog.Logger) {
+	tickUpdate := func() {
+		if autoUpdate {
+			updateTick(ctx, ops, logger)
+		}
+	}
 	if every <= 0 {
 		every = 5 * time.Second
 	}
@@ -441,7 +467,7 @@ func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, logger *
 	gamesTick(ctx, ops, logger)
 	// Story 6.4: the automatic update of a muOS console, at start then
 	// when it is due.
-	updateTick(ctx, ops, logger)
+	tickUpdate()
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -454,7 +480,7 @@ func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, logger *
 			}
 			catalogTick(ctx, ops, logger)
 			gamesTick(ctx, ops, logger)
-			updateTick(ctx, ops, logger)
+			tickUpdate()
 		}
 	}
 }

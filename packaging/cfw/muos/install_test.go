@@ -188,6 +188,56 @@ func TestInstallReplacesThePackageFiles(t *testing.T) {
 	}
 }
 
+// The same package installed again (a Daemon run from syncsave.old, or a
+// check after a cut) keeps syncsave.old: the binary of the previous
+// version, the only one known to run, is never replaced by the new one.
+func TestInstallAgainKeepsThePreviousBinary(t *testing.T) {
+	c := newConsole(t)
+	newBin := arm64Binary("daemon 0.3.0")
+	for range 2 {
+		pkg := c.writePackage(t, packageOf(t, "0.3.0", newBin))
+		if err := Install(c.app, pkg, "0.3.0"); err != nil {
+			t.Fatalf("Install: %v", err)
+		}
+	}
+	if got := readFile(t, filepath.Join(c.app, OldBinary)); !bytes.Equal(got, c.oldBin) {
+		t.Errorf("syncsave.old = %q, want the binary of 0.2.0", got)
+	}
+	if got := readFile(t, filepath.Join(c.app, "syncsave")); !bytes.Equal(got, newBin) {
+		t.Error("the binary is not the new one")
+	}
+}
+
+// Pending tells a committed installation that a cut stopped, until Recover
+// finishes it.
+func TestPendingUntilRecover(t *testing.T) {
+	c := newConsole(t)
+	if Pending(c.app) {
+		t.Fatal("pending without an installation")
+	}
+	pkg := c.writePackage(t, packageOf(t, "0.3.0", arm64Binary("daemon 0.3.0")))
+	fault = func(s string) error {
+		if s == "journal" {
+			return errCut
+		}
+		return nil
+	}
+	t.Cleanup(func() { fault = nil })
+	if err := Install(c.app, pkg, "0.3.0"); !errors.Is(err, errCut) {
+		t.Fatalf("Install = %v", err)
+	}
+	fault = nil
+	if !Pending(c.app) {
+		t.Fatal("not pending after the commit point")
+	}
+	if err := Recover(c.app); err != nil {
+		t.Fatal(err)
+	}
+	if Pending(c.app) {
+		t.Error("pending after Recover")
+	}
+}
+
 // A package installed on a console without syncsave.conf writes it.
 func TestInstallWritesAMissingConfiguration(t *testing.T) {
 	c := newConsole(t)
@@ -251,6 +301,9 @@ func TestInstallRefusesAnInvalidPackage(t *testing.T) {
 		"not a zip":          []byte("not a zip archive"),
 		"folder entry":       zipOf(t, append(slices.Clone(good), File{Name: AppDir + "/hooks/", Mode: fs.ModeDir | 0o755})),
 		"path out of folder": zipOf(t, append(without(InitScript), File{Name: "etc/init.d/syncsave", Mode: 0o755, Data: []byte("x")})),
+		"path climbing up":   zipOf(t, append(slices.Clone(good), File{Name: AppDir + "/../../../../state.json", Mode: 0o644, Data: []byte("{}")})),
+		"symbolic link": zipOf(t, append(without(AppDir+"/mux_launch.sh"),
+			File{Name: AppDir + "/mux_launch.sh", Mode: fs.ModeSymlink | 0o777, Data: []byte("../../../../etc/passwd")})),
 	}
 	for name, data := range cases {
 		c := newConsole(t)

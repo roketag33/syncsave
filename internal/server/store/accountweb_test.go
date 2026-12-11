@@ -224,6 +224,28 @@ func TestRemovingADeviceClosesItsWebSessions(t *testing.T) {
 	if !isOpen("asking") || isOpen("sibling") {
 		t.Errorf("asking open %v, sibling open %v; want true, false", isOpen("asking"), isOpen("sibling"))
 	}
+
+	// Story 6.3 (DELETE /v1/devices/current): a Device that removes itself
+	// gives no current Device, so every web session it opened closes; the
+	// sessions of the other Devices stay, and the Device of another Player
+	// is out of reach.
+	console := enroll(t, st, acc.Device.PlayerID, "Console")
+	open(console, "console1")
+	open(console, "console2")
+	other := newAccount(t, st, "Other", "pc", "ssd_rm_other")
+	open(other.Device, "other")
+	if _, err := st.RemoveDevice(ctx, acc.Device.PlayerID, other.Device.ID, ""); !errors.Is(err, store.ErrDeviceNotFound) {
+		t.Errorf("removing the Device of another Player: %v, want ErrDeviceNotFound", err)
+	}
+	if d, err := st.RemoveDevice(ctx, console.PlayerID, console.ID, ""); err != nil || d.RemovedAt == nil {
+		t.Fatalf("self removal: %+v, %v", d, err)
+	}
+	if isOpen("console1") || isOpen("console2") {
+		t.Error("a web session opened by the Device that removed itself is still open")
+	}
+	if !isOpen("desk") || !isOpen("asking") || !isOpen("other") {
+		t.Errorf("desk %v asking %v other %v, want the sessions of the other Devices open", isOpen("desk"), isOpen("asking"), isOpen("other"))
+	}
 }
 
 // Follow-up review: opening a web session deletes the closed and expired

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -34,11 +35,34 @@ func updateTick(ctx context.Context, ops *daemon.Ops, logger *slog.Logger) {
 
 // recoverPackage finishes or undoes an update of the muOS package that a
 // power cut stopped (story 6.4); a failure is logged without its error
-// text, which may hold a path.
-func recoverPackage(appDir string, logger *slog.Logger) {
+// text, which may hold a path. It reports whether it finished the renames
+// of a committed update: this process then runs an old binary beside the
+// new files and must run the installed binary instead.
+func recoverPackage(appDir string, logger *slog.Logger) (finished bool) {
+	pending := muos.Pending(appDir)
 	if err := muos.Recover(appDir); err != nil {
 		logger.Warn("an interrupted update of the package could not be finished")
+		return false
 	}
+	if pending {
+		logger.Info("an interrupted update of the package was finished")
+	}
+	return pending
+}
+
+// runsPreviousBinary reports whether this process runs syncsave.old, the
+// binary of the previous version, which runInstalled starts when the
+// installed binary cannot run (story 6.4). Such a Daemon checks no update
+// by itself: it would install the same binary again, fail to run it again
+// and come back to syncsave.old, a loop of downloads at every start.
+// [HYPOTHÈSE : the automatic update stays off for the life of that
+// process; the next Daemon run from syncsave checks again as usual.]
+func runsPreviousBinary(executable func() (string, error)) bool {
+	if executable == nil {
+		executable = os.Executable
+	}
+	exe, err := executable()
+	return err == nil && filepath.Base(exe) == muos.OldBinary
 }
 
 // runInstalled replaces this process by the binary of the muOS package,
