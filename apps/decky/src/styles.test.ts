@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-import { focusRing, fontSizes, holdGauge, minFontPx, text } from './styles';
+import { focusRing, fontSizes, holdGauge, minFontPx, qrStyle, text } from './styles';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 
@@ -41,6 +41,10 @@ describe('styles', () => {
       }
     }
     expect(found).toEqual([]);
+  });
+
+  it('story 5.3: the QR code is dark on light, about 200 px', () => {
+    expect(qrStyle).toEqual({ size: 200, dark: '#000000', light: '#FFFFFF' });
   });
 
   it('the focus ring and the gauge follow DESIGN.md', () => {

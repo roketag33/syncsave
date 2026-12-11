@@ -1,6 +1,7 @@
 import asyncio
 import functools
 import importlib.util
+import logging
 import os
 import unittest
 from unittest import mock
@@ -105,6 +106,38 @@ class PluginTest(unittest.TestCase):
                      self.plugin.restore("dolphin", "GALE01"), self.plugin.pair(None)):
             self.assertEqual(asyncio.run(call), {"ok": False, "code": "invalid_request"})
         self.assertEqual(daemon.requests, [])
+
+    def test_story_5_3_links_are_never_logged(self):
+        buy = "https://sync.example/buy?ref=spr_" + "C" * 43
+        open_url = "https://sync.example/account/open?t=sal_" + "D" * 43
+        daemon = FakeDaemon({
+            ("POST", "/v1/purchases"): (200, {"url": buy, "expires_at": "2026-12-11T13:00:00Z"}),
+            ("POST", "/v1/account/link"): (200, {"url": open_url, "expires_at": "2026-12-11T12:15:00Z"}),
+            ("POST", "/v1/sync"): (200, {"items": [{"adapter": "eden", "state": "up_to_date", "written": True}]}),
+        })
+        self.addCleanup(daemon.close)
+        self.t.write_endpoint(daemon.addr)
+        root_level = logging.getLogger().level
+        root, root_capture = capture_logger("")
+        self.addCleanup(root.setLevel, root_level)
+        self.addCleanup(root.removeHandler, root_capture)
+        self.assertEqual(asyncio.run(self.plugin.purchase_link())["result"]["url"], buy)
+        self.assertEqual(asyncio.run(self.plugin.account_link())["result"]["url"], open_url)
+        recovered = asyncio.run(self.plugin.recover())
+        self.assertEqual(recovered, {"ok": True, "result": {"written": 1, "kept": 0, "conflict": 0, "failed": 0}})
+        self.assertNotIn(TOKEN, repr(recovered))
+        # A crash whose message holds the link logs only its type.
+        with mock.patch.object(self.main.localapi, "purchase_link", side_effect=RuntimeError(buy)):
+            self.assertEqual(asyncio.run(self.plugin.purchase_link()), {"ok": False, "code": "unreachable"})
+        for line in self.capture.lines + root_capture.lines:
+            self.assertNotIn("spr_", line)
+            self.assertNotIn("sal_", line)
+            self.assertNotIn("sync.example", line)
+        self.assert_logs_clean()
+
+    def test_story_5_3_unreachable_without_daemon(self):
+        for call in (self.plugin.purchase_link(), self.plugin.account_link(), self.plugin.recover()):
+            self.assertEqual(asyncio.run(call), {"ok": False, "code": "unreachable"})
 
     def test_prepare_passes_the_time_left(self):
         with mock.patch.object(self.main.localapi, "prepare", return_value={"ok": True, "result": None}) as prepare:

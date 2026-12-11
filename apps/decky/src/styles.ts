@@ -77,6 +77,9 @@ export function rowStyle(focused: boolean): CSSProperties {
   };
 }
 
+/** The QR code of a link (story 5.3): dark on light, about 200 px, read by a phone. */
+export const qrStyle = { size: 200, dark: '#000000', light: '#FFFFFF' } as const;
+
 /** The class of the focus ring of @decky/ui Focusables, drawn from the same tokens. */
 export const focusClass = 'syncsave-focus';
 

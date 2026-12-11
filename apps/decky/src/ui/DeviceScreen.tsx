@@ -1,7 +1,8 @@
 // "Device and account" (level 1) of a linked Deck: the simple press setting
 // (E05-REQ-58) and "add a device", whose code is typed with the Steam
 // keyboard (E05-REQ-46). No pairing of the Deck itself is asked here
-// (E05-REQ-47), nor any licence, rename or removal.
+// (E05-REQ-47), nor any licence key, rename or removal. Story 5.3 adds the
+// days of trial left and "Account space" (a link and its QR code, level 2).
 import { TextField, ToggleField } from '@decky/ui';
 
 import type { PanelState, ScreenView } from '../model/panelstate';
@@ -12,6 +13,8 @@ export function DeviceScreen({ state, view }: { state: PanelState; view: ScreenV
   return (
     <>
       {view.note && <div style={text.detail}>{view.note}</div>}
+      {/* Story 5.3: the days of trial left, counted by the Daemon on the Service time (E05-REQ-68). */}
+      {view.trial && <div style={text.body}>{view.trial}</div>}
       {view.rows.map((row, i) => {
         if (row.kind === 'simple_press') {
           return (

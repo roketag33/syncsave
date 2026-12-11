@@ -119,5 +119,7 @@
   "account.storage_change_unsupported": "Tus partidas guardadas están en el almacenamiento ya conectado: solo puede cambiar su contraseña de aplicación. Da la misma dirección y el mismo usuario. No se ha guardado nada.",
   "account.storage_confirm_required": "Es otro almacenamiento. Las versiones ya enviadas se quedan en el almacenamiento anterior. Marca la casilla para confirmar. No se ha guardado nada.",
   "failure.storage": "Tu almacenamiento rechazó la conexión. Vuelve a conectarlo para reanudar la sincronización.",
-  "licence.key_invalid": "No reconocemos esta clave. Revisa el correo del vendedor."
+  "licence.key_invalid": "No reconocemos esta clave. Revisa el correo del vendedor.",
+  "licence.paused": "Tu prueba ha terminado. La sincronización está en pausa, pero tus partidas siguen siendo tuyas: siempre puedes descargarlas.",
+  "hosting.ended": "Tu opción alojada ha terminado. Puedes descargar tus partidas alojadas hasta el {date}; después se borrarán."
 }

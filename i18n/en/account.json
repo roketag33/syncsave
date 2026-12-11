@@ -119,5 +119,7 @@
   "account.storage_change_unsupported": "Your saves are kept in the storage already connected: only its app password can change. Give the same address and username. Nothing was saved.",
   "account.storage_confirm_required": "This is another storage. The versions already sent stay in the former storage. Tick the box to confirm. Nothing was saved.",
   "failure.storage": "Your storage rejected the connection. Reconnect it to resume syncing.",
-  "licence.key_invalid": "This key isn't recognized. Check the seller's email."
+  "licence.key_invalid": "This key isn't recognized. Check the seller's email.",
+  "licence.paused": "Your trial has ended. Syncing is paused, but your saves are still yours: you can always download them.",
+  "hosting.ended": "Your hosted option has ended. You can download your hosted saves until {date}; after that, they'll be deleted."
 }

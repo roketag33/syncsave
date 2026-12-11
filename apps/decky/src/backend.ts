@@ -68,12 +68,31 @@ export interface StatusSession {
   adapter: string;
 }
 
+/**
+ * LicenceStatus (story 7.2, story 5.3): what the Daemon knows of the licence.
+ * The days of trial left and the end of the hosted option are counted by the
+ * Daemon on the latest time of the Service seen, never by the plugin (INV-16).
+ */
+export interface LicenceStatus {
+  checked?: boolean;
+  upload_suspended?: boolean;
+  cause?: string;
+  licence_state?: string;
+  expires_at?: string | null;
+  upload_until?: string | null;
+  hosting_until?: string | null;
+  trial_days_left?: number | null;
+  hosting_ended?: boolean;
+  hosting_kept_until?: string | null;
+}
+
 /** StatusResult (subset). */
 export interface StatusResult {
   enrolled: boolean;
   saves: StatusSave[];
   sessions?: StatusSession[] | null;
   offline?: boolean;
+  licence?: LicenceStatus | null;
 }
 
 /** ConflictVersions: a Version of a Conflict; a field the Device does not know is null. */
@@ -144,6 +163,22 @@ export interface PairResult {
   device_type: string;
 }
 
+/** PurchaseLink and AccountLink: an address with a single-use reference, never logged. */
+export interface LinkResult {
+  url: string;
+  expires_at: string | null;
+}
+
+/** What the backend makes of POST /v1/sync for "Download my saves" (story 5.3). */
+export interface RecoverCounts {
+  /** Items whose received Version was written in the save folder. */
+  written: number;
+  /** Items whose version of this device stays (local_changes, upload_pending): never written over (INV-3). */
+  kept: number;
+  conflict: number;
+  failed: number;
+}
+
 export interface Backend {
   linkShortcut(gameId: string): Promise<Outcome<ShortcutLink>>;
   /** timeoutS: how long the request may stay open, in seconds (the time left before the 10 s cap). */
@@ -163,6 +198,10 @@ export interface Backend {
   cancelJoin(): Promise<Outcome<JoinStatus>>;
   pair(code: string): Promise<Outcome<PairResult>>;
   markFirstLaunch(): Promise<Outcome<unknown>>;
+  // Story 5.3: the licence screen.
+  purchaseLink(): Promise<Outcome<LinkResult>>;
+  accountLink(): Promise<Outcome<LinkResult>>;
+  recover(): Promise<Outcome<RecoverCounts>>;
 }
 
 type Callable = <Args extends unknown[], R>(route: string) => (...args: Args) => Promise<R>;
@@ -214,6 +253,9 @@ export function createBackend(callable: Callable, wallNow: () => number = () => 
   const cancelJoin = callable<[], unknown>('cancel_join');
   const pair = callable<[string], unknown>('pair');
   const markFirstLaunch = callable<[], unknown>('mark_first_launch');
+  const purchaseLink = callable<[], unknown>('purchase_link');
+  const accountLink = callable<[], unknown>('account_link');
+  const recover = callable<[], unknown>('recover');
   return {
     linkShortcut: (gameId) => guarded(() => link(gameId)),
     prepare: (adapter, timeoutS) => guarded(() => prepare(adapter, timeoutS, Math.round(wallNow() + timeoutS * 1000))),
@@ -231,5 +273,8 @@ export function createBackend(callable: Callable, wallNow: () => number = () => 
     cancelJoin: () => guarded(() => cancelJoin()),
     pair: (code) => guarded(() => pair(code)),
     markFirstLaunch: () => guarded(() => markFirstLaunch()),
+    purchaseLink: () => guarded(() => purchaseLink()),
+    accountLink: () => guarded(() => accountLink()),
+    recover: () => guarded(() => recover()),
   };
 }

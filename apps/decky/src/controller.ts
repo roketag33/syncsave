@@ -27,6 +27,7 @@ import {
 import { createTranslator, defaultLanguage, type Lang, type Translate } from './i18n';
 import { ConflictFlow, matchConflicts, resolvable, type ConflictMode, type FlowResult } from './model/conflicts';
 import { emulatorNames } from './model/format';
+import { hasLicenceCause } from './model/licence';
 import { isShortcut, type ExitSignal, type LaunchSignal, type SteamPort, type Unsubscribe } from './steam';
 import { realTimers, type Timers } from './timers';
 
@@ -543,7 +544,9 @@ export class Controller {
       await this.conflictAtExit(session, itemsOf(result));
     } else if (hasState(result, 'upload_pending')) {
       this.toast('decky.toast.upload_pending');
-    } else if (took > slowFinishMs) {
+    } else if (took > slowFinishMs && !hasLicenceCause(itemsOf(result))) {
+      // Story 5.3: a Version that waits for the licence was not synced; no
+      // licence toast is added either (E05-REQ-63, the game is never interrupted).
       this.toast('decky.toast.uploaded');
     }
   }

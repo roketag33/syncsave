@@ -8,27 +8,53 @@
 // (level 2); "Device and account" (level 1). B goes up one level
 // (E05-REQ-40). "To decide (n)" opens the conflict modal, which is not a
 // level of the panel.
-import type { Backend, ConflictEntry, ConflictsResult, HistoryEntry, HistoryResult, RestoreResult, StatusResult, SyncCounts } from '../backend';
+//
+// Story 5.3: while the licence suspends the upload, or once the hosted
+// option ended, the panel opens on the licence screen (ECR-27): its text,
+// then "Download my saves" and "Buy the licence" (level 1, an address and
+// its QR code). "Device and account" shows the days of trial left and
+// "Account space" (level 2, the single-use access link and its QR code).
+// A link shown is forgotten when its screen is left. Nothing here reads the
+// clock of the Deck (INV-16).
+import type {
+  Backend,
+  ConflictEntry,
+  ConflictsResult,
+  HistoryEntry,
+  HistoryResult,
+  LinkResult,
+  RecoverCounts,
+  RestoreResult,
+  StatusResult,
+  SyncCounts,
+} from '../backend';
 import { guarded } from '../backend';
 import { createTranslator, type Lang, type Translate } from '../i18n';
 import { loadSimplePress, saveSimplePress, type KeyValueStore } from '../settings';
 import type { Timers } from '../timers';
 import { resolvable, type CardRow } from './conflicts';
 import { errorKey } from './errors';
-import { emulatorNames } from './format';
+import { emulatorNames, formatDate } from './format';
 import type { HelpItem, PadEvent } from './gamepad';
 import { historyLines, restoreOutcome, restoreRefusal, type HistoryLine } from './history';
 import { Hold } from './hold';
+import { licenceNotice, linkErrorKey, trialLine } from './licence';
 import { Navigation } from './navigation';
 import { buildPanel, type GameLine, type PanelView } from './panel';
 import { PairingFlow, pairDevice } from './pairing';
+import { qrModules } from './qr';
 import type { GlobalState, Tone } from './states';
 
 export type ScreenId =
   | { kind: 'all_games' }
   | { kind: 'history_games' }
   | { kind: 'history'; line: GameLine }
-  | { kind: 'device' };
+  | { kind: 'device' }
+  | { kind: 'purchase' }
+  | { kind: 'account_link' };
+
+/** The screens that show a link: the purchase page, the account space. */
+export type LinkKind = 'purchase' | 'account_link';
 
 export type RowKind =
   | 'sync'
@@ -42,7 +68,10 @@ export type RowKind =
   | 'simple_press'
   | 'pair_code'
   | 'pair_send'
-  | 'version';
+  | 'version'
+  | 'recover'
+  | 'buy'
+  | 'account_space';
 
 export interface Row {
   id: string;
@@ -74,6 +103,21 @@ export interface CodeView {
   countdown?: string;
 }
 
+/** An address and its QR code (E05-REQ-64, E05-REQ-69): no payment, no input. */
+export interface LinkView {
+  url: string;
+  prompt: string;
+  expires?: string;
+  /** The modules of the QR code that encodes url. */
+  modules: boolean[][];
+}
+
+export interface LicenceView {
+  title: string;
+  text: string;
+  tone: Tone;
+}
+
 export interface ScreenView {
   depth: number;
   title: string;
@@ -89,6 +133,12 @@ export interface ScreenView {
   code?: CodeView;
   /** account.no_password beside the two ways. */
   note?: string;
+  /** The licence screen at the head of the panel (ECR-27). */
+  licence?: LicenceView;
+  /** The days of trial left, in "Device and account" (E05-REQ-68). */
+  trial?: string;
+  /** The link of the purchase or account space screen, once received. */
+  link?: LinkView;
   focus: number;
   help: HelpItem[];
 }
@@ -127,6 +177,10 @@ export class PanelState {
   private deciding = false;
   private loadSeq = 0;
   private holdTarget: string | undefined;
+  private recovering = false;
+  /** The link shown: forgotten when its screen is left or the panel closes. */
+  private link: { kind: LinkKind; url: string; expiresAt: string | null; modules: boolean[][] } | undefined;
+  private linkSeq = 0;
   simplePress: boolean;
   pairText = '';
   focus = 0;
@@ -190,6 +244,13 @@ export class PanelState {
   dispose(): void {
     this.pairing.dispose();
     this.hold.cancel();
+    this.forgetLink();
+  }
+
+  /** The link shown is dropped, and an answer still on its way is ignored. */
+  private forgetLink(): void {
+    this.link = undefined;
+    this.linkSeq++;
   }
 
   private panel(): PanelView | undefined {
@@ -213,6 +274,11 @@ export class PanelState {
     const panel = this.panel();
     if (!top) {
       const rows: Row[] = [];
+      const notice = panel ? licenceNotice(this.status?.licence, t, this.deps.lang()) : undefined;
+      if (notice) {
+        rows.push({ id: 'recover', kind: 'recover', label: t(this.recovering ? 'decky.global.syncing' : 'decky.licence.recover') });
+        if (notice.buy) rows.push({ id: 'buy', kind: 'buy', label: t(notice.buyKey) });
+      }
       if (panel) {
         rows.push({ id: 'sync', kind: 'sync', label: t(this.syncing ? 'state.syncing' : 'decky.panel.sync_now') });
         if (panel.toDecide) rows.push({ id: 'to_decide', kind: 'to_decide', label: panel.toDecide, icon: '⧉' });
@@ -228,6 +294,7 @@ export class PanelState {
         ...base,
         title: t('product.name'),
         global: panel?.global,
+        licence: notice ? { title: t('decky.licence.title'), text: notice.text, tone: 'attention' } : undefined,
         rows,
         recentFrom: panel && panel.recent.length > 0 ? recentFrom : undefined,
         recentLabel: t('decky.panel.recent'),
@@ -275,17 +342,42 @@ export class PanelState {
           ...base,
           title: t('decky.panel.device'),
           note: t('decky.device.linked'),
+          trial: trialLine(this.status?.licence, t),
           rows: [
             { id: 'simple_press', kind: 'simple_press', label: t('decky.settings.simple_press'), checked: this.simplePress },
             { id: 'pair_code', kind: 'pair_code', label: t('decky.device.add'), detail: this.pairText },
             { id: 'pair_send', kind: 'pair_send', label: t('decky.device.send_code') },
+            { id: 'account_space', kind: 'account_space', label: t('decky.licence.account_space') },
           ],
           help: [
             { button: 'A', label: t('decky.help.select') },
             { button: 'B', label: t('decky.help.back') },
           ],
         };
+      case 'purchase':
+      case 'account_link':
+        return { ...base, ...this.linkView(top.kind, t) };
     }
+  }
+
+  /** The address and its QR code; no row, no field, no payment (E05-REQ-65). */
+  private linkView(kind: LinkKind, t: Translate): Pick<ScreenView, 'title' | 'rows' | 'loading' | 'link' | 'help'> {
+    const link = this.link?.kind === kind ? this.link : undefined;
+    const expires = formatDate(link?.expiresAt, this.deps.lang());
+    return {
+      title: t(kind === 'purchase' ? 'decky.licence.buy_title' : 'decky.licence.account_title'),
+      rows: [],
+      loading: link === undefined && this.messageText === undefined,
+      link: link
+        ? {
+            url: link.url,
+            prompt: t(kind === 'purchase' ? 'decky.licence.buy_body' : 'decky.licence.account_body'),
+            expires: expires === null ? undefined : t('decky.licence.link_expires', { date: expires }),
+            modules: link.modules,
+          }
+        : undefined,
+      help: [{ button: 'B', label: t('decky.help.back') }],
+    };
   }
 
   private pairingView(t: Translate): Omit<ScreenView, 'depth' | 'loading' | 'focus'> {
@@ -372,6 +464,7 @@ export class PanelState {
     this.cancelHold();
     if (this.status && !this.enrolled) return this.pairing.back();
     if (!this.nav.back()) return false;
+    this.forgetLink();
     this.messageText = undefined;
     this.focus = 0;
     this.changed();
@@ -384,6 +477,7 @@ export class PanelState {
     this.focus = 0;
     this.changed();
     if (screen.kind === 'history') void this.loadHistory(screen.line);
+    if (screen.kind === 'purchase' || screen.kind === 'account_link') void this.loadLink(screen.kind);
   }
 
   private activate(row: Row, repeat: boolean): void {
@@ -429,6 +523,15 @@ export class PanelState {
       case 'pair_send':
         void this.pairOther();
         return;
+      case 'recover':
+        void this.recover();
+        return;
+      case 'buy':
+        this.open({ kind: 'purchase' });
+        return;
+      case 'account_space':
+        this.open({ kind: 'account_link' });
+        return;
       case 'version': {
         const line = this.history?.lines.find((l) => l.versionId === row.id);
         if (!line) return;
@@ -459,7 +562,7 @@ export class PanelState {
 
   /** X, or A on "Sync now" (E05-REQ-36): one sync at a time. */
   async sync(): Promise<void> {
-    if (this.syncing) return;
+    if (this.syncing || this.recovering) return;
     this.syncing = true;
     this.messageText = undefined;
     this.changed();
@@ -469,6 +572,59 @@ export class PanelState {
     // INV-9: a sync that failed, or left a Save failed, says so.
     if (!answer.ok) this.message(errorKey(answer.code, 'decky.panel.sync_failed'));
     else if ((Number(answer.result?.failed) || 0) > 0) this.message('decky.panel.sync_failed');
+  }
+
+  /**
+   * "Download my saves" (E05-REQ-66): one POST /v1/sync, never a second one
+   * while it runs. The Daemon writes the Head of each Save, archives before
+   * it writes, and never writes over a version of this Deck not sent yet
+   * (INV-3, INV-7); a Conflict stays the player's (INV-4, INV-5).
+   */
+  async recover(): Promise<void> {
+    if (this.recovering || this.syncing) return;
+    this.recovering = true;
+    this.messageText = undefined;
+    this.changed();
+    const answer = await guarded<RecoverCounts>(() => this.deps.backend.recover());
+    this.recovering = false;
+    await this.load();
+    if (!answer.ok) {
+      this.message(errorKey(answer.code, 'decky.licence.recover_failed'));
+      return;
+    }
+    const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+    const written = count(answer.result?.written);
+    const failed = count(answer.result?.failed);
+    const t = this.t;
+    const parts: string[] = [];
+    if (written > 0) parts.push(t('decky.licence.recovered', { n: written }));
+    else if (failed === 0) parts.push(t('decky.licence.recover_nothing'));
+    if (count(answer.result?.kept) > 0) parts.push(t('decky.licence.recover_kept'));
+    if (failed > 0) parts.push(t('decky.panel.sync_failed'));
+    this.messageText = parts.join(' ');
+    this.changed();
+  }
+
+  /** The purchase link or the account space link, asked once per opening of its screen. */
+  private async loadLink(kind: LinkKind): Promise<void> {
+    const seq = ++this.linkSeq;
+    this.link = undefined;
+    const answer = await guarded<LinkResult>(() =>
+      kind === 'purchase' ? this.deps.backend.purchaseLink() : this.deps.backend.accountLink(),
+    );
+    if (seq !== this.linkSeq || this.nav.top?.kind !== kind) return;
+    if (!answer.ok) {
+      this.message(linkErrorKey(answer.code));
+      return;
+    }
+    const url = answer.result?.url;
+    if (typeof url !== 'string' || !/^https?:\/\/\S+$/i.test(url)) {
+      this.message('decky.licence.link_failed');
+      return;
+    }
+    const expiresAt = typeof answer.result?.expires_at === 'string' ? answer.result.expires_at : null;
+    this.link = { kind, url, expiresAt, modules: qrModules(url) };
+    this.changed();
   }
 
   /** "To decide (n)": the Conflicts one by one in the modal, then the panel again. */

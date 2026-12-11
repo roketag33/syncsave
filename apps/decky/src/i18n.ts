@@ -40,7 +40,15 @@ const reused = {
   console: ['gate.', 'account.join', 'account.start', 'pairing.show'],
   desktop: ['state.', 'conflict.clock_warning', 'conflict.continue', 'conflict.later', 'conflict.done', 'restore.confirm'],
   landing: ['conflict.title', 'conflict.body', 'conflict.reassure', 'conflict.this_device', 'conflict.from_device', 'conflict.session'],
-  account: ['account.no_password'],
+  account: [
+    'account.no_password',
+    // Story 5.3: the licence screen and the days of trial left.
+    'account.licence_refunded',
+    'account.trial_days_left',
+    'account.trial_day_left',
+    'licence.paused',
+    'hosting.ended',
+  ],
 } as const;
 
 /** The messages of a file whose key is one of keys, or starts with one ending in a dot. */

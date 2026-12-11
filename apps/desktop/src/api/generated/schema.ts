@@ -1963,6 +1963,29 @@ export interface components {
              * @description End of the hosted option in the token held; null without one.
              */
             hosting_until: string | null;
+            /**
+             * @description Days of trial left, rounded up, never negative, counted by the
+             *     Daemon on the latest time of the Service seen (the last one saved,
+             *     the one seen in this run, the issued_at of the token), never on
+             *     the clock of the device (story 5.3, INV-16). The end of the trial
+             *     is `upload_until` of a trial token. Null outside a trial, without
+             *     `upload_until`, or without a verified token. Offline it can only
+             *     overstate the days left, never understate them because of the
+             *     device clock.
+             */
+            trial_days_left?: number | null;
+            /**
+             * @description True when `hosting_until` is at or before the latest time of the
+             *     Service seen (INV-16). The upload is not suspended for it.
+             */
+            hosting_ended?: boolean;
+            /**
+             * Format: date-time
+             * @description Once the hosted option ended, the date until which the Service
+             *     keeps the saves: `hosting_until` plus 90 days (OQ-15). Null while
+             *     the option runs or without one.
+             */
+            hosting_kept_until?: string | null;
         };
         PurchaseLink: {
             /**

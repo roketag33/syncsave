@@ -764,3 +764,73 @@ func TestSuspendedResolveNamesLicenceAndExport(t *testing.T) {
 		t.Errorf("restore while a Version waits and the upload is refused: %v", err)
 	}
 }
+
+// E05-REQ-68, INV-16: the days of trial left are counted on the latest time
+// of the Service seen. A trial started 10 days ago on the clock of the
+// Service leaves 4 days, whether the system clock is a year ahead or in
+// 1970; outside a trial the field is null.
+func TestE05REQ68TrialDaysByServiceClock(t *testing.T) {
+	d := licensed(t)
+	d.svc.Advance(10 * 24 * time.Hour)
+	d.wall.set(d.svc.Now())
+	d.sync()
+	for _, wall := range []time.Time{d.svc.Now().AddDate(1, 0, 0), time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)} {
+		d.wall.set(wall)
+		ls := d.status().Licence
+		if ls.LicenceState != protocol.LicenceTrial || ls.TrialDaysLeft == nil || *ls.TrialDaysLeft != 4 {
+			t.Errorf("system time %s: licence %+v, days %v", wall, ls, ls.TrialDaysLeft)
+		}
+	}
+
+	// Half a day later on the clock of the Service: rounded up, still 4.
+	d.svc.Advance(12 * time.Hour)
+	d.wall.set(d.svc.Now())
+	d.sync()
+	if ls := d.status().Licence; ls.TrialDaysLeft == nil || *ls.TrialDaysLeft != 4 {
+		t.Errorf("half a day later: %v", ls.TrialDaysLeft)
+	}
+
+	d.svc.SetLicence(protocol.LicenceActive, true, "")
+	d.sync()
+	if ls := d.status().Licence; ls.TrialDaysLeft != nil {
+		t.Errorf("active licence: days %d, want null", *ls.TrialDaysLeft)
+	}
+}
+
+// INV-16: the end of the hosted option and the date the saves are kept
+// until come from the latest time of the Service seen: an option that ended
+// a day before the Service time has ended even with a system clock in 1970,
+// and one that ends tomorrow has not, even with a system clock a year
+// ahead.
+func TestHostingEndedByServiceClock(t *testing.T) {
+	d := licensed(t)
+	hold := func(hostingUntil time.Time) {
+		t.Helper()
+		c := d.claims()
+		until := licence.FormatTime(hostingUntil)
+		c.Rights.HostingUntil = &until
+		token, _, err := licence.Sign(c, d.priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := d.state()
+		st.LicenceToken = token
+		if err := state.Save(d.stateDir, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ended := d.svc.Now().Add(-24 * time.Hour)
+	hold(ended)
+	d.wall.set(time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC))
+	ls := d.status().Licence
+	want := licence.FormatTime(ended.Add(90 * 24 * time.Hour))
+	if !ls.HostingEnded || ls.HostingKeptUntil == nil || *ls.HostingKeptUntil != want {
+		t.Errorf("ended option, system time in 1970: %+v, kept until %v, want %s", ls, ls.HostingKeptUntil, want)
+	}
+
+	hold(d.svc.Now().Add(24 * time.Hour))
+	d.wall.set(d.svc.Now().AddDate(1, 0, 0))
+	if ls := d.status().Licence; ls.HostingEnded || ls.HostingKeptUntil != nil {
+		t.Errorf("running option, system time a year ahead: %+v", ls)
+	}
+}
