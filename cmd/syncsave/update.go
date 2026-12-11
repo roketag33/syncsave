@@ -1,15 +1,19 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
+	"path/filepath"
 	"strings"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/core/catalogsign"
 	"github.com/roketag33/syncsave/internal/core/licence"
 	"github.com/roketag33/syncsave/internal/core/releasesign"
+	"github.com/roketag33/syncsave/packaging/cfw/muos"
 )
 
 // Keys embedded in this binary, read from the repository at build time
@@ -19,6 +23,45 @@ var (
 	catalogueKeys    = catalogsign.EmbeddedKeys
 	licenceKeys      = licence.EmbeddedKeys
 )
+
+// updateTick runs the automatic update of a muOS console when it is due
+// (story 6.4); its log names no path.
+func updateTick(ctx context.Context, ops *daemon.Ops, logger *slog.Logger) {
+	if err := ops.UpdateTick(ctx); err != nil && ctx.Err() == nil {
+		logger.Warn("update check failed")
+	}
+}
+
+// recoverPackage finishes or undoes an update of the muOS package that a
+// power cut stopped (story 6.4); a failure is logged without its error
+// text, which may hold a path.
+func recoverPackage(appDir string, logger *slog.Logger) {
+	if err := muos.Recover(appDir); err != nil {
+		logger.Warn("an interrupted update of the package could not be finished")
+	}
+}
+
+// runInstalled replaces this process by the binary of the muOS package,
+// with the same daemon arguments (story 6.4). When the installed binary
+// cannot run, it runs syncsave.old, the binary of the previous version, so
+// that the console keeps a Daemon. It returns only on failure, with the
+// error of the installed binary.
+func runInstalled(appDir string, args []string, reexec func(string, []string) error) error {
+	if reexec == nil {
+		reexec = execBinary
+	}
+	daemonArgs := append([]string{"daemon"}, args...)
+	bin := filepath.Join(appDir, "syncsave")
+	err := reexec(bin, append([]string{bin}, daemonArgs...))
+	if err == nil {
+		return nil
+	}
+	old := filepath.Join(appDir, muos.OldBinary)
+	if oerr := reexec(old, append([]string{old}, daemonArgs...)); oerr == nil {
+		return nil
+	}
+	return err
+}
 
 // runUpdate runs the commands of story 4.1: update check, update apply and
 // update keys. check and apply exit with 1 when the update is refused or
@@ -123,6 +166,9 @@ func printUpdate(w io.Writer, res daemon.UpdateResult) {
 			res.AvailableVersion, what, res.CurrentVersion)
 	case daemon.UpdateInstalled:
 		fmt.Fprintf(w, "SyncSave %s is installed (%s); it runs once the daemon restarts.\n", res.AvailableVersion, what)
+	case daemon.UpdatePostponed:
+		fmt.Fprintf(w, "Update to SyncSave %s waits (%s): a game is running; SyncSave %s stays in place. Try again once the game is closed.\n",
+			res.AvailableVersion, res.Code, res.CurrentVersion)
 	case daemon.UpdateDisabled:
 		switch res.Code {
 		case releasesign.CodeNoTrustedKey:

@@ -371,6 +371,16 @@ type Config struct {
 	// application never asks for it. "" means none: such a request answers
 	// invalid_server_url.
 	DefaultServerURL string
+
+	// Fields of story 6.4 (update.go).
+
+	// AppDir is the application folder of a muOS package
+	// (SYNCSAVE_APP_DIR), "" elsewhere. Set, this Daemon updates with the
+	// file of kind muos, installed in this folder by the system installer.
+	AppDir string
+	// UpdateEvery is the period of the automatic update check of a console
+	// on CatalogClock; 0 means DefaultUpdateEvery.
+	UpdateEvery time.Duration
 }
 
 // Defaults of Config.
@@ -501,6 +511,14 @@ type Ops struct {
 	// netKnown false before the first one; read and written under mu.
 	netUp    bool
 	netKnown bool
+
+	// Fields of story 6.4 (update.go), read and written under mu.
+	// updatePending is true while an update postponed during a game waits;
+	// updateChecked is true once UpdateTick ran in this process and
+	// updateLast is the time of that run on CatalogClock.
+	updatePending bool
+	updateChecked bool
+	updateLast    time.Duration
 }
 
 var _ Executor = (*Ops)(nil)
@@ -601,7 +619,10 @@ func New(cfg Config) (*Ops, error) {
 		cfg.Target = defaultTarget()
 	}
 	if cfg.Installer == nil {
-		cfg.Installer = SystemInstaller{}
+		cfg.Installer = SystemInstaller{AppDir: cfg.AppDir}
+	}
+	if cfg.UpdateEvery <= 0 {
+		cfg.UpdateEvery = DefaultUpdateEvery
 	}
 	if cfg.Restart == nil {
 		cfg.Restart = func() {}

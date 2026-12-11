@@ -39,5 +39,6 @@
   "console.conflict.saved": "Game saved: {date}",
   "console.shutdown.sending_one": "Uploading {n} save… Don't turn off the console.",
   "console.shutdown.sending_other": "Uploading {n} saves… Don't turn off the console.",
-  "console.shutdown.offline": "Upload pending. It will happen at the next start with Wi-Fi."
+  "console.shutdown.offline": "Upload pending. It will happen at the next start with Wi-Fi.",
+  "console.update.refused": "Update refused, this version is kept"
 }

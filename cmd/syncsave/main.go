@@ -58,6 +58,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -197,6 +198,10 @@ type deps struct {
 	Display       func() (console.Display, error)
 	Input         func(keys map[string]uint16) (console.Input, error)
 	ShutdownLimit time.Duration
+	// Reexec replaces this process by the binary at path with argv (story
+	// 6.4: the Daemon of a muOS package runs the update it installed);
+	// nil means execve on a Unix system.
+	Reexec func(path string, argv []string) error
 }
 
 func main() {
@@ -311,6 +316,13 @@ func runDaemon(args []string, d deps) int {
 
 	// Logs name no path of the device and no token.
 	logger := newLogger(d.Stderr).With("component", "daemon")
+	// Story 6.4: an update of a muOS package cut by a power loss is
+	// finished or undone before anything else runs.
+	appDir := d.Getenv(EnvAppDir)
+	if appDir != "" {
+		recoverPackage(appDir, logger)
+	}
+	var reexec atomic.Bool
 	// Story 4.1: once an update is installed, the Daemon stops cleanly; the
 	// local API answers the request in flight first (graceful shutdown),
 	// then systemd (Restart=always) or the application starts it again.
@@ -326,6 +338,11 @@ func runDaemon(args []string, d deps) int {
 	}
 	cfg.Restart = func() {
 		logger.Info("daemon stopping to run the installed update")
+		// Story 6.4: no supervisor starts the Daemon of a muOS package
+		// again; it runs the installed binary itself once stopped.
+		if appDir != "" {
+			reexec.Store(true)
+		}
 		stopDaemon()
 	}
 	ops, err := daemon.New(cfg)
@@ -379,6 +396,15 @@ func runDaemon(args []string, d deps) int {
 	err = localapi.Serve(daemonCtx, ln, ops, dir, logger)
 	stopLoop()
 	loop.Wait()
+	if reexec.Load() {
+		// The lock is released first: the new process takes it again.
+		_ = l.Release()
+		logger.Info("daemon running the installed update")
+		if rerr := runInstalled(appDir, args, d.Reexec); rerr != nil {
+			logger.Error("the installed update could not be run")
+			return 1
+		}
+	}
 	if err != nil {
 		logger.Error("daemon stopped", "error", err.Error())
 		return 1
@@ -413,6 +439,9 @@ func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, logger *
 	// E03-REQ-07: the signed catalogue at start, then when it is due.
 	catalogTick(ctx, ops, logger)
 	gamesTick(ctx, ops, logger)
+	// Story 6.4: the automatic update of a muOS console, at start then
+	// when it is due.
+	updateTick(ctx, ops, logger)
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
@@ -425,6 +454,7 @@ func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, logger *
 			}
 			catalogTick(ctx, ops, logger)
 			gamesTick(ctx, ops, logger)
+			updateTick(ctx, ops, logger)
 		}
 	}
 }
@@ -443,6 +473,8 @@ func opsConfig(dir string, d deps, logger *slog.Logger) daemon.Config {
 		StateDir: dir, GOOS: d.GOOS, Getenv: d.Getenv, HTTPClient: d.HTTPClient,
 		Clock: d.Clock, Processes: d.Processes, Logger: logger,
 		DefaultServerURL: defaultServerURL(d.Getenv),
+		// Story 6.4: the Daemon of a muOS package updates with the package.
+		AppDir: d.Getenv(EnvAppDir),
 	}
 }
 

@@ -39,5 +39,6 @@
   "console.conflict.saved": "Partie enregistrée : {date}",
   "console.shutdown.sending_one": "Envoi de {n} sauvegarde… Ne pas éteindre.",
   "console.shutdown.sending_other": "Envoi de {n} sauvegardes… Ne pas éteindre.",
-  "console.shutdown.offline": "Envoi en attente. Il se fera au prochain démarrage avec Wi-Fi."
+  "console.shutdown.offline": "Envoi en attente. Il se fera au prochain démarrage avec Wi-Fi.",
+  "console.update.refused": "Mise à jour refusée, version gardée"
 }

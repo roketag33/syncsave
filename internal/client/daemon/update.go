@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/releasesign"
 	"github.com/roketag33/syncsave/internal/protocol"
+	"github.com/roketag33/syncsave/packaging/cfw/muos"
 )
 
 // States of an update check or apply (UpdateResult.State), story 4.1.
@@ -32,6 +34,10 @@ const (
 	// UpdateDisabled: no request is made: no distribution key is embedded,
 	// or the Device is not enrolled.
 	UpdateDisabled = "disabled"
+	// UpdatePostponed: a game runs on the console (story 6.4, E06-REQ-71);
+	// nothing is downloaded nor installed, UpdateTick tries again once no
+	// game runs.
+	UpdatePostponed = "postponed"
 )
 
 // Codes of the update operations, besides those of package releasesign
@@ -52,7 +58,22 @@ const (
 	// CodeUpdateInstallFailed: the verified file could not be kept or
 	// installed; the version in place is kept.
 	CodeUpdateInstallFailed = "update_install_failed"
+	// CodeUpdateInvalidPackage: the verified muOS package does not hold
+	// exactly the files of a package, its VERSION is not the version of
+	// the manifest, or its binary is not built for arm64 (story 6.4);
+	// nothing is written.
+	CodeUpdateInvalidPackage = "update_invalid_package"
+	// CodeUpdateGameRunning: a game runs on the console; the update is
+	// postponed (story 6.4, E06-REQ-71).
+	CodeUpdateGameRunning = "update_game_running"
 )
+
+// DefaultUpdateEvery is the period of the automatic update check of a
+// console (story 6.4). Assumption, to be confirmed by the user: at the
+// start of the Daemon, then every 24 h of its monotonic clock, whatever the
+// outcome (a Service out of reach included); keeping the instant across
+// restarts would need a clock of the console (INV-16).
+const DefaultUpdateEvery = 24 * time.Hour
 
 // UpdatesDir is the folder of the state folder where a verified binary is
 // downloaded before it is installed: <name>.part while it is downloaded,
@@ -68,14 +89,16 @@ const updateDownloadTimeout = 30 * time.Minute
 
 // UpdateResult is the outcome of an update check or apply.
 type UpdateResult struct {
-	// State is up_to_date, available, installed, refused or disabled.
+	// State is up_to_date, available, installed, refused, disabled or
+	// postponed.
 	State string `json:"state"`
 	// CurrentVersion is the version of this Daemon.
 	CurrentVersion string `json:"current_version"`
 	// AvailableVersion is the version of the manifest, once its signature
 	// is verified.
 	AvailableVersion string `json:"available_version,omitempty"`
-	// Kind is the kind of file this Daemon installs: daemon or desktop.
+	// Kind is the kind of file this Daemon installs: daemon, desktop or
+	// muos.
 	Kind string `json:"kind"`
 	// Target is the target of this Daemon, such as linux-amd64.
 	Target string `json:"target"`
@@ -132,12 +155,50 @@ func targetOf(goos, goarch string) string {
 // defaultTarget is the target of this binary.
 func defaultTarget() string { return targetOf(runtime.GOOS, runtime.GOARCH) }
 
-// updateKind is the kind of file this Daemon installs.
+// updateKind is the kind of file this Daemon installs: desktop for the
+// Daemon of the desktop application, muos for the Daemon of the muOS
+// package (story 6.4: the package sets SYNCSAVE_APP_DIR, so that a package
+// installed by hand updates too), daemon otherwise.
 func (o *Ops) updateKind() string {
-	if o.cfg.Packaging == PackagingDesktop {
+	switch {
+	case o.cfg.Packaging == PackagingDesktop:
 		return releasesign.KindDesktop
+	case o.cfg.AppDir != "":
+		return releasesign.KindMuOS
 	}
 	return releasesign.KindDaemon
+}
+
+// gameRunning reports, under the lock, whether the emulator of an Adapter
+// of the catalogue in use runs. A process list that cannot be read counts
+// as a game running (story 6.4, E06-REQ-71).
+func (o *Ops) gameRunning() bool {
+	set, err := o.cfg.Processes()
+	if err != nil {
+		return true
+	}
+	for _, a := range o.cat.Adapters {
+		for _, n := range a.Processes[o.cfg.GOOS] {
+			if set[strings.ToLower(n)] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// gameRunningNow is gameRunning taking the lock.
+func (o *Ops) gameRunningNow() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.gameRunning()
+}
+
+// postpone turns res into a postponed update and records it.
+func (o *Ops) postpone(res UpdateResult) UpdateResult {
+	res.State, res.Code = UpdatePostponed, CodeUpdateGameRunning
+	o.cfg.Logger.Info("update postponed while a game runs", "version", res.AvailableVersion, "kind", res.Kind)
+	return res
 }
 
 // updatePlan is a newer verified version to download.
@@ -179,6 +240,14 @@ func (o *Ops) UpdateApply(ctx context.Context) (UpdateResult, error) {
 		o.recordUpdate(res)
 		return res, nil
 	}
+	// Story 6.4, E06-REQ-71: on the console, nothing is downloaded while a
+	// game runs.
+	muOS := res.Kind == releasesign.KindMuOS
+	if muOS && o.gameRunningNow() {
+		res = o.postpone(res)
+		o.recordUpdate(res)
+		return res, nil
+	}
 	path, code := o.downloadUpdate(ctx, plan)
 	if code != "" {
 		res.State, res.Code = UpdateRefused, code
@@ -187,11 +256,23 @@ func (o *Ops) UpdateApply(ctx context.Context) (UpdateResult, error) {
 	}
 
 	o.mu.Lock()
+	if muOS && o.gameRunning() {
+		// A game started during the download: nothing is installed.
+		o.mu.Unlock()
+		_ = os.Remove(path)
+		res = o.postpone(res)
+		o.recordUpdate(res)
+		return res, nil
+	}
+	o.updatePending = false
 	err = o.cfg.Installer.Install(ctx, InstallRequest{
 		Kind: res.Kind, Target: res.Target, Version: res.AvailableVersion, Name: plan.file.Name, Path: path,
 	})
 	if err != nil {
 		res.State, res.Code = UpdateRefused, CodeUpdateInstallFailed
+		if errors.Is(err, muos.ErrInvalidPackage) {
+			res.Code = CodeUpdateInvalidPackage
+		}
 		o.updateFailure = &UpdateFailure{Code: res.Code, Version: res.AvailableVersion}
 		o.mu.Unlock()
 		_ = os.Remove(path)
@@ -207,8 +288,10 @@ func (o *Ops) UpdateApply(ctx context.Context) (UpdateResult, error) {
 	// update changes the application around it: the NSIS installer stops
 	// this Daemon itself and relaunches the application (/R), and a replaced
 	// AppImage runs at the next launch of the application; restarting now
-	// would only relaunch the old Daemon of the AppImage still mounted.
-	if res.Kind == releasesign.KindDaemon {
+	// would only relaunch the old Daemon of the AppImage still mounted. The
+	// Daemon of a muOS package has no supervisor: it runs the installed
+	// binary itself once it stopped (story 6.4).
+	if res.Kind == releasesign.KindDaemon || muOS {
 		o.cfg.Restart()
 	}
 	return res, nil
@@ -394,6 +477,60 @@ func (o *Ops) recordUpdate(res UpdateResult) {
 	case UpdateUpToDate, UpdateAvailable, UpdateInstalled:
 		o.updateFailure = nil
 	}
+	// Story 6.4: a postponed update waits for the first UpdateTick without
+	// a game; a postponement is not a refusal and leaves the last one.
+	switch res.State {
+	case UpdatePostponed:
+		o.updatePending = true
+	case UpdateRefused, UpdateUpToDate, UpdateInstalled:
+		o.updatePending = false
+	}
+}
+
+// UpdateTick runs the automatic update of a muOS console (story 6.4) when
+// it is due: at the first call of the process, then every UpdateEvery on
+// Config.CatalogClock, a monotonic clock that never reads a date (INV-16),
+// whatever the outcome, a Service out of reach included (at most once a
+// day, besides the check at start); an update postponed while a game
+// ran goes again at the first call without a game. It runs only while the
+// network is up, and only for the kind muos: the Daemon alone and the
+// desktop application update when the player asks. Without a distribution
+// key it asks nothing (E04-REQ-34). Refusals are kept for Status (INV-9);
+// errors are local failures.
+func (o *Ops) UpdateTick(ctx context.Context) error {
+	if o.updateKind() != releasesign.KindMuOS || o.cfg.ReleaseKeys.Len() == 0 {
+		return nil
+	}
+	if o.cfg.NetworkUp != nil && !o.cfg.NetworkUp() {
+		return nil
+	}
+	o.mu.Lock()
+	now := o.cfg.CatalogClock.Now()
+	var due bool
+	switch {
+	case o.updatePending:
+		due = !o.gameRunning()
+	case !o.updateChecked:
+		due = true
+	default:
+		due = now-o.updateLast >= o.cfg.UpdateEvery
+	}
+	if due {
+		o.updateChecked, o.updateLast = true, now
+	}
+	o.mu.Unlock()
+	if !due {
+		return nil
+	}
+	res, err := o.UpdateApply(ctx)
+	if err == nil && res.State == UpdateDisabled {
+		// Before enrolment: checked again at the next call, so that a
+		// console linked later does not wait a whole period.
+		o.mu.Lock()
+		o.updateChecked = false
+		o.mu.Unlock()
+	}
+	return err
 }
 
 // updateFailureCopy returns a copy of the last refusal; call it under the

@@ -62,8 +62,8 @@ const usage = `Usage:
       entry to add to packaging/keys/distribution.json
   release-tool sign --key FILE --version X.Y.Z --file KIND:TARGET:PATH [--file ...]
                     --out DIR [--catalog-keys FILE]
-      sign the manifest of the binaries of a release: KIND is daemon or
-      desktop, TARGET is windows-amd64, linux-amd64, linux-arm64 or
+      sign the manifest of the binaries of a release: KIND is daemon,
+      desktop or muos, TARGET is windows-amd64, linux-amd64, linux-arm64 or
       linux-armv7, PATH is a binary, published under its file name; DIR,
       absent or empty, receives a copy of each binary and manifest.json, the
       signed envelope; the key must not be a key of the catalogue, embedded

@@ -39,5 +39,6 @@
   "console.conflict.saved": "Partida guardada: {date}",
   "console.shutdown.sending_one": "Subiendo {n} partida guardada… No apagues la consola.",
   "console.shutdown.sending_other": "Subiendo {n} partidas guardadas… No apagues la consola.",
-  "console.shutdown.offline": "Envío pendiente. Se hará en el próximo inicio con Wi-Fi."
+  "console.shutdown.offline": "Envío pendiente. Se hará en el próximo inicio con Wi-Fi.",
+  "console.update.refused": "Actualización rechazada, sin cambios"
 }

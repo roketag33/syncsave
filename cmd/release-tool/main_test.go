@@ -404,6 +404,40 @@ func TestSignThenVerify(t *testing.T) {
 	}
 }
 
+// Story 6.4, E06-REQ-67: the muOS package of the console enters the signed
+// manifest with kind muos and target linux-arm64, its size and its
+// SHA-256, beside the Daemon of the same target; verify accepts it.
+func TestSignMuOSPackage(t *testing.T) {
+	dir := keyDir(t)
+	keyFile := filepath.Join(dir, "k.pem")
+	pub := keygenAt(t, keyFile)
+	bins := []binary{
+		{"muos", "linux-arm64", "SyncSave-0.3.0-arm64.muxzip", []byte("PK\x03\x04 a muOS package")},
+		{"daemon", "linux-arm64", "syncsave-0.3.0-linux-arm64", []byte("daemon for arm64")},
+	}
+	out := filepath.Join(dir, "release")
+	if r := runTool(signArgs(keyFile, "0.3.0", out, fileArgs(t, dir, bins))...); r.code != 0 {
+		t.Fatalf("sign: code %d, stderr %s", r.code, r.stderr)
+	}
+	env, err := os.ReadFile(filepath.Join(out, releasesign.ManifestFileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, err := releasesign.Check(env, releasesign.NewKeySet(pub))
+	if err != nil {
+		t.Fatalf("the envelope does not open with its public key: %v", err)
+	}
+	f, ok := checked.Manifest.Lookup(releasesign.KindMuOS, releasesign.TargetLinuxARM64)
+	sum := sha256.Sum256(bins[0].content)
+	if !ok || f.Name != bins[0].name || f.Size != int64(len(bins[0].content)) || f.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Errorf("muOS entry %+v (found %v)", f, ok)
+	}
+	r := runTool("verify", "--dir", out, "--public-key", base64.StdEncoding.EncodeToString(pub))
+	if r.code != 0 || !strings.Contains(r.stdout, "file: muos linux-arm64 SyncSave-0.3.0-arm64.muxzip ") {
+		t.Errorf("verify: code %d, stdout %s, stderr %s", r.code, r.stdout, r.stderr)
+	}
+}
+
 // E04-REQ-29: sign refuses a key of the catalogue, whether embedded in the
 // binary or listed by --catalog-keys; it writes nothing and its message
 // names neither the key file nor the key.

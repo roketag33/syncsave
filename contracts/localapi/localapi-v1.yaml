@@ -3618,7 +3618,7 @@ components:
       properties:
         state:
           type: string
-          enum: [up_to_date, available, installed, refused, disabled]
+          enum: [up_to_date, available, installed, refused, disabled, postponed]
           description: |
             `up_to_date`: the Service publishes this version, or nothing.
             `available`: a newer version, whose manifest is verified, has a
@@ -3626,6 +3626,9 @@ components:
             verified and installed; it runs once the Daemon restarts.
             `refused`: `code` says why; the version in place is kept.
             `disabled`: nothing was asked of the Service (`code`).
+            `postponed`: a game runs on the console (story 6.4); nothing was
+            downloaded nor installed, `code` is `update_game_running`; the
+            Daemon tries again once no game runs.
         current_version:
           type: string
           description: Version of this Daemon.
@@ -3634,20 +3637,24 @@ components:
           description: Version of the manifest, present once its signature is verified.
         kind:
           type: string
-          enum: [daemon, desktop]
-          description: Kind of file this Daemon installs; `desktop` for the Daemon of the desktop application.
+          enum: [daemon, desktop, muos]
+          description: |
+            Kind of file this Daemon installs; `desktop` for the Daemon of the
+            desktop application, `muos` for the Daemon of the muOS package
+            (story 6.4).
         target:
           type: string
           description: Target of this Daemon (windows-amd64, linux-amd64, linux-arm64, linux-armv7); empty when the distribution has none.
         code:
           type: string
           description: |
-            Stable code of a refusal or of a disabled update, never a path nor
-            a key (INV-9): update_invalid_manifest, update_no_trusted_key,
-            update_untrusted_key, update_invalid_signature,
-            update_size_mismatch, update_digest_mismatch, update_downgrade,
-            update_no_file, update_unreachable, update_install_failed,
-            not_enrolled.
+            Stable code of a refusal, of a disabled or of a postponed update,
+            never a path nor a key (INV-9): update_invalid_manifest,
+            update_no_trusted_key, update_untrusted_key,
+            update_invalid_signature, update_size_mismatch,
+            update_digest_mismatch, update_downgrade, update_no_file,
+            update_unreachable, update_install_failed,
+            update_invalid_package, update_game_running, not_enrolled.
         restart_required:
           type: boolean
           description: True once a version is installed.
