@@ -14,6 +14,7 @@
 //	syncsave-server admin licence keygen --out FILE
 //	                               create a licence signing key (no database)
 //	syncsave-server admin stats    print the sales counters
+//	syncsave-server admin counters print the waitlist counters
 package main
 
 import (
@@ -63,6 +64,7 @@ const usage = `Usage:
   syncsave-server admin licence keygen --out FILE
                                  create a licence signing key (no database)
   syncsave-server admin stats    print the sales counters (licences, options, refunds)
+  syncsave-server admin counters print the waitlist counters (communities, devices, titles)
 
 Configuration (environment):
   SYNCSAVE_DATABASE_URL or SYNCSAVE_DATABASE_URL_FILE  Postgres connection (required)
@@ -108,6 +110,9 @@ const adminUsage = `Usage:
   syncsave-server admin stats
       print the sales counters: licences paid, preorders, years of the
       hosted option paid and refunds
+  syncsave-server admin counters
+      print the waitlist counters: signups, communities, and signups by
+      community, device family and title variant
 `
 
 // catalogKeys returns the public keys that publish-catalog trusts: the keys
@@ -415,6 +420,8 @@ func admin(args []string, stdout, stderr io.Writer) int {
 		return adminLicence(args[1:], stdout, stderr)
 	case "stats":
 		return adminStats(args[1:], stdout, stderr)
+	case "counters":
+		return adminCounters(args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, adminUsage)
 		return 0
