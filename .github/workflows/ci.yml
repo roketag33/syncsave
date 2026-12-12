@@ -176,6 +176,10 @@ jobs:
   desktop:
     name: Desktop application (TypeScript, Tauri shell, e2e)
     runs-on: ubuntu-24.04
+    env:
+      # No debug info in the dev builds of the shell (clippy, tests, tauri
+      # build --debug): a smaller cargo target and a lighter link.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     defaults:
       run:
         working-directory: apps/desktop
@@ -245,6 +249,17 @@ jobs:
           mkdir -p "$RUNNER_TEMP/bin"
           go build -o "$RUNNER_TEMP/bin/syncsave" ./cmd/syncsave
           go build -o "$RUNNER_TEMP/bin/syncsave-server" ./cmd/syncsave-server
+
+      # The linker of the Tauri shell died with SIGBUS (Bus error) since the
+      # opener and notification plugins came (story 4.6): the disk of the
+      # runner fills up with the cargo target. Toolkits this job never uses
+      # are removed first; the free space is printed before and after.
+      - name: free disk space
+        working-directory: .
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
 
       - name: Tauri system packages
         run: |
