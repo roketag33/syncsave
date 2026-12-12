@@ -48,18 +48,30 @@ openssl rand -base64 32 > storage-key
 touch billing-api-key billing-webhook-secret
 ```
 
-La clé de signature des licences se crée avec le binaire du Service, donc après la publication de la première image (étape 4). Toujours en root, connecte Docker à GHCR avec le jeton `read:packages` de l'étape 3, puis :
+La clé de signature des licences se crée avec le binaire du Service : elle vient à l'étape 4, après la publication de la première image.
+
+Pour vendre plus tard (Polar en principal, décision du 2026-12-12), écris la clé d'API et le secret des webhooks dans `billing-api-key` et `billing-webhook-secret`, puis renseigne les variables `SYNCSAVE_BILLING_*` de la stack.
+
+## 3. Laisser Portainer tirer l'image privée
+
+Le dépôt est privé, donc l'image GHCR l'est aussi. Crée sur GitHub un jeton classique avec la seule portée `read:packages`. Dans Portainer : **Registries > Add registry > Custom registry**, URL `ghcr.io`, authentification activée, ton identifiant GitHub et ce jeton.
+
+## 4. Publier la première image et créer la clé de signature
+
+Pousse un commit sur `main`, ou lance le workflow `deploy` à la main (**Actions > deploy > Run workflow**, branche `main`). Tant que `SYNCSAVE_DEPLOY` n'est pas posée, il publie l'image sans rien déployer. Note le sha du commit publié : c'est le premier `IMAGE_TAG`.
+
+En root sur roketlab, connecte Docker à GHCR avec le jeton `read:packages` de l'étape 3, puis crée la clé de signature des licences :
 
 ```sh
 docker login ghcr.io -u <ton identifiant GitHub>
 docker run --rm --user 0 -v /opt/syncsave/secrets:/out \
-  ghcr.io/roketag33/syncsave-server:latest admin licence keygen --out /out/licence-signing-key
+  ghcr.io/roketag33/syncsave-server:<sha> admin licence keygen --out /out/licence-signing-key
 docker logout ghcr.io
 ```
 
 Le fichier ne doit pas exister avant : la commande refuse d'en écraser un. Garde une copie de la clé de signature hors de roketlab : la perdre invalide toutes les licences émises.
 
-Enfin, toujours en root, donne chaque fichier à son lecteur :
+Enfin, toujours en root, donne chaque fichier de secret à son lecteur :
 
 ```sh
 cd /opt/syncsave/secrets
@@ -68,19 +80,9 @@ chown 65532:65532 database-url storage-key licence-signing-key billing-api-key b
 chmod 0400 ./*
 ```
 
-Pour vendre plus tard (Polar en principal, décision du 2026-12-12), écris la clé d'API et le secret des webhooks dans `billing-api-key` et `billing-webhook-secret`, puis renseigne les variables `SYNCSAVE_BILLING_*` de la stack.
-
-## 3. Laisser Portainer tirer l'image privée
-
-Le dépôt est privé, donc l'image GHCR l'est aussi. Crée sur GitHub un jeton classique avec la seule portée `read:packages`. Dans Portainer : **Registries > Add registry > Custom registry**, URL `ghcr.io`, authentification activée, ton identifiant GitHub et ce jeton.
-
-## 4. Publier la première image
-
-Pousse un commit sur `main`, ou lance le workflow `deploy` à la main (**Actions > deploy > Run workflow**, branche `main`). Tant que `SYNCSAVE_DEPLOY` n'est pas posée, il publie l'image sans rien déployer. Note le sha du commit publié : c'est le premier `IMAGE_TAG`.
-
 ## 5. Créer la stack `syncsave` dans Portainer
 
-Vérifie d'abord que les six fichiers de l'étape 2 existent, clé de signature comprise : `sudo ls -l /opt/syncsave/secrets`.
+Vérifie d'abord que les six fichiers des étapes 2 et 4 existent, clé de signature comprise : `sudo ls -l /opt/syncsave/secrets`.
 
 Relève le sous-réseau du réseau `proxy`, d'où Traefik parle au Service :
 
@@ -109,7 +111,8 @@ Le runner ne fait que des appels `curl` à Portainer et au site, sans accès au 
 
 1. Sur GitHub : **Settings > Actions > Runners > New self-hosted runner**, Linux x64. Suis les commandes affichées, sous un utilisateur dédié sans droits Docker, et ajoute le label `syncsave` à la question des labels (il porte déjà `self-hosted` et `linux`).
 2. Installe-le comme service : `sudo ./svc.sh install && sudo ./svc.sh start`.
-3. Installe les outils : `sudo apt-get install -y curl jq`.
+3. Installe les outils : `sudo apt-get install -y curl jq git`.
+4. Vérifie que le runner joint le site par son nom public : `curl -sI https://syncsave.roketlab.duckdns.org/` (après l'étape 5). S'il échoue alors qu'il répond depuis un téléphone en 4G, ta box ne renvoie pas l'adresse publique vers le réseau local : pose la variable `SYNCSAVE_CHECK_RESOLVE` de l'étape 7, sinon chaque déploiement échouerait et reviendrait en arrière.
 
 Dans Portainer, crée un jeton d'accès (**My account > Access tokens**) pour un utilisateur autorisé sur la stack.
 
@@ -121,10 +124,11 @@ Dans **Settings > Secrets and variables > Actions** :
 |---|---|---|
 | Secret | `PORTAINER_URL` | l'adresse de Portainer vue du runner, par exemple `https://localhost:9443` |
 | Secret | `PORTAINER_TOKEN` | le jeton de Portainer |
-| Secret | `PORTAINER_STACK_ID` | l'identifiant `NN` relevé à l'étape 5 |
-| Secret | `PORTAINER_ENDPOINT_ID` | le numéro d'environnement `N` relevé à l'étape 5 |
+| Variable | `PORTAINER_STACK_ID` | l'identifiant `NN` relevé à l'étape 5 (une variable, pas un secret : GitHub masquerait ce petit nombre partout dans les journaux) |
+| Variable | `PORTAINER_ENDPOINT_ID` | le numéro d'environnement `N` relevé à l'étape 5 (variable, même raison) |
 | Variable | `PORTAINER_INSECURE_TLS` | `true` si Portainer, joint sur `localhost`, garde son certificat autosigné |
 | Variable | `SYNCSAVE_SERVICE_URL` | facultative ; par défaut `https://syncsave.roketlab.duckdns.org` |
+| Variable | `SYNCSAVE_CHECK_RESOLVE` | facultative ; `127.0.0.1` si, depuis roketlab, `curl -sI https://syncsave.roketlab.duckdns.org/` n'aboutit pas (box sans « hairpin NAT ») : les contrôles du workflow joignent alors Traefik sur cette adresse IPv4, sans passer par l'adresse publique |
 | Variable | `SYNCSAVE_DEPLOY` | `true` pour activer le déploiement automatique |
 
 Le prochain commit vert sur `main` déploie la stack. Le workflow lit la stack, ne change que `IMAGE_TAG`, attend que `syncsave-server` tourne la nouvelle image en bonne santé et que la page réponde 200. Sinon, il remet l'ancien tag et échoue. Il contrôle enfin que `/healthz` répond 404 depuis Internet et que `http://` redirige vers `https://`.

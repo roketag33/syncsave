@@ -121,6 +121,19 @@ deferred:
   - `[medium]` `[defer]` Le sous-réseau `proxy` entier est cru pour `X-Forwarded-For` — réel ; la correction demande une adresse fixe de Traefik dans sa propre stack, hors de ce dépôt ; limite et parade ajoutées au runbook.
   - `[low]` `[reject]` Clés vides en double dans `by_device_family` si une chaîne vide était stockée — inatteignable : le formulaire filtre les codes par `deviceCodes`, aucune chaîne vide n'entre.
 
+### 2026-12-12 — Revue de suivi (workflow, Compose, compteurs, runbook)
+- verdicts : 9 constats — high 0, medium 2, low 3, rejetés 4 ; analyse statique seulement (shellcheck des scripts extraits, PyYAML), rien lancé contre roketlab.
+- constats :
+  - `[medium]` `[patch]` La garde « tête de `main` » sautait le déploiement en silence quand `git ls-remote` échouait (pas de `pipefail`, `head` vide donc `current=false`, job vert) — corrigé : `set -euo pipefail` et échec explicite si la tête est illisible ; `git` ajouté aux outils vérifiés sur le runner et à l'`apt-get` du runbook (sans `git`, `actions/checkout` télécharge une archive et `ls-remote` ne peut rien lire). Même `pipefail` dans l'étape `Push` du job `image`.
+  - `[medium]` `[patch]` Le runner tourne sur roketlab et contrôle le site par son nom public : si la box n'a pas de « hairpin NAT », chaque déploiement sain échoue puis revient en arrière — corrigé : variable de dépôt facultative `SYNCSAVE_CHECK_RESOLVE` (ex. `127.0.0.1`), passée à `curl --resolve` pour les ports 443 et 80 dans `answers` et dans le contrôle d'exposition ; vide, rien ne change. Contrôle ajouté au runbook (étape 6). `[HYPOTHÈSE : Traefik écoute sur 127.0.0.1:443 et :80 de roketlab (ports publiés sur toutes les interfaces), ce qui rend 127.0.0.1 utilisable comme valeur]`
+  - `[low]` `[patch]` `PORTAINER_STACK_ID` et `PORTAINER_ENDPOINT_ID` en secrets : GitHub masque ces petits nombres (« 1 », « 3 ») partout dans les journaux, shas compris — corrigé : lus d'abord dans des variables de même nom, les secrets restant acceptés ; runbook passé aux variables. `[HYPOTHÈSE : ces identifiants ne sont pas secrets]`
+  - `[low]` `[patch]` Défense en profondeur sur `workflow_run` : garde ajoutée `head_repository.full_name == github.repository` (la garde `event == 'push'` excluait déjà les PR de forks).
+  - `[low]` `[patch]` Runbook dans le désordre : l'étape 2 demandait le jeton de l'étape 3 et l'image de l'étape 4 — la création de la clé de signature et le `chown`/`chmod` passent à l'étape 4, avec l'image `:<sha>` publiée plutôt que `:latest`.
+  - `[reject]` Healthcheck dans une image distroless : il appelle `/syncsave-server healthcheck` (client HTTP Go, lit `SYNCSAVE_HTTP_ADDR`), pas `curl` ; correct.
+  - `[reject]` Requêtes de `SignupCounters` : instantané `REPEATABLE READ` en lecture seule, `community` jamais vide (contrainte `^[a-z0-9_-]{1,64}$`), aucun e-mail lu ni imprimé ; tests couvrant liste vide, enquête sans appareil, argument en trop.
+  - `[reject]` Appels Portainer : `GET /api/stacks/$ID`, `GET …/file` (`StackFileContent`), `PUT …?endpointId=` avec `stackFileContent`, `env` (toutes les variables gardées, `IMAGE_TAG` seul remplacé), `prune`, `pullImage` — conformes à l'approche TranscriptMax ; permissions minimales (`packages: write` sur le seul job `image`) ; job `deploy` sauté, jamais en file, sans `SYNCSAVE_DEPLOY=true` ; aucun secret affiché.
+  - `[defer]` Secrets en `file:` dans une stack Portainer : Compose hors Swarm les monte en bind depuis l'hôte (droits de l'hôte, `uid`/`mode` ignorés), ce que le runbook suit ; à confirmer au premier déploiement réel que la version de Compose embarquée par Portainer ne copie pas le fichier depuis son propre conteneur (hypothèse déjà listée).
+
 ## Design Notes
 
 **Sortie de `admin counters`** (stdout seul, une clé par ligne, sections triées, prête pour la section précommandes de la story 1.2) :
