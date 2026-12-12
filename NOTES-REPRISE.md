@@ -121,7 +121,7 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 
 **Essais réels, qui ne bloquent pas la construction** (tout est simulé en CI) : un Steam Deck (E05 : API de Steam et de Decky, clavier, QR codes), une console muOS (E06 : script d'arrêt, `timeout` de busybox, carte FAT, mise à jour), un compte Nextcloud (E08), un Windows et un Linux réels (E04 : installateurs, démarrage avec la session, jonction de dossiers, EmuDeck).
 
-**Son poste** : `gh auth login` s'il veut que les agents lisent la CI sans Chrome ; une exception Defender relève de son informatique, pas des agents ; « bmad setup » si `tickets.py` signale des scripts du module `method` manquants ou périmés.
+**Son poste** : `gh` est connecté (compte roketag33, 2026-12-12) : les agents lisent la CI par `gh run list` et `gh run view --log-failed`, sans Chrome ; une exception Defender relève de son informatique, pas des agents ; « bmad setup » si `tickets.py` signale des scripts du module `method` manquants ou périmés.
 
 ## 5. Façon de travailler voulue par l'utilisateur
 
