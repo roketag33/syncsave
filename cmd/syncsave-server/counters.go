@@ -17,10 +17,13 @@ const countersUsage = `Usage:
       print the waitlist counters: signups, distinct communities, and
       signups by community, device family and title variant; a signup can
       count in several device families, so that section can add up to more
-      than the signups
+      than the signups; then the preorders paid and not refunded, and those
+      preorders by formula (licence, hosted; (unknown) when the order
+      carried none)
 `
 
-// adminCounters prints the waitlist counters of OKR-1 (E01-REQ-25). Like
+// adminCounters prints the waitlist counters of OKR-1 (E01-REQ-25) and the
+// preorders paid by formula (E01-REQ-26, OKR-2). Like
 // admin stats, it applies the pending migrations first, then only reads.
 // Logs go to stderr so that stdout holds the answer only.
 func adminCounters(args []string, stdout, stderr io.Writer) int {
@@ -65,6 +68,8 @@ func writeCounters(w io.Writer, c store.SignupCounters) {
 	writeSection(w, "by_community", "(none)", c.ByCommunity)
 	writeSection(w, "by_device_family", "(no answer)", c.ByDeviceFamily)
 	writeSection(w, "by_title_variant", "(none)", c.ByTitleVariant)
+	fmt.Fprintf(w, "preorders_paid: %d\n", c.PreordersPaid)
+	writeSection(w, "preorders_paid_by_formula", "(unknown)", c.PreordersByFormula)
 }
 
 func writeSection(w io.Writer, name, emptyKey string, counts []store.Count) {

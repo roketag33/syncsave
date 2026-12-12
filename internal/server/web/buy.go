@@ -22,6 +22,10 @@ type PurchaseRefs interface {
 type Billing struct {
 	Provider billing.Provider
 	Refs     PurchaseRefs
+	// Preorders opens the preorder of the two formulas (story 1.2, ECR-04):
+	// set when the provider knows both preorder products. False: the page
+	// offers no preorder and its routes do not exist.
+	Preorders bool
 }
 
 // buyCSP is the policy of the purchase page: the page of the landing, but
@@ -191,17 +195,13 @@ func (s *server) handleCheckout(w http.ResponseWriter, r *http.Request) {
 		s.renderBuy(w, r, lang, http.StatusTooManyRequests, &buyPage{Ref: ref, LimitError: true})
 		return
 	}
-	link, err := s.billing.Provider.Checkout(r.Context(), product, ref)
+	link, err := s.billing.Provider.Checkout(r.Context(), billing.CheckoutRequest{Product: product, Reference: ref})
 	if err != nil {
-		s.log.LogAttrs(r.Context(), slog.LevelError, "no payment link from the provider",
-			slog.String("request_id", RequestID(r.Context())),
-			slog.String("provider", s.billing.Provider.Name()),
-			slog.String("error", err.Error()),
-		)
+		s.logNoPaymentLink(r, err)
 		s.renderBuy(w, r, lang, http.StatusBadGateway, &buyPage{Ref: ref, ProviderError: true})
 		return
 	}
-	if u, err := url.Parse(link); err != nil || u.Scheme != "https" || u.Host == "" {
+	if !httpsLink(link) {
 		s.logError(r, "payment link", errNotHTTPS)
 		s.renderBuy(w, r, lang, http.StatusBadGateway, &buyPage{Ref: ref, ProviderError: true})
 		return
@@ -210,6 +210,23 @@ func (s *server) handleCheckout(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Location", link)
 	w.WriteHeader(http.StatusSeeOther)
+}
+
+// logNoPaymentLink logs a payment link the provider did not give.
+func (s *server) logNoPaymentLink(r *http.Request, err error) {
+	s.log.LogAttrs(r.Context(), slog.LevelError, "no payment link from the provider",
+		slog.String("request_id", RequestID(r.Context())),
+		slog.String("provider", s.billing.Provider.Name()),
+		slog.String("error", err.Error()),
+	)
+}
+
+// httpsLink reports whether link, a payment link of the provider, is an
+// absolute https address with a host: the only kind the pages send a buyer
+// to.
+func httpsLink(link string) bool {
+	u, err := url.Parse(link)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil
 }
 
 type webError string

@@ -21,9 +21,10 @@ const (
 	pageError        = "error"
 	pageBuy          = "buy"
 	pageAccount      = "account"
+	pagePreorder     = "preorder"
 )
 
-var pageNames = []string{pageLanding, pageSurvey, pageConfirmation, pageInfo, pageError, pageBuy, pageAccount}
+var pageNames = []string{pageLanding, pageSurvey, pageConfirmation, pageInfo, pageError, pageBuy, pageAccount, pagePreorder}
 
 func parseTemplates() (map[string]*template.Template, error) {
 	fsys := landing.Templates()
@@ -71,6 +72,12 @@ type view struct {
 	Err             *errorPage
 	Buy             *buyPage
 	Account         *accountPage
+	Preorder        *preorderPage
+	// PreordersOpen shows the preorder actions of the page (story 1.2).
+	PreordersOpen bool
+	// PreorderScriptURL is the local script of the summary, with a hash of
+	// its content.
+	PreorderScriptURL string
 }
 
 type formState struct {
@@ -252,15 +259,17 @@ func pageURL(lang, path, community string) string {
 
 func (s *server) newView(lang, path, community string) *view {
 	return &view{
-		cat:             s.cat,
-		path:            path,
-		Lang:            lang,
-		Community:       community,
-		StylesheetURL:   s.stylesheetURL,
-		ContactEmail:    s.contactEmail,
-		PublisherName:   s.publisherName,
-		HostingProvider: s.hostingProvider,
-		Pricing:         s.pricing,
+		cat:               s.cat,
+		path:              path,
+		Lang:              lang,
+		Community:         community,
+		StylesheetURL:     s.stylesheetURL,
+		ContactEmail:      s.contactEmail,
+		PublisherName:     s.publisherName,
+		HostingProvider:   s.hostingProvider,
+		Pricing:           s.pricing,
+		PreordersOpen:     s.preordersOpen(),
+		PreorderScriptURL: s.preorderScriptURL,
 	}
 }
 

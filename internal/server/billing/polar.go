@@ -62,16 +62,26 @@ func NewPolar(cfg Config) (*Polar, error) {
 func (p *Polar) Name() string { return "polar" }
 
 // Checkout creates a checkout session (POST /v1/checkouts/) and returns its
-// address. The reference travels in metadata.purchase_ref, which Polar
-// copies to the order.
-func (p *Polar) Checkout(ctx context.Context, product Product, ref string) (string, error) {
-	id := p.cfg.Prices.ID(product)
+// address. The reference (metadata.purchase_ref) and the metadata travel in
+// metadata, which Polar copies to the order; success_url, embed_origin and
+// locale are sent when set.
+func (p *Polar) Checkout(ctx context.Context, in CheckoutRequest) (string, error) {
+	id := p.cfg.Prices.ID(in.Product)
 	if id == "" {
-		return "", fmt.Errorf("billing: no Polar product for %s", product)
+		return "", fmt.Errorf("billing: no Polar product for %s", in.Product)
 	}
 	req := map[string]any{"products": []string{id}}
-	if ref != "" {
-		req["metadata"] = map[string]string{"purchase_ref": ref}
+	if meta := in.metadata(); meta != nil {
+		req["metadata"] = meta
+	}
+	if in.SuccessURL != "" {
+		req["success_url"] = in.SuccessURL
+	}
+	if in.EmbedOrigin != "" {
+		req["embed_origin"] = in.EmbedOrigin
+	}
+	if in.Locale != "" {
+		req["locale"] = in.Locale
 	}
 	var out struct {
 		URL string `json:"url"`
@@ -117,14 +127,14 @@ func (p *Polar) ParseWebhook(header http.Header, body []byte, now time.Time) (Ev
 		if msg.Data.SubscriptionID != nil {
 			ev.SubscriptionID = *msg.Data.SubscriptionID
 		}
-		ev.Reference = metadataString(msg.Data.Metadata, "purchase_ref")
+		ev.Reference = metadataString(msg.Data.Metadata, MetadataPurchaseRef)
 		ev.LicenceKey = metadataString(msg.Data.Metadata, "licence_key")
 		pid := msg.Data.ProductID
 		if pid == "" {
 			pid = msg.Data.Product.ID
 		}
-		if product, ok := p.cfg.Prices.Product(pid); ok {
-			ev.Products = []Product{product}
+		if product, formula, ok := p.cfg.Prices.Product(pid); ok {
+			ev.AddPaid(product, formula, msg.Data.Metadata)
 		}
 	case "order.refunded":
 		if msg.Data.Status == "refunded" && msg.Data.ID != "" {

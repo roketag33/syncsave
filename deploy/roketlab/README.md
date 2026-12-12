@@ -52,6 +52,8 @@ La clé de signature des licences se crée avec le binaire du Service : elle vie
 
 Pour vendre plus tard (Polar en principal, décision du 2026-12-12), écris la clé d'API et le secret des webhooks dans `billing-api-key` et `billing-webhook-secret`, puis renseigne les variables `SYNCSAVE_BILLING_*` de la stack.
 
+Les précommandes (story 1.2) ne s'ouvrent sur la page que si les deux produits de précommande existent chez Polar et que leurs ids sont posés : `SYNCSAVE_BILLING_PRICE_PREORDER` (licence seule) et `SYNCSAVE_BILLING_PRICE_PREORDER_HOSTED` (licence avec un an d'hébergement). Les montants affichés viennent de `SYNCSAVE_PRICE_LICENCE_PREORDER`, `SYNCSAVE_PRICE_LICENCE_LAUNCH`, `SYNCSAVE_PRICE_HOSTED_PREORDER`, `SYNCSAVE_PRICE_HOSTED_LAUNCH` et `SYNCSAVE_PRICE_HOSTED_YEARLY` (euros entiers ; vides : 9, 12, 21, 24 et 12) ; garde-les égaux, à la main, aux prix des produits chez Polar. `docker exec syncsave-server /syncsave-server admin counters` affiche ensuite les précommandes payées par formule. Aucun nouveau secret.
+
 ## 3. Laisser Portainer tirer l'image privée
 
 Le dépôt est privé, donc l'image GHCR l'est aussi. Crée sur GitHub un jeton classique avec la seule portée `read:packages`. Dans Portainer : **Registries > Add registry > Custom registry**, URL `ghcr.io`, authentification activée, ton identifiant GitHub et ce jeton.

@@ -13,6 +13,7 @@ import (
 
 	"github.com/roketag33/syncsave/internal/server/billing"
 	"github.com/roketag33/syncsave/internal/server/config"
+	"github.com/roketag33/syncsave/internal/server/web"
 )
 
 // billingProvider builds the payment provider of the configuration, or nil
@@ -39,7 +40,7 @@ func billingProvider(cfg config.Billing, readFile func(string) ([]byte, error), 
 	bc := billing.Config{
 		APIKey:        apiKey,
 		WebhookSecret: secret,
-		Prices:        billing.Prices{Licence: cfg.PriceLicence, Preorder: cfg.PricePreorder, Hosting: cfg.PriceHosting},
+		Prices:        billingPrices(cfg),
 		Sandbox:       cfg.Sandbox,
 	}
 	var p billing.Provider
@@ -56,8 +57,39 @@ func billingProvider(cfg config.Billing, readFile func(string) ([]byte, error), 
 			"hint", "set "+config.EnvBillingPriceLicence+" and "+config.EnvBillingPriceHosting)
 		return nil
 	}
-	log.Info("purchase enabled", "provider", p.Name(), "sandbox", cfg.Sandbox)
+	log.Info("purchase enabled", "provider", p.Name(), "sandbox", cfg.Sandbox, "preorders", preordersOpen(cfg))
 	return p
+}
+
+// billingPrices returns the ids of the products of the configuration.
+func billingPrices(cfg config.Billing) billing.Prices {
+	return billing.Prices{
+		Licence: cfg.PriceLicence, Preorder: cfg.PricePreorder, Hosting: cfg.PriceHosting,
+		PreorderHosted: cfg.PricePreorderHosted,
+	}
+}
+
+// preordersOpen reports whether the page sells the preorders (story 1.2):
+// both preorder products have an id at the provider. Only one of them would
+// sell one formula and not the other, so neither is sold.
+func preordersOpen(cfg config.Billing) bool { return billingPrices(cfg).Preorders() }
+
+// pagePricing returns the amounts of the page: those of the configuration,
+// the decided amounts for the others (E01-REQ-18).
+func pagePricing(p config.Prices) web.Pricing {
+	out := web.DefaultPricing
+	for _, v := range []struct{ from, to *int }{
+		{&p.LicencePreorder, &out.LicencePreorder},
+		{&p.LicenceLaunch, &out.LicenceLaunch},
+		{&p.HostedPreorder, &out.HostedPreorder},
+		{&p.HostedLaunch, &out.HostedLaunch},
+		{&p.HostedYearly, &out.HostedYearly},
+	} {
+		if *v.from > 0 {
+			*v.to = *v.from
+		}
+	}
+	return out
 }
 
 // readSecret reads the Docker secret named by the variable env. Its errors

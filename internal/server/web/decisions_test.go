@@ -418,7 +418,8 @@ func TestPricingCardsHaveEqualWeight(t *testing.T) {
 	}
 }
 
-// Story 1.2 owns preorders: no preorder action, merchant or payment form.
+// Without open preorders (no provider, story 1.2), no preorder action,
+// merchant or payment form.
 func TestNoPreorderAction(t *testing.T) {
 	ts := newTestServer(t)
 	for _, lang := range i18n.Languages {

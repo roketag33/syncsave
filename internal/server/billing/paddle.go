@@ -55,8 +55,7 @@ func (c Config) check() error {
 	if c.Prices.Licence == "" || c.Prices.Hosting == "" {
 		return errors.New("billing: the ids of the licence and of the hosted option are required")
 	}
-	p := c.Prices
-	if p.Licence == p.Hosting || (p.Preorder != "" && (p.Preorder == p.Licence || p.Preorder == p.Hosting)) {
+	if !c.Prices.distinct() {
 		return errors.New("billing: two products share one id")
 	}
 	return nil
@@ -66,18 +65,20 @@ func (c Config) check() error {
 func (p *Paddle) Name() string { return "paddle" }
 
 // Checkout creates a transaction (POST /transactions) and returns its
-// checkout address. The reference travels in custom_data.purchase_ref and
-// comes back in the webhooks.
-func (p *Paddle) Checkout(ctx context.Context, product Product, ref string) (string, error) {
-	id := p.cfg.Prices.ID(product)
+// checkout address. The reference (custom_data.purchase_ref) and the
+// metadata travel in custom_data and come back in the webhooks; the success
+// address, the embedding origin and the locale are not sent: Paddle is the
+// fallback, without an embedded checkout.
+func (p *Paddle) Checkout(ctx context.Context, in CheckoutRequest) (string, error) {
+	id := p.cfg.Prices.ID(in.Product)
 	if id == "" {
-		return "", fmt.Errorf("billing: no Paddle price for %s", product)
+		return "", fmt.Errorf("billing: no Paddle price for %s", in.Product)
 	}
 	req := map[string]any{
 		"items": []map[string]any{{"price_id": id, "quantity": 1}},
 	}
-	if ref != "" {
-		req["custom_data"] = map[string]string{"purchase_ref": ref}
+	if meta := in.metadata(); meta != nil {
+		req["custom_data"] = meta
 	}
 	var out struct {
 		Data struct {
@@ -112,13 +113,10 @@ func (p *Paddle) ParseWebhook(header http.Header, body []byte, now time.Time) (E
 	switch msg.EventType {
 	case "transaction.completed":
 		var txn struct {
-			ID             string  `json:"id"`
-			SubscriptionID *string `json:"subscription_id"`
-			CustomData     struct {
-				PurchaseRef string `json:"purchase_ref"`
-				LicenceKey  string `json:"licence_key"`
-			} `json:"custom_data"`
-			Items []struct {
+			ID             string         `json:"id"`
+			SubscriptionID *string        `json:"subscription_id"`
+			CustomData     map[string]any `json:"custom_data"`
+			Items          []struct {
 				PriceID string `json:"price_id"`
 				Price   struct {
 					ID string `json:"id"`
@@ -132,14 +130,15 @@ func (p *Paddle) ParseWebhook(header http.Header, body []byte, now time.Time) (E
 		if txn.SubscriptionID != nil {
 			ev.SubscriptionID = *txn.SubscriptionID
 		}
-		ev.Reference, ev.LicenceKey = txn.CustomData.PurchaseRef, txn.CustomData.LicenceKey
+		ev.Reference = metadataString(txn.CustomData, MetadataPurchaseRef)
+		ev.LicenceKey = metadataString(txn.CustomData, "licence_key")
 		for _, it := range txn.Items {
 			id := it.PriceID
 			if id == "" {
 				id = it.Price.ID
 			}
-			if product, ok := p.cfg.Prices.Product(id); ok {
-				ev.Products = appendProduct(ev.Products, product)
+			if product, formula, ok := p.cfg.Prices.Product(id); ok {
+				ev.AddPaid(product, formula, txn.CustomData)
 			}
 		}
 	case "adjustment.created", "adjustment.updated":
@@ -192,15 +191,6 @@ func (p *Paddle) validSignature(header string, body []byte, now time.Time) bool 
 		}
 	}
 	return ok
-}
-
-func appendProduct(list []Product, p Product) []Product {
-	for _, x := range list {
-		if x == p {
-			return list
-		}
-	}
-	return append(list, p)
 }
 
 // postJSON posts v to url with the API key of cfg and decodes the answer

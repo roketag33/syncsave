@@ -30,6 +30,9 @@
       {{- end}}
       <button type="submit" class="button button-primary">{{.T "hero.cta_waitlist"}}</button>
     </form>
+    {{- if .PreordersOpen}}
+    <p class="hero-preorder"><a class="button button-secondary" href="{{.PreorderHref ""}}" data-preorder="hero">{{.T "preorder.cta"}}</a></p>
+    {{- end}}
   </div>
 </section>
 
@@ -130,6 +133,9 @@
         {{- range .BodyKeys}}
         <p class="item-body">{{$.T .}}</p>
         {{- end}}
+        {{- if $.PreordersOpen}}
+        <a class="button button-secondary" href="{{$.PreorderHref .Plan}}" data-preorder="{{.Plan}}">{{$.T "preorder.cta"}}</a>
+        {{- end}}
       </div>
       {{- end}}
     </div>
@@ -152,6 +158,9 @@
 <div class="cta-bar">
   <div class="container">
     <a class="button button-secondary" href="#waitlist">{{.T "hero.cta_waitlist"}}</a>
+    {{- if .PreordersOpen}}
+    <a class="button button-secondary" href="{{.PreorderHref ""}}">{{.T "preorder.cta"}}</a>
+    {{- end}}
   </div>
 </div>
 {{end}}
