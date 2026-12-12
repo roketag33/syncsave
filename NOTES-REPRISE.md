@@ -101,13 +101,13 @@ Ce sont des exigences. Il ne faut pas les reposer comme questions.
 Les autres questions (prix, nom de travail, canaux de vente, second appareil de test, etc.) sont tranchées par délégation : voir le registre. Restent les faits qu'il est seul à connaître et les actes à son nom :
 
 **Bloquent des stories :**
-- **OQ-4, le domaine** : proposition `syncsave.<domaine déjà servi par Traefik sur roketlab>`, lu dans `SYNCSAVE_PUBLIC_URL`. Bloque les stories 1.3 et 2.4. Avec lui, créer la variable de dépôt GitHub `SYNCSAVE_SERVICE_URL` : les paquets construits en CI y lisent l'adresse du Service par défaut (story 4.5).
-- **Porte 1** : ouvrir les comptes Paddle et Polar, faire la recherche de marques (et choisir le nom définitif parmi les candidats), puis choisir le marchand et valider la page de paiement Paddle.js. Bloque la story 1.2 ; la 7.4 tourne en mode test.
-- **OQ-5 et OQ-6, la copie hors machine** : choisir la machine ; la clé d'hôte SSH de « takehome » a changé et seul lui peut la vérifier. Bloque la 2.4.
+- **OQ-4, le domaine** : tranché le 2026-12-12, `https://syncsave.roketlab.duckdns.org` ; variable de dépôt `SYNCSAVE_SERVICE_URL` créée. Reste la mise en place unique du déploiement sur roketlab : runner GitHub auto-hébergé pour ce dépôt, stack Portainer et ses secrets (`deploy/roketlab/README.md`, story 1.3).
+- **Porte 1** : marchand tranché le 2026-12-12, **Polar** (Paddle en secours), vente sous sa micro-entreprise. Reste à lui : ouvrir le compte Polar (bac à sable puis production), poser ses clés en secrets Docker, et la recherche de marques pour le nom définitif. La 1.2 se construit en mode test.
+- **OQ-5 et OQ-6, la copie hors machine** : tranché le 2026-12-12, son Google Drive par rclone, chiffré par restic. Reste à lui une seule fois : `rclone authorize "drive"` sur son PC et coller le jeton dans le secret de `syncsave-backup` (story 2.4).
 - **Applications OAuth Google Drive et Dropbox** (comptes développeur à son nom). Bloque la story 8.2.
 
 **Avant une ouverture publique :**
-- **OQ-31, l'identité de l'éditeur** (nom ou raison sociale, contact) pour les mentions légales : obligatoire en France.
+- **OQ-31, l'identité de l'éditeur** : sa micro-entreprise (2026-12-12). Restent son nom commercial, son SIRET et un contact pour les mentions légales : obligatoire en France.
 - **Les clés de production**, générées et gardées par lui : clé de signature des licences, du catalogue et de la distribution (mises à jour du bureau et de la console). Sans elles, la vérification de licence, le catalogue signé à distance et les mises à jour restent désactivés.
 - **Les certificats** : signature de code Windows (sinon SmartScreen avertit) ; certificat de roketlab pour les consoles sans horloge fiable (registre, story 6.1).
 - **Sur roketlab** : régler `SYNCSAVE_TRUSTED_PROXIES` sur l'adresse de Traefik (registre, revue 7.3) ; le nom d'hôte de GlitchTip (reste d'OQ-28 ; le DSN est facultatif, rien n'est envoyé sans lui).
