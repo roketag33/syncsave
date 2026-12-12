@@ -140,6 +140,13 @@ type Config struct {
 	// Prices are the amounts the page shows (E01-REQ-18); a zero amount
 	// keeps the default of the page.
 	Prices Prices
+
+	// GlitchTipServerDSN and GlitchTipClientsDSN are the DSNs of the
+	// GlitchTip projects syncsave-server and syncsave-clients, trimmed.
+	// Optional: empty sends nothing to the project (E02-REQ-65). Load does
+	// not check them: an invalid DSN only turns its reporting off.
+	GlitchTipServerDSN  string
+	GlitchTipClientsDSN string
 }
 
 // Prices are the amounts of the page in whole euros, each from 1 to
@@ -150,12 +157,6 @@ type Prices struct {
 	HostedPreorder  int
 	HostedLaunch    int
 	HostedYearly    int
-	// GlitchTipServerDSN and GlitchTipClientsDSN are the DSNs of the
-	// GlitchTip projects syncsave-server and syncsave-clients, trimmed.
-	// Optional: empty sends nothing to the project (E02-REQ-65). Load does
-	// not check them: an invalid DSN only turns its reporting off.
-	GlitchTipServerDSN  string
-	GlitchTipClientsDSN string
 }
 
 // Billing providers accepted by SYNCSAVE_BILLING_PROVIDER. No other value,
