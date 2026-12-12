@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://syncsave.invalid/contracts/telemetry/events.schema.json",
   "title": "SyncSave anonymous events, schema 1",
-  "description": "Anonymous events the clients send to the telemetry relay of the Service (POST /v1/telemetry, AD-21), only after the explicit agreement of the player, off by default (INV-19). An event never holds a device token, a path of the device, a name of a game nor a date: durations are whole milliseconds on the monotonic clock of the client (AD-16, INV-16). E02 creates this contract; E04 completes it (story 4.5: first_sync). The relay itself comes with story 2.4.",
-  "oneOf": [{ "$ref": "#/$defs/first_sync" }],
+  "description": "Anonymous events the clients send to the telemetry relay of the Service (POST /v1/telemetry, AD-21), only after the explicit agreement of the player, off by default (INV-19). An event never holds a device token, a name of a game nor a date: durations are whole milliseconds on the monotonic clock of the client (AD-16, INV-16). E02 creates this contract; E04 completes it (story 4.5: first_sync); story 2.4 delivers the relay and adds client_error. The relay takes no token, refuses an event outside this schema with a 400 invalid_request problem, answers 202 otherwise, keeps first_sync and the code of client_error in anonymous aggregates, and passes the message of client_error, rid of personal paths, to the GlitchTip project syncsave-clients when one is configured.",
+  "oneOf": [{ "$ref": "#/$defs/first_sync" }, { "$ref": "#/$defs/client_error" }],
   "$defs": {
     "client": {
       "description": "Kind of client that sent the event: the desktop application, a handheld console, or the Daemon alone.",
@@ -28,6 +28,27 @@
       "if": { "properties": { "outcome": { "const": "measured" } } },
       "then": { "required": ["duration_ms"] },
       "else": { "not": { "required": ["duration_ms"] } }
+    },
+    "client_error": {
+      "description": "An error of a client (E02-REQ-64, story 2.4): a stable code and a short message. The client should leave out any path of the device; the relay still replaces every personal path it finds in the message with <path> before it keeps or passes anything (INV-19). Only the code reaches the aggregates.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "event", "client", "code", "message"],
+      "properties": {
+        "schema": { "const": 1 },
+        "event": { "const": "client_error" },
+        "client": { "$ref": "#/$defs/client" },
+        "code": {
+          "description": "Stable code of the error, in lower case.",
+          "type": "string",
+          "pattern": "^[a-z0-9_.]{1,64}$"
+        },
+        "message": {
+          "description": "Short description of the error, in English, without any personal data.",
+          "type": "string",
+          "maxLength": 2000
+        }
+      }
     }
   }
 }

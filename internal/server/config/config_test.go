@@ -275,3 +275,30 @@ func TestLoadStorageKeyFile(t *testing.T) {
 		}
 	}
 }
+
+// E02-REQ-65, AD-21: both DSNs of GlitchTip are optional and trimmed; Load
+// reads no file for them and accepts any value, an invalid DSN only turning
+// its reporting off when the Service starts.
+func TestLoadGlitchTipDSNs(t *testing.T) {
+	if EnvGlitchTipServerDSN != "SYNCSAVE_GLITCHTIP_SERVER_DSN" || EnvGlitchTipClientsDSN != "SYNCSAVE_GLITCHTIP_CLIENTS_DSN" {
+		t.Errorf("names %q, %q", EnvGlitchTipServerDSN, EnvGlitchTipClientsDSN)
+	}
+	cfg, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db"}), noFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GlitchTipServerDSN != "" || cfg.GlitchTipClientsDSN != "" {
+		t.Errorf("unset: %q, %q, want empty", cfg.GlitchTipServerDSN, cfg.GlitchTipClientsDSN)
+	}
+	cfg, err = Load(env(map[string]string{
+		EnvDatabaseURL:         "postgres://db",
+		EnvGlitchTipServerDSN:  "  https://key@glitchtip.example.test/1 \n",
+		EnvGlitchTipClientsDSN: "not a dsn",
+	}), noFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.GlitchTipServerDSN != "https://key@glitchtip.example.test/1" || cfg.GlitchTipClientsDSN != "not a dsn" {
+		t.Errorf("set: %q, %q", cfg.GlitchTipServerDSN, cfg.GlitchTipClientsDSN)
+	}
+}

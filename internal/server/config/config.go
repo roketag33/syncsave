@@ -63,6 +63,13 @@ const (
 	EnvPriceHostedPreorder  = "SYNCSAVE_PRICE_HOSTED_PREORDER"
 	EnvPriceHostedLaunch    = "SYNCSAVE_PRICE_HOSTED_LAUNCH"
 	EnvPriceHostedYearly    = "SYNCSAVE_PRICE_HOSTED_YEARLY"
+
+	// DSNs of the two GlitchTip projects (story 2.4, AD-21, OQ-28): the
+	// errors of the Service go to syncsave-server, the errors the clients
+	// send to the relay go to syncsave-clients. Each one is optional: empty,
+	// nothing is sent to its project. No client ever receives a DSN.
+	EnvGlitchTipServerDSN  = "SYNCSAVE_GLITCHTIP_SERVER_DSN"
+	EnvGlitchTipClientsDSN = "SYNCSAVE_GLITCHTIP_CLIENTS_DSN"
 )
 
 // MaxPriceEUR is the highest amount accepted by a SYNCSAVE_PRICE_*
@@ -143,6 +150,12 @@ type Prices struct {
 	HostedPreorder  int
 	HostedLaunch    int
 	HostedYearly    int
+	// GlitchTipServerDSN and GlitchTipClientsDSN are the DSNs of the
+	// GlitchTip projects syncsave-server and syncsave-clients, trimmed.
+	// Optional: empty sends nothing to the project (E02-REQ-65). Load does
+	// not check them: an invalid DSN only turns its reporting off.
+	GlitchTipServerDSN  string
+	GlitchTipClientsDSN string
 }
 
 // Billing providers accepted by SYNCSAVE_BILLING_PROVIDER. No other value,
@@ -263,6 +276,8 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		return Config{}, err
 	}
 	cfg.Prices = prices
+	cfg.GlitchTipServerDSN = strings.TrimSpace(getenv(EnvGlitchTipServerDSN))
+	cfg.GlitchTipClientsDSN = strings.TrimSpace(getenv(EnvGlitchTipClientsDSN))
 
 	return cfg, nil
 }

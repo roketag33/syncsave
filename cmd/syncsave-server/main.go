@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -48,6 +49,7 @@ import (
 	"github.com/roketag33/syncsave/internal/server/credentials"
 	"github.com/roketag33/syncsave/internal/server/releases"
 	"github.com/roketag33/syncsave/internal/server/store"
+	"github.com/roketag33/syncsave/internal/server/telemetry"
 	"github.com/roketag33/syncsave/internal/server/web"
 )
 
@@ -97,6 +99,10 @@ Configuration (environment):
   SYNCSAVE_BILLING_SANDBOX  true uses the sandbox of the provider (default false)
   SYNCSAVE_RELEASES_DIR  folder of the signed client binaries (release-tool sign), served
                           on /v1/releases; empty publishes nothing (optional)
+  SYNCSAVE_GLITCHTIP_SERVER_DSN   DSN of the GlitchTip project syncsave-server, which receives
+                          the internal errors of the Service; empty sends nothing (optional)
+  SYNCSAVE_GLITCHTIP_CLIENTS_DSN  DSN of the GlitchTip project syncsave-clients, which receives
+                          the errors the clients report to /v1/telemetry; empty sends nothing (optional)
 `
 
 const adminUsage = `Usage:
@@ -134,6 +140,10 @@ var stdin io.Reader = os.Stdin
 // dbWait bounds how long startup waits for Postgres.
 const dbWait = 60 * time.Second
 
+// reportFlush bounds how long the Service waits, when it stops, for the
+// errors still queued for GlitchTip.
+const reportFlush = 2 * time.Second
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
@@ -170,6 +180,25 @@ func serve(logOut io.Writer) int {
 		log.Error("invalid configuration", "error", err.Error())
 		return 1
 	}
+	// GlitchTip (AD-21): each DSN is optional; without it nothing leaves
+	// the Service for that project (E02-REQ-65). The reporters log their
+	// own failures on the plain logger; every other logger of the Service
+	// sends its error records to syncsave-server (E02-REQ-61).
+	metrics := telemetry.NewMetrics()
+	serverReporter := telemetry.NewReporter(telemetry.ReporterOptions{
+		DSN: cfg.GlitchTipServerDSN, Project: telemetry.ProjectServer, Release: release(), Logger: log,
+	})
+	clientsReporter := telemetry.NewReporter(telemetry.ReporterOptions{
+		DSN: cfg.GlitchTipClientsDSN, Project: telemetry.ProjectClients, Release: release(), Logger: log,
+	})
+	defer func() {
+		serverReporter.Flush(reportFlush)
+		clientsReporter.Flush(reportFlush)
+	}()
+	reporting := telemetry.NewLogHandler(web.NewLogger(logOut).Handler(), serverReporter, metrics)
+	reqLog := slog.New(reporting)
+	log = reqLog.With("component", "server")
+
 	// The licence signing key comes before anything else: without it the
 	// Service does not start (E07-REQ-43). Its errors never quote the key.
 	if cfg.LicenceKeyFile == "" {
@@ -211,7 +240,7 @@ func serve(logOut io.Writer) int {
 	if provider != nil {
 		webBilling = &web.Billing{Provider: provider, Refs: st, Preorders: preordersOpen(cfg.Billing)}
 		purchases = st
-		webhook = billing.NewWebhookHandler(provider, st, nil, web.NewLogger(logOut))
+		webhook = billing.NewWebhookHandler(provider, st, nil, reqLog)
 	}
 
 	// The BlobStore is optional: without a blob folder, /v1 answers 503
@@ -241,7 +270,7 @@ func serve(logOut io.Writer) int {
 	page, err := web.New(web.Options{
 		Store:              st,
 		Catalog:            catalog,
-		Logger:             web.NewLogger(logOut),
+		Logger:             reqLog,
 		PublicURL:          cfg.PublicURL,
 		ContactEmail:       cfg.ContactEmail,
 		PublisherName:      cfg.PublisherName,
@@ -275,7 +304,7 @@ func serve(logOut io.Writer) int {
 		Store:           st,
 		Blobs:           blobs,
 		MaxVersionBytes: cfg.MaxVersionBytes,
-		Logger:          web.NewLogger(logOut),
+		Logger:          reqLog,
 		TrustedProxies:  cfg.TrustedProxies,
 		Catalogs:        st,
 		GameBindings:    st,
@@ -294,9 +323,28 @@ func serve(logOut io.Writer) int {
 		return 1
 	}
 
+	// The relay of the anonymous events (story 2.4): no token, a schema,
+	// a limit per address, aggregates without any identifier (INV-19).
+	relay, err := telemetry.NewRelay(telemetry.RelayOptions{
+		Store:          st,
+		Clients:        clientsReporter,
+		Metrics:        metrics,
+		Logger:         reqLog,
+		TrustedProxies: cfg.TrustedProxies,
+	})
+	if err != nil {
+		log.Error("cannot build the telemetry relay", "error", err.Error())
+		return 1
+	}
+
 	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           rootHandler(sync, page, webhook),
+		Addr: cfg.HTTPAddr,
+		Handler: rootHandlerWith(sync, page, webhook, serviceRoutes{
+			Ready:     telemetry.Probes{Ping: st.Ping}.Ready(),
+			Metrics:   metrics,
+			Telemetry: relay,
+			Logger:    log,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -319,7 +367,7 @@ func serve(logOut io.Writer) int {
 		}
 		go func() {
 			defer close(pruned)
-			api.RunPrunerWith(pruneCtx, st, blobs, player, web.NewLogger(logOut), api.DefaultPruneEvery)
+			api.RunPrunerWith(pruneCtx, st, blobs, player, reqLog, api.DefaultPruneEvery)
 		}()
 		defer func() {
 			cancelPrune()
@@ -381,13 +429,60 @@ func storageSealer(path string, log *slog.Logger) *credentials.Sealer {
 // of the page do not apply to /v1 nor to the webhooks, which the provider
 // sends from its own servers; the HTML answers of the page do not change.
 func rootHandler(sync, page, webhook http.Handler) http.Handler {
+	return rootHandlerWith(sync, page, webhook, serviceRoutes{})
+}
+
+// serviceRoutes are the routes of the light observability (story 2.4,
+// AD-21). Each nil field leaves its route out.
+type serviceRoutes struct {
+	// Ready serves /readyz, on the internal network only.
+	Ready http.Handler
+	// Metrics serves /metrics, on the internal network only, and counts
+	// the requests of /v1, of the page and of the webhooks.
+	Metrics *telemetry.Metrics
+	// Telemetry is the relay of the anonymous events, /v1/telemetry.
+	Telemetry http.Handler
+	// Logger logs at error level the panics of the relay and of the
+	// webhooks, which do not recover their own (the API and the page do).
+	Logger *slog.Logger
+}
+
+// rootHandlerWith is rootHandler with the probes, the metrics and the
+// relay. /healthz, /readyz and /metrics answer 404 to a request that came
+// through Traefik (E02-REQ-62); the relay takes /v1/telemetry before the
+// API.
+func rootHandlerWith(sync, page, webhook http.Handler, routes serviceRoutes) http.Handler {
+	m := routes.Metrics
 	mux := http.NewServeMux()
-	mux.Handle("/v1/", sync)
-	if webhook != nil {
-		mux.Handle(billing.WebhookPath, webhook)
+	mux.Handle("/v1/", m.Instrument(telemetry.HandlerV1, sync))
+	if routes.Telemetry != nil {
+		mux.Handle(telemetry.RelayPath, telemetry.LogPanics(routes.Logger, m.Instrument(telemetry.HandlerV1, routes.Telemetry)))
 	}
-	mux.Handle("/", page)
+	if webhook != nil {
+		mux.Handle(billing.WebhookPath, telemetry.LogPanics(routes.Logger, m.Instrument(telemetry.HandlerWebhook, webhook)))
+	}
+	mux.Handle("GET /healthz", telemetry.InternalOnly(page))
+	if routes.Ready != nil {
+		mux.Handle("GET /readyz", telemetry.InternalOnly(routes.Ready))
+	}
+	if m != nil {
+		mux.Handle("GET /metrics", telemetry.InternalOnly(m.Handler()))
+	}
+	mux.Handle("/", m.Instrument(telemetry.HandlerWeb, page))
 	return mux
+}
+
+// release names the build in the events sent to GlitchTip: the VCS
+// revision when the binary carries it.
+func release() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" && s.Value != "" {
+				return "syncsave-server@" + s.Value
+			}
+		}
+	}
+	return "syncsave-server@unknown"
 }
 
 // openStore connects to Postgres, retrying while it starts.

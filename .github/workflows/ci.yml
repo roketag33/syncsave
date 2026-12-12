@@ -170,6 +170,105 @@ jobs:
       - name: docker build
         run: docker build -f deploy/roketlab/Dockerfile -t syncsave-server:ci .
 
+      # Story 2.4: the production stack, with dummy secret files (Compose
+      # needs the files, never their content here).
+      - name: docker compose config (production)
+        run: |
+          secrets="$(mktemp -d)"
+          for f in postgres-password database-url licence-signing-key storage-key \
+            billing-api-key billing-webhook-secret restic-password rclone.conf; do
+            touch "$secrets/$f"
+          done
+          SYNCSAVE_HOST=syncsave.example.test SYNCSAVE_TRUSTED_PROXIES=172.18.0.0/16 \
+            SYNCSAVE_SECRETS_DIR="$secrets" \
+            docker compose -f deploy/roketlab/compose.yaml config -q
+
+      - name: shellcheck (syncsave-backup)
+        run: shellcheck deploy/roketlab/backup/*.sh
+
+      - name: docker build (syncsave-backup)
+        run: docker build -t syncsave-backup:ci deploy/roketlab/backup
+
+      # E02-REQ-59, E02-REQ-60: a copy to a local restic repository and back.
+      # A throwaway Postgres 19 holds Versions, Heads and blobs rows, the
+      # blobs volume holds their archives (0600, owned by 65532, like
+      # syncsave-server writes them); backup.sh copies, healthcheck.sh is
+      # healthy, restore.sh brings the snapshot back, the blobs are equal,
+      # restore-check.sh restores the dump into an empty database and finds
+      # every archive, then fails when one is missing; healthcheck.sh fails
+      # on a success 27 h old.
+      - name: restic round trip (syncsave-backup)
+        run: |
+          set -euo pipefail
+          img=syncsave-backup:ci
+          docker network create bk
+          docker run -d --name bk-pg --network bk \
+            -e POSTGRES_USER=syncsave -e POSTGRES_PASSWORD=ci-only -e POSTGRES_DB=syncsave \
+            postgres:19.0-alpine3.24
+          for _ in $(seq 1 60); do
+            docker exec bk-pg pg_isready -h 127.0.0.1 -U syncsave -d syncsave >/dev/null 2>&1 && break
+            sleep 1
+          done
+          sleep 2
+          psql() { docker exec -i bk-pg psql -X -v ON_ERROR_STOP=1 -U syncsave "$@"; }
+
+          p1=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+          s1=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+          s2=0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+          v1="$(printf 'a%.0s' $(seq 64))"
+          v2="$(printf 'b%.0s' $(seq 64))"
+          v3="$(printf 'c%.0s' $(seq 64))"
+          psql -d syncsave <<SQL
+          CREATE TABLE blobs (player_id uuid, version_id text, location text NOT NULL DEFAULT 'service');
+          CREATE TABLE saves (id uuid, player_id uuid, head_version_id text);
+          CREATE TABLE versions (save_id uuid, version_id text, player_id uuid);
+          INSERT INTO blobs VALUES ('$p1', 'sha256:$v1', 'service'), ('$p1', 'sha256:$v2', 'service'), ('$p1', 'sha256:$v3', 'player');
+          INSERT INTO versions VALUES ('$s1', 'sha256:$v1', '$p1'), ('$s1', 'sha256:$v2', '$p1'), ('$s2', 'sha256:$v3', '$p1');
+          INSERT INTO saves VALUES ('$s1', '$p1', 'sha256:$v2'), ('$s2', '$p1', 'sha256:$v3');
+          SQL
+
+          for v in bk-blobs bk-repo bk-restore bk-state; do docker volume create "$v" >/dev/null; done
+          docker run --rm -v bk-blobs:/b -v bk-repo:/repo -v bk-restore:/restore -v bk-state:/state alpine:3.24 sh -c "
+            for v in $v1 $v2; do
+              d=/b/syncsave/$p1/v/\$(echo \$v | cut -c1-2)
+              mkdir -p \$d && head -c 4096 /dev/urandom > \$d/\$v.tar.zst && chmod 0600 \$d/\$v.tar.zst
+            done
+            chown -R 65532:65532 /b /repo /restore /state && find /b -type d -exec chmod 0700 {} +"
+
+          run() {
+            docker run --rm --network bk --user 65532:65532 --read-only --tmpfs /tmp \
+              -e PGHOST=bk-pg -e PGUSER=syncsave -e PGPASSWORD=ci-only -e PGDATABASE=syncsave \
+              -e RESTIC_REPOSITORY=/repo -e RESTIC_PASSWORD=ci-only-restic \
+              -v bk-blobs:/data/blobs:ro -v bk-state:/state -v bk-repo:/repo -v bk-restore:/restore \
+              "$@"
+          }
+
+          if run "$img" healthcheck.sh; then
+            echo "healthcheck.sh healthy before any copy"; exit 1
+          fi
+          run "$img" backup.sh
+          run "$img" healthcheck.sh
+          run "$img" restic snapshots --host syncsave --tag nightly
+          run "$img" restore.sh latest /restore/r
+          docker run --rm -v bk-blobs:/a:ro -v bk-restore:/r:ro alpine:3.24 diff -r /a /r/r/blobs
+
+          psql -d syncsave -c 'CREATE DATABASE restored' -c 'CREATE DATABASE restored_missing'
+          run -e PGDATABASE=restored "$img" restore-check.sh /restore/r | tee check.log
+          grep -qx 'versions: 3' check.log
+          grep -qx 'heads: 2' check.log
+          grep -qx 'missing archives: 0' check.log
+
+          docker run --rm -v bk-restore:/r alpine:3.24 sh -c "rm /r/r/blobs/syncsave/$p1/v/aa/$v1.tar.zst"
+          if run -e PGDATABASE=restored_missing "$img" restore-check.sh /restore/r | tee missing.log; then
+            echo "restore-check.sh passed with an archive missing"; exit 1
+          fi
+          grep -qx 'missing archives: 1' missing.log
+
+          run "$img" sh -c 'echo $(( $(date +%s) - 27 * 3600 )) > /state/last-success'
+          if run "$img" healthcheck.sh; then
+            echo "healthcheck.sh healthy with a success 27 h old"; exit 1
+          fi
+
   # The desktop application (story 4.4): generated client, types, lint, unit
   # and component tests, web build, Tauri shell tests and build, then the
   # end-to-end tests against a real Daemon and a real Service.
