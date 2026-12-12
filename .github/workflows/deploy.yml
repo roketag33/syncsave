@@ -11,11 +11,18 @@ name: deploy
 #   variable PORTAINER_INSECURE_TLS "true" accepts the self-signed certificate
 #                                   of a Portainer reached on localhost
 #   variable SYNCSAVE_SERVICE_URL   public URL (default https://syncsave.roketlab.duckdns.org)
+#   variable SYNCSAVE_CHECK_RESOLVE IPv4 address where the runner reaches Traefik,
+#                                   e.g. 127.0.0.1, when the router of roketlab
+#                                   does not loop the public address back
+#                                   (no hairpin NAT); empty uses public DNS
+#   variable PORTAINER_STACK_ID     id of the stack "syncsave" in Portainer
+#   variable PORTAINER_ENDPOINT_ID  id of the Portainer environment of the stack
+#                                   (both also read from secrets of the same
+#                                   name; a variable keeps the short number
+#                                   from being masked all over the logs)
 #   secret   PORTAINER_URL          base URL of Portainer seen from the runner,
 #                                   e.g. https://localhost:9443
 #   secret   PORTAINER_TOKEN        access token of a Portainer user allowed on the stack
-#   secret   PORTAINER_STACK_ID     id of the stack "syncsave" in Portainer
-#   secret   PORTAINER_ENDPOINT_ID  id of the Portainer environment of the stack
 
 on:
   workflow_run:
@@ -35,7 +42,8 @@ jobs:
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'main')
+       github.event.workflow_run.head_branch == 'main' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -72,6 +80,7 @@ jobs:
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
+          set -euo pipefail
           docker push "ghcr.io/roketag33/syncsave-server:$TAG"
           # latest follows the head of main only, never an older commit
           # whose run finished late.
@@ -97,11 +106,12 @@ jobs:
     env:
       NEW_TAG: ${{ needs.image.outputs.tag }}
       PORTAINER_URL: ${{ secrets.PORTAINER_URL }}
-      PORTAINER_STACK_ID: ${{ secrets.PORTAINER_STACK_ID }}
-      PORTAINER_ENDPOINT_ID: ${{ secrets.PORTAINER_ENDPOINT_ID }}
+      PORTAINER_STACK_ID: ${{ vars.PORTAINER_STACK_ID || secrets.PORTAINER_STACK_ID }}
+      PORTAINER_ENDPOINT_ID: ${{ vars.PORTAINER_ENDPOINT_ID || secrets.PORTAINER_ENDPOINT_ID }}
       PORTAINER_INSECURE_TLS: ${{ vars.PORTAINER_INSECURE_TLS }}
       PORTAINER_API_KEY: ${{ secrets.PORTAINER_TOKEN }}
       SITE_URL: ${{ vars.SYNCSAVE_SERVICE_URL || 'https://syncsave.roketlab.duckdns.org' }}
+      CHECK_RESOLVE: ${{ vars.SYNCSAVE_CHECK_RESOLVE }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -109,7 +119,9 @@ jobs:
 
       - name: Check the runner tools and settings
         run: |
-          for tool in curl jq; do
+          # git too: without it, checkout downloads a tarball and the head
+          # check below cannot ask the remote.
+          for tool in curl jq git; do
             command -v "$tool" >/dev/null || { echo "::error::$tool is missing on the runner"; exit 1; }
           done
           for name in NEW_TAG PORTAINER_URL PORTAINER_STACK_ID PORTAINER_ENDPOINT_ID PORTAINER_API_KEY; do
@@ -121,7 +133,10 @@ jobs:
       - name: Check that the commit is still the head of main
         id: head
         run: |
+          set -euo pipefail
+          # An unreadable remote fails the job instead of skipping the deployment.
           head="$(git ls-remote origin refs/heads/main | cut -f1)"
+          [ -n "$head" ] || { echo "::error::cannot read the head of main"; exit 1; }
           if [ "$head" = "$NEW_TAG" ]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
@@ -178,11 +193,19 @@ jobs:
             return 1
           }
 
+          # Without hairpin NAT, the runner reaches Traefik at CHECK_RESOLVE.
+          host="${SITE_URL#https://}"
+          host="${host%%/*}"
+          site_resolve=()
+          if [ -n "$CHECK_RESOLVE" ]; then
+            site_resolve=(--resolve "$host:443:$CHECK_RESOLVE" --resolve "$host:80:$CHECK_RESOLVE")
+          fi
+
           # Waits for the page to answer 200 through Traefik.
           answers() {
             local code
             for _ in $(seq 1 30); do
-              code="$(curl -sSL --max-redirs 3 --max-time 10 -o /dev/null -w '%{http_code}' "$SITE_URL/" || true)"
+              code="$(curl -sSL "${site_resolve[@]}" --max-redirs 3 --max-time 10 -o /dev/null -w '%{http_code}' "$SITE_URL/" || true)"
               if [ "$code" = "200" ]; then return 0; fi
               sleep 5
             done
@@ -212,12 +235,16 @@ jobs:
           set -euo pipefail
           host="${SITE_URL#https://}"
           host="${host%%/*}"
-          code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$SITE_URL/healthz" || true)"
+          site_resolve=()
+          if [ -n "$CHECK_RESOLVE" ]; then
+            site_resolve=(--resolve "$host:443:$CHECK_RESOLVE" --resolve "$host:80:$CHECK_RESOLVE")
+          fi
+          code="$(curl -sS "${site_resolve[@]}" --max-time 10 -o /dev/null -w '%{http_code}' "$SITE_URL/healthz" || true)"
           if [ "$code" != "404" ]; then
             echo "::error::$SITE_URL/healthz answered $code, want 404 (probes are not routed)"
             exit 1
           fi
-          read -r code location < <(curl -sS --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$host/" || true)
+          read -r code location < <(curl -sS "${site_resolve[@]}" --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$host/" || true)
           case "$code" in
             30[1278]) ;;
             *) echo "::error::http://$host/ answered $code, want a redirection to https"; exit 1 ;;
