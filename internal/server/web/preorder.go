@@ -20,18 +20,25 @@ import (
 // sees a card number nor any means of payment (E01-REQ-20), and a payment
 // never touches the waitlist.
 
-// polarEmbedScript is the embedded checkout of Polar, at a pinned version.
-// It loads only on the summary of ECR-04 and only when the provider is
-// Polar: the landing page loads nothing from another origin (E01-REQ-17).
-// Assumption: served by jsDelivr, without SRI until its digest is taken in
-// the sandbox of Polar.
-const polarEmbedScript = "https://cdn.jsdelivr.net/npm/@polar-sh/checkout@0.6.1/dist/embed.global.js"
+// PolarEmbedScriptFile is the embedded checkout of Polar: the file
+// dist/embed.global.js of the npm package @polar-sh/checkout 0.6.1
+// (Apache-2.0), copied byte for byte under the static files of the Service
+// (see static/vendor/NOTICE.txt). It loads only on the summary of ECR-04 and
+// only when the provider is Polar. Served by the Service, it reaches no CDN:
+// no page loads a script from another origin (E01-REQ-17, INV-10). A new
+// version of the script is a new file with a new digest.
+const PolarEmbedScriptFile = "vendor/polar-checkout-0.6.1.embed.js"
+
+// PolarEmbedScriptSHA384 is the base64 SHA-384 of PolarEmbedScriptFile as
+// published on npm; a test pins it, so that the file is never edited by
+// mistake.
+const PolarEmbedScriptSHA384 = "e96p3bMSNUJbavzl83jvbh/LCSQfSkbXCpnzovVeJvZR7Cs9PJEEIlJnmC3khotO"
 
 // polarSummaryCSP is the policy of the summary when the provider is Polar:
-// its script from jsDelivr, its checkout in a frame of polar.sh, the inline
-// styles it injects, and the form that may still lead to the https payment
-// page by redirection.
-const polarSummaryCSP = "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; " +
+// the scripts of the Service only (Polar's included), the checkout in a
+// frame of polar.sh, the inline styles Polar's script injects, and the form
+// that may still lead to the https payment page by redirection.
+const polarSummaryCSP = "default-src 'self'; script-src 'self'; " +
 	"frame-src https://polar.sh https://*.polar.sh; connect-src 'self'; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data:; base-uri 'none'; form-action 'self' https:; frame-ancestors 'none'; object-src 'none'"
 
@@ -117,7 +124,7 @@ func (v *view) PreorderHref(formula string) string {
 }
 
 // PolarScript is the address of the embedded checkout of Polar.
-func (v *view) PolarScript() string { return polarEmbedScript }
+func (v *view) PolarScript() string { return v.polarScriptURL }
 
 // preorderAmount is the price shown for the preorder of formula f.
 func preorderAmount(p Pricing, f billing.Formula) int {

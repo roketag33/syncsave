@@ -1,10 +1,15 @@
 package web
 
 import (
+	"crypto/sha512"
+	"encoding/base64"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +17,7 @@ import (
 	"github.com/roketag33/syncsave/i18n"
 	"github.com/roketag33/syncsave/internal/server/billing"
 	"github.com/roketag33/syncsave/internal/server/billing/billingtest"
+	"github.com/roketag33/syncsave/web/landing"
 )
 
 // namedProvider is the test provider under the name of a real one, so that
@@ -182,15 +188,21 @@ func TestPreorderSummary(t *testing.T) {
 		if strings.Contains(body, "preorder_price") || strings.Contains(body, `name="price`) {
 			t.Errorf("%s: the form carries a price", lang)
 		}
-		if !strings.Contains(body, `<script src="`+polarEmbedScript+`" defer></script>`) ||
+		if !strings.Contains(body, `<script src="/static/`+PolarEmbedScriptFile+`?v=`) ||
 			!strings.Contains(body, `<script src="/static/preorder.js?v=`) {
 			t.Errorf("%s: the summary does not load the checkout of Polar", lang)
 		}
+		if strings.Contains(body, "jsdelivr") || strings.Contains(body, `src="https:`) || strings.Contains(body, `src="//`) {
+			t.Errorf("%s: the summary loads a script from another origin", lang)
+		}
 		csp := rec.Header().Get("Content-Security-Policy")
-		for _, want := range []string{"script-src 'self' https://cdn.jsdelivr.net", "frame-src https://polar.sh https://*.polar.sh", "form-action 'self' https:", "frame-ancestors 'none'"} {
+		for _, want := range []string{"script-src 'self';", "frame-src https://polar.sh https://*.polar.sh", "form-action 'self' https:", "frame-ancestors 'none'"} {
 			if !strings.Contains(csp, want) {
 				t.Errorf("%s: CSP %q lacks %q", lang, csp, want)
 			}
+		}
+		if strings.Contains(csp, "jsdelivr") {
+			t.Errorf("%s: CSP %q still allows jsDelivr", lang, csp)
 		}
 		if rec.Header().Get("Referrer-Policy") != "no-referrer" {
 			t.Errorf("%s: Referrer-Policy %q", lang, rec.Header().Get("Referrer-Policy"))
@@ -392,5 +404,41 @@ func TestPreorderConfirmed(t *testing.T) {
 		if strings.Contains(lower, "<form") || strings.Contains(lower, "<script") || strings.Contains(body, "co_1") {
 			t.Errorf("%s: the confirmation holds a form, a script or the checkout id", lang)
 		}
+	}
+}
+
+// The embedded checkout of Polar is served by the Service itself, byte for
+// byte the file published on npm: its SHA-384 is pinned, its NOTICE names
+// its licence, and the summary points at it with a hash of its content.
+func TestPolarScriptIsVendored(t *testing.T) {
+	data, err := fs.ReadFile(landing.Static(), PolarEmbedScriptFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha512.Sum384(data)
+	if got := base64.StdEncoding.EncodeToString(sum[:]); got != PolarEmbedScriptSHA384 {
+		t.Fatalf("SHA-384 of %s = %s, want %s: the vendored script was modified", PolarEmbedScriptFile, got, PolarEmbedScriptSHA384)
+	}
+	notice, err := fs.ReadFile(landing.Static(), "vendor/NOTICE.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{path.Base(PolarEmbedScriptFile), "@polar-sh/checkout", "Apache License 2.0", PolarEmbedScriptSHA384} {
+		if !strings.Contains(string(notice), want) {
+			t.Errorf("NOTICE.txt lacks %q", want)
+		}
+	}
+	ps := newPreorderServer(t, "polar")
+	m := regexp.MustCompile(`<script src="(/static/` + regexp.QuoteMeta(PolarEmbedScriptFile) + `\?v=[0-9a-f]{12})" defer>`).
+		FindStringSubmatch(ps.get("/en/preorder?formula=licence").Body.String())
+	if m == nil {
+		t.Fatal("the summary does not load the vendored script")
+	}
+	rec := ps.get(m[1])
+	if rec.Code != http.StatusOK || rec.Body.String() != string(data) {
+		t.Fatalf("GET %s = %d, body of %d bytes", m[1], rec.Code, rec.Body.Len())
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/javascript") && !strings.HasPrefix(ct, "application/javascript") {
+		t.Errorf("Content-Type %q", ct)
 	}
 }

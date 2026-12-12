@@ -92,7 +92,10 @@ type server struct {
 	// preorderScriptURL is the script of the summary of ECR-04, with a hash
 	// of its content.
 	preorderScriptURL string
-	billing           *Billing
+	// polarScriptURL is the embedded checkout of Polar, served from the
+	// static files, with a hash of its content.
+	polarScriptURL string
+	billing        *Billing
 	// checkoutLimiter caps the payment links per client address; set
 	// with billing.
 	checkoutLimiter *signupLimiter
@@ -224,6 +227,9 @@ func (s *server) registerStatic(mux *http.ServeMux) error {
 		return err
 	}
 	if s.preorderScriptURL, err = versioned("preorder.js"); err != nil {
+		return err
+	}
+	if s.polarScriptURL, err = versioned(PolarEmbedScriptFile); err != nil {
 		return err
 	}
 

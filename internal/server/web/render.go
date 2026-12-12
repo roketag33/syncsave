@@ -78,6 +78,8 @@ type view struct {
 	// PreorderScriptURL is the local script of the summary, with a hash of
 	// its content.
 	PreorderScriptURL string
+	// polarScriptURL is the embedded checkout of Polar, served locally.
+	polarScriptURL string
 }
 
 type formState struct {
@@ -270,6 +272,7 @@ func (s *server) newView(lang, path, community string) *view {
 		Pricing:           s.pricing,
 		PreordersOpen:     s.preordersOpen(),
 		PreorderScriptURL: s.preorderScriptURL,
+		polarScriptURL:    s.polarScriptURL,
 	}
 }
 

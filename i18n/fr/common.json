@@ -44,7 +44,7 @@
   "privacy.reports_title": "Rapports anonymes des applications",
   "privacy.reports_body": "Désactivés par défaut. Les applications ne les envoient qu'avec votre accord explicite.",
   "privacy.payment_title": "Paiement des précommandes",
-  "privacy.payment_body": "Le paiement se fait chez le marchand, sous sa propre politique de confidentialité. Nous ne voyons aucun moyen de paiement. Au moment de payer une précommande seulement, la page charge le module de paiement du marchand depuis cdn.jsdelivr.net, qui reçoit alors votre adresse IP.",
+  "privacy.payment_body": "Le paiement se fait chez le marchand, sous sa propre politique de confidentialité. Nous ne voyons aucun moyen de paiement. Au moment de payer une précommande seulement, le formulaire de paiement du marchand s'ouvre par-dessus la page, dans un cadre servi par le marchand, qui reçoit alors votre adresse IP. La page ne charge aucun script d'un tiers.",
   "privacy.cookie_title": "Cookie",
   "privacy.cookie_body": "Ce site dépose un seul cookie, syncsave_title, pour vous montrer toujours le même titre. Aucune mesure d'audience tierce, aucune publicité.",
   "contact.title": "Contact",
