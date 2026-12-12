@@ -610,3 +610,36 @@ legend {
 [data-account="storage"] li[aria-disabled="true"] {
   color: var(--ink-secondary);
 }
+
+/* Preorder (ECR-04, story 1.2): the actions of the page and the summary. */
+
+.hero-preorder {
+  margin-top: var(--space-3);
+}
+
+.price-card .button {
+  margin-top: var(--space-3);
+}
+
+.cta-bar .container {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.summary-list dt {
+  font-weight: 600;
+  margin-top: var(--space-3);
+}
+
+.summary-list dd {
+  margin: 0;
+  color: var(--ink-secondary);
+}
+
+@media (min-width: 768px) {
+  .cta-bar .container {
+    display: flex;
+    justify-content: center;
+    gap: var(--space-3);
+  }
+}

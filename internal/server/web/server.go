@@ -89,7 +89,10 @@ type server struct {
 	secureCookie    bool
 	pages           map[string]*template.Template
 	stylesheetURL   string
-	billing         *Billing
+	// preorderScriptURL is the script of the summary of ECR-04, with a hash
+	// of its content.
+	preorderScriptURL string
+	billing           *Billing
 	// checkoutLimiter caps the payment links per client address; set
 	// with billing.
 	checkoutLimiter *signupLimiter
@@ -179,6 +182,7 @@ func New(opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /{lang}/waitlist", s.handleFormAddress)
 	mux.HandleFunc("GET /{lang}/waitlist/survey", s.handleFormAddress)
 	s.registerBuy(mux)
+	s.registerPreorder(mux)
 	s.registerAccount(mux)
 	for path, page := range infoPages {
 		mux.HandleFunc("GET /{lang}"+path, s.handleInfo(path, page))
@@ -207,12 +211,21 @@ func New(opts Options) (http.Handler, error) {
 // never hidden by a cached copy.
 func (s *server) registerStatic(mux *http.ServeMux) error {
 	assets := landing.Static()
-	css, err := fs.ReadFile(assets, "styles.css")
-	if err != nil {
+	versioned := func(name string) (string, error) {
+		data, err := fs.ReadFile(assets, name)
+		if err != nil {
+			return "", err
+		}
+		sum := sha256.Sum256(data)
+		return "/static/" + name + "?v=" + hex.EncodeToString(sum[:6]), nil
+	}
+	var err error
+	if s.stylesheetURL, err = versioned("styles.css"); err != nil {
 		return err
 	}
-	sum := sha256.Sum256(css)
-	s.stylesheetURL = "/static/styles.css?v=" + hex.EncodeToString(sum[:6])
+	if s.preorderScriptURL, err = versioned("preorder.js"); err != nil {
+		return err
+	}
 
 	files := http.StripPrefix("/static", http.FileServerFS(assets))
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

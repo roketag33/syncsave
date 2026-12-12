@@ -18,6 +18,7 @@ import (
 	"github.com/roketag33/syncsave/internal/server/config"
 	"github.com/roketag33/syncsave/internal/server/pgtest"
 	"github.com/roketag33/syncsave/internal/server/store"
+	"github.com/roketag33/syncsave/internal/server/web"
 )
 
 const (
@@ -174,5 +175,48 @@ func TestAdminStats(t *testing.T) {
 	}
 	if code := run([]string{"admin", "stats", "extra"}, &stdout, &stderr); code != 2 {
 		t.Errorf("extra argument: exit code %d, want 2", code)
+	}
+}
+
+// Story 1.2: the preorders open only with both preorder ids; the provider
+// refuses a preorder id shared with another product.
+func TestPreordersOpen(t *testing.T) {
+	full := config.Billing{PriceLicence: "pri_l", PriceHosting: "pri_h", PricePreorder: "pri_p", PricePreorderHosted: "pri_ph"}
+	if !preordersOpen(full) {
+		t.Error("both preorder ids: preorders closed")
+	}
+	for _, edit := range []func(*config.Billing){
+		func(b *config.Billing) { b.PricePreorder = "" },
+		func(b *config.Billing) { b.PricePreorderHosted = "" },
+	} {
+		cfg := full
+		edit(&cfg)
+		if preordersOpen(cfg) {
+			t.Errorf("%+v: preorders open with one preorder id", cfg)
+		}
+	}
+	files := secretFiles(map[string]string{"/run/secrets/key": testAPIKey, "/run/secrets/hook": testSecret})
+	cfg := full
+	cfg.Provider, cfg.APIKeyFile, cfg.WebhookSecretFile = config.BillingPolar, "/run/secrets/key", "/run/secrets/hook"
+	if p := billingProvider(cfg, files, slog.New(slog.NewJSONHandler(io.Discard, nil))); p == nil {
+		t.Fatal("polar with both preorder ids not built")
+	}
+	cfg.PricePreorderHosted = cfg.PricePreorder
+	if p := billingProvider(cfg, files, slog.New(slog.NewJSONHandler(io.Discard, nil))); p != nil {
+		t.Error("two preorders sharing one id accepted")
+	}
+}
+
+// E01-REQ-18: the amounts of the configuration replace the decided ones,
+// one by one.
+func TestPagePricing(t *testing.T) {
+	if got := pagePricing(config.Prices{}); got != web.DefaultPricing {
+		t.Errorf("no amount: %+v, want %+v", got, web.DefaultPricing)
+	}
+	got := pagePricing(config.Prices{HostedPreorder: 25, HostedYearly: 13})
+	want := web.DefaultPricing
+	want.HostedPreorder, want.HostedYearly = 25, 13
+	if got != want {
+		t.Errorf("pricing = %+v, want %+v", got, want)
 	}
 }

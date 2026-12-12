@@ -14,7 +14,7 @@
 //	syncsave-server admin licence keygen --out FILE
 //	                               create a licence signing key (no database)
 //	syncsave-server admin stats    print the sales counters
-//	syncsave-server admin counters print the waitlist counters
+//	syncsave-server admin counters print the waitlist counters and the preorders paid
 package main
 
 import (
@@ -64,7 +64,7 @@ const usage = `Usage:
   syncsave-server admin licence keygen --out FILE
                                  create a licence signing key (no database)
   syncsave-server admin stats    print the sales counters (licences, options, refunds)
-  syncsave-server admin counters print the waitlist counters (communities, devices, titles)
+  syncsave-server admin counters print the waitlist counters (communities, devices, titles, preorders)
 
 Configuration (environment):
   SYNCSAVE_DATABASE_URL or SYNCSAVE_DATABASE_URL_FILE  Postgres connection (required)
@@ -87,6 +87,13 @@ Configuration (environment):
                           paths of the Docker secrets of the provider; unreadable: no purchase
   SYNCSAVE_BILLING_PRICE_LICENCE, SYNCSAVE_BILLING_PRICE_HOSTING, SYNCSAVE_BILLING_PRICE_PREORDER
                           ids of the products at the provider (preorder optional)
+  SYNCSAVE_BILLING_PRICE_PREORDER_HOSTED
+                          id of the preorder with one year of hosting; the preorders open
+                          only with both preorder ids (optional)
+  SYNCSAVE_PRICE_LICENCE_PREORDER, SYNCSAVE_PRICE_LICENCE_LAUNCH, SYNCSAVE_PRICE_HOSTED_PREORDER,
+  SYNCSAVE_PRICE_HOSTED_LAUNCH, SYNCSAVE_PRICE_HOSTED_YEARLY
+                          amounts shown by the page, whole euros (defaults 9, 12, 21, 24, 12);
+                          keep them equal to the prices of the products at the provider
   SYNCSAVE_BILLING_SANDBOX  true uses the sandbox of the provider (default false)
   SYNCSAVE_RELEASES_DIR  folder of the signed client binaries (release-tool sign), served
                           on /v1/releases; empty publishes nothing (optional)
@@ -112,7 +119,8 @@ const adminUsage = `Usage:
       hosted option paid and refunds
   syncsave-server admin counters
       print the waitlist counters: signups, communities, and signups by
-      community, device family and title variant
+      community, device family and title variant, then the preorders paid
+      and not refunded, by formula
 `
 
 // catalogKeys returns the public keys that publish-catalog trusts: the keys
@@ -201,7 +209,7 @@ func serve(logOut io.Writer) int {
 	var purchases api.PurchaseStore
 	var webhook http.Handler
 	if provider != nil {
-		webBilling = &web.Billing{Provider: provider, Refs: st}
+		webBilling = &web.Billing{Provider: provider, Refs: st, Preorders: preordersOpen(cfg.Billing)}
 		purchases = st
 		webhook = billing.NewWebhookHandler(provider, st, nil, web.NewLogger(logOut))
 	}
@@ -227,6 +235,9 @@ func serve(logOut io.Writer) int {
 	// The key of the storage credentials is optional (story 8.1): without
 	// it, /v1/storage and the Storage panel of the account space answer 503.
 	sealer := storageSealer(cfg.StorageKeyFile, log)
+	// The amounts of the page and of the preorders (E01-REQ-18): those of
+	// the configuration, the decided ones otherwise.
+	pricing := pagePricing(cfg.Prices)
 	page, err := web.New(web.Options{
 		Store:              st,
 		Catalog:            catalog,
@@ -237,6 +248,7 @@ func serve(logOut io.Writer) int {
 		HostingProvider:    cfg.HostingProvider,
 		SignupLimitPerHour: cfg.SignupLimitPerHour,
 		TrustedProxies:     cfg.TrustedProxies,
+		Pricing:            &pricing,
 		Billing:            webBilling,
 		Account: &web.Account{
 			Store:           st,

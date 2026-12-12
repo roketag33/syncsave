@@ -1,0 +1,78 @@
+{{define "title"}}{{if .Preorder.IsConfirmed}}{{.T "preorder.confirmed_title"}}{{else if .Preorder.IsSummary}}{{.T "preorder.summary_title"}}{{else}}{{.T "preorder.choose_title"}}{{end}} · {{.T "product.name"}}{{end}}
+
+{{define "content"}}
+{{- if .Preorder.IsConfirmed}}
+<section class="container narrow page confirmation" data-section="preorder-confirmed" aria-labelledby="page-title">
+  <h1 id="page-title">{{.T "preorder.confirmed_title"}}</h1>
+  <p class="lead">{{.T "preorder.confirmed_next"}}</p>
+  <p>{{.T "preorder.confirmed_refund"}}</p>
+  <p>{{.T "confirmation.share"}}</p>
+  <p><a class="share-link" href="{{.ShareURL}}">{{.ShareURL}}</a></p>
+</section>
+{{- else if .Preorder.IsSummary}}
+{{- with .PreorderSummary}}
+<section class="container narrow page" data-section="preorder-summary" data-formula="{{.Formula}}" aria-labelledby="page-title">
+  <h1 id="page-title">{{$.T "preorder.summary_title"}}</h1>
+  {{- if $.Preorder.ProviderError}}
+  <div class="notice notice-error" role="alert" data-preorder="provider-error">
+    <h2>{{$.T "buy.provider_error_title"}}</h2>
+    <p>{{$.T "buy.provider_error_body"}}</p>
+  </div>
+  {{- end}}
+  {{- if $.Preorder.LimitError}}
+  <div class="notice notice-error" role="alert" data-preorder="limit-error">
+    <h2>{{$.T "buy.limit_title"}}</h2>
+    <p>{{$.T "buy.limit_body"}}</p>
+  </div>
+  {{- end}}
+  <div class="price-card preorder-summary">
+    <h2>{{$.T .TitleKey}}</h2>
+    <p class="price"><span class="price-amount">{{$.Price .Amount}}</span> {{$.T "pricing.preorder"}}</p>
+    <dl class="summary-list">
+      <dt>{{$.T "preorder.gets_title"}}</dt>
+      <dd>{{$.T .BodyKey}}</dd>
+      <dt>{{$.T "preorder.delivery_title"}}</dt>
+      <dd>{{$.T "preorder.delivery_body"}}</dd>
+      <dt>{{$.T "preorder.refund_title"}}</dt>
+      <dd>{{$.T "preorder.refund_body"}}</dd>
+    </dl>
+    <form method="post" action="/{{$.Lang}}/preorder/checkout" data-preorder-checkout>
+      <input type="hidden" name="formula" value="{{.Formula}}">
+      {{- if $.Community}}
+      <input type="hidden" name="c" value="{{$.Community}}">
+      {{- end}}
+      <button class="button button-primary" type="submit">{{$.T "preorder.pay"}}</button>
+    </form>
+  </div>
+  <p class="note">{{$.T "preorder.no_card"}}</p>
+  <p class="note">{{$.T "preorder.waitlist_kept"}}</p>
+  <p><a href="{{$.PreorderHref ""}}">{{$.T "preorder.change_formula"}}</a></p>
+  <p><a href="{{$.Link ""}}">{{$.T "back.home"}}</a></p>
+</section>
+{{- end}}
+{{- if .Preorder.Embed}}
+<script src="{{.PolarScript}}" defer></script>
+<script src="{{.PreorderScriptURL}}" defer></script>
+{{- end}}
+{{- else}}
+<section class="container narrow page" data-section="preorder-choice" aria-labelledby="page-title">
+  <h1 id="page-title">{{.T "preorder.choose_title"}}</h1>
+  <p>{{.T "preorder.choose_intro"}}</p>
+  {{- if .Preorder.FormulaError}}
+  <p class="field-error" role="alert" data-preorder="formula-error">{{.T "preorder.error_formula"}}</p>
+  {{- end}}
+  <div class="card-grid">
+    {{- range .PreorderChoices}}
+    <div class="price-card" data-formula="{{.Formula}}">
+      <h2>{{$.T .TitleKey}}</h2>
+      <p class="price"><span class="price-amount">{{$.Price .Amount}}</span> {{$.T "pricing.preorder"}}</p>
+      <p class="item-body">{{$.T .BodyKey}}</p>
+      <a class="button button-secondary" href="{{.Href}}">{{$.T "preorder.choose_action"}}</a>
+    </div>
+    {{- end}}
+  </div>
+  <p class="note">{{.T "pricing.terms"}}</p>
+  <p><a href="{{.Link ""}}">{{.T "back.home"}}</a></p>
+</section>
+{{- end}}
+{{end}}

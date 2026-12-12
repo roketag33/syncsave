@@ -89,6 +89,8 @@ func TestAdaptersNeedTheirSecrets(t *testing.T) {
 		{APIKey: "k", WebhookSecret: "s", Prices: billing.Prices{Hosting: "h"}},
 		{APIKey: "k", WebhookSecret: "s", Prices: billing.Prices{Licence: "x", Hosting: "x"}},
 		{APIKey: "k", WebhookSecret: "s", Prices: billing.Prices{Licence: "l", Preorder: "l", Hosting: "h"}},
+		{APIKey: "k", WebhookSecret: "s", Prices: billing.Prices{Licence: "l", Hosting: "h", PreorderHosted: "h"}},
+		{APIKey: "k", WebhookSecret: "s", Prices: billing.Prices{Licence: "l", Preorder: "p", Hosting: "h", PreorderHosted: "p"}},
 	} {
 		if _, err := billing.NewPaddle(cfg); err == nil {
 			t.Errorf("NewPaddle(%+v) accepted", cfg.Prices)
@@ -182,7 +184,7 @@ func TestPaddleCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, err := p.Checkout(context.Background(), billing.ProductLicence, "spr_ref")
+	link, err := p.Checkout(context.Background(), billing.CheckoutRequest{Product: billing.ProductLicence, Reference: "spr_ref"})
 	if err != nil {
 		t.Fatalf("Checkout: %v", err)
 	}
@@ -214,7 +216,7 @@ func TestPolarCheckout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, err := p.Checkout(context.Background(), billing.ProductHosting, "spr_ref")
+	link, err := p.Checkout(context.Background(), billing.CheckoutRequest{Product: billing.ProductHosting, Reference: "spr_ref"})
 	if err != nil {
 		t.Fatalf("Checkout: %v", err)
 	}
@@ -232,6 +234,164 @@ func TestPolarCheckout(t *testing.T) {
 	products, _ := reqs[0].body["products"].([]any)
 	if len(products) != 1 || products[0] != billingtest.Prices.Hosting {
 		t.Errorf("products = %v", reqs[0].body["products"])
+	}
+	for _, k := range []string{"success_url", "embed_origin", "locale"} {
+		if _, ok := reqs[0].body[k]; ok {
+			t.Errorf("%s sent without a value", k)
+		}
+	}
+}
+
+// E01-REQ-19: the session of a preorder carries the product of its
+// formula, the formula and the price seen in its metadata, the success
+// address, the embedding origin and the locale; the reference of the
+// request wins over a purchase_ref of the metadata.
+func TestPolarPreorderCheckout(t *testing.T) {
+	srv, got := fakeAPI(t, `{"id":"co_2","url":"https://buy.example.test/co_2"}`, http.StatusCreated)
+	p, err := billing.NewPolar(billing.Config{APIKey: billingtest.APIKey, WebhookSecret: "s", Prices: billingtest.Prices, BaseURL: srv.URL, HTTPClient: srv.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := p.Checkout(context.Background(), billing.CheckoutRequest{
+		Product: billing.FormulaHosted.PreorderProduct(),
+		Metadata: map[string]string{
+			billing.MetadataPreorderFormula: "hosted", billing.MetadataPreorderPriceEUR: "21", billing.MetadataPurchaseRef: "spr_meta",
+		},
+		Reference:   "spr_ref",
+		SuccessURL:  "https://pages.example.test/fr/preorder/confirmed?checkout_id={CHECKOUT_ID}",
+		EmbedOrigin: "https://pages.example.test",
+		Locale:      "fr",
+	})
+	if err != nil || link != "https://buy.example.test/co_2" {
+		t.Fatalf("Checkout = %q, %v", link, err)
+	}
+	reqs := got()
+	if len(reqs) != 1 {
+		t.Fatalf("requests = %+v", reqs)
+	}
+	body := reqs[0].body
+	products, _ := body["products"].([]any)
+	if len(products) != 1 || products[0] != billingtest.Prices.PreorderHosted {
+		t.Errorf("products = %v", body["products"])
+	}
+	meta, _ := body["metadata"].(map[string]any)
+	want := map[string]any{"preorder_formula": "hosted", "preorder_price_eur": "21", "purchase_ref": "spr_ref"}
+	if len(meta) != len(want) {
+		t.Errorf("metadata = %v, want %v", meta, want)
+	}
+	for k, v := range want {
+		if meta[k] != v {
+			t.Errorf("metadata[%s] = %v, want %v", k, meta[k], v)
+		}
+	}
+	for k, v := range map[string]string{
+		"success_url":  "https://pages.example.test/fr/preorder/confirmed?checkout_id={CHECKOUT_ID}",
+		"embed_origin": "https://pages.example.test",
+		"locale":       "fr",
+	} {
+		if body[k] != v {
+			t.Errorf("%s = %v, want %q", k, body[k], v)
+		}
+	}
+}
+
+// Paddle, the fallback without an embedded checkout, puts the metadata in
+// custom_data and sends nothing else.
+func TestPaddlePreorderCheckout(t *testing.T) {
+	srv, got := fakeAPI(t, `{"data":{"id":"txn_2","checkout":{"url":"https://pay.example.test/checkout?_ptxn=txn_2"}}}`, http.StatusCreated)
+	p, err := billing.NewPaddle(billing.Config{APIKey: billingtest.APIKey, WebhookSecret: "s", Prices: billingtest.Prices, BaseURL: srv.URL, HTTPClient: srv.Client()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Checkout(context.Background(), billing.CheckoutRequest{
+		Product:     billing.FormulaLicence.PreorderProduct(),
+		Metadata:    map[string]string{billing.MetadataPreorderFormula: "licence", billing.MetadataPreorderPriceEUR: "9"},
+		SuccessURL:  "https://pages.example.test/en/preorder/confirmed",
+		EmbedOrigin: "https://pages.example.test",
+		Locale:      "en",
+	}); err != nil {
+		t.Fatalf("Checkout: %v", err)
+	}
+	reqs := got()
+	if len(reqs) != 1 {
+		t.Fatalf("requests = %+v", reqs)
+	}
+	custom, _ := reqs[0].body["custom_data"].(map[string]any)
+	if len(custom) != 2 || custom["preorder_formula"] != "licence" || custom["preorder_price_eur"] != "9" {
+		t.Errorf("custom_data = %v", reqs[0].body["custom_data"])
+	}
+	items, _ := reqs[0].body["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["price_id"] != billingtest.Prices.Preorder {
+		t.Errorf("items = %v", reqs[0].body["items"])
+	}
+	for k := range reqs[0].body {
+		if k != "items" && k != "custom_data" {
+			t.Errorf("unexpected field %q sent to Paddle", k)
+		}
+	}
+}
+
+// E01-REQ-21: the price seen is a whole number of euros from 1 to the
+// bound, as a string or a JSON number, and counts only for its formula.
+func TestPreorderPriceCents(t *testing.T) {
+	meta := func(formula string, price any) map[string]any {
+		return map[string]any{billing.MetadataPreorderFormula: formula, billing.MetadataPreorderPriceEUR: price}
+	}
+	for _, c := range []struct {
+		formula billing.Formula
+		meta    map[string]any
+		want    int
+	}{
+		{billing.FormulaHosted, meta("hosted", "21"), 2100},
+		{billing.FormulaLicence, meta("licence", "9"), 900},
+		{billing.FormulaLicence, meta("licence", float64(9)), 900},
+		{billing.FormulaLicence, meta("licence", "10000"), 1000000},
+		{billing.FormulaLicence, meta("hosted", "9"), 0},
+		{billing.FormulaLicence, meta("", "9"), 0},
+		{billing.FormulaLicence, meta("licence", "0"), 0},
+		{billing.FormulaLicence, meta("licence", "-9"), 0},
+		{billing.FormulaLicence, meta("licence", "10001"), 0},
+		{billing.FormulaLicence, meta("licence", "9.5"), 0},
+		{billing.FormulaLicence, meta("licence", float64(9.5)), 0},
+		{billing.FormulaLicence, meta("licence", float64(1e30)), 0},
+		{billing.FormulaLicence, meta("licence", " 9"), 0},
+		{billing.FormulaLicence, meta("licence", true), 0},
+		{billing.FormulaLicence, map[string]any{billing.MetadataPreorderFormula: "licence"}, 0},
+		{billing.FormulaLicence, nil, 0},
+		{"", meta("", "9"), 0},
+	} {
+		if got := billing.PreorderPriceCents(c.formula, c.meta); got != c.want {
+			t.Errorf("PreorderPriceCents(%q, %v) = %d, want %d", c.formula, c.meta, got, c.want)
+		}
+	}
+}
+
+// The id of each preorder gives the product recorded and its formula.
+func TestPricesProduct(t *testing.T) {
+	p := billingtest.Prices
+	for _, c := range []struct {
+		id      string
+		product billing.Product
+		formula billing.Formula
+		ok      bool
+	}{
+		{p.Licence, billing.ProductLicence, "", true},
+		{p.Hosting, billing.ProductHosting, "", true},
+		{p.Preorder, billing.ProductPreorder, billing.FormulaLicence, true},
+		{p.PreorderHosted, billing.ProductPreorder, billing.FormulaHosted, true},
+		{"", "", "", false},
+		{"pri_unknown", "", "", false},
+	} {
+		product, formula, ok := p.Product(c.id)
+		if product != c.product || formula != c.formula || ok != c.ok {
+			t.Errorf("Product(%q) = %q, %q, %v", c.id, product, formula, ok)
+		}
+	}
+	if !p.Preorders() || (billing.Prices{Licence: "l", Hosting: "h", Preorder: "p"}).Preorders() {
+		t.Error("Preorders must need both preorder ids")
+	}
+	if billing.ProductPreorderHosted.Valid() {
+		t.Error("the preorder with hosting is only sold, never recorded")
 	}
 }
 
@@ -254,7 +414,7 @@ func TestCheckoutFailures(t *testing.T) {
 			pa, _ := billing.NewPaddle(cfg)
 			po, _ := billing.NewPolar(cfg)
 			for _, p := range []billing.Provider{pa, po} {
-				_, err := p.Checkout(context.Background(), billing.ProductLicence, "")
+				_, err := p.Checkout(context.Background(), billing.CheckoutRequest{Product: billing.ProductLicence})
 				if err == nil {
 					t.Errorf("%s: no error", p.Name())
 					continue

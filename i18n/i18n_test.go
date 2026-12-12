@@ -262,3 +262,45 @@ func TestSupported(t *testing.T) {
 		}
 	}
 }
+
+// INV-13, story 1.2: every preorder.* key lives in landing.json of each
+// language, with a message, and in no other file.
+func TestEmbeddedCatalogHasEveryPreorderKey(t *testing.T) {
+	keys := map[string][]string{} // key -> languages that define it
+	for _, lang := range Languages {
+		files, err := fs.Glob(FS(), lang+"/*.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range files {
+			data, err := fs.ReadFile(FS(), name)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			var messages map[string]string
+			if err := json.Unmarshal(data, &messages); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			for key, msg := range messages {
+				if !strings.HasPrefix(key, "preorder.") {
+					continue
+				}
+				if name != lang+"/landing.json" {
+					t.Errorf("%s: %s belongs in %s/landing.json", name, key, lang)
+				}
+				if strings.TrimSpace(msg) == "" {
+					t.Errorf("%s: %s is empty", name, key)
+				}
+				keys[key] = append(keys[key], lang)
+			}
+		}
+	}
+	if len(keys) < 20 {
+		t.Errorf("%d preorder.* keys, want the texts of ECR-04 and ECR-05", len(keys))
+	}
+	for key, langs := range keys {
+		if len(langs) != len(Languages) {
+			t.Errorf("%s exists in %v only", key, langs)
+		}
+	}
+}

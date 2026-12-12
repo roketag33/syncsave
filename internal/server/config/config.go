@@ -50,7 +50,24 @@ const (
 	EnvBillingPricePreorder     = "SYNCSAVE_BILLING_PRICE_PREORDER"
 	EnvBillingPriceHosting      = "SYNCSAVE_BILLING_PRICE_HOSTING"
 	EnvBillingSandbox           = "SYNCSAVE_BILLING_SANDBOX"
+	// Id of the preorder of the licence with one year of the hosted option
+	// (story 1.2); the preorders open only when it and
+	// SYNCSAVE_BILLING_PRICE_PREORDER are both set.
+	EnvBillingPricePreorderHosted = "SYNCSAVE_BILLING_PRICE_PREORDER_HOSTED"
+
+	// Amounts shown by the page, in whole euros (E01-REQ-18), each optional:
+	// unset keeps the amount decided on 2026-12-07. They must match the
+	// prices of the products at the provider, by hand.
+	EnvPriceLicencePreorder = "SYNCSAVE_PRICE_LICENCE_PREORDER"
+	EnvPriceLicenceLaunch   = "SYNCSAVE_PRICE_LICENCE_LAUNCH"
+	EnvPriceHostedPreorder  = "SYNCSAVE_PRICE_HOSTED_PREORDER"
+	EnvPriceHostedLaunch    = "SYNCSAVE_PRICE_HOSTED_LAUNCH"
+	EnvPriceHostedYearly    = "SYNCSAVE_PRICE_HOSTED_YEARLY"
 )
+
+// MaxPriceEUR is the highest amount accepted by a SYNCSAVE_PRICE_*
+// variable: the bound of the price seen that a webhook may carry back.
+const MaxPriceEUR = 10000
 
 // DefaultHTTPAddr is the listen address used when SYNCSAVE_HTTP_ADDR is unset.
 const DefaultHTTPAddr = ":8080"
@@ -112,6 +129,20 @@ type Config struct {
 	// Billing configures the payment provider (story 7.4). Its Provider
 	// empty: nothing is sold, and everything else works (E07-REQ-46).
 	Billing Billing
+
+	// Prices are the amounts the page shows (E01-REQ-18); a zero amount
+	// keeps the default of the page.
+	Prices Prices
+}
+
+// Prices are the amounts of the page in whole euros, each from 1 to
+// MaxPriceEUR, or 0 when its variable is unset.
+type Prices struct {
+	LicencePreorder int
+	LicenceLaunch   int
+	HostedPreorder  int
+	HostedLaunch    int
+	HostedYearly    int
 }
 
 // Billing providers accepted by SYNCSAVE_BILLING_PROVIDER. No other value,
@@ -135,6 +166,9 @@ type Billing struct {
 	PriceLicence  string
 	PricePreorder string
 	PriceHosting  string
+	// PricePreorderHosted is the id of the preorder of the licence with one
+	// year of the hosted option; it may be empty.
+	PricePreorderHosted string
 	// Sandbox uses the sandbox of the provider.
 	Sandbox bool
 }
@@ -224,7 +258,41 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 	}
 	cfg.Billing = billing
 
+	prices, err := loadPrices(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Prices = prices
+
 	return cfg, nil
+}
+
+// loadPrices reads the amounts of the page. An amount that is not a whole
+// number from 1 to MaxPriceEUR is an error, so that a typing mistake shows
+// at start rather than on the page.
+func loadPrices(getenv func(string) string) (Prices, error) {
+	var p Prices
+	for _, v := range []struct {
+		env string
+		dst *int
+	}{
+		{EnvPriceLicencePreorder, &p.LicencePreorder},
+		{EnvPriceLicenceLaunch, &p.LicenceLaunch},
+		{EnvPriceHostedPreorder, &p.HostedPreorder},
+		{EnvPriceHostedLaunch, &p.HostedLaunch},
+		{EnvPriceHostedYearly, &p.HostedYearly},
+	} {
+		raw := strings.TrimSpace(getenv(v.env))
+		if raw == "" {
+			continue
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > MaxPriceEUR {
+			return Prices{}, fmt.Errorf("%s must be a whole number of euros from 1 to %d", v.env, MaxPriceEUR)
+		}
+		*v.dst = n
+	}
+	return p, nil
 }
 
 // parseTrustedProxies reads a comma-separated list of IP addresses or CIDR
@@ -294,6 +362,8 @@ func loadBilling(getenv func(string) string) (Billing, error) {
 		PriceLicence:      strings.TrimSpace(getenv(EnvBillingPriceLicence)),
 		PricePreorder:     strings.TrimSpace(getenv(EnvBillingPricePreorder)),
 		PriceHosting:      strings.TrimSpace(getenv(EnvBillingPriceHosting)),
+
+		PricePreorderHosted: strings.TrimSpace(getenv(EnvBillingPricePreorderHosted)),
 	}
 	switch b.Provider {
 	case "", BillingPaddle, BillingPolar:

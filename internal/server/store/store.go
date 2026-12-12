@@ -168,6 +168,13 @@ type SignupCounters struct {
 	ByDeviceFamily []Count
 	// ByTitleVariant counts the signups by hero title variant.
 	ByTitleVariant []Count
+	// PreordersPaid is the number of preorders paid and not refunded
+	// (E01-REQ-26, OKR-2); a converted preorder still counts.
+	PreordersPaid int64
+	// PreordersByFormula counts those preorders by formula (licence or
+	// hosted); the empty key counts the preorders whose formula is unknown.
+	// Each Count holds a number of preorders in its Signups field.
+	PreordersByFormula []Count
 }
 
 const (
@@ -180,10 +187,15 @@ GROUP BY d.family
 UNION ALL
 SELECT '', count(*) FROM waitlist_signups WHERE coalesce(cardinality(survey_devices), 0) = 0`
 	byTitleVariantSQL = `SELECT title_variant, count(*) FROM waitlist_signups GROUP BY title_variant`
+	preordersPaidSQL  = `SELECT count(*) FROM purchases WHERE product = 'preorder' AND state <> 'refunded'`
+	byFormulaSQL      = `
+SELECT coalesce(formula, ''), count(*) FROM purchases
+WHERE product = 'preorder' AND state <> 'refunded'
+GROUP BY coalesce(formula, '')`
 )
 
-// SignupCounters reads the waitlist counters from one snapshot, so that the
-// sections agree with the total.
+// SignupCounters reads the waitlist counters and the preorders paid from
+// one snapshot, so that the sections agree with the totals.
 func (s *Store) SignupCounters(ctx context.Context) (SignupCounters, error) {
 	var c SignupCounters
 	err := pgx.BeginTxFunc(ctx, s.pool, readOnlySnapshot, func(tx pgx.Tx) error {
@@ -199,6 +211,12 @@ func (s *Store) SignupCounters(ctx context.Context) (SignupCounters, error) {
 		}
 		if c.ByTitleVariant, err = readCounts(ctx, tx, byTitleVariantSQL); err != nil {
 			return fmt.Errorf("count signups by title variant: %w", err)
+		}
+		if err := tx.QueryRow(ctx, preordersPaidSQL).Scan(&c.PreordersPaid); err != nil {
+			return fmt.Errorf("count preorders: %w", err)
+		}
+		if c.PreordersByFormula, err = readCounts(ctx, tx, byFormulaSQL); err != nil {
+			return fmt.Errorf("count preorders by formula: %w", err)
 		}
 		return nil
 	})

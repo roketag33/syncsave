@@ -30,7 +30,10 @@ const (
 )
 
 // Prices are the ids of the products in the tests.
-var Prices = billing.Prices{Licence: "pri_test_licence", Preorder: "pri_test_preorder", Hosting: "pri_test_hosting"}
+var Prices = billing.Prices{
+	Licence: "pri_test_licence", Preorder: "pri_test_preorder", Hosting: "pri_test_hosting",
+	PreorderHosted: "pri_test_preorder_hosted",
+}
 
 // FakeSignatureHeader carries the signature of a webhook of the test
 // provider: "t=<unix seconds>,v1=<hex HMAC-SHA256 of t.body>".
@@ -47,9 +50,10 @@ type Checkout struct {
 
 // Fake is the test provider. Its zero value is not usable: use NewFake.
 type Fake struct {
-	secret string
-	mu     sync.Mutex
-	asked  []Checkout
+	secret   string
+	mu       sync.Mutex
+	asked    []Checkout
+	requests []billing.CheckoutRequest
 	// fail makes Checkout fail when set.
 	fail bool
 }
@@ -75,17 +79,25 @@ func (f *Fake) Checkouts() []Checkout {
 	return append([]Checkout(nil), f.asked...)
 }
 
+// Requests returns the payment sessions asked so far, in full.
+func (f *Fake) Requests() []billing.CheckoutRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]billing.CheckoutRequest(nil), f.requests...)
+}
+
 // Checkout implements billing.Provider.
-func (f *Fake) Checkout(_ context.Context, product billing.Product, ref string) (string, error) {
+func (f *Fake) Checkout(_ context.Context, req billing.CheckoutRequest) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail {
 		return "", errFakeUnreachable
 	}
-	f.asked = append(f.asked, Checkout{Product: product, Reference: ref})
-	link := FakeCheckoutBase + string(product)
-	if ref != "" {
-		link += "?ref=" + url.QueryEscape(ref)
+	f.asked = append(f.asked, Checkout{Product: req.Product, Reference: req.Reference})
+	f.requests = append(f.requests, req)
+	link := FakeCheckoutBase + string(req.Product)
+	if req.Reference != "" {
+		link += "?ref=" + url.QueryEscape(req.Reference)
 	}
 	return link, nil
 }
@@ -105,6 +117,9 @@ type fakeBody struct {
 	Products       []billing.Product `json:"products,omitempty"`
 	Reference      string            `json:"reference,omitempty"`
 	LicenceKey     string            `json:"licence_key,omitempty"`
+	// Metadata is the metadata of the payment session, copied to the
+	// order.
+	Metadata map[string]any `json:"metadata,omitempty"`
 	// OccurredAt is a date of the provider that the Service never reads
 	// (INV-16).
 	OccurredAt string `json:"occurred_at"`
@@ -139,9 +154,17 @@ func (f *Fake) ParseWebhook(header http.Header, body []byte, now time.Time) (bil
 	case "paid":
 		ev.Kind, ev.OrderID, ev.SubscriptionID = billing.KindPaid, b.OrderID, b.SubscriptionID
 		ev.Reference, ev.LicenceKey = b.Reference, b.LicenceKey
+		// The test provider sells the products by name; the preorder with
+		// hosting is recorded as a preorder of its formula, as the adapters
+		// do from its id.
 		for _, p := range b.Products {
-			if p.Valid() {
-				ev.Products = append(ev.Products, p)
+			switch {
+			case p == billing.ProductPreorderHosted:
+				ev.AddPaid(billing.ProductPreorder, billing.FormulaHosted, b.Metadata)
+			case p == billing.ProductPreorder:
+				ev.AddPaid(billing.ProductPreorder, billing.FormulaLicence, b.Metadata)
+			case p.Valid():
+				ev.AddPaid(p, "", nil)
 			}
 		}
 	case "refund":
@@ -183,6 +206,30 @@ type Webhook struct {
 	Product    billing.Product
 	Reference  string
 	LicenceKey string
+	// Formula and PriceEUR are the metadata preorder_formula and
+	// preorder_price_eur the Service put on the payment session; empty and
+	// zero are not sent. Formula may disagree with Product.
+	Formula  billing.Formula
+	PriceEUR int
+}
+
+// metadata returns the metadata of the order of w, as the Service wrote it
+// (strings) and the provider copied it.
+func (w Webhook) metadata() map[string]any {
+	meta := map[string]any{}
+	if w.Reference != "" {
+		meta[billing.MetadataPurchaseRef] = w.Reference
+	}
+	if w.LicenceKey != "" {
+		meta["licence_key"] = w.LicenceKey
+	}
+	if w.Formula != "" {
+		meta[billing.MetadataPreorderFormula] = string(w.Formula)
+	}
+	if w.PriceEUR != 0 {
+		meta[billing.MetadataPreorderPriceEUR] = strconv.Itoa(w.PriceEUR)
+	}
+	return meta
 }
 
 // Signer writes the webhooks of one provider.
@@ -220,6 +267,9 @@ func (FakeSigner) Sign(w Webhook, secret string, at time.Time) (http.Header, []b
 	case Paid:
 		b.Kind, b.SubscriptionID, b.Reference, b.LicenceKey = "paid", w.SubscriptionID, w.Reference, w.LicenceKey
 		b.Products = []billing.Product{w.Product}
+		if meta := w.metadata(); len(meta) > 0 {
+			b.Metadata = meta
+		}
 	case Refund:
 		b.Kind = "refund"
 	case PartialRefund:
@@ -251,13 +301,7 @@ func (PaddleSigner) Sign(w Webhook, secret string, at time.Time) (http.Header, [
 	msg := map[string]any{"event_id": w.EventID, "occurred_at": providerDate, "notification_id": "ntf_" + w.EventID}
 	switch w.What {
 	case Paid:
-		custom := map[string]string{}
-		if w.Reference != "" {
-			custom["purchase_ref"] = w.Reference
-		}
-		if w.LicenceKey != "" {
-			custom["licence_key"] = w.LicenceKey
-		}
+		custom := w.metadata()
 		var sub any
 		if w.SubscriptionID != "" {
 			sub = w.SubscriptionID
@@ -309,13 +353,7 @@ func (PolarSigner) Sign(w Webhook, secret string, at time.Time) (http.Header, []
 	msg := map[string]any{"timestamp": providerDate}
 	switch w.What {
 	case Paid:
-		meta := map[string]any{}
-		if w.Reference != "" {
-			meta["purchase_ref"] = w.Reference
-		}
-		if w.LicenceKey != "" {
-			meta["licence_key"] = w.LicenceKey
-		}
+		meta := w.metadata()
 		var sub any
 		if w.SubscriptionID != "" {
 			sub = w.SubscriptionID

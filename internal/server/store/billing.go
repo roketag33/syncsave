@@ -69,7 +69,8 @@ func (s *Store) PurchaseRefUsable(ctx context.Context, digest [32]byte) (bool, e
 // A paid licence attached by a usable reference makes the licence of its
 // Player active (E07-REQ-53); without a usable reference it is kept
 // unattached, active, with the digest of its licence key (E07-REQ-54). A
-// paid preorder is always kept unattached, preordered (E07-REQ-55). A paid
+// paid preorder is always kept unattached, preordered (E07-REQ-55), with
+// its formula and the price the buyer saw (E01-REQ-21). A paid
 // year of the hosted option pushes the end of the option of its Player one
 // year from the current end, or from now when it has passed (E07-REQ-56);
 // its renewals find the Player by the subscription id. A full refund marks
@@ -161,13 +162,25 @@ func applyPaid(ctx context.Context, tx pgx.Tx, provider string, ev billing.Event
 		var player string
 		state := protocol.LicenceActive
 		key := keyDigest
+		var formula *string
+		var priceCents *int
 		switch product {
 		case billing.ProductLicence:
 			player = refPlayer
 		case billing.ProductPreorder:
 			// A preorder always stays unattached: its conversion into an
-			// account belongs to story 7.3.
+			// account belongs to story 7.3. Its formula and the price the
+			// buyer saw come from the signed order (story 1.2); the hosted
+			// formula adds no year of the hosted option here.
 			state = protocol.LicencePreordered
+			if ev.Formula.Valid() {
+				f := string(ev.Formula)
+				formula = &f
+			}
+			if ev.PriceCents > 0 {
+				p := ev.PriceCents
+				priceCents = &p
+			}
 		case billing.ProductHosting:
 			player = refPlayer
 			if player == "" && subscription != nil {
@@ -185,10 +198,10 @@ func applyPaid(ctx context.Context, tx pgx.Tx, provider string, ev billing.Event
 			playerArg = &player
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO purchases (provider, order_id, product, player_id, state, licence_key_sha256, subscription_id, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			INSERT INTO purchases (provider, order_id, product, player_id, state, licence_key_sha256, subscription_id, created_at, formula, price_cents)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			ON CONFLICT (provider, order_id, product) DO NOTHING`,
-			provider, ev.OrderID, string(product), playerArg, state, key, subscription, now)
+			provider, ev.OrderID, string(product), playerArg, state, key, subscription, now, formula, priceCents)
 		if err != nil {
 			return fmt.Errorf("record purchase: %w", err)
 		}

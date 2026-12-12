@@ -16,9 +16,11 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -36,7 +38,91 @@ const (
 	ProductPreorder Product = "preorder"
 	// ProductHosting is one year of the hosted option.
 	ProductHosting Product = "hosting"
+	// ProductPreorderHosted is the preorder of the licence with one year of
+	// the hosted option (story 1.2), a product of its own at the provider.
+	// It is only sold: a paid order of it is recorded as a ProductPreorder
+	// of FormulaHosted, never as a year of the hosted option (the year is
+	// attached at the conversion, E07).
+	ProductPreorderHosted Product = "preorder_hosted"
 )
+
+// Formula is the plan of a preorder (E01-REQ-21): the licence alone, or the
+// licence with one year of the hosted option.
+type Formula string
+
+// Formulas of a preorder.
+const (
+	FormulaLicence Formula = "licence"
+	FormulaHosted  Formula = "hosted"
+)
+
+// Valid reports whether f is one of the two formulas.
+func (f Formula) Valid() bool { return f == FormulaLicence || f == FormulaHosted }
+
+// PreorderProduct returns the product sold for the preorder of formula f.
+func (f Formula) PreorderProduct() Product {
+	if f == FormulaHosted {
+		return ProductPreorderHosted
+	}
+	return ProductPreorder
+}
+
+// Metadata keys the Service puts on a payment session; the provider copies
+// them to the order and sends them back in its webhooks.
+const (
+	// MetadataPurchaseRef carries the purchase reference.
+	MetadataPurchaseRef = "purchase_ref"
+	// MetadataPreorderFormula carries the formula of a preorder.
+	MetadataPreorderFormula = "preorder_formula"
+	// MetadataPreorderPriceEUR carries the price of a preorder the buyer
+	// saw, in whole euros.
+	MetadataPreorderPriceEUR = "preorder_price_eur"
+)
+
+// MaxPreorderPriceEUR bounds the price of a preorder read from the
+// metadata of an order.
+const MaxPreorderPriceEUR = 10000
+
+// PreorderPriceCents returns the price the buyer saw, in cents, from the
+// metadata of a paid order of a preorder of formula f. The metadata
+// preorder_price_eur, a whole number from 1 to MaxPreorderPriceEUR written
+// as a string or a JSON number, counts only when preorder_formula names f.
+// Otherwise (a payment link made elsewhere, a discordant formula) it
+// returns 0: price unknown.
+func PreorderPriceCents(f Formula, meta map[string]any) int {
+	if !f.Valid() {
+		return 0
+	}
+	if got, _ := meta[MetadataPreorderFormula].(string); Formula(got) != f {
+		return 0
+	}
+	var eur int64
+	switch v := meta[MetadataPreorderPriceEUR].(type) {
+	case string:
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return 0
+		}
+		eur = n
+	case float64:
+		if v < 1 || v > MaxPreorderPriceEUR || v != float64(int64(v)) {
+			return 0
+		}
+		eur = int64(v)
+	case json.Number:
+		n, err := v.Int64()
+		if err != nil {
+			return 0
+		}
+		eur = n
+	default:
+		return 0
+	}
+	if eur < 1 || eur > MaxPreorderPriceEUR {
+		return 0
+	}
+	return int(eur) * 100
+}
 
 // Valid reports whether p is one of the three products.
 func (p Product) Valid() bool {
@@ -79,15 +165,57 @@ type Event struct {
 	Reference string
 	// LicenceKey is the licence key the provider sent the buyer, or empty.
 	LicenceKey string
+	// Formula is the formula of a paid preorder, from the product id the
+	// order bought; empty for any other product.
+	Formula Formula
+	// PriceCents is the price of a paid preorder the buyer saw, from the
+	// metadata the Service put on the payment session (PreorderPriceCents);
+	// 0 when unknown.
+	PriceCents int
+}
+
+// CheckoutRequest is a payment session to create at the provider.
+type CheckoutRequest struct {
+	// Product is the product sold.
+	Product Product
+	// Reference is the purchase reference, or empty.
+	Reference string
+	// Metadata is copied to the order by the provider and sent back in its
+	// webhooks; Reference, when set, wins over a purchase_ref here.
+	Metadata map[string]string
+	// SuccessURL is where the provider sends the buyer after a payment;
+	// Polar replaces {CHECKOUT_ID} in it. Empty: the default of the
+	// provider. Paddle ignores it.
+	SuccessURL string
+	// EmbedOrigin is the origin of the page that embeds the checkout of
+	// Polar; Paddle ignores it.
+	EmbedOrigin string
+	// Locale is the language of the payment page; Paddle ignores it.
+	Locale string
+}
+
+// metadata returns the metadata of r with its reference, or nil.
+func (r CheckoutRequest) metadata() map[string]string {
+	if len(r.Metadata) == 0 && r.Reference == "" {
+		return nil
+	}
+	m := make(map[string]string, len(r.Metadata)+1)
+	for k, v := range r.Metadata {
+		m[k] = v
+	}
+	if r.Reference != "" {
+		m[MetadataPurchaseRef] = r.Reference
+	}
+	return m
 }
 
 // Provider is a payment provider.
 type Provider interface {
 	// Name is the stable name of the provider: paddle or polar.
 	Name() string
-	// Checkout returns the https address of the payment page of product,
-	// carrying the purchase reference ref (empty: none).
-	Checkout(ctx context.Context, product Product, ref string) (string, error)
+	// Checkout creates a payment session and returns the https address of
+	// its payment page.
+	Checkout(ctx context.Context, req CheckoutRequest) (string, error)
 	// ParseWebhook checks the signature of a webhook and normalises it. A
 	// timestamp more than SignatureTolerance away from now (the Service
 	// clock) or a wrong signature answers ErrInvalidSignature.
@@ -106,12 +234,15 @@ var ErrMalformedEvent = errors.New("billing: malformed webhook event")
 const SignatureTolerance = 5 * time.Minute
 
 // Prices are the ids of the products at the provider: price ids at Paddle,
-// product ids at Polar. Preorder may be empty: the purchase page does not
-// sell it.
+// product ids at Polar. Preorder and PreorderHosted may be empty: the
+// preorders are open only when both are set (story 1.2).
 type Prices struct {
 	Licence  string
 	Preorder string
 	Hosting  string
+	// PreorderHosted is the preorder of the licence with one year of the
+	// hosted option.
+	PreorderHosted string
 }
 
 // ID returns the id of product, or "".
@@ -123,21 +254,48 @@ func (p Prices) ID(product Product) string {
 		return p.Preorder
 	case ProductHosting:
 		return p.Hosting
+	case ProductPreorderHosted:
+		return p.PreorderHosted
 	}
 	return ""
 }
 
-// Product returns the product whose id is id.
-func (p Prices) Product(id string) (Product, bool) {
-	if id == "" {
-		return "", false
+// Product returns the product recorded for a paid order of the id id, with
+// the formula of a preorder: the id of PreorderHosted gives ProductPreorder
+// and FormulaHosted, the id of Preorder ProductPreorder and FormulaLicence.
+func (p Prices) Product(id string) (Product, Formula, bool) {
+	switch {
+	case id == "":
+		return "", "", false
+	case id == p.Licence:
+		return ProductLicence, "", true
+	case id == p.Hosting:
+		return ProductHosting, "", true
+	case id == p.Preorder:
+		return ProductPreorder, FormulaLicence, true
+	case id == p.PreorderHosted:
+		return ProductPreorder, FormulaHosted, true
 	}
-	for _, product := range []Product{ProductLicence, ProductPreorder, ProductHosting} {
-		if p.ID(product) == id {
-			return product, true
+	return "", "", false
+}
+
+// Preorders reports whether both preorder ids are set: only then are the
+// preorders open (story 1.2).
+func (p Prices) Preorders() bool { return p.Preorder != "" && p.PreorderHosted != "" }
+
+// distinct reports whether no two set ids are equal.
+func (p Prices) distinct() bool {
+	seen := map[string]bool{}
+	for _, id := range []string{p.Licence, p.Preorder, p.Hosting, p.PreorderHosted} {
+		if id == "" {
+			continue
 		}
+		if seen[id] {
+			return false
+		}
+		seen[id] = true
 	}
-	return "", false
+	return true
 }
 
 // Config configures an adapter.
@@ -224,4 +382,23 @@ func checkoutURL(raw string) (string, error) {
 		return "", errors.New("billing: the provider gave no https payment link")
 	}
 	return u.String(), nil
+}
+
+// AddPaid adds product, bought by a paid order, to ev once. A preorder sets
+// the formula f of the order and the price the buyer saw, read from meta
+// (PreorderPriceCents); two preorders of different formulas in one order
+// leave both unknown.
+func (ev *Event) AddPaid(product Product, f Formula, meta map[string]any) {
+	for _, x := range ev.Products {
+		if x == product {
+			if product == ProductPreorder && ev.Formula != f {
+				ev.Formula, ev.PriceCents = "", 0
+			}
+			return
+		}
+	}
+	ev.Products = append(ev.Products, product)
+	if product == ProductPreorder {
+		ev.Formula, ev.PriceCents = f, PreorderPriceCents(f, meta)
+	}
 }
