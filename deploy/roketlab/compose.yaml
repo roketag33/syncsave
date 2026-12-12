@@ -1,0 +1,173 @@
+# Production stack "syncsave" on roketlab, deployed as a Portainer stack
+# (AD-19). Containers only, image from GHCR, no third-party cloud at run
+# time (INV-10). CPU limits: 0.40 + 0.30 = 0.70 core; 0.10 stays for
+# syncsave-backup (E02) and 0.20 in reserve (INV-12, checked by
+# compose_test.go). Only syncsave-server joins the Traefik network "proxy";
+# syncsave-postgres lives on syncsave-internal alone, without any published
+# port (E01-REQ-30). No port is published on the host: Traefik is the only
+# way in (E01-REQ-29), and /healthz, /readyz and /metrics are not routed
+# (E01-REQ-27). Administration goes through docker exec:
+#   docker exec syncsave-server /syncsave-server admin counters
+#
+# Portainer stack variables (deploy/roketlab/README.md):
+#   SYNCSAVE_HOST                 public host name, e.g. syncsave.roketlab.duckdns.org (required)
+#   SYNCSAVE_TRUSTED_PROXIES      subnet of the Docker network "proxy", whose
+#                                 X-Forwarded-For is believed (required)
+#   IMAGE_TAG                     tag of ghcr.io/roketag33/syncsave-server (default latest;
+#                                 set by .github/workflows/deploy.yml)
+#   SYNCSAVE_SECRETS_DIR          folder of the secret files on the host
+#                                 (default /opt/syncsave/secrets)
+#   SYNCSAVE_TRAEFIK_MIDDLEWARES  extra router middlewares, starting with a comma,
+#                                 e.g. ",crowdsec@file" (default none)
+#   SYNCSAVE_CONTACT_EMAIL, SYNCSAVE_PUBLISHER_NAME, SYNCSAVE_HOSTING_PROVIDER
+#                                 contact page and legal notice; empty shows
+#                                 "to be provided" (optional)
+#   SYNCSAVE_SIGNUP_LIMIT_PER_HOUR  waitlist signups per address and hour (default 20)
+#   SYNCSAVE_BILLING_PROVIDER     paddle, polar or empty: nothing sold (optional)
+#   SYNCSAVE_BILLING_PRICE_LICENCE, SYNCSAVE_BILLING_PRICE_PREORDER,
+#   SYNCSAVE_BILLING_PRICE_HOSTING  product ids at the provider (optional)
+#   SYNCSAVE_BILLING_SANDBOX      true uses the test mode of the provider (default true)
+#
+# Secret files under SYNCSAVE_SECRETS_DIR, never in Git (README.md):
+#   postgres-password, database-url, licence-signing-key, storage-key,
+#   billing-api-key, billing-webhook-secret (the last two may be empty).
+
+name: syncsave
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  syncsave-postgres:
+    image: postgres:19.0-alpine3.24
+    container_name: syncsave-postgres
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=20"]
+    environment:
+      POSTGRES_DB: syncsave
+      POSTGRES_USER: syncsave
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+    volumes:
+      - syncsave-pgdata:/var/lib/postgresql
+    networks:
+      - syncsave-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    deploy:
+      resources:
+        limits:
+          cpus: "0.30"
+          memory: 512M
+    logging: *logging
+
+  syncsave-server:
+    image: ghcr.io/roketag33/syncsave-server:${IMAGE_TAG:-latest}
+    container_name: syncsave-server
+    restart: unless-stopped
+    command: ["serve"]
+    environment:
+      # postgres://syncsave:PASSWORD@syncsave-postgres:5432/syncsave?sslmode=disable
+      SYNCSAVE_DATABASE_URL_FILE: /run/secrets/database_url
+      SYNCSAVE_HTTP_ADDR: ":8080"
+      SYNCSAVE_PUBLIC_URL: https://${SYNCSAVE_HOST:?set SYNCSAVE_HOST in the stack variables}
+      SYNCSAVE_CONTACT_EMAIL: ${SYNCSAVE_CONTACT_EMAIL:-}
+      SYNCSAVE_PUBLISHER_NAME: ${SYNCSAVE_PUBLISHER_NAME:-}
+      SYNCSAVE_HOSTING_PROVIDER: ${SYNCSAVE_HOSTING_PROVIDER:-}
+      SYNCSAVE_SIGNUP_LIMIT_PER_HOUR: ${SYNCSAVE_SIGNUP_LIMIT_PER_HOUR:-}
+      # Traefik is the only client of the Service: without its subnet here,
+      # every visitor would share its address and its limits (reviews 1.4 F5
+      # and 7.1). Required, no default.
+      SYNCSAVE_TRUSTED_PROXIES: ${SYNCSAVE_TRUSTED_PROXIES:?set SYNCSAVE_TRUSTED_PROXIES to the subnet of the proxy network}
+      SYNCSAVE_BLOB_DIR: /var/lib/syncsave/blobs
+      SYNCSAVE_LICENCE_KEY_FILE: /run/secrets/licence_signing_key
+      SYNCSAVE_STORAGE_KEY_FILE: /run/secrets/syncsave_storage_key
+      SYNCSAVE_BILLING_PROVIDER: ${SYNCSAVE_BILLING_PROVIDER:-}
+      SYNCSAVE_BILLING_API_KEY_FILE: /run/secrets/billing_api_key
+      SYNCSAVE_BILLING_WEBHOOK_SECRET_FILE: /run/secrets/billing_webhook_secret
+      SYNCSAVE_BILLING_PRICE_LICENCE: ${SYNCSAVE_BILLING_PRICE_LICENCE:-}
+      SYNCSAVE_BILLING_PRICE_PREORDER: ${SYNCSAVE_BILLING_PRICE_PREORDER:-}
+      SYNCSAVE_BILLING_PRICE_HOSTING: ${SYNCSAVE_BILLING_PRICE_HOSTING:-}
+      SYNCSAVE_BILLING_SANDBOX: ${SYNCSAVE_BILLING_SANDBOX:-true}
+      SYNCSAVE_RELEASES_DIR: /var/lib/syncsave/releases
+    secrets:
+      - database_url
+      - licence_signing_key
+      - syncsave_storage_key
+      - billing_api_key
+      - billing_webhook_secret
+    depends_on:
+      syncsave-postgres:
+        condition: service_healthy
+    volumes:
+      - syncsave-blobs:/var/lib/syncsave/blobs
+      - syncsave-releases:/var/lib/syncsave/releases:ro
+    networks:
+      - proxy
+      - syncsave-internal
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/syncsave-server", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=proxy
+      # One host, HTTPS only; the probes stay on the internal network.
+      - traefik.http.routers.syncsave.rule=Host(`${SYNCSAVE_HOST}`) && !Path(`/healthz`) && !Path(`/readyz`) && !Path(`/metrics`)
+      - traefik.http.routers.syncsave.entrypoints=websecure
+      - traefik.http.routers.syncsave.tls=true
+      - traefik.http.routers.syncsave.tls.certresolver=le
+      - traefik.http.routers.syncsave.middlewares=syncsave-headers${SYNCSAVE_TRAEFIK_MIDDLEWARES:-}
+      - traefik.http.services.syncsave.loadbalancer.server.port=8080
+      # HSTS for one year on this host only.
+      - traefik.http.middlewares.syncsave-headers.headers.stsSeconds=31536000
+      - traefik.http.middlewares.syncsave-headers.headers.stsIncludeSubdomains=false
+    deploy:
+      resources:
+        limits:
+          cpus: "0.40"
+          memory: 256M
+    logging: *logging
+
+networks:
+  # Network of the Traefik of roketlab, created outside this stack.
+  proxy:
+    external: true
+  syncsave-internal:
+    name: syncsave-internal
+    internal: true
+
+volumes:
+  syncsave-pgdata:
+    name: syncsave-pgdata
+  syncsave-blobs:
+    name: syncsave-blobs
+  # Signed client binaries, filled by the founder (README.md).
+  syncsave-releases:
+    name: syncsave-releases
+
+secrets:
+  postgres_password:
+    file: ${SYNCSAVE_SECRETS_DIR:-/opt/syncsave/secrets}/postgres-password
+  database_url:
+    file: ${SYNCSAVE_SECRETS_DIR:-/opt/syncsave/secrets}/database-url
+  licence_signing_key:
+    file: ${SYNCSAVE_SECRETS_DIR:-/opt/syncsave/secrets}/licence-signing-key
+  syncsave_storage_key:
+    file: ${SYNCSAVE_SECRETS_DIR:-/opt/syncsave/secrets}/storage-key
+  billing_api_key:
+    file: ${SYNCSAVE_SECRETS_DIR:-/opt/syncsave/secrets}/billing-api-key
+  billing_webhook_secret:
+    file: ${SYNCSAVE_SECRETS_DIR:-/opt/syncsave/secrets}/billing-webhook-secret

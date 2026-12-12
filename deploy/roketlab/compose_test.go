@@ -406,3 +406,167 @@ func TestDevStackHasBlobVolumeAndNoMinIO(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// prodStack is the part of compose.yaml read by TestProductionStack.
+type prodStack struct {
+	Name     string `yaml:"name"`
+	Services map[string]struct {
+		Image         string `yaml:"image"`
+		ContainerName string `yaml:"container_name"`
+		Environment   any    `yaml:"environment"`
+		Ports         []any  `yaml:"ports"`
+		Networks      any    `yaml:"networks"`
+		Labels        any    `yaml:"labels"`
+		Healthcheck   struct {
+			Test any `yaml:"test"`
+		} `yaml:"healthcheck"`
+		Deploy struct {
+			Resources struct {
+				Limits struct {
+					CPUs any `yaml:"cpus"`
+				} `yaml:"limits"`
+			} `yaml:"resources"`
+		} `yaml:"deploy"`
+	} `yaml:"services"`
+	Networks map[string]struct {
+		External bool `yaml:"external"`
+		Internal bool `yaml:"internal"`
+	} `yaml:"networks"`
+}
+
+// prodCPUBudget is the CPU left to syncsave-server and syncsave-postgres:
+// 0.10 core stays for syncsave-backup (E02) and 0.20 in reserve (AD-19).
+const prodCPUBudget = 0.70
+
+// names returns the keys of a Compose list or map, such as networks.
+func names(v any) []string {
+	var out []string
+	switch x := v.(type) {
+	case []any:
+		for _, item := range x {
+			out = append(out, fmt.Sprint(item))
+		}
+	case map[string]any:
+		for k := range x {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// label returns the value of a Compose label, in its list or map form.
+func label(labels any, key string) string {
+	switch x := labels.(type) {
+	case []any:
+		for _, item := range x {
+			if s, ok := item.(string); ok && strings.HasPrefix(s, key+"=") {
+				return strings.TrimPrefix(s, key+"=")
+			}
+		}
+	case map[string]any:
+		if v, ok := x[key]; ok && v != nil {
+			return fmt.Sprint(v)
+		}
+	}
+	return ""
+}
+
+// E01-REQ-27 to E01-REQ-30, INV-10, INV-12: the roketlab stack runs the
+// GHCR image behind Traefik only, Postgres on the internal network alone,
+// without any published port, within 0.70 core.
+func TestProductionStack(t *testing.T) {
+	data, err := os.ReadFile("compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stack prodStack
+	if err := yaml.Unmarshal(data, &stack); err != nil {
+		t.Fatal(err)
+	}
+	if stack.Name != "syncsave" {
+		t.Errorf("stack name %q, want syncsave", stack.Name)
+	}
+	if got := names(mapKeys(stack.Services)); strings.Join(got, ",") != "syncsave-postgres,syncsave-server" {
+		t.Fatalf("services %v, want syncsave-postgres and syncsave-server", got)
+	}
+
+	total := 0.0
+	for name, s := range stack.Services {
+		if s.ContainerName != name {
+			t.Errorf("%s: container_name %q, want %q (unique on the shared proxy network)", name, s.ContainerName, name)
+		}
+		if len(s.Ports) != 0 {
+			t.Errorf("%s: publishes ports %v; Traefik is the only way in", name, s.Ports)
+		}
+		if s.Healthcheck.Test == nil {
+			t.Errorf("%s: no healthcheck", name)
+		}
+		cpus, err := parseCPUs(s.Deploy.Resources.Limits.CPUs)
+		if err != nil {
+			t.Errorf("%s: cpus %v", name, err)
+		}
+		total += cpus
+	}
+	if total > prodCPUBudget+1e-9 {
+		t.Errorf("CPU limits add up to %.2f, more than %.2f", total, prodCPUBudget)
+	}
+
+	internal, ok := stack.Networks["syncsave-internal"]
+	if !ok || !internal.Internal {
+		t.Errorf("network syncsave-internal must exist with internal: true, got %+v", internal)
+	}
+	if proxy, ok := stack.Networks["proxy"]; !ok || !proxy.External {
+		t.Errorf("network proxy must be external, got %+v", proxy)
+	}
+
+	pg := stack.Services["syncsave-postgres"]
+	if got := names(pg.Networks); strings.Join(got, ",") != "syncsave-internal" {
+		t.Errorf("syncsave-postgres: networks %v, want syncsave-internal only", got)
+	}
+
+	server := stack.Services["syncsave-server"]
+	if !strings.HasPrefix(server.Image, "ghcr.io/roketag33/syncsave-server:") {
+		t.Errorf("syncsave-server: image %q is not the GHCR image", server.Image)
+	}
+	if got := names(server.Networks); strings.Join(got, ",") != "proxy,syncsave-internal" {
+		t.Errorf("syncsave-server: networks %v, want proxy and syncsave-internal", got)
+	}
+	for _, name := range []string{"SYNCSAVE_TRUSTED_PROXIES", "SYNCSAVE_PUBLIC_URL"} {
+		v := environment(server.Environment, name)
+		if v == "" || !strings.Contains(v, ":?") {
+			t.Errorf("syncsave-server: %s is %q, want a required value (${...:?...})", name, v)
+		}
+	}
+	if v := environment(server.Environment, "SYNCSAVE_PUBLIC_URL"); !strings.HasPrefix(v, "https://") {
+		t.Errorf("syncsave-server: SYNCSAVE_PUBLIC_URL %q is not https", v)
+	}
+
+	const router = "traefik.http.routers.syncsave."
+	for key, want := range map[string]string{
+		"traefik.enable":            "true",
+		"traefik.docker.network":    "proxy",
+		router + "entrypoints":      "websecure",
+		router + "tls":              "true",
+		router + "tls.certresolver": "le",
+		"traefik.http.services.syncsave.loadbalancer.server.port": "8080",
+	} {
+		if got := label(server.Labels, key); got != want {
+			t.Errorf("syncsave-server: label %s = %q, want %q", key, got, want)
+		}
+	}
+	rule := label(server.Labels, router+"rule")
+	for _, part := range []string{"Host(`${SYNCSAVE_HOST}`)", "!Path(`/healthz`)", "!Path(`/readyz`)", "!Path(`/metrics`)"} {
+		if !strings.Contains(rule, part) {
+			t.Errorf("syncsave-server: router rule %q lacks %s", rule, part)
+		}
+	}
+}
+
+func mapKeys[V any](m map[string]V) map[string]any {
+	out := make(map[string]any, len(m))
+	for k := range m {
+		out[k] = nil
+	}
+	return out
+}

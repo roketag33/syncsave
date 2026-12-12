@@ -1,0 +1,228 @@
+name: deploy
+
+# Publishes the image of the Service on GHCR once ci is green on main, then
+# updates the Portainer stack "syncsave" on roketlab from a self-hosted
+# runner there, only when the repository variable SYNCSAVE_DEPLOY is true.
+# A deployment that does not answer is rolled back to the previous tag.
+# Setup: deploy/roketlab/README.md.
+#
+# Repository settings (Settings > Secrets and variables > Actions):
+#   variable SYNCSAVE_DEPLOY        "true" to deploy; anything else publishes only
+#   variable PORTAINER_INSECURE_TLS "true" accepts the self-signed certificate
+#                                   of a Portainer reached on localhost
+#   variable SYNCSAVE_SERVICE_URL   public URL (default https://syncsave.roketlab.duckdns.org)
+#   secret   PORTAINER_URL          base URL of Portainer seen from the runner,
+#                                   e.g. https://localhost:9443
+#   secret   PORTAINER_TOKEN        access token of a Portainer user allowed on the stack
+#   secret   PORTAINER_STACK_ID     id of the stack "syncsave" in Portainer
+#   secret   PORTAINER_ENDPOINT_ID  id of the Portainer environment of the stack
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Publish the image on GHCR
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Tag
+        id: tag
+        run: echo "tag=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_USER: ${{ github.actor }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+
+      - name: Build
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          docker build -f deploy/roketlab/Dockerfile \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$TAG" \
+            -t "ghcr.io/roketag33/syncsave-server:$TAG" \
+            -t ghcr.io/roketag33/syncsave-server:latest .
+
+      - name: Push
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          docker push "ghcr.io/roketag33/syncsave-server:$TAG"
+          # latest follows the head of main only, never an older commit
+          # whose run finished late.
+          head="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$head" = "$TAG" ]; then
+            docker push ghcr.io/roketag33/syncsave-server:latest
+          else
+            echo "::notice::$TAG is no longer the head of main: latest left as is"
+          fi
+
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io
+
+  deploy:
+    name: Update the stack on roketlab
+    needs: image
+    if: vars.SYNCSAVE_DEPLOY == 'true'
+    runs-on: [self-hosted, linux, syncsave]
+    concurrency:
+      group: deploy-syncsave
+      cancel-in-progress: false
+    env:
+      NEW_TAG: ${{ needs.image.outputs.tag }}
+      PORTAINER_URL: ${{ secrets.PORTAINER_URL }}
+      PORTAINER_STACK_ID: ${{ secrets.PORTAINER_STACK_ID }}
+      PORTAINER_ENDPOINT_ID: ${{ secrets.PORTAINER_ENDPOINT_ID }}
+      PORTAINER_INSECURE_TLS: ${{ vars.PORTAINER_INSECURE_TLS }}
+      PORTAINER_API_KEY: ${{ secrets.PORTAINER_TOKEN }}
+      SITE_URL: ${{ vars.SYNCSAVE_SERVICE_URL || 'https://syncsave.roketlab.duckdns.org' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.image.outputs.tag }}
+
+      - name: Check the runner tools and settings
+        run: |
+          for tool in curl jq; do
+            command -v "$tool" >/dev/null || { echo "::error::$tool is missing on the runner"; exit 1; }
+          done
+          for name in NEW_TAG PORTAINER_URL PORTAINER_STACK_ID PORTAINER_ENDPOINT_ID PORTAINER_API_KEY; do
+            [ -n "${!name}" ] || { echo "::error::$name is not set"; exit 1; }
+          done
+
+      # Two quick pushes may finish out of order: only the head of main is
+      # deployed, so an older commit never replaces a newer one.
+      - name: Check that the commit is still the head of main
+        id: head
+        run: |
+          head="$(git ls-remote origin refs/heads/main | cut -f1)"
+          if [ "$head" = "$NEW_TAG" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$NEW_TAG is no longer the head of main ($head): its run deploys instead"
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Update the stack, roll back if it does not answer
+        if: steps.head.outputs.current == 'true'
+        run: |
+          set -euo pipefail
+          portainer_tls=()
+          if [ "$PORTAINER_INSECURE_TLS" = "true" ]; then portainer_tls=(--insecure); fi
+          api() {
+            curl -fsS --max-time 600 "${portainer_tls[@]}" -H "X-API-Key: $PORTAINER_API_KEY" "$@"
+          }
+
+          stack="$(api "$PORTAINER_URL/api/stacks/$PORTAINER_STACK_ID")"
+          endpoint="$PORTAINER_ENDPOINT_ID"
+          old_tag="$(jq -r '[(.Env // [])[] | select(.name == "IMAGE_TAG") | .value][0] // "latest"' <<<"$stack")"
+          echo "Current tag: $old_tag; new tag: $NEW_TAG"
+          can_roll_back=true
+          if [ "$old_tag" = "latest" ] || [ "$old_tag" = "$NEW_TAG" ]; then
+            can_roll_back=false
+            echo "::warning::the stack runs '$old_tag': a rollback could not return to an earlier image; set IMAGE_TAG to a commit sha in the stack variables"
+          fi
+          # The stack file in service now, resent as is on a rollback.
+          old_file="$RUNNER_TEMP/syncsave-stack-previous.yaml"
+          api "$PORTAINER_URL/api/stacks/$PORTAINER_STACK_ID/file" | jq -er '.StackFileContent' >"$old_file"
+
+          # Sends a stack file ($2) with the stack variables, IMAGE_TAG ($1) alone changed.
+          update() {
+            local env body
+            env="$(jq --arg tag "$1" '[(.Env // [])[] | select(.name != "IMAGE_TAG")] + [{name: "IMAGE_TAG", value: $tag}]' <<<"$stack")" || return 1
+            body="$(jq -n --rawfile file "$2" --argjson env "$env" \
+              '{stackFileContent: $file, env: $env, prune: false, pullImage: true}')" || return 1
+            api -X PUT -H 'Content-Type: application/json' --data-binary @- \
+              "$PORTAINER_URL/api/stacks/$PORTAINER_STACK_ID?endpointId=$endpoint" <<<"$body" >/dev/null
+          }
+
+          # Waits for syncsave-server to run the new image and be healthy.
+          healthy() {
+            local state image health
+            for _ in $(seq 1 30); do
+              state="$(api "$PORTAINER_URL/api/endpoints/$endpoint/docker/containers/syncsave-server/json" 2>/dev/null)" || state='{}'
+              image="$(jq -r '.Config.Image // ""' <<<"$state")"
+              health="$(jq -r '.State.Health.Status // ""' <<<"$state")"
+              if [ "$image" = "ghcr.io/roketag33/syncsave-server:$1" ] && [ "$health" = "healthy" ]; then
+                return 0
+              fi
+              sleep 5
+            done
+            echo "syncsave-server: image $image, health $health"
+            return 1
+          }
+
+          # Waits for the page to answer 200 through Traefik.
+          answers() {
+            local code
+            for _ in $(seq 1 30); do
+              code="$(curl -sSL --max-redirs 3 --max-time 10 -o /dev/null -w '%{http_code}' "$SITE_URL/" || true)"
+              if [ "$code" = "200" ]; then return 0; fi
+              sleep 5
+            done
+            echo "$SITE_URL/ answered $code"
+            return 1
+          }
+
+          if update "$NEW_TAG" deploy/roketlab/compose.yaml && healthy "$NEW_TAG" && answers; then
+            echo "Deployed $NEW_TAG"
+            exit 0
+          fi
+          if [ "$can_roll_back" != "true" ]; then
+            echo "::error::$NEW_TAG does not answer, and no earlier image is known to roll back to"
+            exit 1
+          fi
+          echo "::error::$NEW_TAG does not answer; rolling back to $old_tag and its stack file"
+          if update "$old_tag" "$old_file" && healthy "$old_tag" && answers; then
+            echo "Rolled back to $old_tag"
+          else
+            echo "::error::the rollback to $old_tag does not answer either"
+          fi
+          exit 1
+
+      - name: Check the exposure
+        if: steps.head.outputs.current == 'true'
+        run: |
+          set -euo pipefail
+          host="${SITE_URL#https://}"
+          host="${host%%/*}"
+          code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$SITE_URL/healthz" || true)"
+          if [ "$code" != "404" ]; then
+            echo "::error::$SITE_URL/healthz answered $code, want 404 (probes are not routed)"
+            exit 1
+          fi
+          read -r code location < <(curl -sS --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$host/" || true)
+          case "$code" in
+            30[1278]) ;;
+            *) echo "::error::http://$host/ answered $code, want a redirection to https"; exit 1 ;;
+          esac
+          case "$location" in
+            https://*) echo "http redirects to $location" ;;
+            *) echo "::error::http://$host/ redirects to '$location', not to https"; exit 1 ;;
+          esac
