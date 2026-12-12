@@ -17,7 +17,7 @@ Certaines questions ne peuvent pas être tranchées à sa place, parce que ce so
 |---|---|---|
 | OQ-1 Prix | Licence à 12 € au lancement. Précommande à 9 €, remboursable jusqu'à la livraison. Option hébergée à 12 € par an. Essai de 14 jours. Pas d'offre « à vie » au MVP. | Milieu de la fourchette du brief (5 à 15 €) ; les frais fixes des marchands pèsent trop sous 5 €. |
 | UXQ-3 Test de prix | Le même prix pour tous les visiteurs, sans prix tiré au hasard. La page montre deux formules : la licence seule, et la licence avec un an d'hébergement. | Transparence pour le joueur, moins de risque face au droit de la consommation ; la mesure est le passage d'inscrit à précommande. |
-| Porte 1 Paiement | Paddle en principal, Polar en secours : deux marchands de référence, qui gèrent la TVA. Pas Lemon Squeezy, qui ferme le 31 mars 2027. | Recommandation du brief. |
+| Porte 1 Paiement | **Remplacée le 2026-12-12 : Polar en principal, Paddle en secours** (voir plus bas). Avant : Paddle en principal, Polar en secours : deux marchands de référence, qui gèrent la TVA. Pas Lemon Squeezy, qui ferme le 31 mars 2027. | Recommandation du brief. |
 | OQ-3 Canaux de vente | Vente directe sur le site, par le marchand de référence. Pas de boutique d'applications au MVP. Le plugin Decky est gratuit ; la licence s'achète sur le site. | Le moins de commission et de dépendance. |
 | OQ-2 Nom | « SyncSave » reste le nom de travail jusqu'à la recherche de marques. Le code ne l'écrit qu'à un endroit, le catalogue de messages. Candidats à vérifier : Resave, Carryover, SaveRelay. | Un nom ne se tranche pas sans la recherche de marques de la porte 1. |
 | OQ-8 Portée du prototype | Windows seul, avec Eden et Lichii. La preuve sur console à firmware alternatif va dans E06. | C'est l'usage réel du fondateur. |
@@ -73,21 +73,32 @@ Le 2026-12-08, l'utilisateur a écrit : « je te laisse gérer, la V1 doit être
 | Paiement de E07 et story 1.2 | E07 n'attend plus E01 : l'interface de fournisseur naît avec la 7.4, et la 1.2 la réutilisera pour la précommande. | La 1.2 attend toujours la porte 1 ; le paiement de la licence peut être prêt avant. |
 | Rythme du catalogue sous veille Linux (3.1, 2026-12-09) | Sous Linux, le rythme de 24 h du catalogue signé se mesure sur CLOCK_BOOTTIME : elle reste monotone et compte la veille. Les autres systèmes gardent l'horloge monotone. Les durées de session ne changent pas. | Un Steam Deck mis en veille entre deux parties n'aurait sinon atteint 24 h d'éveil qu'après plusieurs jours. Aucune horloge murale n'entre en jeu (INV-16). |
 
+## Le 2026-12-12 : décisions de l'utilisateur
+
+L'utilisateur a tranché le 2026-12-12 : « choisis le sous-domaine de roketlab », « pour la vente choisis le mieux » (il vend sous sa micro-entreprise, sans société pour l'instant), « la copie, on peut faire un Drive, débrouille-toi pour que tout marche tout seul ».
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| OQ-4 Domaine | `https://syncsave.roketlab.duckdns.org` sert la page, `/v1` et `/account` (un seul nom d'hôte, AD-19). `SYNCSAVE_PUBLIC_URL` et la variable de dépôt `SYNCSAVE_SERVICE_URL` prennent cette valeur. | Traefik sert déjà `*.roketlab.duckdns.org` sur roketlab (`transcriptmax.roketlab.duckdns.org`) ; DuckDNS résout tout sous-domaine du nom. Un domaine à soi pourra le remplacer : seule la configuration change. |
+| Porte 1 Marchand | **Polar** devient le marchand principal, Paddle le secours. Les deux fournisseurs restent codés derrière la même interface (`internal/server/billing`) ; on bascule par `SYNCSAVE_BILLING_PROVIDER`. Remplace la ligne « Paddle en principal, Polar en secours ». | Vente en micro-entreprise : Polar accepte les personnes seules avec une inscription légère et paie en France par Stripe Connect. Paddle exige une revue du domaine de vente (site en HTTPS, conditions, remboursement et confidentialité au nom exact du vendeur) : un sous-domaine DuckDNS risque le refus. Polar coûte un peu plus cher par vente (environ 4 à 5 % plus 0,40 à 0,50 $ selon les sources de 2026). |
+| Identité de l'éditeur | L'éditeur est la micro-entreprise de l'utilisateur. | Reste à lui : nom commercial, SIRET et contact pour les mentions légales (`SYNCSAVE_PUBLISHER`), avant l'ouverture publique. |
+| OQ-5 et OQ-6 Copie hors machine | La copie nocturne restic va dans le Google Drive de l'utilisateur, par le dorsal `rclone` de restic (`rclone:gdrive:syncsave-backup`), chiffrée par restic avant de quitter roketlab. takehome n'est plus utilisé. | Aucune seconde machine à tenir ; Google ne voit que des données chiffrées. Une seule action humaine : autoriser rclone sur son Drive une fois (`rclone authorize "drive"`), puis tout tourne seul chaque nuit. |
+
 ## Ce qui reste à l'utilisateur
 
 Ce sont des faits qu'il est seul à connaître ou des actes à son nom. Claude ne les invente pas.
 
 | Sujet | Pourquoi c'est à lui | En attendant |
 |---|---|---|
-| OQ-4 Domaine | Il faut un domaine qu'il possède. | Proposition : `syncsave.<le domaine déjà servi par Traefik sur roketlab>`. L'adresse publique passe par `SYNCSAVE_PUBLIC_URL`. La story 1.3 attend. |
-| Identité de l'éditeur | Les mentions légales doivent donner son nom ou sa raison sociale, et un contact (obligation en France). | Les mentions légales gardent un emplacement marqué ; pas d'ouverture publique sans lui. |
-| Comptes Paddle et Polar, recherche de marques | Des démarches à son nom. | La story 1.2 attend les accords. La 7.4 se construit avec un faux fournisseur ; brancher les clés du mode test reste à faire. |
-| OQ-5 et OQ-6 Copie hors machine | Il faut choisir une machine réelle, et la clé d'hôte SSH de « takehome » a changé : seul lui peut la vérifier. | Proposition : takehome, par Tailscale, une fois sa clé vérifiée. |
+| OQ-4 Domaine | Tranché le 2026-12-12 (section ci-dessus). | `syncsave.roketlab.duckdns.org` ; variable de dépôt `SYNCSAVE_SERVICE_URL` créée le 2026-12-12. |
+| Identité de l'éditeur | Les mentions légales doivent donner son nom ou sa raison sociale, et un contact (obligation en France). | Éditeur : sa micro-entreprise (2026-12-12). Restent son nom commercial, son SIRET et un contact ; pas d'ouverture publique sans eux. |
+| Compte Polar, recherche de marques | Des démarches à son nom (sa micro-entreprise). | Polar retenu le 2026-12-12. La 1.2 se construit en mode test avec le faux fournisseur ; il ouvre le compte Polar (bac à sable puis production) et pose ses clés en secrets Docker. |
+| OQ-5 et OQ-6 Copie hors machine | Tranché le 2026-12-12 : son Google Drive (section ci-dessus). | Une seule action : `rclone authorize "drive"` sur son PC, puis coller le jeton dans le secret de `syncsave-backup`. |
 | OQ-28 Nom d'hôte de GlitchTip | Il est seul à le connaître. | Le DSN est facultatif. |
 | Matériel pour les contrôles manuels | Un Steam Deck, une console sous muOS, un compte Nextcloud, un Windows et un Linux réels : c'est son matériel et ses comptes. | Tout se construit et se teste avec des simulations en CI ; ces essais réels sont notés comme contrôles différés dans les Verify. |
 | Signature de l'installateur Windows, applications OAuth Google et Dropbox | Des certificats et des comptes au nom de l'éditeur. | Hors construction : la bêta publique attend le certificat ; la 8.2 est en seconde vague. |
 | Clé de signature du catalogue | La clé privée Ed25519 ne quitte pas son poste (AD-09). | La story 3.1 se construit avec des clés de test ; il lance `catalog-tool keygen`, ajoute sa clé publique au dépôt, puis signe et publie le premier catalogue. |
-| Connexion de gh, exception Defender sur ce PC | Ce sont ses comptes et la politique de son informatique. | La CI se lit dans Chrome ; les tests tournent dans la CI. |
+| Exception Defender sur ce PC | La politique de son informatique. | `gh` est connecté depuis le 2026-12-12 : la CI se lit par `gh` ; les tests tournent dans la CI. |
 | Appareil volé (7.1, revue du 2026-12-09) `[HYPOTHÈSE]` | Choix de produit sur la reprise d'un compte. Aujourd'hui, tout Appareil actif peut retirer tous les autres. Retirer un Appareil ne retire pas ceux qu'il a approuvés. | Rien n'est changé. Deux options à trancher : un Appareil « propriétaire » seul à pouvoir retirer, ou la révocation en cascade des Appareils approuvés par un Appareil retiré. Avant la 7.3 (espace compte web et récupération), un jeton volé pourrait écarter tous les Appareils légitimes. |
 | Hypothèses des stories construites | Elles sont prises à sa place, une par une, dans les plans. | À relire : les Implementation Notes et le Review Triage Log de chaque plan, marqués `[HYPOTHÈSE]` (3.1 : publication par `syncsave-server admin publish-catalog`, refus de tout dépôt Git par `keygen`, nouvel essai au bout d'1 h ; 7.1 : 30 codes émis par heure, IPv6 compté par /64, préfixe d'Appareil de 8 caractères). |
 | Clé de licence de production (7.2) | La clé privée Ed25519 qui signe les jetons de licence est un secret de l'éditeur. | Le Service refuse de démarrer sans elle. Il la crée par `syncsave-server admin licence keygen --out deploy/roketlab/secrets/licence-signing-key`, la rend lisible par l'image (`chown 65532:65532`), puis ajoute la clé publique à `keys.json` pour que les binaires vérifient le jeton hors ligne. Tant que `keys.json` est vide, le Démon ne connaît que le refus du Service. |
