@@ -172,6 +172,44 @@ type Event struct {
 	// metadata the Service put on the payment session (PreorderPriceCents);
 	// 0 when unknown.
 	PriceCents int
+	// ListCents and Currency are the list price of the order at the
+	// provider, before discount and tax, in the minor unit of Currency
+	// (lower case, "eur"): subtotal_amount at Polar, details.totals.subtotal
+	// at Paddle. 0 and "" when the webhook does not give them. Compared with
+	// PriceCents, they show a price at the provider that drifted from the
+	// price shown (PriceMismatch).
+	ListCents int
+	Currency  string
+}
+
+// PriceMismatch reports whether a paid preorder was bought at a list price
+// other than the price the buyer saw: both are known and differ, or the
+// order is not in euros. The order stays recorded: the buyer paid, and only
+// the founder can settle it (refund, or align the prices). Assumption: the
+// list price before discount and tax is the price to compare, since the
+// page shows the price of the product and a discount code is chosen at the
+// provider.
+func (ev Event) PriceMismatch() bool {
+	if ev.Kind != KindPaid || ev.PriceCents <= 0 || ev.ListCents <= 0 {
+		return false
+	}
+	return ev.Currency != "eur" || ev.ListCents != ev.PriceCents
+}
+
+// SetList sets the list price of the order, ignoring a negative amount, an
+// amount above MaxPreorderPriceEUR euros in minor units, or a currency that
+// is not three ASCII letters.
+func (ev *Event) SetList(cents int64, currency string) {
+	currency = strings.ToLower(currency)
+	if cents <= 0 || cents > MaxPreorderPriceEUR*100 || len(currency) != 3 {
+		return
+	}
+	for _, r := range currency {
+		if r < 'a' || r > 'z' {
+			return
+		}
+	}
+	ev.ListCents, ev.Currency = int(cents), currency
 }
 
 // CheckoutRequest is a payment session to create at the provider.

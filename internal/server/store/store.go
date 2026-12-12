@@ -175,6 +175,10 @@ type SignupCounters struct {
 	// hosted); the empty key counts the preorders whose formula is unknown.
 	// Each Count holds a number of preorders in its Signups field.
 	PreordersByFormula []Count
+	// PreordersPriceMismatch counts those preorders whose list price at the
+	// provider differs from the price the buyer saw, or is not in euros;
+	// a preorder whose price seen or list price is unknown does not count.
+	PreordersPriceMismatch int64
 }
 
 const (
@@ -187,8 +191,12 @@ GROUP BY d.family
 UNION ALL
 SELECT '', count(*) FROM waitlist_signups WHERE coalesce(cardinality(survey_devices), 0) = 0`
 	byTitleVariantSQL = `SELECT title_variant, count(*) FROM waitlist_signups GROUP BY title_variant`
-	preordersPaidSQL  = `SELECT count(*) FROM purchases WHERE product = 'preorder' AND state <> 'refunded'`
-	byFormulaSQL      = `
+	preordersPaidSQL  = `
+SELECT count(*),
+       count(*) FILTER (WHERE price_cents IS NOT NULL AND list_cents IS NOT NULL
+                          AND (currency <> 'eur' OR list_cents <> price_cents))
+FROM purchases WHERE product = 'preorder' AND state <> 'refunded'`
+	byFormulaSQL = `
 SELECT coalesce(formula, ''), count(*) FROM purchases
 WHERE product = 'preorder' AND state <> 'refunded'
 GROUP BY coalesce(formula, '')`
@@ -212,7 +220,7 @@ func (s *Store) SignupCounters(ctx context.Context) (SignupCounters, error) {
 		if c.ByTitleVariant, err = readCounts(ctx, tx, byTitleVariantSQL); err != nil {
 			return fmt.Errorf("count signups by title variant: %w", err)
 		}
-		if err := tx.QueryRow(ctx, preordersPaidSQL).Scan(&c.PreordersPaid); err != nil {
+		if err := tx.QueryRow(ctx, preordersPaidSQL).Scan(&c.PreordersPaid, &c.PreordersPriceMismatch); err != nil {
 			return fmt.Errorf("count preorders: %w", err)
 		}
 		if c.PreordersByFormula, err = readCounts(ctx, tx, byFormulaSQL); err != nil {

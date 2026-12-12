@@ -120,6 +120,9 @@ type fakeBody struct {
 	// Metadata is the metadata of the payment session, copied to the
 	// order.
 	Metadata map[string]any `json:"metadata,omitempty"`
+	// ListCents and Currency are the list price of the order.
+	ListCents int64  `json:"list_cents,omitempty"`
+	Currency  string `json:"currency,omitempty"`
 	// OccurredAt is a date of the provider that the Service never reads
 	// (INV-16).
 	OccurredAt string `json:"occurred_at"`
@@ -167,6 +170,7 @@ func (f *Fake) ParseWebhook(header http.Header, body []byte, now time.Time) (bil
 				ev.AddPaid(p, "", nil)
 			}
 		}
+		ev.SetList(b.ListCents, b.Currency)
 	case "refund":
 		ev.Kind, ev.OrderID = billing.KindRefund, b.OrderID
 	}
@@ -211,6 +215,11 @@ type Webhook struct {
 	// zero are not sent. Formula may disagree with Product.
 	Formula  billing.Formula
 	PriceEUR int
+	// ListCents and Currency are the list price of the order at the
+	// provider, before discount and tax; zero is not sent. Currency is
+	// written in the case of the provider (upper case at Paddle).
+	ListCents int
+	Currency  string
 }
 
 // metadata returns the metadata of the order of w, as the Service wrote it
@@ -270,6 +279,7 @@ func (FakeSigner) Sign(w Webhook, secret string, at time.Time) (http.Header, []b
 		if meta := w.metadata(); len(meta) > 0 {
 			b.Metadata = meta
 		}
+		b.ListCents, b.Currency = int64(w.ListCents), w.Currency
 	case Refund:
 		b.Kind = "refund"
 	case PartialRefund:
@@ -311,6 +321,11 @@ func (PaddleSigner) Sign(w Webhook, secret string, at time.Time) (http.Header, [
 			"id": w.OrderID, "status": "completed", "subscription_id": sub, "custom_data": custom,
 			"billed_at": providerDate, "created_at": providerDate,
 			"items": []map[string]any{{"price": map[string]any{"id": Prices.ID(w.Product)}, "quantity": 1}},
+		}
+		if w.ListCents != 0 {
+			data := msg["data"].(map[string]any)
+			data["details"] = map[string]any{"totals": map[string]any{"subtotal": strconv.Itoa(w.ListCents)}}
+			data["currency_code"] = strings.ToUpper(w.Currency)
 		}
 	case Refund, PartialRefund:
 		typ := "full"
@@ -362,6 +377,11 @@ func (PolarSigner) Sign(w Webhook, secret string, at time.Time) (http.Header, []
 		msg["data"] = map[string]any{
 			"id": w.OrderID, "status": "paid", "subscription_id": sub, "product_id": Prices.ID(w.Product),
 			"metadata": meta, "created_at": providerDate,
+		}
+		if w.ListCents != 0 {
+			data := msg["data"].(map[string]any)
+			data["subtotal_amount"] = w.ListCents
+			data["currency"] = strings.ToLower(w.Currency)
 		}
 	case Refund, PartialRefund:
 		status := "refunded"

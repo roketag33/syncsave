@@ -22,15 +22,17 @@ type preorderRow struct {
 	state   string
 	formula *string
 	price   *int
+	list    *int
+	curr    *string
 }
 
 func readPreorder(t *testing.T, pool *pgxpool.Pool, provider, order string) preorderRow {
 	t.Helper()
 	var r preorderRow
 	if err := pool.QueryRow(context.Background(), `
-		SELECT player_id::text, state, formula, price_cents
+		SELECT player_id::text, state, formula, price_cents, list_cents, currency
 		FROM purchases WHERE provider = $1 AND order_id = $2 AND product = 'preorder'`, provider, order,
-	).Scan(&r.player, &r.state, &r.formula, &r.price); err != nil {
+	).Scan(&r.player, &r.state, &r.formula, &r.price, &r.list, &r.curr); err != nil {
 		t.Fatalf("read preorder %s/%s: %v", provider, order, err)
 	}
 	return r
@@ -75,7 +77,7 @@ func TestPreorderThroughTheWebhook(t *testing.T) {
 			h := billing.NewWebhookHandler(p, st, func() time.Time { return billingtest.ConformanceNow }, nil)
 			hosted := billingtest.Webhook{
 				What: billingtest.Paid, EventID: "evt_pre_h", OrderID: "ord_pre_h", Product: billing.ProductPreorderHosted,
-				LicenceKey: "SYNC-PRE-HOST", Formula: billing.FormulaHosted, PriceEUR: 21,
+				LicenceKey: "SYNC-PRE-HOST", Formula: billing.FormulaHosted, PriceEUR: 21, ListCents: 2100, Currency: "EUR",
 			}
 
 			if code := deliver(t, h, s, hosted, billingtest.WrongSecret); code != http.StatusBadRequest {
@@ -96,6 +98,9 @@ func TestPreorderThroughTheWebhook(t *testing.T) {
 			}
 			if row.formula == nil || *row.formula != "hosted" || row.price == nil || *row.price != 2100 {
 				t.Errorf("formula %v, price %v; want hosted at 2100 cents", row.formula, row.price)
+			}
+			if row.list == nil || *row.list != 2100 || row.curr == nil || *row.curr != "eur" {
+				t.Errorf("list price %v %v; want 2100 eur", row.list, row.curr)
 			}
 			if n := countRows(t, pool, `SELECT count(*) FROM purchases WHERE order_id = 'ord_pre_h'`); n != 1 {
 				t.Errorf("%d rows for the order, want the preorder alone (no year of hosting)", n)

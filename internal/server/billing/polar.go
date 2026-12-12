@@ -112,6 +112,10 @@ func (p *Polar) ParseWebhook(header http.Header, body []byte, now time.Time) (Ev
 				ID string `json:"id"`
 			} `json:"product"`
 			Metadata map[string]any `json:"metadata"`
+			// SubtotalAmount is the list price, before discount and tax,
+			// in cents.
+			SubtotalAmount int64  `json:"subtotal_amount"`
+			Currency       string `json:"currency"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &msg); err != nil {
@@ -136,6 +140,7 @@ func (p *Polar) ParseWebhook(header http.Header, body []byte, now time.Time) (Ev
 		if product, formula, ok := p.cfg.Prices.Product(pid); ok {
 			ev.AddPaid(product, formula, msg.Data.Metadata)
 		}
+		ev.SetList(msg.Data.SubtotalAmount, msg.Data.Currency)
 	case "order.refunded":
 		if msg.Data.Status == "refunded" && msg.Data.ID != "" {
 			ev.Kind, ev.OrderID = KindRefund, msg.Data.ID

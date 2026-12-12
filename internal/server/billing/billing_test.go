@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -549,5 +550,72 @@ func TestWebhookUnknownProductIsRetried(t *testing.T) {
 	}
 	if len(st.events) != 0 || len(st.seen) != 0 {
 		t.Errorf("unknown product recorded: %+v", st.events)
+	}
+}
+
+// The list price of an order is compared with the price the buyer saw only
+// when both are known; a price in another currency is a mismatch too.
+func TestPriceMismatch(t *testing.T) {
+	paid := func(seen int, list int64, currency string) billing.Event {
+		ev := billing.Event{Kind: billing.KindPaid, PriceCents: seen}
+		ev.SetList(list, currency)
+		return ev
+	}
+	for name, c := range map[string]struct {
+		ev   billing.Event
+		want bool
+	}{
+		"same price":              {paid(900, 900, "EUR"), false},
+		"other price":             {paid(900, 1900, "eur"), true},
+		"other currency":          {paid(900, 900, "usd"), true},
+		"price seen unknown":      {paid(0, 1900, "eur"), false},
+		"list price unknown":      {paid(900, 0, ""), false},
+		"negative list price":     {paid(900, -5, "eur"), false},
+		"list price out of bound": {paid(900, billing.MaxPreorderPriceEUR*100+1, "eur"), false},
+		"malformed currency":      {paid(900, 1900, "e1r"), false},
+		"refund":                  {billing.Event{Kind: billing.KindRefund, PriceCents: 900, ListCents: 1900, Currency: "eur"}, false},
+	} {
+		if got := c.ev.PriceMismatch(); got != c.want {
+			t.Errorf("%s: PriceMismatch = %v, want %v (%+v)", name, got, c.want, c.ev)
+		}
+	}
+}
+
+// A preorder paid at a list price other than the one shown is still
+// recorded (the buyer paid), and the log says so, with both amounts.
+func TestWebhookLogsPriceMismatch(t *testing.T) {
+	now := billingtest.ConformanceNow
+	for _, s := range billingtest.Signers() {
+		t.Run(s.Name(), func(t *testing.T) {
+			p, err := s.Provider()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logs strings.Builder
+			st := &memStore{}
+			h := billing.NewWebhookHandler(p, st, func() time.Time { return now }, slog.New(slog.NewJSONHandler(&logs, nil)))
+			same := billingtest.Webhook{What: billingtest.Paid, EventID: "evt_s", OrderID: "ord_s", Product: billing.ProductPreorder,
+				Formula: billing.FormulaLicence, PriceEUR: 9, ListCents: 900, Currency: "EUR"}
+			hdr, body := s.Sign(same, billingtest.Secret, now)
+			if rec := post(t, h, hdr, body); rec.Code != http.StatusOK {
+				t.Fatalf("same price: %d %s", rec.Code, rec.Body.String())
+			}
+			if strings.Contains(logs.String(), "price shown") {
+				t.Errorf("same price logged a mismatch: %s", logs.String())
+			}
+			drift := same
+			drift.EventID, drift.OrderID, drift.ListCents = "evt_d", "ord_d", 1900
+			hdr, body = s.Sign(drift, billingtest.Secret, now)
+			if rec := post(t, h, hdr, body); rec.Code != http.StatusOK {
+				t.Fatalf("other price: %d %s", rec.Code, rec.Body.String())
+			}
+			out := logs.String()
+			if !strings.Contains(out, "price shown") || !strings.Contains(out, `"price_shown_cents":900`) || !strings.Contains(out, `"list_cents":1900`) {
+				t.Errorf("other price not logged: %s", out)
+			}
+			if len(st.events) != 2 || !st.events[1].PriceMismatch() {
+				t.Errorf("events = %+v, want both recorded", st.events)
+			}
+		})
 	}
 }
