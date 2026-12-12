@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -413,9 +414,12 @@ type prodStack struct {
 	Services map[string]struct {
 		Image         string `yaml:"image"`
 		ContainerName string `yaml:"container_name"`
+		User          string `yaml:"user"`
+		ReadOnly      bool   `yaml:"read_only"`
 		Environment   any    `yaml:"environment"`
 		Ports         []any  `yaml:"ports"`
 		Networks      any    `yaml:"networks"`
+		Volumes       []any  `yaml:"volumes"`
 		Labels        any    `yaml:"labels"`
 		Healthcheck   struct {
 			Test any `yaml:"test"`
@@ -432,11 +436,27 @@ type prodStack struct {
 		External bool `yaml:"external"`
 		Internal bool `yaml:"internal"`
 	} `yaml:"networks"`
+	Volumes map[string]any `yaml:"volumes"`
 }
 
-// prodCPUBudget is the CPU left to syncsave-server and syncsave-postgres:
-// 0.10 core stays for syncsave-backup (E02) and 0.20 in reserve (AD-19).
-const prodCPUBudget = 0.70
+// prodCPUBudget is the CPU attributed to the three containers: 0.40 for
+// syncsave-server, 0.30 for syncsave-postgres and 0.10 for syncsave-backup,
+// with 0.20 in reserve (AD-19, INV-12).
+const prodCPUBudget = 0.80
+
+// readProdStack reads compose.yaml.
+func readProdStack(t *testing.T) prodStack {
+	t.Helper()
+	data, err := os.ReadFile("compose.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stack prodStack
+	if err := yaml.Unmarshal(data, &stack); err != nil {
+		t.Fatal(err)
+	}
+	return stack
+}
 
 // names returns the keys of a Compose list or map, such as networks.
 func names(v any) []string {
@@ -472,23 +492,18 @@ func label(labels any, key string) string {
 	return ""
 }
 
-// E01-REQ-27 to E01-REQ-30, INV-10, INV-12: the roketlab stack runs the
-// GHCR image behind Traefik only, Postgres on the internal network alone,
-// without any published port, within 0.70 core.
+// E01-REQ-27 to E01-REQ-30, E02-REQ-57, INV-10, INV-12: the roketlab stack
+// runs exactly syncsave-server, syncsave-postgres and syncsave-backup, each
+// with a healthcheck and without MinIO, the GHCR images behind Traefik
+// only, Postgres on the internal network alone, without any published
+// port, within 0.80 core.
 func TestProductionStack(t *testing.T) {
-	data, err := os.ReadFile("compose.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var stack prodStack
-	if err := yaml.Unmarshal(data, &stack); err != nil {
-		t.Fatal(err)
-	}
+	stack := readProdStack(t)
 	if stack.Name != "syncsave" {
 		t.Errorf("stack name %q, want syncsave", stack.Name)
 	}
-	if got := names(mapKeys(stack.Services)); strings.Join(got, ",") != "syncsave-postgres,syncsave-server" {
-		t.Fatalf("services %v, want syncsave-postgres and syncsave-server", got)
+	if got := names(mapKeys(stack.Services)); strings.Join(got, ",") != "syncsave-backup,syncsave-postgres,syncsave-server" {
+		t.Fatalf("services %v, want syncsave-backup, syncsave-postgres and syncsave-server", got)
 	}
 
 	total := 0.0
@@ -507,9 +522,18 @@ func TestProductionStack(t *testing.T) {
 			t.Errorf("%s: cpus %v", name, err)
 		}
 		total += cpus
+		if name != "syncsave-server" && slices.Contains(names(s.Networks), "proxy") {
+			t.Errorf("%s: joins the Traefik network proxy; only syncsave-server may", name)
+		}
 	}
-	if total > prodCPUBudget+1e-9 {
+	if total > prodCPUBudget+1e-9 || total > maxTotalCPUs {
 		t.Errorf("CPU limits add up to %.2f, more than %.2f", total, prodCPUBudget)
+	}
+	for name, want := range map[string]string{"syncsave-server": "0.40", "syncsave-postgres": "0.30", "syncsave-backup": "0.10"} {
+		got, _ := parseCPUs(stack.Services[name].Deploy.Resources.Limits.CPUs)
+		if w, _ := strconv.ParseFloat(want, 64); got != w {
+			t.Errorf("%s: cpus %.2f, want %s (INV-12)", name, got, want)
+		}
 	}
 
 	internal, ok := stack.Networks["syncsave-internal"]
@@ -529,8 +553,30 @@ func TestProductionStack(t *testing.T) {
 	if !strings.HasPrefix(server.Image, "ghcr.io/roketag33/syncsave-server:") {
 		t.Errorf("syncsave-server: image %q is not the GHCR image", server.Image)
 	}
-	if got := names(server.Networks); strings.Join(got, ",") != "proxy,syncsave-internal" {
-		t.Errorf("syncsave-server: networks %v, want proxy and syncsave-internal", got)
+	if got := names(server.Networks); strings.Join(got, ",") != "proxy,syncsave-egress,syncsave-internal" {
+		t.Errorf("syncsave-server: networks %v, want proxy, syncsave-egress and syncsave-internal", got)
+	}
+	for _, name := range []string{"SYNCSAVE_GLITCHTIP_SERVER_DSN", "SYNCSAVE_GLITCHTIP_CLIENTS_DSN"} {
+		if v := environment(server.Environment, name); v != "${"+name+":-}" {
+			t.Errorf("syncsave-server: %s is %q, want an optional stack variable (E02-REQ-65)", name, v)
+		}
+	}
+
+	backup := stack.Services["syncsave-backup"]
+	if !strings.HasPrefix(backup.Image, "ghcr.io/roketag33/syncsave-backup:") {
+		t.Errorf("syncsave-backup: image %q is not the GHCR image", backup.Image)
+	}
+	if got := names(backup.Networks); strings.Join(got, ",") != "syncsave-egress,syncsave-internal" {
+		t.Errorf("syncsave-backup: networks %v, want syncsave-egress and syncsave-internal", got)
+	}
+	if backup.User != "65532:65532" || !backup.ReadOnly {
+		t.Errorf("syncsave-backup: user %q, read_only %v; want 65532:65532 and a read-only root", backup.User, backup.ReadOnly)
+	}
+	if repo := environment(backup.Environment, "RESTIC_REPOSITORY"); !strings.Contains(repo, "rclone:gdrive:syncsave-backup") {
+		t.Errorf("syncsave-backup: RESTIC_REPOSITORY %q, want rclone:gdrive:syncsave-backup by default", repo)
+	}
+	if egress, ok := stack.Networks["syncsave-egress"]; !ok || egress.Internal || egress.External {
+		t.Errorf("network syncsave-egress must exist, with a way out and owned by the stack, got %+v", egress)
 	}
 	for _, name := range []string{"SYNCSAVE_TRUSTED_PROXIES", "SYNCSAVE_PUBLIC_URL"} {
 		v := environment(server.Environment, name)
@@ -559,6 +605,107 @@ func TestProductionStack(t *testing.T) {
 	for _, part := range []string{"Host(`${SYNCSAVE_HOST}`)", "!Path(`/healthz`)", "!Path(`/readyz`)", "!Path(`/metrics`)"} {
 		if !strings.Contains(rule, part) {
 			t.Errorf("syncsave-server: router rule %q lacks %s", rule, part)
+		}
+	}
+}
+
+// E02-REQ-58, AD-12: the blobs volume is mounted read-write in
+// syncsave-server, read-only in syncsave-backup, and nowhere else.
+func TestProductionBlobMounts(t *testing.T) {
+	stack := readProdStack(t)
+	if _, ok := stack.Volumes["syncsave-blobs"]; !ok {
+		t.Fatal("volume syncsave-blobs is not declared")
+	}
+	mounts := map[string][]any{}
+	for name, s := range stack.Services {
+		for _, v := range s.Volumes {
+			if source, _ := mount(v); source == "syncsave-blobs" {
+				mounts[name] = append(mounts[name], v)
+			}
+		}
+	}
+	for name, vs := range mounts {
+		switch name {
+		case "syncsave-server":
+			if len(vs) != 1 || readOnly(vs[0]) {
+				t.Errorf("syncsave-server: blobs mounts %v, want one read-write mount", vs)
+			}
+		case "syncsave-backup":
+			if len(vs) != 1 || !readOnly(vs[0]) {
+				t.Errorf("syncsave-backup: blobs mounts %v, want one read-only mount", vs)
+			}
+		default:
+			t.Errorf("%s: mounts syncsave-blobs %v; only syncsave-server and syncsave-backup may", name, vs)
+		}
+	}
+	for _, name := range []string{"syncsave-server", "syncsave-backup"} {
+		if len(mounts[name]) == 0 {
+			t.Errorf("%s: syncsave-blobs is not mounted", name)
+		}
+	}
+}
+
+// E02-REQ-59, AD-20: the nightly copy creates the repository on its first
+// run, dumps the database before it copies the blobs in the same snapshot,
+// keeps 7 daily, 4 weekly and 6 monthly copies, and is unhealthy after 26 h
+// without success.
+func TestBackupScripts(t *testing.T) {
+	read := func(name string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("backup", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	backup := read("backup.sh")
+	for _, want := range []string{
+		"restic init",
+		"pg_dump --format=custom",
+		"restic backup --host syncsave --tag nightly --exclude '.tmp-*' \"$dump\" \"$blob_dir\"",
+		"flock -n 9",
+		"-eq 3",
+		"forget --prune",
+		"--keep-daily 7 --keep-weekly 4 --keep-monthly 6",
+		"restic check",
+		"last-success",
+	} {
+		if !strings.Contains(backup, want) {
+			t.Errorf("backup.sh lacks %q", want)
+		}
+	}
+	dump, copyBlobs := strings.Index(backup, "pg_dump --format"), strings.Index(backup, "restic backup ")
+	success := strings.LastIndex(backup, "last-success")
+	if dump < 0 || copyBlobs < 0 || dump > copyBlobs {
+		t.Errorf("backup.sh: pg_dump at %d, restic backup at %d; the dump must come before the blobs", dump, copyBlobs)
+	}
+	if success < strings.Index(backup, "restic check") {
+		t.Error("backup.sh: last-success must be written after every step")
+	}
+	if !strings.HasPrefix(backup, "#!/bin/sh") || !strings.Contains(backup, "set -eu") {
+		t.Error("backup.sh: want a POSIX sh script with set -eu")
+	}
+
+	health := read("healthcheck.sh")
+	if !strings.Contains(health, "BACKUP_MAX_AGE_HOURS:-26") {
+		t.Error("healthcheck.sh: the default threshold is not 26 h")
+	}
+	entry := read("entrypoint.sh")
+	for _, want := range []string{"BACKUP_AT:-03:30", "backup.sh", "healthcheck.sh"} {
+		if !strings.Contains(entry, want) {
+			t.Errorf("entrypoint.sh lacks %q", want)
+		}
+	}
+	check := read("restore-check.sh")
+	for _, want := range []string{"pg_restore --no-owner", "location = 'service'", "missing archives"} {
+		if !strings.Contains(check, want) {
+			t.Errorf("restore-check.sh lacks %q", want)
+		}
+	}
+	dockerfile := read("Dockerfile")
+	for _, want := range []string{"FROM postgres:19.0-alpine3.24", "restic", "rclone", "USER 65532:65532"} {
+		if !strings.Contains(dockerfile, want) {
+			t.Errorf("backup/Dockerfile lacks %q", want)
 		}
 	}
 }

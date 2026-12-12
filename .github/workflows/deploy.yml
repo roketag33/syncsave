@@ -1,6 +1,7 @@
 name: deploy
 
-# Publishes the image of the Service on GHCR once ci is green on main, then
+# Publishes the images of the Service and of its nightly copy
+# (syncsave-backup) on GHCR once ci is green on main, then
 # updates the Portainer stack "syncsave" on roketlab from a self-hosted
 # runner there, only when the repository variable SYNCSAVE_DEPLOY is true.
 # A deployment that does not answer is rolled back to the previous tag.
@@ -67,17 +68,26 @@ jobs:
             --label "org.opencontainers.image.revision=$TAG" \
             -t "ghcr.io/roketag33/syncsave-server:$TAG" \
             -t ghcr.io/roketag33/syncsave-server:latest .
+          # The nightly copy (story 2.4): same tag as the Service, so that
+          # IMAGE_TAG moves both images together.
+          docker build -f deploy/roketlab/backup/Dockerfile \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$TAG" \
+            -t "ghcr.io/roketag33/syncsave-backup:$TAG" \
+            -t ghcr.io/roketag33/syncsave-backup:latest deploy/roketlab/backup
 
       - name: Push
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           docker push "ghcr.io/roketag33/syncsave-server:$TAG"
+          docker push "ghcr.io/roketag33/syncsave-backup:$TAG"
           # latest follows the head of main only, never an older commit
           # whose run finished late.
           head="$(git ls-remote origin refs/heads/main | cut -f1)"
           if [ "$head" = "$TAG" ]; then
             docker push ghcr.io/roketag33/syncsave-server:latest
+            docker push ghcr.io/roketag33/syncsave-backup:latest
           else
             echo "::notice::$TAG is no longer the head of main: latest left as is"
           fi
@@ -212,11 +222,13 @@ jobs:
           set -euo pipefail
           host="${SITE_URL#https://}"
           host="${host%%/*}"
-          code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$SITE_URL/healthz" || true)"
-          if [ "$code" != "404" ]; then
-            echo "::error::$SITE_URL/healthz answered $code, want 404 (probes are not routed)"
-            exit 1
-          fi
+          for probe in healthz readyz metrics; do
+            code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$SITE_URL/$probe" || true)"
+            if [ "$code" != "404" ]; then
+              echo "::error::$SITE_URL/$probe answered $code, want 404 (probes are not routed)"
+              exit 1
+            fi
+          done
           read -r code location < <(curl -sS --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$host/" || true)
           case "$code" in
             30[1278]) ;;

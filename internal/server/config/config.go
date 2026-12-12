@@ -50,6 +50,13 @@ const (
 	EnvBillingPricePreorder     = "SYNCSAVE_BILLING_PRICE_PREORDER"
 	EnvBillingPriceHosting      = "SYNCSAVE_BILLING_PRICE_HOSTING"
 	EnvBillingSandbox           = "SYNCSAVE_BILLING_SANDBOX"
+
+	// DSNs of the two GlitchTip projects (story 2.4, AD-21, OQ-28): the
+	// errors of the Service go to syncsave-server, the errors the clients
+	// send to the relay go to syncsave-clients. Each one is optional: empty,
+	// nothing is sent to its project. No client ever receives a DSN.
+	EnvGlitchTipServerDSN  = "SYNCSAVE_GLITCHTIP_SERVER_DSN"
+	EnvGlitchTipClientsDSN = "SYNCSAVE_GLITCHTIP_CLIENTS_DSN"
 )
 
 // DefaultHTTPAddr is the listen address used when SYNCSAVE_HTTP_ADDR is unset.
@@ -112,6 +119,13 @@ type Config struct {
 	// Billing configures the payment provider (story 7.4). Its Provider
 	// empty: nothing is sold, and everything else works (E07-REQ-46).
 	Billing Billing
+
+	// GlitchTipServerDSN and GlitchTipClientsDSN are the DSNs of the
+	// GlitchTip projects syncsave-server and syncsave-clients, trimmed.
+	// Optional: empty sends nothing to the project (E02-REQ-65). Load does
+	// not check them: an invalid DSN only turns its reporting off.
+	GlitchTipServerDSN  string
+	GlitchTipClientsDSN string
 }
 
 // Billing providers accepted by SYNCSAVE_BILLING_PROVIDER. No other value,
@@ -223,6 +237,9 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 		return Config{}, err
 	}
 	cfg.Billing = billing
+
+	cfg.GlitchTipServerDSN = strings.TrimSpace(getenv(EnvGlitchTipServerDSN))
+	cfg.GlitchTipClientsDSN = strings.TrimSpace(getenv(EnvGlitchTipClientsDSN))
 
 	return cfg, nil
 }
