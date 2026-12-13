@@ -3,6 +3,8 @@ package telemetry
 import (
 	"context"
 	"net/http"
+	"net/netip"
+	"slices"
 	"time"
 )
 
@@ -51,11 +53,36 @@ func (p Probes) Ready() http.Handler {
 // internal network only. Traefik does not route them either (compose.yaml);
 // this is the second fence.
 func InternalOnly(next http.Handler) http.Handler {
+	return InternalOnlyOutside(nil, next)
+}
+
+// InternalOnlyOutside is InternalOnly that also answers 404 when the TCP
+// peer lies in one of proxyNets, the networks of the reverse proxy
+// (SYNCSAVE_TRUSTED_PROXIES, the subnet of the Docker network "proxy" in
+// production): any container of that network reaches the Service there
+// directly, without a forwarded header, while the probes belong to the
+// internal network. A loopback peer, the healthcheck run inside the
+// container, is always admitted, even when proxyNets covers it.
+func InternalOnlyOutside(proxyNets []netip.Prefix, next http.Handler) http.Handler {
+	nets := slices.Clone(proxyNets)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, h := range forwardedHeaders {
 			if len(r.Header.Values(h)) > 0 {
 				http.NotFound(w, r)
 				return
+			}
+		}
+		if len(nets) > 0 {
+			if peer, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+				addr := peer.Addr().Unmap()
+				if !addr.IsLoopback() {
+					for _, p := range nets {
+						if p.Contains(addr) {
+							http.NotFound(w, r)
+							return
+						}
+					}
+				}
 			}
 		}
 		next.ServeHTTP(w, r)

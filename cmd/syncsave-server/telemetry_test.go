@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -102,5 +103,43 @@ func TestRootHandlerRoutesTheRelayAndCounts(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("metrics lack %q:\n%s", want, out.String())
 		}
+	}
+}
+
+// Review 2.4: a container of the Traefik network reaches syncsave-server
+// directly, without a forwarded header. With SYNCSAVE_TRUSTED_PROXIES as
+// the proxy networks, the probes answer it 404, while Traefik, from the
+// same network, still reaches the page and /v1.
+func TestProbesRefuseTheProxyNetwork(t *testing.T) {
+	sync, err := api.New(api.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok\n") })
+	h := rootHandlerWith(sync, page, nil, serviceRoutes{
+		Ready:         telemetry.Probes{}.Ready(),
+		Metrics:       telemetry.NewMetrics(),
+		ProxyNetworks: []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16")},
+	})
+	get := func(path, remote string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.RemoteAddr = remote
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	for _, path := range []string{"/healthz", "/readyz", "/metrics"} {
+		if rec := get(path, "172.18.0.7:50000"); rec.Code != http.StatusNotFound {
+			t.Errorf("%s from the proxy network: %d, want 404", path, rec.Code)
+		}
+		if rec := get(path, "172.20.0.3:50000"); rec.Code != http.StatusOK {
+			t.Errorf("%s from the internal network: %d, want 200", path, rec.Code)
+		}
+		if rec := get(path, "127.0.0.1:50000"); rec.Code != http.StatusOK {
+			t.Errorf("%s from the loopback healthcheck: %d, want 200", path, rec.Code)
+		}
+	}
+	if rec := get("/", "172.18.0.7:50000"); rec.Code != http.StatusOK {
+		t.Errorf("page from the proxy network: %d, want 200", rec.Code)
 	}
 }
