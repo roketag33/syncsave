@@ -1,4 +1,10 @@
 {
   "format": "syncsave-licence-keys-v1",
-  "keys": []
+  "keys": [
+    {
+      "key_id": "369ed93d082c8af3",
+      "public_key": "DcnaWqERox4iB0duUNoTSQMaXsW4G5Onrzu6Xg+tu88=",
+      "note": "Production key of the Service on roketlab, created on 2026-12-13; the private key lives only in /opt/syncsave/secrets/licence-signing-key on roketlab."
+    }
+  ]
 }
