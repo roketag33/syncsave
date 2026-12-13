@@ -35,10 +35,11 @@ type Polar struct {
 }
 
 // NewPolar returns the Polar adapter. The API key, the webhook secret and
-// the ids of the licence and of the hosted option are required. The secret
-// signs as it is (Polar signs with its UTF-8 bytes); a secret written
-// "whsec_<base64>" (Standard Webhooks) is also tried decoded. Assumption, to
-// check in test mode: the form Polar uses.
+// the ids of the licence and of the hosted option are required. Both keys
+// Polar documents are tried (docs read on 2026-12-12, "webhook delivery"):
+// the UTF-8 bytes of the whole secret, for an endpoint created before
+// 2026-09-08, and the base64 decoding of what follows "whsec_" (Standard
+// Webhooks), for a newer one. Polar's own SDKs try both too.
 func NewPolar(cfg Config) (*Polar, error) {
 	if err := cfg.check(); err != nil {
 		return nil, err

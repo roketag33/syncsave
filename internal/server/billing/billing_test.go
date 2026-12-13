@@ -619,3 +619,38 @@ func TestWebhookLogsPriceMismatch(t *testing.T) {
 		})
 	}
 }
+
+// Polar (Standard Webhooks) may send several space-separated signatures:
+// one valid v1 among them is enough; a valid signature under another
+// version, or without the webhook-id, is refused.
+func TestPolarSignatureList(t *testing.T) {
+	now := billingtest.ConformanceNow
+	p, err := billingtest.PolarSigner{}.Provider()
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := billingtest.Webhook{What: billingtest.Other, EventID: "evt_list"}
+	good, body := billingtest.PolarSigner{}.Sign(w, billingtest.Secret, now)
+	bad, _ := billingtest.PolarSigner{}.Sign(w, billingtest.WrongSecret, now)
+	sig := good.Get(billing.WebhookSignatureHeader)
+
+	h := good.Clone()
+	h.Set(billing.WebhookSignatureHeader, bad.Get(billing.WebhookSignatureHeader)+" "+sig)
+	if _, err := p.ParseWebhook(h, body, now); err != nil {
+		t.Errorf("one valid signature among two: %v", err)
+	}
+	h.Set(billing.WebhookSignatureHeader, "v2,"+strings.TrimPrefix(sig, "v1,"))
+	if _, err := p.ParseWebhook(h, body, now); !errors.Is(err, billing.ErrInvalidSignature) {
+		t.Errorf("v2 signature: err = %v", err)
+	}
+	h = good.Clone()
+	h.Del(billing.WebhookIDHeader)
+	if _, err := p.ParseWebhook(h, body, now); !errors.Is(err, billing.ErrInvalidSignature) {
+		t.Errorf("no webhook-id: err = %v", err)
+	}
+	h = good.Clone()
+	h.Set(billing.WebhookIDHeader, "evt_other")
+	if _, err := p.ParseWebhook(h, body, now); !errors.Is(err, billing.ErrInvalidSignature) {
+		t.Errorf("another webhook-id: err = %v", err)
+	}
+}
