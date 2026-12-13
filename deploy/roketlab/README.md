@@ -64,7 +64,7 @@ Le navigateur s'ouvre : connecte-toi au compte Google qui recevra les copies et 
 ```ini
 [gdrive]
 type = drive
-scope = drive
+scope = drive.file
 token = {"access_token":"...","token_type":"Bearer","refresh_token":"...","expiry":"..."}
 ```
 
@@ -293,7 +293,7 @@ Sur une machine neuve avec Docker : refais les étapes 1 à 3, avec la **même**
 - `[HYPOTHÈSE : SYNCSAVE_BILLING_SANDBOX vaut true par défaut en production aussi ; passer à false est un geste du fondateur, au moment de vendre]`
 - `[HYPOTHÈSE : le résolveur de certificats de Traefik s'appelle le et l'entrypoint HTTPS websecure, comme pour les autres piles de roketlab]`
 - `[HYPOTHÈSE : copie nocturne à 03:30 heure de Paris, rétention 7 quotidiennes, 4 hebdomadaires, 6 mensuelles ; restic check sans --read-data, la structure seulement]`
-- `[HYPOTHÈSE : rclone avec le scope drive (accès à tout le Drive) plutôt que drive.file, plus simple à autoriser depuis un PC sans application OAuth propre]`
+- Le scope `drive.file` a remplacé l'hypothèse du scope `drive` à la mise en place du 2026-12-13 : rclone ne voit que les fichiers qu'il a créés, ce qui suffit à restic. Limite connue : rclone signale que son `client_id` Google partagé est en cours de retrait ; si l'autorisation cesse de marcher, créer un client OAuth Google à son nom (type « application de bureau ») et le poser dans `rclone.conf` (`client_id`, `client_secret`), puis refaire l'autorisation.
 - `[HYPOTHÈSE : syncsave-backup joint la base par le secret database-url (lisible par 65532) plutôt que par postgres-password, qui appartient à l'utilisateur 70 de Postgres]`
 - `[HYPOTHÈSE : 384 Mo de mémoire pour syncsave-backup, le temps d'un pg_dump et d'un envoi restic]`
 - `[HYPOTHÈSE : les erreurs internes envoyées à GlitchTip sont les journaux de niveau error du Service (réponses 500, paniques), pas les 503 attendus]`
