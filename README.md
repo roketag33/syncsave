@@ -15,7 +15,7 @@ Le projet est piloté avec la [BMad Method](https://docs.bmad-method.org/). Les 
 
 Les consignes pour les agents de code sont dans [AGENTS.md](AGENTS.md).
 
-Statut au 2026-12-11 : planification faite (documents en brouillon) ; 33 des 37 stories affinées sont construites, revues et vertes en CI :
+Statut au 2026-12-13 : planification faite (documents en brouillon) ; 36 des 37 stories affinées sont construites, revues et vertes en CI :
 
 - la page et sa liste d'attente ;
 - le Démon Go et la synchro Switch sur PC (Eden, Lichii, conflits qui gardent les deux versions) ;
@@ -24,6 +24,8 @@ Statut au 2026-12-11 : planification faite (documents en brouillon) ; 33 des 37 
 - le plugin Steam Deck en mode Jeu ;
 - le client des consoles muOS ;
 - les comptes, appareils et licences ;
-- le stockage du joueur par WebDAV ou Nextcloud.
+- le stockage du joueur par WebDAV ou Nextcloud ;
+- la pile de production de roketlab (`syncsave.roketlab.duckdns.org`), son déploiement automatique par Portainer et sa copie nocturne chiffrée vers Google Drive ;
+- les précommandes par Polar, en mode test.
 
-Restent les stories que seul le fondateur peut débloquer (domaine, marchand, copie hors site, OAuth), et les essais sur du vrai matériel. Les décisions prises par délégation le 2026-12-07 sont dans le [registre](_bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md). Pour reprendre le travail, lire [NOTES-REPRISE.md](NOTES-REPRISE.md) et utiliser [PROMPT-REPRISE.md](PROMPT-REPRISE.md).
+Restent la story 8.2 (Google Drive et Dropbox comme stockage du joueur, qui attend les applications OAuth du fondateur), la mise en place unique sur roketlab décrite dans [`deploy/roketlab/README.md`](deploy/roketlab/README.md), et les essais sur du vrai matériel. Les décisions prises par délégation le 2026-12-07 sont dans le [registre](_bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md). Pour reprendre le travail, lire [NOTES-REPRISE.md](NOTES-REPRISE.md) et utiliser [PROMPT-REPRISE.md](PROMPT-REPRISE.md).

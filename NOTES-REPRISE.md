@@ -1,6 +1,6 @@
 # Notes de reprise — SyncSave
 
-À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-11, sur le second PC de l'utilisateur. Le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4. Le 2026-12-08 : stories 2.2 et 2.3, puis affinage de E03 à E08. Du 2026-12-08 au 2026-12-11 : toutes les stories prêtes de E03 à E08 construites, chacune avec sa revue rapide, puis une revue de suivi indépendante, et fusionnées CI verte. Ne restent que les stories que seul l'utilisateur peut débloquer (section 4).
+À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-13, sur le second PC de l'utilisateur. Le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4. Le 2026-12-08 : stories 2.2 et 2.3, puis affinage de E03 à E08. Du 2026-12-08 au 2026-12-11 : toutes les stories prêtes de E03 à E08 construites, chacune avec sa revue rapide, puis une revue de suivi indépendante, et fusionnées CI verte. Ne restent que les stories que seul l'utilisateur peut débloquer (section 4).
 
 ## 1. Où on en est
 
@@ -26,7 +26,7 @@ Le projet est piloté avec la BMad Method 7.2.1 (modules Core Tools et Method), 
 | E06 Consoles à firmware alternatif (muOS) | 4/4 construites (6.1 à 6.4) ; jamais essayé sur une vraie console | `internal/client/console`, `packaging/cfw/muos` |
 | E07 Comptes, appareils, licences | 4/4 construites (7.1 à 7.4) ; marchand en mode test, aucune clé de production | `internal/server/{api,web,billing}`, `internal/core/licence` |
 | E08 Stockage du joueur | 3/4 construites (8.1, 8.3, 8.4) ; 8.2 (Google Drive, Dropbox) attend des applications OAuth | `internal/server/{credentials,blob}`, `internal/client/blobtargets` |
-| E01 et E02, stories restantes | 1.2 (précommandes), 1.3 (page sur roketlab) et 2.4 (roketlab et copie hors site) bloquées par l'utilisateur | — |
+| E01 et E02, stories 1.2, 1.3 et 2.4 | construites le 2026-12-12 et 2026-12-13 après les décisions de l'utilisateur (domaine, Polar, copie vers Google Drive), chacune avec revue rapide et revue de suivi, CI verte ; jamais lancées contre le vrai roketlab ni contre Polar | `deploy/roketlab/` (`compose.yaml`, `backup/`, `README.md`), `.github/workflows/deploy.yml`, `cmd/syncsave-server/counters.go`, `internal/server/{billing,web,telemetry}`, migrations 0014 à 0016 |
 | AGENTS.md (`bmad-project-context`) | fait puis rafraîchi après le premier code (commandes de la CI, pièges) | `AGENTS.md` à la racine, importé par `CLAUDE.md` |
 | Story 1.1 : page et liste d'attente | construite (`built`), CI verte ; le Verify avec Docker Compose n'a jamais tourné | `cmd/syncsave-server`, `internal/server/`, `i18n/`, `web/`, `deploy/roketlab/` |
 | Story 2.1 : le Démon trouve Eden et Lichii et envoie une Version | construite (`built`), revue de suivi faite et corrigée, CI verte (Linux et Windows, run 11) ; le Verify manuel sur le PC du fondateur n'a pas tourné | `cmd/syncsave`, `internal/core/`, `internal/client/`, `internal/server/{api,blob}`, `contracts/`, `catalog/` |
@@ -106,6 +106,8 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 - **OQ-5 et OQ-6, la copie hors machine** : tranché le 2026-12-12, son Google Drive par rclone, chiffré par restic. Reste à lui une seule fois : `rclone authorize "drive"` sur son PC et coller le jeton dans le secret de `syncsave-backup` (story 2.4).
 - **Applications OAuth Google Drive et Dropbox** (comptes développeur à son nom). Bloque la story 8.2.
 
+**Bloque la CI depuis le 2026-12-13 :** GitHub refuse de lancer les jobs d'Actions du dépôt privé (« recent account payments have failed or your spending limit needs to be increased »). À lui de régler la facturation ou la limite de dépense dans **Settings > Billing and plans** de son compte. Les fusions des revues de suivi de la 1.2 et de la 2.4 (7f2fe9d, f470c9b) n'ont donc pas encore tourné en CI : relancer le dernier run de `ci` sur `main` une fois réglé.
+
 **Avant une ouverture publique :**
 - **OQ-31, l'identité de l'éditeur** : sa micro-entreprise (2026-12-12). Restent son nom commercial, son SIRET et un contact pour les mentions légales : obligatoire en France.
 - **Les clés de production**, générées et gardées par lui : clé de signature des licences, du catalogue et de la distribution (mises à jour du bureau et de la console). Sans elles, la vérification de licence, le catalogue signé à distance et les mises à jour restent désactivés.
@@ -137,7 +139,7 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 
 Fait du 2026-12-07 au 2026-12-11 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées ; stories 1.1, 1.4, 2.1 à 2.3 ; affinage de E03 à E08 ; construction de toutes les stories prêtes de E03 à E08, chacune avec revue rapide, revue de suivi indépendante en effort medium, et CI verte. `uv run _bmad/method/scripts/tickets.py next` ne propose plus rien à construire. Il reste :
 
-1. **Les stories bloquées par l'utilisateur**, dès qu'il a fourni ce qui manque (section 4) : 1.3 et 2.4 (domaine, copie hors site), 1.2 (marchand), 8.2 (OAuth). Puis découper E09 (option hébergée, seulement si la page montre une demande, OQ-9) et E10 (Android, juste après le MVP) avec Sofia.
+1. **La mise en place unique sur roketlab** par l'utilisateur (`deploy/roketlab/README.md`), puis le Verify des stories 1.3, 2.4 et 1.2 sur le vrai serveur ; la story 8.2 dès qu'il a créé les applications OAuth (section 4). Puis découper E09 (option hébergée, seulement si la page montre une demande, OQ-9) et E10 (Android, juste après le MVP) avec Sofia.
 2. **Les Verify manuels jamais lancés**, sur une machine qui a Docker et peut exécuter les binaires, puis sur le vrai matériel (section 4) :
    - la pile `deploy/roketlab/compose.dev.yaml` (page, migrations 0001 à 0013, volume des blobs en écriture pour l'utilisateur nonroot) ;
    - sur le PC du fondateur : installer l'application de bureau, faire la mise en route, synchroniser Eden et Lichii, provoquer un Conflit et le trancher ; le spike OQ-23 sur les 25 fichiers réels ;
