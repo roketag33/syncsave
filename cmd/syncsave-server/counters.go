@@ -19,7 +19,8 @@ const countersUsage = `Usage:
       count in several device families, so that section can add up to more
       than the signups; then the preorders paid and not refunded, and those
       preorders by formula (licence, hosted; (unknown) when the order
-      carried none)
+      carried none), and the preorders whose list price at the provider
+      differs from the price shown or is not in euros
 `
 
 // adminCounters prints the waitlist counters of OKR-1 (E01-REQ-25) and the
@@ -70,6 +71,7 @@ func writeCounters(w io.Writer, c store.SignupCounters) {
 	writeSection(w, "by_title_variant", "(none)", c.ByTitleVariant)
 	fmt.Fprintf(w, "preorders_paid: %d\n", c.PreordersPaid)
 	writeSection(w, "preorders_paid_by_formula", "(unknown)", c.PreordersByFormula)
+	fmt.Fprintf(w, "preorders_price_mismatch: %d\n", c.PreordersPriceMismatch)
 }
 
 func writeSection(w io.Writer, name, emptyKey string, counts []store.Count) {

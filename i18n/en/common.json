@@ -44,7 +44,7 @@
   "privacy.reports_title": "Anonymous reports from the apps",
   "privacy.reports_body": "Off by default. The apps send them only with your explicit consent.",
   "privacy.payment_title": "Preorder payments",
-  "privacy.payment_body": "Payment happens at the seller, under its own privacy policy. We never see any payment details. Only when you pay a preorder, the page loads the payment module of the seller from cdn.jsdelivr.net, which then receives your IP address.",
+  "privacy.payment_body": "Payment happens at the seller, under its own privacy policy. We never see any payment details. Only when you pay a preorder, the payment form of the seller opens over the page, in a frame served by the seller, which then receives your IP address. The page loads no script from anyone else.",
   "privacy.cookie_title": "Cookie",
   "privacy.cookie_body": "This site sets a single cookie, syncsave_title, so that you always see the same headline. No third-party analytics, no ads.",
   "contact.title": "Contact",

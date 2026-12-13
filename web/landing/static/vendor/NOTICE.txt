@@ -1,0 +1,10 @@
+polar-checkout-0.6.1.embed.js
+
+Unmodified copy of dist/embed.global.js from the npm package
+@polar-sh/checkout, version 0.6.1, by Polar Software Inc.
+Source: https://github.com/polarsource/polar (package @polar-sh/checkout)
+License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+SHA-384 (base64): e96p3bMSNUJbavzl83jvbh/LCSQfSkbXCpnzovVeJvZR7Cs9PJEEIlJnmC3khotO
+
+SyncSave serves this file itself so that its pages load no script from a
+third-party CDN.

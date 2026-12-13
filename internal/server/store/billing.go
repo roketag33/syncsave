@@ -162,8 +162,8 @@ func applyPaid(ctx context.Context, tx pgx.Tx, provider string, ev billing.Event
 		var player string
 		state := protocol.LicenceActive
 		key := keyDigest
-		var formula *string
-		var priceCents *int
+		var formula, currency *string
+		var priceCents, listCents *int
 		switch product {
 		case billing.ProductLicence:
 			player = refPlayer
@@ -180,6 +180,12 @@ func applyPaid(ctx context.Context, tx pgx.Tx, provider string, ev billing.Event
 			if ev.PriceCents > 0 {
 				p := ev.PriceCents
 				priceCents = &p
+			}
+			// The list price at the provider, kept beside the price seen so
+			// that admin counters shows a drift (follow-up review of 1.2).
+			if ev.ListCents > 0 && ev.Currency != "" {
+				l, c := ev.ListCents, ev.Currency
+				listCents, currency = &l, &c
 			}
 		case billing.ProductHosting:
 			player = refPlayer
@@ -198,10 +204,10 @@ func applyPaid(ctx context.Context, tx pgx.Tx, provider string, ev billing.Event
 			playerArg = &player
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO purchases (provider, order_id, product, player_id, state, licence_key_sha256, subscription_id, created_at, formula, price_cents)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			INSERT INTO purchases (provider, order_id, product, player_id, state, licence_key_sha256, subscription_id, created_at, formula, price_cents, list_cents, currency)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 			ON CONFLICT (provider, order_id, product) DO NOTHING`,
-			provider, ev.OrderID, string(product), playerArg, state, key, subscription, now, formula, priceCents)
+			provider, ev.OrderID, string(product), playerArg, state, key, subscription, now, formula, priceCents, listCents, currency)
 		if err != nil {
 			return fmt.Errorf("record purchase: %w", err)
 		}

@@ -80,6 +80,13 @@ func NewWebhookHandler(p Provider, st EventStore, now func() time.Time, log *slo
 			log.LogAttrs(r.Context(), slog.LevelWarn, "paid licence without a licence key: kept without its digest",
 				slog.String("event_id", ev.ID))
 		}
+		if ev.PriceMismatch() {
+			// The order is still recorded: the buyer paid. The founder
+			// aligns the prices or refunds; admin counters counts them.
+			log.LogAttrs(r.Context(), slog.LevelWarn, "preorder paid at a list price other than the price shown: check the prices at the provider",
+				slog.String("event_id", ev.ID), slog.String("order_id", ev.OrderID),
+				slog.Int("price_shown_cents", ev.PriceCents), slog.Int("list_cents", ev.ListCents), slog.String("currency", ev.Currency))
+		}
 		replayed, err := st.ApplyBillingEvent(r.Context(), p.Name(), ev)
 		if err != nil {
 			log.LogAttrs(r.Context(), slog.LevelError, "webhook not applied", slog.String("event_id", ev.ID), slog.String("error", err.Error()))

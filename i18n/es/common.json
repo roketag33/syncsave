@@ -44,7 +44,7 @@
   "privacy.reports_title": "Informes anónimos de las aplicaciones",
   "privacy.reports_body": "Desactivados por defecto. Las aplicaciones solo los envían con tu permiso explícito.",
   "privacy.payment_title": "Pago de las preventas",
-  "privacy.payment_body": "El pago se hace con el vendedor, según su propia política de privacidad. Nunca vemos ningún medio de pago. Solo cuando pagas una precompra, la página carga el módulo de pago del vendedor desde cdn.jsdelivr.net, que recibe entonces tu dirección IP.",
+  "privacy.payment_body": "El pago se hace con el vendedor, según su propia política de privacidad. Nunca vemos ningún medio de pago. Solo cuando pagas una precompra, el formulario de pago del vendedor se abre sobre la página, en un marco servido por el vendedor, que recibe entonces tu dirección IP. La página no carga ningún script de terceros.",
   "privacy.cookie_title": "Cookie",
   "privacy.cookie_body": "Este sitio guarda una sola cookie, syncsave_title, para mostrarte siempre el mismo título. Sin analítica de terceros ni publicidad.",
   "contact.title": "Contacto",

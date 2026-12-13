@@ -24,7 +24,7 @@ func TestAdminCounters(t *testing.T) {
 	if code := run([]string{"admin", "counters"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("empty: exit code %d; stderr %s", code, stderr.String())
 	}
-	if want := "signups: 0\ncommunities: 0\nby_community:\nby_device_family:\nby_title_variant:\npreorders_paid: 0\npreorders_paid_by_formula:\n"; stdout.String() != want {
+	if want := "signups: 0\ncommunities: 0\nby_community:\nby_device_family:\nby_title_variant:\npreorders_paid: 0\npreorders_paid_by_formula:\npreorders_price_mismatch: 0\n"; stdout.String() != want {
 		t.Errorf("empty:\n%s\nwant:\n%s", stdout.String(), want)
 	}
 
@@ -89,6 +89,7 @@ preorders_paid: 2
 preorders_paid_by_formula:
   hosted: 1
   licence: 1
+preorders_price_mismatch: 0
 `
 	if stdout.String() != want {
 		t.Errorf("counters:\n%s\nwant:\n%s", stdout.String(), want)
@@ -102,6 +103,27 @@ preorders_paid_by_formula:
 	}
 	if !strings.Contains(stdout.String(), "preorders_paid: 3\npreorders_paid_by_formula:\n  (unknown): 1\n  hosted: 1\n  licence: 1\n") {
 		t.Errorf("unknown formula:\n%s", stdout.String())
+	}
+
+	// A preorder at the price shown does not count as a mismatch; one whose
+	// list price at the provider drifted, or is in another currency, does.
+	priced := func(id, order string, seen, list int, currency string) {
+		t.Helper()
+		ev := billing.Event{ID: id, Kind: billing.KindPaid, OrderID: order, Products: []billing.Product{billing.ProductPreorder},
+			Formula: billing.FormulaLicence, PriceCents: seen, ListCents: list, Currency: currency}
+		if _, err := st.ApplyBillingEvent(ctx, "polar", ev); err != nil {
+			t.Fatalf("preorder %s: %v", id, err)
+		}
+	}
+	priced("evt_same", "ord_same", 900, 900, "eur")
+	priced("evt_drift", "ord_drift", 900, 1900, "eur")
+	priced("evt_usd", "ord_usd", 900, 900, "usd")
+	stdout.Reset()
+	if code := run([]string{"admin", "counters"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code %d; stderr %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "preorders_paid: 6\n") || !strings.Contains(stdout.String(), "preorders_price_mismatch: 2\n") {
+		t.Errorf("price mismatch:\n%s", stdout.String())
 	}
 
 	// A survey answered without any device counts as no answer.

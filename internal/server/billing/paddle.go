@@ -122,6 +122,14 @@ func (p *Paddle) ParseWebhook(header http.Header, body []byte, now time.Time) (E
 					ID string `json:"id"`
 				} `json:"price"`
 			} `json:"items"`
+			// Details.Totals.Subtotal is the list price, before discount
+			// and tax, in the minor unit, written as a string.
+			Details struct {
+				Totals struct {
+					Subtotal string `json:"subtotal"`
+				} `json:"totals"`
+			} `json:"details"`
+			CurrencyCode string `json:"currency_code"`
 		}
 		if err := json.Unmarshal(msg.Data, &txn); err != nil || txn.ID == "" {
 			return Event{}, ErrMalformedEvent
@@ -140,6 +148,9 @@ func (p *Paddle) ParseWebhook(header http.Header, body []byte, now time.Time) (E
 			if product, formula, ok := p.cfg.Prices.Product(id); ok {
 				ev.AddPaid(product, formula, txn.CustomData)
 			}
+		}
+		if n, err := strconv.ParseInt(txn.Details.Totals.Subtotal, 10, 64); err == nil {
+			ev.SetList(n, txn.CurrencyCode)
 		}
 	case "adjustment.created", "adjustment.updated":
 		var adj struct {

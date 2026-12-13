@@ -35,10 +35,11 @@ type Polar struct {
 }
 
 // NewPolar returns the Polar adapter. The API key, the webhook secret and
-// the ids of the licence and of the hosted option are required. The secret
-// signs as it is (Polar signs with its UTF-8 bytes); a secret written
-// "whsec_<base64>" (Standard Webhooks) is also tried decoded. Assumption, to
-// check in test mode: the form Polar uses.
+// the ids of the licence and of the hosted option are required. Both keys
+// Polar documents are tried (docs read on 2026-12-12, "webhook delivery"):
+// the UTF-8 bytes of the whole secret, for an endpoint created before
+// 2026-09-08, and the base64 decoding of what follows "whsec_" (Standard
+// Webhooks), for a newer one. Polar's own SDKs try both too.
 func NewPolar(cfg Config) (*Polar, error) {
 	if err := cfg.check(); err != nil {
 		return nil, err
@@ -112,6 +113,10 @@ func (p *Polar) ParseWebhook(header http.Header, body []byte, now time.Time) (Ev
 				ID string `json:"id"`
 			} `json:"product"`
 			Metadata map[string]any `json:"metadata"`
+			// SubtotalAmount is the list price, before discount and tax,
+			// in cents.
+			SubtotalAmount int64  `json:"subtotal_amount"`
+			Currency       string `json:"currency"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &msg); err != nil {
@@ -136,6 +141,7 @@ func (p *Polar) ParseWebhook(header http.Header, body []byte, now time.Time) (Ev
 		if product, formula, ok := p.cfg.Prices.Product(pid); ok {
 			ev.AddPaid(product, formula, msg.Data.Metadata)
 		}
+		ev.SetList(msg.Data.SubtotalAmount, msg.Data.Currency)
 	case "order.refunded":
 		if msg.Data.Status == "refunded" && msg.Data.ID != "" {
 			ev.Kind, ev.OrderID = KindRefund, msg.Data.ID
