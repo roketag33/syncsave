@@ -269,6 +269,54 @@ jobs:
             echo "healthcheck.sh healthy with a success 27 h old"; exit 1
           fi
 
+          # Review 2.4: what the nightly copy needs at run time, beyond the
+          # local repository of this job: rclone on PATH for the rclone
+          # backend of restic, busybox flock, the zone of BACKUP_AT and a
+          # pg_dump of the version of the server.
+          run "$img" sh -c 'command -v rclone && command -v flock && rclone version >/dev/null &&
+            [ -f /usr/share/zoneinfo/Europe/Paris ] && pg_dump --version | grep -q " 19\."'
+
+          # Review 2.4: the scheduler. A failed copy is tried again the same
+          # day (BACKUP_RETRY_MINUTES), not the next night.
+          sched() {
+            docker run -d --network bk --user 65532:65532 --read-only --tmpfs /tmp \
+              -e PGHOST=bk-pg -e PGUSER=syncsave -e PGPASSWORD=ci-only -e PGDATABASE=syncsave \
+              -e RESTIC_PASSWORD=ci-only-restic -e BACKUP_AT=00:00 -e BACKUP_RETRY_MINUTES=0 \
+              -e BACKUP_TICK_SECONDS=2 -v bk-blobs:/data/blobs:ro -v bk-repo:/repo "$@"
+          }
+          docker volume create bk-sched-state >/dev/null
+          sched --name bk-fail -e RESTIC_REPOSITORY=/nowhere -v bk-sched-state:/state "$img"
+          failed=0
+          for _ in $(seq 1 60); do
+            failed="$(docker logs bk-fail 2>&1 | grep -c 'copy failed' || true)"
+            [ "$failed" -ge 3 ] && break
+            sleep 2
+          done
+          docker logs bk-fail 2>&1 | tail -n 20
+          docker rm -f bk-fail >/dev/null
+          if [ "$failed" -lt 3 ]; then
+            echo "the scheduler did not try a failed copy again ($failed attempts)"; exit 1
+          fi
+
+          # A success, started after the hour without a recent copy, is the
+          # copy of the day: no second copy the same day.
+          sched --name bk-ok -e RESTIC_REPOSITORY=/repo -v bk-state:/state "$img"
+          ok=0
+          for _ in $(seq 1 90); do
+            ok="$(docker logs bk-ok 2>&1 | grep -c 'copy succeeded' || true)"
+            [ "$ok" -ge 1 ] && break
+            sleep 2
+          done
+          sleep 8
+          ok="$(docker logs bk-ok 2>&1 | grep -c 'copy succeeded' || true)"
+          docker logs bk-ok 2>&1 | tail -n 20
+          docker rm -f bk-ok >/dev/null
+          if [ "$ok" -ne 1 ]; then
+            echo "want exactly one copy the same day, got $ok"; exit 1
+          fi
+          run "$img" sh -c '[ "$(cat /state/last-run-day)" = "$(date +%F)" ]'
+          run "$img" healthcheck.sh
+
   # The desktop application (story 4.4): generated client, types, lint, unit
   # and component tests, web build, Tauri shell tests and build, then the
   # end-to-end tests against a real Daemon and a real Service.

@@ -691,7 +691,7 @@ func TestBackupScripts(t *testing.T) {
 		t.Error("healthcheck.sh: the default threshold is not 26 h")
 	}
 	entry := read("entrypoint.sh")
-	for _, want := range []string{"BACKUP_AT:-03:30", "backup.sh", "healthcheck.sh"} {
+	for _, want := range []string{"BACKUP_AT:-03:30", "backup.sh", "healthcheck.sh", "BACKUP_RETRY_MINUTES:-60"} {
 		if !strings.Contains(entry, want) {
 			t.Errorf("entrypoint.sh lacks %q", want)
 		}

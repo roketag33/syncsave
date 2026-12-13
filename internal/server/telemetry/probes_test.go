@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -54,5 +55,45 @@ func TestInternalOnly(t *testing.T) {
 		if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "probe") {
 			t.Errorf("%s: %d %q, want 404", header, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+// Review 2.4: a container of the Traefik network "proxy" reaches the
+// Service directly, without a forwarded header; its address lies in the
+// proxy subnet and the probes answer it 404. The internal network and the
+// loopback healthcheck still reach them.
+func TestInternalOnlyOutsideProxyNetwork(t *testing.T) {
+	proxy := []netip.Prefix{netip.MustParsePrefix("172.18.0.0/16"), netip.MustParsePrefix("127.0.0.0/8")}
+	h := InternalOnlyOutside(proxy, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("probe")) }))
+	cases := []struct {
+		remote string
+		want   int
+	}{
+		{"172.18.0.5:41000", http.StatusNotFound},
+		{"[::ffff:172.18.3.9]:41000", http.StatusNotFound},
+		{"172.19.0.4:41000", http.StatusOK},
+		{"127.0.0.1:41000", http.StatusOK},
+		{"[::1]:41000", http.StatusOK},
+	}
+	for _, c := range cases {
+		req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+		req.RemoteAddr = c.remote
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != c.want {
+			t.Errorf("peer %s: %d, want %d", c.remote, rec.Code, c.want)
+		}
+		if c.want == http.StatusNotFound && strings.Contains(rec.Body.String(), "probe") {
+			t.Errorf("peer %s: the probe answered %q", c.remote, rec.Body.String())
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	req.RemoteAddr = "172.19.0.4:41000"
+	req.Header.Set("X-Forwarded-For", "203.0.113.7")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("forwarded header from the internal network: %d, want 404", rec.Code)
 	}
 }

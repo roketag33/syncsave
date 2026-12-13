@@ -27,6 +27,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"runtime/debug"
@@ -344,6 +345,9 @@ func serve(logOut io.Writer) int {
 			Metrics:   metrics,
 			Telemetry: relay,
 			Logger:    log,
+			// The subnet of the Traefik network: its containers never
+			// reach the probes (review 2.4).
+			ProxyNetworks: cfg.TrustedProxies,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
@@ -445,11 +449,16 @@ type serviceRoutes struct {
 	// Logger logs at error level the panics of the relay and of the
 	// webhooks, which do not recover their own (the API and the page do).
 	Logger *slog.Logger
+	// ProxyNetworks are the networks of the reverse proxy
+	// (SYNCSAVE_TRUSTED_PROXIES): a peer there gets 404 from the probes,
+	// like a request that carries a forwarded header.
+	ProxyNetworks []netip.Prefix
 }
 
 // rootHandlerWith is rootHandler with the probes, the metrics and the
 // relay. /healthz, /readyz and /metrics answer 404 to a request that came
-// through Traefik (E02-REQ-62); the relay takes /v1/telemetry before the
+// through Traefik (E02-REQ-62) or from a peer of the proxy network; the
+// relay takes /v1/telemetry before the
 // API.
 func rootHandlerWith(sync, page, webhook http.Handler, routes serviceRoutes) http.Handler {
 	m := routes.Metrics
@@ -461,12 +470,13 @@ func rootHandlerWith(sync, page, webhook http.Handler, routes serviceRoutes) htt
 	if webhook != nil {
 		mux.Handle(billing.WebhookPath, telemetry.LogPanics(routes.Logger, m.Instrument(telemetry.HandlerWebhook, webhook)))
 	}
-	mux.Handle("GET /healthz", telemetry.InternalOnly(page))
+	internal := func(h http.Handler) http.Handler { return telemetry.InternalOnlyOutside(routes.ProxyNetworks, h) }
+	mux.Handle("GET /healthz", internal(page))
 	if routes.Ready != nil {
-		mux.Handle("GET /readyz", telemetry.InternalOnly(routes.Ready))
+		mux.Handle("GET /readyz", internal(routes.Ready))
 	}
 	if m != nil {
-		mux.Handle("GET /metrics", telemetry.InternalOnly(m.Handler()))
+		mux.Handle("GET /metrics", internal(m.Handler()))
 	}
 	mux.Handle("/", m.Instrument(telemetry.HandlerWeb, page))
 	return mux
