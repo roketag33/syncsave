@@ -106,7 +106,7 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 - **OQ-5 et OQ-6, la copie hors machine** : tranché le 2026-12-12, son Google Drive par rclone, chiffré par restic. Reste à lui une seule fois : `rclone authorize "drive"` sur son PC et coller le jeton dans le secret de `syncsave-backup` (story 2.4).
 - **Applications OAuth Google Drive et Dropbox** (comptes développeur à son nom). Bloque la story 8.2.
 
-**Bloque la CI depuis le 2026-12-13 :** GitHub refuse de lancer les jobs d'Actions du dépôt privé (« recent account payments have failed or your spending limit needs to be increased »). À lui de régler la facturation ou la limite de dépense dans **Settings > Billing and plans** de son compte. Les fusions des revues de suivi de la 1.2 et de la 2.4 (7f2fe9d, f470c9b) n'ont donc pas encore tourné en CI : relancer le dernier run de `ci` sur `main` une fois réglé.
+**Dépôt public depuis le 2026-12-13**, à la demande de l'utilisateur, pour que GitHub Actions ne soit plus facturé (la CI était bloquée par la facturation du dépôt privé). Aucun secret n'était dans l'historique. Ne jamais y commiter de secret ni de donnée personnelle ; les images GHCR restent privées.
 
 **Avant une ouverture publique :**
 - **OQ-31, l'identité de l'éditeur** : sa micro-entreprise (2026-12-12). Restent son nom commercial, son SIRET et un contact pour les mentions légales : obligatoire en France.
