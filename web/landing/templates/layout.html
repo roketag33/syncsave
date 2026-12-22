@@ -4,18 +4,39 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b1a28">
 <title>{{block "title" .}}{{.T "meta.title"}}{{end}}</title>
 <meta name="description" content="{{.T "meta.description"}}">
 {{- if .NoIndex}}
 <meta name="robots" content="noindex">
 {{- end}}
+<link rel="icon" type="image/png" href="/static/img/icon.png">
+{{- range .FontURLs}}
+<link rel="preload" href="{{.}}" as="font" type="font/woff2" crossorigin>
+{{- end}}
 <link rel="stylesheet" href="{{.StylesheetURL}}">
 </head>
-<body>
+<body{{if .Variant}} class="home"{{end}}>
 <a class="skip-link" href="#main">{{.T "nav.skip"}}</a>
 <header class="site-header">
   <div class="container">
     <a class="wordmark" href="{{.Link ""}}" aria-label="{{.T "nav.home"}}">{{.T "product.name"}}</a>
+    <nav class="site-nav" aria-label="{{.T "nav.sections"}}">
+      <ul>
+        <li><a href="{{.Link ""}}#steps">{{.T "steps.title"}}</a></li>
+        <li><a href="{{.Link ""}}#pricing">{{.T "pricing.title"}}</a></li>
+        <li><a href="{{.Link ""}}#faq">{{.T "faq.title"}}</a></li>
+      </ul>
+    </nav>
+    <nav class="header-languages" aria-label="{{.T "footer.languages"}}">
+      <ul>
+        {{- range .Languages}}
+        {{- if not .Current}}
+        <li><a href="{{.Href}}" hreflang="{{.Code}}" lang="{{.Code}}" aria-label="{{.Name}}">{{.Code}}</a></li>
+        {{- end}}
+        {{- end}}
+      </ul>
+    </nav>
   </div>
 </header>
 <main id="main">

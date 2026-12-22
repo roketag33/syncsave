@@ -2,8 +2,10 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"html"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -584,9 +586,26 @@ func TestPagesHaveNoBrandAndNoThirdParty(t *testing.T) {
 		t.Fatalf("stylesheet: status %d, type %q", css.Code, css.Header().Get("Content-Type"))
 	}
 	cssBody := strings.ToLower(css.Body.String())
-	for _, banned := range []string{"@import", "url(", "http:", "https:", "@font-face"} {
+	for _, banned := range []string{"@import", "http:", "https:", "data:"} {
 		if strings.Contains(cssBody, banned) {
-			t.Errorf("stylesheet contains %q: it must load nothing", banned)
+			t.Errorf("stylesheet contains %q: it loads its own pictures and fonts only", banned)
+		}
+	}
+	loaded := cssURLPattern.FindAllStringSubmatch(css.Body.String(), -1)
+	if len(loaded) < 20 {
+		t.Errorf("the stylesheet loads %d files: the pictures are missing", len(loaded))
+	}
+	for _, m := range loaded {
+		if !stylesheetAssetPattern.MatchString(m[1]) {
+			t.Errorf("the stylesheet loads %q, want a versioned picture or font of the Service", m[1])
+			continue
+		}
+		want := "image/png"
+		if strings.Contains(m[1], ".woff2") {
+			want = "font/woff2"
+		}
+		if rec := ts.get(m[1]); rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != want {
+			t.Errorf("GET %s: status %d, type %q, want 200 and %s", m[1], rec.Code, rec.Header().Get("Content-Type"), want)
 		}
 	}
 	for _, word := range forbiddenBrandWords {
@@ -679,9 +698,40 @@ func TestHealthzAndSecurityHeaders(t *testing.T) {
 	}
 }
 
+// A picture or font that changes gets another address, and so does the
+// stylesheet; a file that is not embedded stops the Service from starting.
+func TestVersionedStylesheet(t *testing.T) {
+	address := func(name string) (string, error) {
+		if name != "img/a.png" {
+			return "", fs.ErrNotExist
+		}
+		return "/static/img/a.png?v=1", nil
+	}
+	got, err := versionedStylesheet([]byte("a{background:url(img/a.png) 0 0}b{background:url(img/a.png)}"), address)
+	const want = "a{background:url(/static/img/a.png?v=1) 0 0}b{background:url(/static/img/a.png?v=1)}"
+	if err != nil || string(got) != want {
+		t.Errorf("versionedStylesheet = %q, %v; want %q", got, err, want)
+	}
+	for _, css := range []string{"a{background:url(https://example.org/a.png)}", "a{background:url(img/missing.png)}"} {
+		if _, err := versionedStylesheet([]byte(css), address); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("versionedStylesheet(%q): %v, want an error", css, err)
+		}
+	}
+}
+
 func TestStaticAssets(t *testing.T) {
 	ts := newTestServer(t)
 	page := ts.get("/en").Body.String()
+	css := ts.get("/static/styles.css").Body.String()
+	fonts := regexp.MustCompile(`<link rel="preload" href="([^"]+)" as="font"`).FindAllStringSubmatch(page, -1)
+	if len(fonts) != len(preloadedFonts) {
+		t.Errorf("%d fonts loaded with the page, want %d", len(fonts), len(preloadedFonts))
+	}
+	for _, m := range fonts {
+		if !strings.Contains(css, "url("+m[1]+")") {
+			t.Errorf("%s is loaded with the page under an address that the stylesheet does not use", m[1])
+		}
+	}
 	m := regexp.MustCompile(`<link rel="stylesheet" href="(/static/styles\.css\?v=[0-9a-f]{12})">`).FindStringSubmatch(page)
 	if m == nil {
 		t.Fatal("stylesheet link with a content hash missing")

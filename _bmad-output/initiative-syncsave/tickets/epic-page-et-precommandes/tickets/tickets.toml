@@ -66,3 +66,18 @@ risk = "high"
 refine = true
 unknown = "Porte 1 : comptes Paddle (principal) et Polar (secours) ouverts par l'utilisateur, à son nom, et clés du mode test. Prix, formules et marchands sont tranchés le 2026-12-07 [DÉCISION DÉLÉGUÉE] (OQ-1, UXQ-3)."
 
+[[entry]]
+id = 5
+type = "story"
+title = "Le site devient « le voyage »"
+description = "Toutes les pages du site prennent le style choisi par l'utilisateur le 2026-12-22 : un monde en pixel art où la même partie passe du PC au Steam Deck puis à la console, du soir au matin. Le geste du haut de page marche sans script. Le contenu de la page ne change pas."
+verify = "Sur le site, toucher « Reprendre ici » sur un appareil y montre la partie à 41 h 20, au téléphone comme à l'ordinateur et au clavier ; aucune page ne charge de script ni de ressource d'un tiers ; les trois langues tiennent à l'écran."
+covers = ["E01-REQ-60", "E01-REQ-66", "E01-REQ-67", "E01-REQ-68", "E01-REQ-69", "E01-REQ-70", "E01-REQ-71"]
+okrs = ["OKR-1"]
+invariants = ["INV-1", "INV-2", "INV-5", "INV-13"]
+context = ["_bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md"]
+references = ["design — _bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md#site-e01--le-voyage", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#page-de-présentation-e01", "notes — _bmad-output/initiative-syncsave/decisions-deleguees-2026-12-07.md"]
+after = [4]
+hitl = true
+risk = "low"
+refine = true

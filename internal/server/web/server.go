@@ -6,16 +6,19 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"html/template"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"regexp"
 	"strings"
 	"time"
 
@@ -92,6 +95,9 @@ type server struct {
 	secureCookie    bool
 	pages           map[string]*template.Template
 	stylesheetURL   string
+	// fontURLs are the addresses of preloadedFonts, as the stylesheet gives
+	// them.
+	fontURLs []string
 	// preorderScriptURL is the script of the summary of ECR-04, with a hash
 	// of its content.
 	preorderScriptURL string
@@ -219,22 +225,64 @@ func New(opts Options) (http.Handler, error) {
 	return h, nil
 }
 
-// registerStatic serves each embedded asset at /static/<name>. The
-// stylesheet link carries a hash of its content so that a new release is
-// never hidden by a cached copy.
+// stylesheetFile is the stylesheet of every page.
+const stylesheetFile = "styles.css"
+
+// preloadedFonts are the fonts of the first screen of every page.
+var preloadedFonts = []string{"fonts/jersey-15.woff2", "fonts/alegreya-sans-500.woff2"}
+
+// cssURLPattern finds what the stylesheet loads: its pictures and fonts.
+var cssURLPattern = regexp.MustCompile(`url\(([^)]*)\)`)
+
+// versionedStylesheet returns css with each url(name) replaced by the
+// address that addressOf gives. A name that is not an embedded asset is an
+// error: the pages load nothing from elsewhere (E01-REQ-17).
+func versionedStylesheet(css []byte, addressOf func(name string) (string, error)) ([]byte, error) {
+	var failed error
+	out := cssURLPattern.ReplaceAllFunc(css, func(m []byte) []byte {
+		name := string(m[len("url(") : len(m)-1])
+		address, err := addressOf(name)
+		if err != nil {
+			failed = fmt.Errorf("stylesheet: %w", err)
+			return m
+		}
+		return []byte("url(" + address + ")")
+	})
+	return out, failed
+}
+
+// registerStatic serves each embedded asset at /static/<name>. The links to
+// the stylesheet, and those of the stylesheet to its pictures and fonts,
+// carry a hash of the content, so that a new release is never hidden by a
+// cached copy, nor drawn with pictures of two releases.
 func (s *server) registerStatic(mux *http.ServeMux) error {
 	assets := landing.Static()
+	addressOf := func(name string, data []byte) string {
+		sum := sha256.Sum256(data)
+		return "/static/" + name + "?v=" + hex.EncodeToString(sum[:6])
+	}
 	versioned := func(name string) (string, error) {
 		data, err := fs.ReadFile(assets, name)
 		if err != nil {
 			return "", err
 		}
-		sum := sha256.Sum256(data)
-		return "/static/" + name + "?v=" + hex.EncodeToString(sum[:6]), nil
+		return addressOf(name, data), nil
 	}
-	var err error
-	if s.stylesheetURL, err = versioned("styles.css"); err != nil {
+	source, err := fs.ReadFile(assets, stylesheetFile)
+	if err != nil {
 		return err
+	}
+	stylesheet, err := versionedStylesheet(source, versioned)
+	if err != nil {
+		return err
+	}
+	s.stylesheetURL = addressOf(stylesheetFile, stylesheet)
+	for _, name := range preloadedFonts {
+		address, err := versioned(name)
+		if err != nil {
+			return err
+		}
+		s.fontURLs = append(s.fontURLs, address)
 	}
 	if s.preorderScriptURL, err = versioned("preorder.js"); err != nil {
 		return err
@@ -248,8 +296,12 @@ func (s *server) registerStatic(mux *http.ServeMux) error {
 		w.Header().Set("Cache-Control", "public, max-age=86400")
 		files.ServeHTTP(w, r)
 	})
+	mux.HandleFunc("GET /static/"+stylesheetFile, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		http.ServeContent(w, r, stylesheetFile, time.Time{}, bytes.NewReader(stylesheet))
+	})
 	return fs.WalkDir(assets, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+		if err != nil || d.IsDir() || path == stylesheetFile {
 			return err
 		}
 		mux.Handle("GET /static/"+path, handler)

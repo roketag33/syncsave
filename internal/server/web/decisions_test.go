@@ -5,10 +5,13 @@ package web
 // client address.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
 	"io/fs"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -42,7 +45,10 @@ var (
 	versionPattern       = regexp.MustCompile(`^[0-9a-f]{16}$`)
 	cssCommentPattern    = regexp.MustCompile(`(?s)/\*.*?\*/`)
 	cssRulePattern       = regexp.MustCompile(`([^{}]+)\{([^{}]*)\}`)
-	textSizePattern      = regexp.MustCompile(`^var\(--text-(display|title|body|meta|input)\)$`)
+	textSizePattern      = regexp.MustCompile(`^var\(--text-(display|display-long|brand|title|heading|lead|body|meta|input)\)$`)
+	hexColourPattern     = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+	devicePickPattern    = regexp.MustCompile(`<input class="voyage-pick" type="radio" name="device" id="on-([a-z]+)"( checked)?>`)
+	rawKeyPattern        = regexp.MustCompile(`\b(nav|hero|waitlist|problem|steps|safety|conflict|devices|never|pricing|faq|footer)\.[a-z0-9_]+\b`)
 	// plainSpaceEuroPattern finds an amount followed by an ordinary space and
 	// the euro sign, where a no-break space is due.
 	plainSpaceEuroPattern = regexp.MustCompile(`[0-9] €`)
@@ -458,7 +464,7 @@ func TestStorageTexts(t *testing.T) {
 	}
 	faq := visible(section(t, body, "faq"))
 	for _, want := range []string{
-		"Où sont mes sauvegardes ?", "Nextcloud", "WebDAV", "Google Drive et Dropbox viendront plus tard",
+		"Où sont mes sauvegardes\u00a0?", "Nextcloud", "WebDAV", "Google Drive et Dropbox viendront plus tard",
 		"la synchro passe par notre service", "l'export marche toujours",
 	} {
 		if !strings.Contains(faq, want) {
@@ -1035,7 +1041,7 @@ func TestConfirmationSaysNoEmailToWaitFor(t *testing.T) {
 			t.Errorf("%s: confirmation text missing", lang)
 		}
 	}
-	const fr = "Nous vous écrirons au lancement. Aucun e-mail de confirmation à attendre : votre inscription est enregistrée."
+	const fr = "Nous vous écrirons au lancement. Aucun e-mail de confirmation à attendre\u00a0: votre inscription est enregistrée."
 	if got := ts.cat.T("fr", "confirmation.next"); got != fr {
 		t.Errorf("fr confirmation.next = %q, want %q", got, fr)
 	}
@@ -1107,9 +1113,9 @@ func TestLegalNotice(t *testing.T) {
 	}
 	fr := text(empty.get("/fr/legal"))
 	for _, want := range []string{
-		"À fournir : nom ou raison sociale de l'éditeur",
-		"À fournir : adresse de contact de l'éditeur",
-		"À fournir : coordonnées de l'hébergeur",
+		"À fournir\u00a0: nom ou raison sociale de l'éditeur",
+		"À fournir\u00a0: adresse de contact de l'éditeur",
+		"À fournir\u00a0: coordonnées de l'hébergeur",
 	} {
 		if !strings.Contains(fr, want) {
 			t.Errorf("fr legal page lacks %q", want)
@@ -1174,18 +1180,33 @@ func parseCSS(t *testing.T) []cssRule {
 	return rules
 }
 
+// siteTextSizes are the text sizes of the "Site" section of DESIGN.md, from
+// the narrowest screen to the widest. Those of the pixel face are whole or
+// half multiples of its grid of 27 pixels.
+var siteTextSizes = map[string][]string{
+	"--text-display":      {"54px", "81px", "108px", "135px"},
+	"--text-display-long": {"54px", "81px", "108px"},
+	"--text-brand":        {"40.5px", "54px"},
+	"--text-title":        {"54px"},
+	"--text-heading":      {"27px"},
+	"--text-lead":         {"22px", "24px"},
+	"--text-body":         {"19px"},
+	"--text-meta":         {"17px"},
+	"--text-input":        {"19px"},
+}
+
 // E01-REQ-60, E01-REQ-61: every text size is a token of DESIGN.md; text
-// fields alone use the 16px input size; no inline style.
+// fields alone use the input size, at least 16px; no inline style.
 func TestTypographyFollowsTheScale(t *testing.T) {
 	rules := parseCSS(t)
-	tokens := map[string]string{}
+	tokens := map[string][]string{}
 	inputRule := false
 	for _, r := range rules {
 		fontAt, inputSizeAt := -1, -1
 		for i, d := range r.decls {
 			name, value := d[0], d[1]
 			if strings.HasPrefix(name, "--text-") {
-				tokens[name] = value
+				tokens[name] = append(tokens[name], value)
 			}
 			switch name {
 			case "font-size":
@@ -1212,24 +1233,24 @@ func TestTypographyFollowsTheScale(t *testing.T) {
 			inputRule = true
 		}
 	}
-	want := map[string]string{"--text-display": "32px", "--text-title": "20px", "--text-body": "14px", "--text-meta": "12px"}
-	for name, value := range want {
-		if tokens[name] != value {
-			t.Errorf("%s = %q, want %q", name, tokens[name], value)
+	for name, sizes := range siteTextSizes {
+		if !slices.Equal(tokens[name], sizes) {
+			t.Errorf("%s = %q, want %q", name, tokens[name], sizes)
 		}
 	}
-	px, err := strconv.Atoi(strings.TrimSuffix(tokens["--text-input"], "px"))
-	if err != nil || px < 16 {
-		t.Errorf("--text-input = %q, want at least 16px", tokens["--text-input"])
+	if len(tokens) != len(siteTextSizes) {
+		t.Errorf("text tokens = %v, want those of DESIGN.md only", tokens)
 	}
-	if len(tokens) != 5 {
-		t.Errorf("text tokens = %v, want only display, title, body, meta and input", tokens)
+	for _, size := range tokens["--text-input"] {
+		if px, err := strconv.Atoi(strings.TrimSuffix(size, "px")); err != nil || px < 16 {
+			t.Errorf("--text-input = %q, want at least 16px", size)
+		}
 	}
 	if !inputRule {
 		t.Error("e-mail and text fields must set font-size: var(--text-input) after font: inherit")
 	}
 
-	err = fs.WalkDir(landing.Templates(), ".", func(path string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(landing.Templates(), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
@@ -1244,6 +1265,128 @@ func TestTypographyFollowsTheScale(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+// luminance is the relative luminance of a #rrggbb colour (WCAG 2).
+func luminance(t *testing.T, colour string) float64 {
+	t.Helper()
+	if !hexColourPattern.MatchString(colour) {
+		t.Fatalf("%q is not a #rrggbb colour", colour)
+	}
+	var sum float64
+	for i, weight := range []float64{0.2126, 0.7152, 0.0722} {
+		v, err := strconv.ParseUint(colour[1+2*i:3+2*i], 16, 8)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := float64(v) / 255
+		if c <= 0.04045 {
+			c /= 12.92
+		} else {
+			c = math.Pow((c+0.055)/1.055, 2.4)
+		}
+		sum += weight * c
+	}
+	return sum
+}
+
+// The contrasts that DESIGN.md states for the site: 4.5:1 at least for any
+// text, 3:1 for the rim of a board.
+func TestColoursAreReadable(t *testing.T) {
+	colours := map[string]string{}
+	for _, r := range parseCSS(t) {
+		if !slices.Contains(r.selectors, ":root") {
+			continue
+		}
+		for _, d := range r.decls {
+			if hexColourPattern.MatchString(d[1]) {
+				colours[d[0]] = d[1]
+			}
+		}
+	}
+	for _, c := range []struct {
+		text, ground string
+		least        float64
+	}{
+		{"--snow", "--night", 12}, {"--snow", "--deep", 12}, {"--snow", "--board", 12}, {"--snow", "--slot", 12},
+		{"--mist", "--deep", 7}, {"--mist", "--board", 7}, {"--mist", "--slot", 7},
+		{"--ink", "--ember", 4.5}, {"--ink", "--field", 12},
+		{"--save", "--board", 7}, {"--error", "--night", 7}, {"--error", "--deep", 7}, {"--missing", "--deep", 7},
+		{"--rim", "--board", 3},
+	} {
+		a, b := luminance(t, colours[c.text]), luminance(t, colours[c.ground])
+		if ratio := (max(a, b) + 0.05) / (min(a, b) + 0.05); ratio < c.least {
+			t.Errorf("%s on %s: contrast %.1f, want %.1f at least", c.text, c.ground, ratio, c.least)
+		}
+	}
+}
+
+// The fonts are served with their licence, and are the files it names.
+func TestFontsCarryTheirLicence(t *testing.T) {
+	assets := landing.Static()
+	notice, err := fs.ReadFile(assets, "fonts/NOTICE.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fonts, err := fs.Glob(assets, "fonts/*.woff2")
+	if err != nil || len(fonts) == 0 {
+		t.Fatalf("no font: %v", err)
+	}
+	for _, font := range fonts {
+		data, err := fs.ReadFile(assets, font)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256(data)
+		if !strings.Contains(string(notice), strings.TrimPrefix(font, "fonts/")) || !strings.Contains(string(notice), hex.EncodeToString(sum[:])) {
+			t.Errorf("NOTICE.txt does not name %s with its digest", font)
+		}
+	}
+	for _, licence := range []string{"fonts/OFL-jersey-15.txt", "fonts/OFL-alegreya-sans.txt"} {
+		data, err := fs.ReadFile(assets, licence)
+		if err != nil || !strings.Contains(string(data), "SIL OPEN FONT LICENSE Version 1.1") {
+			t.Errorf("%s: not the licence (%v)", licence, err)
+		}
+	}
+}
+
+// The journey of the hero: three devices to choose from, the PC first, each
+// one a radio button outside the signup form, with its words in the language
+// of the page.
+func TestHeroJourney(t *testing.T) {
+	ts := newTestServer(t)
+	for _, lang := range i18n.Languages {
+		page := ts.get("/" + lang).Body.String()
+		hero := section(t, page, "hero")
+		var ids []string
+		for _, m := range devicePickPattern.FindAllStringSubmatch(hero, -1) {
+			ids = append(ids, m[1])
+			if checked := m[2] != ""; checked != (m[1] == "pc") {
+				t.Errorf("%s: the device %s: checked %v", lang, m[1], checked)
+			}
+			if n := strings.Count(hero, `for="on-`+m[1]+`"`); n != 3 {
+				t.Errorf("%s: %d labels for the device %s, want its screen, its plate and its key", lang, n, m[1])
+			}
+		}
+		if !slices.Equal(ids, []string{"pc", "deck", "handheld"}) {
+			t.Errorf("%s: devices = %v", lang, ids)
+		}
+		if strings.Index(hero, "</form>") > strings.Index(hero, "voyage-pick") {
+			t.Errorf("%s: the devices must stay out of the signup form", lang)
+		}
+		text, played := visible(hero), ts.cat.T(lang, "hero.time")
+		for _, want := range []string{
+			ts.cat.T(lang, "hero.pc_when"), ts.cat.T(lang, "hero.deck_when"), ts.cat.T(lang, "hero.handheld_when"),
+			ts.cat.T(lang, "hero.take"), ts.cat.T(lang, "hero.here", "time", played), ts.cat.T(lang, "hero.resumed", "time", played),
+		} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s: the hero lacks %q", lang, want)
+			}
+		}
+		if raw := rawKeyPattern.FindAllString(html2text(page), -1); len(raw) > 0 {
+			t.Errorf("%s: messages without a text: %v", lang, raw)
+		}
 	}
 }
 

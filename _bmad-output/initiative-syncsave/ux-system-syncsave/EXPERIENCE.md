@@ -320,17 +320,22 @@ Aucun standard formel n'est demandé ; ce plancher de lisibilité s'applique à 
 
 Premier epic à construire (porte de validation : 300 inscrits en 4 semaines, 50 précommandes ; OKR-1, OKR-2). Une seule page longue en trois langues, avec des adresses distinctes `/en`, `/fr`, `/es` pour les partages dans les communautés `[HYPOTHÈSE]`. Un run `website-design` pourra l'approfondir ; cette section fixe la structure et les messages.
 
+**Style.** Le site suit [« le voyage »](DESIGN.md#site-e01--le-voyage), choisi par l'utilisateur le 2026-12-22.
+
+**Geste du haut de page.** Le même jeu est montré sur trois appareils : « Ce soir, sur le PC », « Cette nuit, sur le Steam Deck », « Demain, sur la console ». Toucher un appareil ou « Reprendre ici » y amène le personnage et l'étiquette dit « Vous reprenez à 41 h 20 ». Sur téléphone, un seul appareil à la fois et trois touches en bas ; la vue suit le personnage. C'est un groupe de boutons radio : il marche au clavier, et chaque étiquette dit l'appareil et l'état.
+
 **Récit (pourquoi, comment, quoi).**
 1. **Héros (ECR-01).** Titre testé en A/B (H-1 du brief) :
    - A, continuité : « Reprenez votre partie sur n'importe quel appareil. Sans rien régler. » / “Pick up your game on any device. No setup.” / «Retoma tu partida en cualquier dispositivo. Sin configurar nada.»
    - B, sûreté : « Ne perdez plus jamais une progression. » / “Never lose your progress again.” / «No vuelvas a perder tu progreso.»
    - Sous-titre commun : « Synchronise uniquement les sauvegardes que vous créez en jouant, entre votre PC, votre Steam Deck et votre console portable. Jamais de jeux, de BIOS ni de clés. » / “Syncs only the save files you create while playing, across your PC, Steam Deck and handheld. Never games, BIOS or keys.” / «Sincroniza solo las partidas guardadas que creas al jugar, entre tu PC, tu Steam Deck y tu consola portátil. Nunca juegos, BIOS ni claves.»
-   - Actions : « Rejoindre la liste d'attente » (principale) et « Précommander » (secondaire).
-2. **Le problème, en mots de joueur.** « Une sauvegarde de retard. Un dossier différent par émulateur. Syncthing à régler sur chaque appareil. » (voix des joueurs, recherche D3).
+   - Actions : l'inscription (un champ « Votre e-mail, pour être prévenu au lancement » et « M'inscrire ») et « Précommander » (secondaire). Le lien « Rejoindre la liste d'attente » du bas de page y ramène.
+   - Sur téléphone, le sous-titre passe sous l'image.
+2. **Le problème, en mots de joueur.** « Une sauvegarde de retard. Un dossier différent par émulateur. Syncthing à régler sur chaque appareil. » (voix des joueurs, recherche D3). À côté, un écran de sauvegardes : la même partie à trois temps de jeu différents sur trois appareils.
 3. **Comment ça marche, en 3 étapes.** Installer sur chaque appareil ; vos émulateurs sont trouvés seuls ; jouez : la sauvegarde vous suit.
 4. **La promesse de sûreté.** Trois règles : deux versions gardées en cas de conflit, versions précédentes restaurables, jamais l'horloge. Illustration : une carte de conflit simplifiée (texte, pas de marque).
 5. **Appareils et compatibilité.** PC Windows et Linux, Steam Deck, consoles portables Linux à firmware alternatif (muOS d'abord, puis KNULLI ; OQ-12) `[DÉCISION DÉLÉGUÉE 2026-12-07]`, Android bientôt. Pas d'iOS, dit franchement. Émulateurs : RetroArch, Dolphin, PCSX2 et PPSSPP, puis « d'autres émulateurs et portages » (UXQ-2) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Aucune image de console de marque.
-6. **Ce que nous ne synchronisons jamais.** Jeux, ROM, ISO, BIOS, clés, firmware, save states au lancement. Bloc visible, pas caché en FAQ : il rassure les fournisseurs de paiement et la posture juridique (recherche D6).
+6. **Ce que nous ne synchronisons jamais.** Jeux, ROM, ISO, BIOS, clés, firmware, save states au lancement. Cinq objets, chacun avec son nom. Bloc visible, pas caché en FAQ : il rassure les fournisseurs de paiement et la posture juridique (recherche D6).
 7. **Prix** (OQ-1, UXQ-3) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Achat unique, sans abonnement mensuel. Le même prix pour tous les visiteurs. Deux formules, en deux cartes de même poids, sans badge « recommandée » `[HYPOTHÈSE : aucune formule mise en avant]` :
    - **Licence** : 9 € en précommande, puis 12 € au lancement ; avec votre stockage Nextcloud ou WebDAV.
    - **Licence avec un an d'hébergement** : la licence plus l'option hébergée à 12 € par an, soit 21 € en précommande et 24 € au lancement `[HYPOTHÈSE : somme des deux prix, sans remise groupée]` ; ensuite, 12 € par an pour garder l'hébergement (le mode de renouvellement revient au run `ux-epic` de E07).
@@ -381,7 +386,7 @@ Spécifications de niveau initiative. Les runs `ux-epic` détaillent champs, err
 
 ### Web (E01, E07)
 
-- **ECR-01 — Page de présentation.** Sections 1 à 9 ci-dessus. Les deux actions du héros restent accessibles en bas de page et dans un bandeau collant sur mobile.
+- **ECR-01 — Page de présentation.** Sections 1 à 9 ci-dessus. Les deux actions du héros restent accessibles en bas de page et, sur mobile, dans un bandeau collant qui apparaît une fois le haut de page passé. L'en-tête mène à « Comment ça marche », « Prix » et aux questions, et aux deux autres langues ; sur téléphone, aux langues seulement.
 - **ECR-02 — Inscription à la liste d'attente.** Un seul champ (e-mail), case de consentement non cochée, langue reprise de la page. **Inscription simple, sans double confirmation par e-mail** (OQ-26) `[DÉCISION DÉLÉGUÉE 2026-12-07]` : la double confirmation de la v1.1 est abandonnée, l'identifiant ECR-02 reste. Ce qui la remplace :
   - le consentement explicite : case non cochée, obligatoire, dont le texte dit l'usage (vous écrire au lancement) et renvoie à la [confidentialité](#confidentialité-et-mentions-légales) ;
   - la preuve du consentement : le service garde la date d'inscription, qu'il pose lui-même, et la version du texte accepté `[HYPOTHÈSE]` ;

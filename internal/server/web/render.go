@@ -60,6 +60,8 @@ type view struct {
 	Lang          string
 	Community     string
 	StylesheetURL string
+	// FontURLs are the fonts of the first screen, loaded with the page.
+	FontURLs []string
 
 	Variant         string
 	Form            formState
@@ -274,6 +276,7 @@ func (s *server) newView(lang, path, community string) *view {
 		Lang:              lang,
 		Community:         community,
 		StylesheetURL:     s.stylesheetURL,
+		FontURLs:          s.fontURLs,
 		ContactEmail:      s.contactEmail,
 		PublisherName:     s.publisherName,
 		HostingProvider:   s.hostingProvider,

@@ -1,38 +1,80 @@
-/* Landing page (E01). Tokens from DESIGN.md: dark theme, system fonts, no
-   third-party resource. Mobile first: one column under 768px.
-   Type sizes: only the display, title, body and meta tokens of DESIGN.md;
-   text fields alone use --text-input, at least 16px, so that mobile browsers
-   do not zoom in when a field gets the focus (E01-REQ-60, E01-REQ-61). */
+/* The site of the Service (E01), after the "Site" section of DESIGN.md: one
+   game world in pixel art, from sunset to sunrise. The pictures come from
+   web/landing/art/draw.py; the page needs no script and loads nothing from
+   another origin.
+
+   --p is one pixel of the drawings, always a whole number of CSS pixels;
+   --u is one pixel of the frames and keys.
+   Colours keep one meaning: ember is an action and the player, yellow is the
+   save. Text sizes are the --text tokens only; text fields alone use
+   --text-input, at least 16px, so that mobile browsers do not zoom in when a
+   field gets the focus (E01-REQ-60, E01-REQ-61). */
+
+@font-face {
+  font-family: "Jersey 15";
+  src: url(fonts/jersey-15.woff2) format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Alegreya Sans";
+  src: url(fonts/alegreya-sans-500.woff2) format("woff2");
+  font-weight: 500;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Alegreya Sans";
+  src: url(fonts/alegreya-sans-800.woff2) format("woff2");
+  font-weight: 800;
+  font-display: swap;
+}
+
+/* While the pixel face loads: letters of the same width, so that no line
+   moves when it comes. */
+@font-face {
+  font-family: "Pixel stand-in";
+  src: local("Arial"), local("Liberation Sans"), local("Roboto");
+  size-adjust: 90%;
+}
 
 :root {
-  --surface-base: #111318;
-  --surface-raised: #1a1d23;
-  --surface-sunken: #000000;
-  --border-subtle: #2c313a;
-  --border-strong: #6b7586;
-  --ink-primary: #eceef2;
-  --ink-secondary: #a9b0bc;
-  --ink-on-accent: #0b1020;
-  --ink-on-attention: #1a1200;
-  --accent: #8ab4ff;
-  --accent-dim: #22324f;
-  --status-ok: #4fc98b;
-  --status-attention: #f2b84b;
-  --attention-dim: #3a2e12;
-  --status-error: #ff7a7a;
-  --focus-ring: #eceef2;
+  --p: 3px;
+  --u: 4px;
 
-  --font-ui: system-ui, "Segoe UI", Cantarell, "Noto Sans", sans-serif;
-  --text-display: 32px;
-  --text-title: 20px;
-  --text-body: 14px;
-  --text-meta: 12px;
-  --text-input: 16px;
+  --night: #0b1a28;
+  --deep: #08131d;
+  --board: #0e2130;
+  --slot: #142c3c;
+  --rim: #4c7f86;
+  --line: #274552;
+  --snow: #fff6da;
+  --mist: #b7c6c4;
+  --ink: #1a0d12;
+  --field: #fff6da;
+  --field-rim: #050d16;
+  --ember: #f0532d;
+  --ember-light: #ff936c;
+  --ember-lip: #a32d17;
+  --ember-rim: #3d0f0b;
+  --save: #ffcf4d;
+  --error: #ffa695;
+  --missing: #f2b84b;
 
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-full: 9999px;
+  /* The pixel face is drawn on 27 pixels to the em: these sizes give each of
+     its pixels a whole number of CSS pixels. */
+  --font-pixel: "Jersey 15", "Pixel stand-in", sans-serif;
+  --font-text: "Alegreya Sans", system-ui, "Segoe UI", Cantarell, "Noto Sans", sans-serif;
+  --text-display: 54px;
+  --text-display-long: 54px;
+  --text-title: 54px;
+  --text-brand: 40.5px;
+  --text-heading: 27px;
+  --text-lead: 22px;
+  --text-body: 19px;
+  --text-meta: 17px;
+  --text-input: 19px;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -42,6 +84,8 @@
   --space-6: 32px;
   --space-8: 48px;
   --touch-target: 44px;
+  --gutter: 20px;
+  --wide: 1290px;
 
   color-scheme: dark;
 }
@@ -58,29 +102,39 @@ html {
 }
 
 body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100svh;
   margin: 0;
-  background: var(--surface-base);
-  color: var(--ink-primary);
-  font-family: var(--font-ui);
+  background: var(--deep) url(img/stars.png) 50% 0 / calc(var(--p) * 200) auto repeat-x;
+  image-rendering: pixelated;
+  color: var(--snow);
+  font-family: var(--font-text);
   font-size: var(--text-body);
-  line-height: 1.5;
+  font-weight: 500;
+  line-height: 1.42;
+  -webkit-font-smoothing: antialiased;
 }
 
 h1,
 h2,
 h3 {
-  line-height: 1.25;
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--space-5);
+  font-family: var(--font-pixel);
+  font-weight: 400;
+  text-wrap: balance;
 }
 
+h1,
 h2 {
   font-size: var(--text-title);
-  font-weight: 600;
+  line-height: 0.8;
 }
 
 h3 {
-  font-size: var(--text-title);
-  font-weight: 600;
+  font-size: var(--text-heading);
+  line-height: 0.95;
 }
 
 p {
@@ -95,33 +149,48 @@ ol {
 }
 
 a {
-  color: var(--accent);
-  text-underline-offset: 3px;
+  color: inherit;
+  text-underline-offset: 4px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+strong,
+b {
+  font-weight: 800;
 }
 
 :focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
+  outline: 4px solid var(--snow);
+  outline-offset: 4px;
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
 }
 
 .container {
   width: 100%;
-  max-width: 1040px;
+  max-width: var(--wide);
   margin: 0 auto;
-  padding: 0 var(--space-4);
+  padding: 0 var(--gutter);
 }
 
 .narrow {
-  max-width: 720px;
+  max-width: 860px;
 }
 
 .skip-link {
   position: absolute;
   left: var(--space-4);
   top: -100px;
-  padding: var(--space-2) var(--space-3);
-  background: var(--surface-raised);
-  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-4);
+  background: var(--snow);
+  color: var(--ink);
   z-index: 10;
 }
 
@@ -129,81 +198,581 @@ a {
   top: var(--space-2);
 }
 
-/* Header and footer */
+/* A frame of pixels: corners in two steps, a rim, a face, a light line on
+   top, a lip below. --sink lowers the top, as when a key is pressed. */
 
-.site-header {
-  padding: var(--space-4) 0;
-  border-bottom: 1px solid var(--border-subtle);
+.button,
+.plate,
+.stop,
+.save-slots,
+.conflict-card,
+.version-card,
+.price-card,
+.notice,
+.never-list li::before,
+.device-list li,
+fieldset {
+  --face: var(--board);
+  --light: var(--line);
+  --side: var(--board);
+  --edge: var(--rim);
+  --lip: 0px;
+  --sink: 0px;
+  border: 0;
+  background-color: transparent;
+  background-image:
+    linear-gradient(var(--light) 0 0),
+    linear-gradient(var(--face) 0 0),
+    linear-gradient(var(--face) 0 0),
+    linear-gradient(var(--face) 0 0),
+    linear-gradient(var(--side) 0 0),
+    linear-gradient(var(--side) 0 0),
+    linear-gradient(var(--side) 0 0),
+    linear-gradient(var(--edge) 0 0),
+    linear-gradient(var(--edge) 0 0),
+    linear-gradient(var(--edge) 0 0);
+  background-repeat: no-repeat;
+  background-size:
+    calc(100% - 6 * var(--u)) var(--u),
+    calc(100% - 6 * var(--u)) calc(100% - 2 * var(--u) - var(--lip) - var(--sink)),
+    calc(100% - 4 * var(--u)) calc(100% - 4 * var(--u) - var(--lip) - var(--sink)),
+    calc(100% - 2 * var(--u)) calc(100% - 6 * var(--u) - var(--lip) - var(--sink)),
+    calc(100% - 6 * var(--u)) calc(100% - 2 * var(--u) - var(--sink)),
+    calc(100% - 4 * var(--u)) calc(100% - 4 * var(--u) - var(--sink)),
+    calc(100% - 2 * var(--u)) calc(100% - 6 * var(--u) - var(--sink)),
+    calc(100% - 4 * var(--u)) calc(100% - var(--sink)),
+    calc(100% - 2 * var(--u)) calc(100% - 2 * var(--u) - var(--sink)),
+    100% calc(100% - 4 * var(--u) - var(--sink));
+  background-position:
+    50% calc(var(--sink) + var(--u)),
+    50% calc(100% - var(--u) - var(--lip)),
+    50% calc(100% - 2 * var(--u) - var(--lip)),
+    50% calc(100% - 3 * var(--u) - var(--lip)),
+    50% calc(100% - var(--u)),
+    50% calc(100% - 2 * var(--u)),
+    50% calc(100% - 3 * var(--u)),
+    50% 100%,
+    50% calc(100% - var(--u)),
+    50% calc(100% - 2 * var(--u));
 }
 
-.wordmark {
-  color: var(--ink-primary);
-  font-weight: 700;
-  font-size: var(--text-title);
+/* A picture has the same corners. */
+
+.save-slot::before,
+.journey li::before {
+  --a: var(--u);
+  --b: calc(2 * var(--u));
+  clip-path: polygon(0 var(--b), var(--a) var(--b), var(--a) var(--a), var(--b) var(--a), var(--b) 0,
+    calc(100% - var(--b)) 0, calc(100% - var(--b)) var(--a), calc(100% - var(--a)) var(--a), calc(100% - var(--a)) var(--b), 100% var(--b),
+    100% calc(100% - var(--b)), calc(100% - var(--a)) calc(100% - var(--b)), calc(100% - var(--a)) calc(100% - var(--a)), calc(100% - var(--b)) calc(100% - var(--a)), calc(100% - var(--b)) 100%,
+    var(--b) 100%, var(--b) calc(100% - var(--a)), var(--a) calc(100% - var(--a)), var(--a) calc(100% - var(--b)), 0 calc(100% - var(--b)));
+}
+
+/* Keys: ember and its lip for an action; the others are cut in the board. */
+
+.button,
+.plate,
+.stop {
+  --lip: calc(3 * var(--u));
+  color: var(--ink);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.button-primary,
+.plate,
+.stop {
+  --face: var(--ember);
+  --light: var(--ember-light);
+  --side: var(--ember-lip);
+  --edge: var(--ember-rim);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60px;
+  padding: 10px 24px 20px;
+  font-family: var(--font-pixel);
+  font-size: var(--text-heading);
+  line-height: 1;
+}
+
+.button-secondary {
+  --face: #1d3f4d;
+  --light: #35626a;
+  --side: #0f2733;
+  --edge: #050d16;
+  color: var(--snow);
+}
+
+.button:active,
+.plate:active,
+.stop:active {
+  --lip: var(--u);
+  --sink: calc(2 * var(--u));
+}
+
+.button:active {
+  padding: 18px 24px 12px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+/* Header and footer. */
+
+.site-header {
+  position: relative;
+  z-index: 2;
+}
+
+.home .site-header {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.site-header .container {
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  padding-top: var(--space-4);
+  padding-bottom: var(--space-4);
+}
+
+.site-header ul {
+  display: flex;
+  gap: 28px;
+}
+
+.site-header a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-target);
   text-decoration: none;
 }
 
+.site-header li a:hover {
+  text-decoration: underline;
+}
+
+.site-header .wordmark {
+  gap: 14px;
+  font-family: var(--font-pixel);
+  font-size: var(--text-brand);
+  line-height: 1;
+}
+
+.wordmark::before {
+  content: "";
+  width: 54px;
+  height: 42px;
+  background: url(img/mark.png) 0 0 / 100% 100%;
+}
+
+.site-nav {
+  display: none;
+}
+
+.header-languages {
+  margin-left: auto;
+}
+
+.header-languages a {
+  min-width: 28px;
+  justify-content: center;
+  text-transform: uppercase;
+}
+
 .site-footer {
-  margin-top: var(--space-8);
-  padding: var(--space-6) 0;
-  border-top: 1px solid var(--border-subtle);
-  color: var(--ink-secondary);
-  font-size: var(--text-meta);
+  padding: calc(var(--p) * 27 + var(--space-5)) 0 var(--space-6);
+  background: url(img/ground.png) 50% 0 / calc(var(--p) * 160) auto repeat-x;
+  color: var(--mist);
+}
+
+.home .site-footer {
+  padding-top: var(--space-6);
+  background: var(--deep);
 }
 
 .footer-inner {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-5);
+  gap: var(--space-2) var(--space-8);
   justify-content: space-between;
 }
 
 .footer-nav ul {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
+  gap: 0 var(--space-5);
 }
 
 .footer-nav a {
   display: inline-flex;
   align-items: center;
   min-height: var(--touch-target);
-  color: var(--ink-secondary);
 }
 
 .footer-nav a[aria-current="page"] {
-  color: var(--ink-primary);
-  font-weight: 700;
+  color: var(--snow);
+  font-weight: 800;
   text-decoration: none;
-  border-bottom: 2px solid var(--accent);
 }
 
-/* Hero and waitlist form */
+/* The hero. On a phone: title, form, world, subtitle, one below the other. */
 
 .hero {
-  padding: var(--space-8) 0 var(--space-6);
+  position: relative;
+  isolation: isolate;
+  z-index: 1;
+  overflow: hidden;
+  overflow: clip visible;
+  display: flex;
+  flex-direction: column;
+  padding-top: 88px;
+  background: linear-gradient(var(--night) 50%, var(--deep) 50%);
+}
+
+.hero-words,
+.hero-side {
+  display: contents;
+}
+
+.hero-title,
+.hero-subtitle,
+.waitlist-form,
+.hero-more {
+  position: relative;
+  z-index: 1;
+  margin-left: var(--gutter);
+  margin-right: var(--gutter);
 }
 
 .hero-title {
+  order: 1;
+  margin-bottom: 20px;
   font-size: var(--text-display);
-  font-weight: 700;
-  max-width: 22ch;
+  text-shadow: var(--u) var(--u) 0 #050d16;
 }
 
-.hero-subtitle {
-  color: var(--ink-secondary);
-  font-size: var(--text-title);
-  font-weight: 400;
-  max-width: 60ch;
-  margin-bottom: var(--space-5);
+/* The other title of the A/B test is twice as long. */
+.hero-title[data-variant="a"] {
+  font-size: var(--text-display-long);
 }
 
 .waitlist-form,
-.survey-form {
-  display: grid;
-  gap: var(--space-4);
-  max-width: 480px;
+.hero-more {
+  order: 2;
 }
+
+.voyage {
+  order: 3;
+}
+
+.hero-subtitle {
+  order: 4;
+  margin-top: var(--space-5);
+  margin-bottom: 0;
+  font-size: var(--text-lead);
+  line-height: 1.35;
+}
+
+/* The address and the key on one line, the consent below. The key comes last
+   in the page, after the box that it needs. */
+.waitlist-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-3);
+}
+
+.waitlist-form .field-email {
+  display: contents;
+}
+
+.waitlist-form .field-email label,
+.waitlist-form .field-error,
+.waitlist-form .field-consent {
+  grid-column: 1 / -1;
+}
+
+.waitlist-form .field-email label {
+  grid-row: 1;
+  font-weight: 800;
+}
+
+.waitlist-form #email {
+  grid-row: 2;
+  grid-column: 1;
+  align-self: start;
+}
+
+.waitlist-form #email-error {
+  grid-row: 3;
+}
+
+.waitlist-form .field-consent {
+  grid-row: 4;
+}
+
+.waitlist-form .button {
+  grid-row: 2;
+  grid-column: 2;
+  margin-top: -4px;
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+.hero-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+/* The world: 640 x 320 pixels of drawing, of which x 0..639 and y 0..319 are
+   the units below. --view is the column in the middle of the screen, --x the
+   place of the traveller. */
+
+.voyage {
+  position: relative;
+  z-index: 0;
+  height: calc(var(--p) * 122 + 100px);
+}
+
+.voyage-pick {
+  position: absolute;
+  left: 50%;
+  bottom: 40px;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.world {
+  --view: 211;
+  --x: 220;
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  left: round(down, 50%, 1px);
+  bottom: 0;
+  width: calc(var(--p) * 640);
+  height: calc(var(--p) * 320);
+  background: url(img/world.png) 0 0 / 100% 100%;
+  image-rendering: pixelated;
+  transform: translateX(calc(var(--p) * var(--view) * -1));
+}
+
+.world i,
+.screen {
+  position: absolute;
+}
+
+/* Between the words above and the plate of the Steam Deck. */
+.world-moon {
+  left: calc(var(--p) * 327);
+  top: calc(var(--p) * 161);
+  width: calc(var(--p) * 31);
+  height: calc(var(--p) * 31);
+  background: url(img/moon.png) 0 0 / 100% 100%;
+}
+
+.world-save {
+  left: 0;
+  top: calc(var(--p) * 243);
+  width: calc(var(--p) * 9);
+  height: calc(var(--p) * 9);
+  background: url(img/save.png) 0 0 / 100% 100%;
+  transform: translateX(calc((var(--x) + 4) * var(--p)));
+}
+
+.world-devices {
+  left: calc(var(--p) * 152);
+  top: calc(var(--p) * 201);
+  width: calc(var(--p) * 336);
+  height: calc(var(--p) * 92);
+  background: url(img/devices.png) 0 0 / 100% 100%;
+  pointer-events: none;
+}
+
+.screen {
+  --left: 156;
+  --top: 205;
+  left: calc(var(--p) * var(--left));
+  top: calc(var(--p) * var(--top));
+  width: calc(var(--p) * 110);
+  height: calc(var(--p) * 69);
+  overflow: hidden;
+  background: url(img/screen-pc.png) 0 0 / 100% 100%;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.screen-deck {
+  --left: 309;
+  --top: 222;
+  width: calc(var(--p) * 73);
+  height: calc(var(--p) * 46);
+  background-image: url(img/screen-deck.png);
+}
+
+.screen-handheld {
+  --left: 432;
+  --top: 235;
+  width: calc(var(--p) * 40);
+  height: calc(var(--p) * 28);
+  background-image: url(img/screen-hand.png);
+}
+
+.screen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: #050d16;
+  opacity: 0.66;
+}
+
+.traveller {
+  left: 0;
+  top: calc((238 - var(--top)) * var(--p));
+  width: calc(var(--p) * 16);
+  height: calc(var(--p) * 18);
+  background: url(img/walk.png) 0 0 / 500% 100%;
+  transform: translateX(calc((var(--x) - var(--left)) * var(--p)));
+}
+
+/* A plate stands on each device. It is centred by its margins, never by a
+   transform, so that its pixels fall on those of the screen. */
+.plate {
+  --at: 211;
+  position: absolute;
+  left: calc(var(--p) * var(--at) - 200px);
+  right: calc(var(--p) * (640 - var(--at)) - 200px);
+  bottom: calc(var(--p) * 122);
+  width: max-content;
+  margin: 0 auto;
+  padding: 13px 24px 22px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.plate-deck {
+  --at: 346;
+  bottom: calc(var(--p) * 107);
+}
+
+.plate-handheld {
+  --at: 452;
+  bottom: calc(var(--p) * 95);
+}
+
+.plate span,
+.stop span {
+  display: block;
+  font-size: var(--text-meta);
+}
+
+.plate b,
+.stop b {
+  display: block;
+  font-family: var(--font-pixel);
+  font-size: var(--text-heading);
+  font-weight: 400;
+  line-height: 0.95;
+}
+
+.plate .plate-here {
+  display: none;
+}
+
+.stops {
+  position: absolute;
+  inset: auto 12px 12px;
+  display: flex;
+  gap: var(--space-2);
+  max-width: 560px;
+  margin: 0 auto;
+}
+
+.stop {
+  flex: 1 1 auto;
+  padding: 11px 6px 20px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* The device in use: the traveller is there, its key is down. */
+
+#on-deck:checked ~ .world {
+  --view: 346;
+  --x: 332;
+}
+
+#on-handheld:checked ~ .world {
+  --view: 452;
+  --x: 435;
+}
+
+#on-pc:checked ~ .world .screen-pc::after,
+#on-deck:checked ~ .world .screen-deck::after,
+#on-handheld:checked ~ .world .screen-handheld::after {
+  opacity: 0;
+}
+
+#on-pc:checked ~ .world .plate-pc,
+#on-deck:checked ~ .world .plate-deck,
+#on-handheld:checked ~ .world .plate-handheld,
+#on-pc:checked ~ .stops .stop-pc,
+#on-deck:checked ~ .stops .stop-deck,
+#on-handheld:checked ~ .stops .stop-handheld {
+  --face: var(--board);
+  --light: var(--line);
+  --side: var(--board);
+  --edge: var(--rim);
+  --lip: 0px;
+  --sink: calc(3 * var(--u));
+  padding-top: 24px;
+  padding-bottom: 11px;
+  color: var(--snow);
+  cursor: default;
+}
+
+#on-pc:checked ~ .world .plate-pc .plate-take,
+#on-deck:checked ~ .world .plate-deck .plate-take,
+#on-handheld:checked ~ .world .plate-handheld .plate-take {
+  display: none;
+}
+
+#on-pc:checked ~ .world .plate-pc .plate-here,
+#on-deck:checked ~ .world .plate-deck .plate-here,
+#on-handheld:checked ~ .world .plate-handheld .plate-here,
+#on-pc:checked ~ .stops .stop-pc b,
+#on-deck:checked ~ .stops .stop-deck b,
+#on-handheld:checked ~ .stops .stop-handheld b {
+  display: block;
+  color: var(--save);
+}
+
+#on-pc:focus-visible ~ .world .plate-pc,
+#on-deck:focus-visible ~ .world .plate-deck,
+#on-handheld:focus-visible ~ .world .plate-handheld,
+#on-pc:focus-visible ~ .stops .stop-pc,
+#on-deck:focus-visible ~ .stops .stop-deck,
+#on-handheld:focus-visible ~ .stops .stop-handheld {
+  outline: 4px solid var(--snow);
+  outline-offset: 4px;
+}
+
+/* Fields. */
 
 .field {
   display: grid;
@@ -215,18 +784,33 @@ input[type="text"],
 input[type="url"],
 input[type="password"] {
   width: 100%;
-  min-height: var(--touch-target);
+  min-height: 52px;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-raised);
-  color: var(--ink-primary);
+  border: 4px solid var(--field-rim);
+  border-radius: 0;
+  background: var(--field);
+  color: var(--ink);
   font: inherit;
   font-size: var(--text-input);
 }
 
 input[aria-invalid="true"] {
-  border-color: var(--status-error);
+  outline: 4px solid var(--error);
+  outline-offset: 0;
+}
+
+input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  border: 4px solid var(--field-rim);
+  background: var(--field) 50% 50% / 18px 14px no-repeat;
+}
+
+input[type="checkbox"]:checked {
+  background-image: url(img/tick.png);
 }
 
 .check {
@@ -234,20 +818,17 @@ input[aria-invalid="true"] {
   gap: var(--space-3);
   align-items: flex-start;
   min-height: var(--touch-target);
-  padding: var(--space-2) 0;
+  line-height: 1.3;
 }
 
-.check input {
-  width: 20px;
-  height: 20px;
-  margin: 2px 0 0;
-  flex: none;
-  accent-color: var(--accent);
+.check label {
+  padding-top: 1px;
 }
 
 .field-error {
-  color: var(--status-error);
   margin: 0;
+  color: var(--error);
+  font-weight: 800;
 }
 
 .field-error::before {
@@ -256,9 +837,9 @@ input[aria-invalid="true"] {
 
 .hint,
 .note {
-  color: var(--ink-secondary);
-  font-size: var(--text-meta);
   margin: 0;
+  color: var(--mist);
+  font-size: var(--text-meta);
 }
 
 .note {
@@ -266,15 +847,23 @@ input[aria-invalid="true"] {
 }
 
 fieldset {
+  min-width: 0;
   margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  padding: var(--space-5);
 }
 
 legend {
-  padding: 0 var(--space-2);
-  font-weight: 600;
+  float: left;
+  width: 100%;
+  margin-bottom: var(--space-3);
+  padding: 0;
+  font-family: var(--font-pixel);
+  font-size: var(--text-heading);
+  line-height: 0.95;
+}
+
+legend ~ * {
+  clear: both;
 }
 
 /* Honeypot of the signup form (E01-REQ-51): off screen, hidden from screen
@@ -287,126 +876,166 @@ legend {
   overflow: hidden;
 }
 
-.button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--touch-target);
-  padding: var(--space-3) var(--space-5);
-  border-radius: var(--radius-md);
-  border: 1px solid transparent;
-  font: inherit;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-}
+/* The page below the hero: underground, then the morning. */
 
-.button-primary {
-  background: var(--accent);
-  color: var(--ink-on-accent);
+.below {
+  position: relative;
+  background: var(--deep);
 }
-
-.button-secondary {
-  background: var(--surface-raised);
-  color: var(--ink-primary);
-  border-color: var(--border-strong);
-}
-
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-/* Sections */
 
 .section {
-  padding: var(--space-6) 0;
-  border-top: 1px solid var(--border-subtle);
+  padding: 64px 0;
 }
 
-.pain-list li {
-  font-size: var(--text-title);
-  padding: var(--space-2) 0;
-}
-
-.steps {
-  counter-reset: step;
-  display: grid;
-  gap: var(--space-4);
-}
-
-.steps li {
-  counter-increment: step;
-  position: relative;
-  padding-left: var(--space-8);
-}
-
-.steps li::before {
-  content: counter(step);
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-full);
-  background: var(--accent-dim);
-  color: var(--ink-primary);
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.item-title {
-  font-weight: 600;
-  margin-bottom: var(--space-1);
-}
-
-.item-body {
-  color: var(--ink-secondary);
-}
-
-.rules {
-  display: grid;
-  gap: var(--space-4);
+.lead {
+  max-width: 62ch;
+  color: var(--mist);
+  font-size: var(--text-lead);
+  line-height: 1.35;
 }
 
 .two-columns {
   display: grid;
-  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-8);
 }
 
-.conflict-example {
+.item-title,
+.version-origin,
+.conflict-title {
+  margin-bottom: var(--space-2);
+  font-family: var(--font-pixel);
+  font-size: var(--text-heading);
+  line-height: 0.95;
+}
+
+.item-body {
+  color: var(--mist);
+}
+
+figure {
   margin: 0;
 }
 
-.conflict-example figcaption {
-  color: var(--ink-secondary);
-  font-size: var(--text-meta);
-  margin-bottom: var(--space-2);
+figcaption {
+  margin-bottom: var(--space-3);
+  color: var(--mist);
+}
+
+/* Without the product: the same game, saved at three different times. */
+
+.pain-list li {
+  padding: var(--space-4) 0;
+  background: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 8px) 0 0 / 100% 4px no-repeat;
+  font-family: var(--font-pixel);
+  font-size: var(--text-heading);
+  line-height: 1;
+}
+
+.save-slots {
+  display: grid;
+  padding: calc(3 * var(--u));
+}
+
+.save-slot {
+  --shown: 46;
+  position: relative;
+  display: grid;
+  align-content: center;
+  min-height: calc(var(--p) * 32 + 2 * var(--space-3));
+  padding: var(--space-3) var(--space-3) var(--space-3) calc(var(--p) * var(--shown) + 32px);
+  line-height: 1.2;
+}
+
+.save-slot + .save-slot {
+  background: linear-gradient(var(--line) 0 0) 50% 0 / calc(100% - 24px) 4px no-repeat;
+}
+
+.save-slot::before {
+  content: "";
+  position: absolute;
+  left: var(--space-3);
+  top: 50%;
+  width: calc(var(--p) * var(--shown));
+  height: calc(var(--p) * 32);
+  margin-top: calc(var(--p) * -16);
+  background: url(img/slot-pc.png) 50% 100% / calc(var(--p) * 52) auto no-repeat;
+}
+
+.save-slot-deck::before {
+  background-image: url(img/slot-deck.png);
+}
+
+.save-slot-handheld::before {
+  background-image: url(img/slot-hand.png);
+}
+
+.save-slot b {
+  font-family: var(--font-pixel);
+  font-size: var(--text-title);
+  font-weight: 400;
+  line-height: 0.85;
+  white-space: nowrap;
+}
+
+/* The three steps, from the evening to the morning. */
+
+.journey {
+  counter-reset: step;
+  display: grid;
+  gap: var(--space-8);
+}
+
+.journey li {
+  counter-increment: step;
+}
+
+.journey li::before {
+  content: "";
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  aspect-ratio: 120 / 68;
+  margin-bottom: var(--space-5);
+  background: url(img/step-1.png) 50% 50% / 100% auto no-repeat;
+}
+
+.journey .journey-2::before {
+  background-image: url(img/step-2.png);
+}
+
+.journey .journey-3::before {
+  background-image: url(img/step-3.png);
+}
+
+.journey .item-title::before {
+  content: counter(step) ". ";
+}
+
+/* The choice left to the player: two versions of the same weight, neither of
+   them picked beforehand (INV-5). */
+
+.rules {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.rules .item-body,
+.rules .item-title {
+  margin-bottom: var(--space-1);
 }
 
 .conflict-card {
-  background: var(--surface-raised);
-  border: 1px solid var(--border-subtle);
-  border-left: 4px solid var(--status-attention);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4);
-}
-
-.conflict-title {
-  font-weight: 700;
+  padding: var(--space-5);
 }
 
 .conflict-body,
 .conflict-reassure {
-  color: var(--ink-secondary);
-  font-size: var(--text-meta);
+  color: var(--mist);
 }
 
 .conflict-reassure {
-  margin: var(--space-3) 0 0;
+  margin: var(--space-4) 0 0;
 }
 
 .version-cards {
@@ -416,221 +1045,305 @@ legend {
 }
 
 .version-card {
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-lg);
-  padding: var(--space-3);
+  --face: var(--slot);
+  --side: var(--slot);
+  padding: 20px 18px;
 }
 
-.version-origin {
-  font-weight: 600;
-  margin-bottom: var(--space-1);
+.version-card::before {
+  content: "";
+  display: block;
+  height: 72px;
+  margin-bottom: var(--space-4);
+  background: url(img/small-pc.png) 0 100% / 80px auto no-repeat;
+}
+
+.version-card-deck::before {
+  background-image: url(img/small-deck.png);
+  background-size: 96px auto;
 }
 
 .version-meta {
-  color: var(--ink-secondary);
-  font-size: var(--text-meta);
   margin: 0;
+  color: var(--mist);
+  line-height: 1.25;
 }
 
-.card-grid {
+/* The devices on their shelf. */
+
+.shelf {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-6) 0;
+  margin-bottom: var(--space-6);
+}
+
+.shelf li {
+  padding-right: var(--space-4);
+}
+
+.shelf li::before {
+  content: "";
+  display: block;
+  height: calc(var(--p) * 34 + 8px);
+  margin: 0 calc(var(--space-4) * -1) var(--space-4) 0;
+  background:
+    linear-gradient(var(--line) 0 0) 0 100% / 100% 8px no-repeat,
+    url(img/small-pc.png) 0 0 / calc(var(--p) * 40) auto no-repeat;
+}
+
+.shelf .shelf-deck::before {
+  background:
+    linear-gradient(var(--line) 0 0) 0 100% / 100% 8px no-repeat,
+    url(img/small-deck.png) 0 calc(var(--p) * 13) / calc(var(--p) * 48) auto no-repeat;
+}
+
+.shelf .shelf-handheld::before {
+  background:
+    linear-gradient(var(--line) 0 0) 0 100% / 100% 8px no-repeat,
+    url(img/small-hand.png) 0 calc(var(--p) * 15) / calc(var(--p) * 32) auto no-repeat;
+}
+
+.shelf .shelf-phone::before {
+  background:
+    linear-gradient(var(--line) 0 0) 0 100% / 100% 8px no-repeat,
+    url(img/small-phone.png) 0 calc(var(--p) * 6) / calc(var(--p) * 16) auto no-repeat;
+}
+
+/* What stays out of the bag. */
+
+.never-list {
   display: grid;
   gap: var(--space-3);
-}
-
-.device-list li,
-.price-card {
-  background: var(--surface-raised);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4);
-}
-
-.price {
-  color: var(--ink-primary);
-  font-size: var(--text-title);
-  font-weight: 700;
-}
-
-.price-amount {
-  font-size: var(--text-display);
-  font-weight: 700;
-}
-
-.never-synced .container {
-  background: var(--surface-raised);
-  border-left: 4px solid var(--accent);
-  border-radius: var(--radius-lg);
-  padding: var(--space-5) var(--space-4);
+  margin-top: var(--space-6);
 }
 
 .never-list li {
-  padding: var(--space-1) 0 var(--space-1) var(--space-5);
+  --k: 0;
   position: relative;
+  display: grid;
+  grid-template-columns: calc(var(--p) * 22 + 24px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-4);
 }
 
 .never-list li::before {
-  content: "✕";
-  position: absolute;
-  left: 0;
-  color: var(--ink-secondary);
+  --edge: var(--line);
+  --light: var(--board);
+  content: "";
+  height: calc(var(--p) * 22 + 24px);
 }
 
+.never-list li::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  width: calc(var(--p) * 22);
+  height: calc(var(--p) * 22);
+  background: url(img/never.png) calc(var(--p) * -22 * var(--k)) 0 / calc(var(--p) * 110) auto no-repeat;
+}
+
+.never-list .never-bios {
+  --k: 1;
+}
+
+.never-list .never-keys {
+  --k: 2;
+}
+
+.never-list .never-firmware {
+  --k: 3;
+}
+
+.never-list .never-states {
+  --k: 4;
+}
+
+/* Prices: two boards of the same weight. */
+
+.card-grid {
+  display: grid;
+  gap: var(--space-5);
+  margin-top: var(--space-6);
+}
+
+.price-card {
+  padding: var(--space-6) var(--space-5);
+}
+
+.price-card h2,
+.price-card h3 {
+  margin-bottom: var(--space-4);
+  font-size: var(--text-heading);
+  line-height: 0.95;
+}
+
+.price-amount {
+  margin-right: var(--space-1);
+  font-family: var(--font-pixel);
+  font-size: var(--text-title);
+  line-height: 0.85;
+}
+
+.price-card form,
+.price-card .button {
+  margin-top: var(--space-3);
+}
+
+/* Questions. */
+
 .faq-item {
-  border-bottom: 1px solid var(--border-subtle);
+  background: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 8px) 0 0 / 100% 4px no-repeat;
 }
 
 .faq-item summary {
   display: flex;
   align-items: center;
-  min-height: var(--touch-target);
-  padding: var(--space-2) 0;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 64px;
+  padding: var(--space-4) 0 var(--space-3);
+  font-family: var(--font-pixel);
+  font-size: var(--text-heading);
+  line-height: 1;
   cursor: pointer;
-  font-weight: 600;
+  list-style: none;
+}
+
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-item summary::after {
+  content: "+";
+}
+
+.faq-item[open] summary::after {
+  content: "–";
 }
 
 .faq-item p {
-  color: var(--ink-secondary);
-  padding-bottom: var(--space-3);
+  max-width: 68ch;
+  padding-bottom: var(--space-4);
+  color: var(--mist);
 }
 
-/* Bottom call to action: sticky on mobile, static at the end of the page on
-   wider screens. */
+/* The morning, and the last call. On a phone the key stays at the bottom of
+   the screen once the hero is gone, and the camp ends up standing on it. */
+
+.dawn {
+  height: calc(var(--p) * 122);
+  background: url(img/dawn.png) 50% 100% / calc(var(--p) * 640) auto no-repeat;
+}
 
 .cta-bar {
   position: sticky;
   bottom: 0;
-  padding: var(--space-3) 0;
-  background: var(--surface-base);
-  border-top: 1px solid var(--border-subtle);
+  z-index: 2;
+  display: grid;
+  gap: var(--space-2);
+  margin-top: -86px;
+  padding: 14px var(--gutter) 12px;
+  background: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 8px) 0 0 / 100% 4px no-repeat var(--deep);
 }
 
-.cta-bar .button {
-  width: 100%;
-}
-
-/* Inner pages */
+/* Inner pages. */
 
 .page {
   padding-top: var(--space-6);
+  padding-bottom: 72px;
 }
 
-.page h1 {
-  font-size: var(--text-display);
-}
-
-.lead {
-  color: var(--ink-secondary);
-  font-size: var(--text-title);
-  font-weight: 400;
+.page h2 {
+  margin-bottom: var(--space-3);
+  font-size: var(--text-heading);
+  line-height: 0.95;
 }
 
 .info-section {
+  margin-top: 40px;
+}
+
+.info-section h3 {
+  margin: 36px 0 var(--space-3);
+}
+
+.notice h2,
+.notice h3 {
+  margin: 0 0 var(--space-3);
+}
+
+.survey-form {
+  display: grid;
+  gap: var(--space-5);
   margin-top: var(--space-6);
+}
+
+/* A label with its field, then the key. */
+.page form > label {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 480px;
+  margin-bottom: var(--space-4);
+}
+
+.page form > label:has(input[type="checkbox"]) {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+}
+
+.page form + form,
+.page .info-section form {
+  margin-top: var(--space-4);
+}
+
+.notice {
+  margin: var(--space-5) 0;
+  padding: var(--space-5);
+}
+
+.notice > :last-child,
+.price-card > :last-child {
+  margin-bottom: 0;
+}
+
+.notice-error {
+  --edge: var(--error);
+}
+
+.device-list {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.device-list li {
+  padding: var(--space-5);
+}
+
+[data-account="storage"] li[aria-disabled="true"] {
+  color: var(--mist);
+}
+
+[data-account="storage"] li p {
+  margin: 0;
 }
 
 /* A legal notice value still to be provided by the publisher (E01-REQ-59). */
 .to-provide {
-  color: var(--status-attention);
-  border-left: 4px solid var(--status-attention);
-  padding-left: var(--space-3);
+  color: var(--missing);
 }
 
 .share-link {
-  word-break: break-all;
-  font-weight: 600;
-}
-
-@media (min-width: 768px) {
-  .two-columns,
-  .card-grid {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .cta-bar {
-    position: static;
-    border-top: 0;
-    text-align: center;
-  }
-
-  .cta-bar .button {
-    width: auto;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-}
-
-/* Purchase page (story 7.4): an error of the payment provider. */
-.notice-error {
-  border-left: 4px solid var(--status-error);
-  padding-left: var(--space-3);
-  margin: var(--space-4) 0;
-}
-
-.price-card form {
-  margin-top: var(--space-3);
-}
-
-/* Web account space (story 7.3): the Devices and their forms. */
-.device-list {
-  list-style: none;
-  padding: 0;
-  margin: var(--space-3) 0 0;
-}
-
-.device-list li {
-  background: var(--surface-raised);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4);
-  margin-bottom: var(--space-3);
-}
-
-.device-list form,
-[data-section="account"] .info-section form {
-  margin-top: var(--space-3);
-}
-
-.notice:not(.notice-error) {
-  border-left: 4px solid var(--accent);
-  padding-left: var(--space-3);
-  margin: var(--space-4) 0;
-}
-
-/* Storage panel of the web account space (story 8.4): one field per line,
-   and the storages to come shown but not selectable (OQ-9). */
-[data-account="storage"] form label {
-  display: block;
-  margin-bottom: var(--space-3);
-}
-
-[data-account="storage"] li[aria-disabled="true"] {
-  color: var(--ink-secondary);
-}
-
-/* Preorder (ECR-04, story 1.2): the actions of the page and the summary. */
-
-.hero-preorder,
-.hero-download {
-  margin-top: var(--space-3);
-}
-
-.price-card .button {
-  margin-top: var(--space-3);
-}
-
-.cta-bar .container {
-  display: grid;
-  gap: var(--space-2);
+  overflow-wrap: anywhere;
+  font-weight: 800;
 }
 
 /* Download page (story 4.7). A SHA-256 has no space: it breaks anywhere
    rather than widen the page on a phone. */
 .download-digest {
-  color: var(--ink-secondary);
+  color: var(--mist);
   font-size: var(--text-meta);
   overflow-wrap: anywhere;
 }
@@ -639,28 +1352,368 @@ legend {
   font-size: var(--text-meta);
 }
 
-.steps-compact {
+.steps {
+  counter-reset: step;
+  display: grid;
+  gap: var(--space-3);
   margin-top: var(--space-4);
 }
 
-.steps-compact li {
-  min-height: 32px;
+.steps li {
+  counter-increment: step;
+  position: relative;
+  padding-left: 40px;
+}
+
+.steps li::before {
+  content: counter(step) ".";
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-family: var(--font-pixel);
+  font-size: var(--text-heading);
+  line-height: 1;
 }
 
 .summary-list dt {
-  font-weight: 600;
   margin-top: var(--space-3);
+  font-weight: 800;
 }
 
 .summary-list dd {
   margin: 0;
-  color: var(--ink-secondary);
+  color: var(--mist);
 }
 
-@media (min-width: 768px) {
-  .cta-bar .container {
+/* A small scene at the end of a page, on the ground of the footer: the camp,
+   or a lantern in the dark. The blades of the grass pass before it. */
+.page-scene {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  padding-bottom: 0;
+}
+
+.scene {
+  flex: none;
+  height: calc(var(--p) * 61);
+  margin: auto calc(var(--gutter) * -1) calc(var(--p) * -3);
+  background: url(img/lost.png) 50% 100% / calc(var(--p) * 160) auto no-repeat;
+}
+
+.scene-rest {
+  background-image: url(img/rest.png);
+}
+
+@media (min-width: 760px) {
+  :root {
+    --gutter: 40px;
+    --text-lead: 24px;
+    --text-brand: 54px;
+  }
+
+  .section {
+    padding: 84px 0;
+  }
+
+  .hero {
+    display: block;
+    padding-top: 0;
+    background: var(--night);
+  }
+
+  .hero-words {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+    column-gap: 40px;
+    align-items: start;
+    max-width: var(--wide);
+    margin: 0 auto;
+    padding: 104px var(--gutter) 0;
+  }
+
+  .hero-side {
+    display: block;
+  }
+
+  .hero-title,
+  .hero-subtitle,
+  .waitlist-form,
+  .hero-more {
+    order: 0;
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  .hero-subtitle {
+    margin-top: 0;
+    margin-bottom: 20px;
+    line-height: 1.25;
+  }
+
+  /* Words stand there. */
+  .world-moon {
+    display: none;
+  }
+
+  .save-slot {
+    --shown: 52;
+  }
+
+  .journey {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-5);
+  }
+
+  .card-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .price-card {
+    padding: 40px;
+  }
+
+  .shelf {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .cta-bar {
+    position: relative;
+    bottom: auto;
     display: flex;
     justify-content: center;
-    gap: var(--space-3);
+    gap: var(--space-4);
+    top: calc(var(--p) * -98);
+    height: 0;
+    margin: 0;
+    padding: 0;
+    background: none;
+  }
+
+}
+
+@media (min-width: 900px) {
+  :root {
+    --text-display: 81px;
+  }
+
+  .site-nav {
+    display: block;
+    margin-left: auto;
+  }
+
+  .header-languages {
+    margin-left: 0;
+  }
+
+  .two-columns {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+    align-items: center;
+    gap: 72px;
+  }
+
+  .two-columns-flipped {
+    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  }
+
+  .two-columns-flipped > :first-child {
+    order: 2;
+  }
+
+  .never-list {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--space-5);
+  }
+
+  .never-list li {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .never-list li::before {
+    width: calc(var(--p) * 22 + 24px);
+  }
+}
+
+/* The three devices side by side, and the words above them: the space kept
+   below each column is the height of the device that stands under it. */
+@media (min-width: 1100px) {
+  :root {
+    --text-display-long: 81px;
+  }
+
+  .hero {
+    min-height: 100svh;
+    min-height: min(100svh, calc(var(--p) * 290));
+  }
+
+  /* The moon stays in the band of the header, clear of the words. */
+  .hero::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    top: calc(100px - var(--p) * 24);
+    left: calc(50% - var(--p) * 12);
+    left: round(down, calc(50% - var(--p) * 12), 1px);
+    width: calc(var(--p) * 31);
+    height: calc(var(--p) * 31);
+    background: url(img/moon.png) 0 0 / 100% 100%;
+    pointer-events: none;
+  }
+
+  .hero-words {
+    grid-template-columns: minmax(0, 1fr) 420px;
+  }
+
+  .hero-title {
+    margin-bottom: 0;
+    padding-bottom: calc(var(--p) * 102 + 96px);
+  }
+
+  .hero-side {
+    padding-bottom: calc(var(--p) * 121);
+  }
+
+  .voyage {
+    position: absolute;
+    inset: 0;
+    height: auto;
+    pointer-events: none;
+  }
+
+  /* The ground of the hero fades over the top of the next section. */
+  .hero + .below > .section:first-child {
+    padding-top: calc(var(--p) * 20 + 64px);
+  }
+
+  .screen,
+  .plate {
+    pointer-events: auto;
+  }
+
+  .world,
+  #on-deck:checked ~ .world,
+  #on-handheld:checked ~ .world {
+    --view: 320;
+  }
+
+  .world {
+    left: calc(50% - var(--p) * 320);
+    left: round(down, calc(50% - var(--p) * 320), 1px);
+    bottom: calc(var(--p) * -20);
+    transform: none;
+  }
+
+  .stops {
+    display: none;
+  }
+}
+
+/* On narrower screens only the plate of the device in use is shown: the
+   three keys below choose the device. */
+@media (max-width: 1099px) {
+  #on-pc:not(:checked) ~ .world .plate-pc,
+  #on-deck:not(:checked) ~ .world .plate-deck,
+  #on-handheld:not(:checked) ~ .world .plate-handheld {
+    visibility: hidden;
+  }
+}
+
+@media (min-width: 1400px) {
+  :root {
+    --p: 4px;
+    --text-display: 108px;
+  }
+}
+
+@media (min-width: 1800px) {
+  :root {
+    --p: 5px;
+    --wide: 1560px;
+    --text-display: 135px;
+    --text-display-long: 108px;
+  }
+
+  .journey li::before {
+    max-width: 480px;
+  }
+}
+
+@media (min-width: 2400px) {
+  :root {
+    --p: 6px;
+    --wide: 1800px;
+  }
+}
+
+/* Motion answers a gesture and stops: the traveller walks to the device, the
+   view follows on a phone. Nothing moves by itself. */
+@media (prefers-reduced-motion: no-preference) {
+  .traveller,
+  .world-save {
+    transition: transform 1100ms steps(56);
+  }
+
+  .world {
+    transition: transform 1100ms steps(66);
+  }
+
+  .screen::after {
+    transition: opacity 400ms steps(4);
+  }
+
+  #on-pc:checked ~ .world .traveller {
+    animation: walk-to-pc 275ms steps(4, jump-none) 4;
+  }
+
+  #on-deck:checked ~ .world .traveller {
+    animation: walk-to-deck 275ms steps(4, jump-none) 4;
+  }
+
+  #on-handheld:checked ~ .world .traveller {
+    animation: walk-to-handheld 275ms steps(4, jump-none) 4;
+  }
+}
+
+/* One name per device: a new name starts the walk again. */
+@keyframes walk-to-pc {
+  from { background-position: 25% 0; }
+  to { background-position: 100% 0; }
+}
+
+@keyframes walk-to-deck {
+  from { background-position: 25% 0; }
+  to { background-position: 100% 0; }
+}
+
+@keyframes walk-to-handheld {
+  from { background-position: 25% 0; }
+  to { background-position: 100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* The frames are pictures: with forced colours, a plain border replaces
+   them. */
+@media (forced-colors: active) {
+  .button,
+  .plate,
+  .stop,
+  .save-slots,
+  .conflict-card,
+  .version-card,
+  .price-card,
+  .notice,
+  .device-list li,
+  fieldset {
+    border: 2px solid;
+  }
+
+  input[type="checkbox"] {
+    appearance: auto;
   }
 }
