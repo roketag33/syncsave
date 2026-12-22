@@ -933,6 +933,68 @@ jobs:
           path: dist/release/*
           if-no-files-found: error
 
+  # Story 4.8: the scripts of release.yml and deploy.yml, against a fake
+  # GitHub, a fake Portainer and throwaway keys (E04-REQ-136 to E04-REQ-155).
+  release-scripts:
+    name: Release scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: shellcheck
+        run: |
+          shellcheck .github/scripts/*.sh deploy/roketlab/release/*.sh packaging/*.sh packaging/keys/*.sh
+
+      - name: one version, any divergence refused
+        run: node packaging/version.mjs --test
+
+      # E04-REQ-125: with a list that is not empty, the packages embed
+      # exactly that list. Then every test of the repository passes with both
+      # lists of public keys filled, as they will be after the runbook.
+      - name: both lists of keys filled
+        env:
+          PKG_VERSION: 9.9.9
+          SERVICE_URL: https://sync.example.test
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/filled"
+          entries=""
+          for name in one two; do
+            out="$(go run ./cmd/release-tool keygen --out "$RUNNER_TEMP/filled/$name.pem")"
+            entries="$entries${entries:+,}$(grep -m 1 '^{' <<<"$out")"
+          done
+          printf '{"format": "syncsave-release-keys-v1", "keys": [%s]}\n' "$entries" > packaging/keys/distribution.json
+          out="$(go run ./cmd/catalog-tool keygen --out "$RUNNER_TEMP/filled/catalogue.pem")"
+          printf '{"format": "syncsave-catalog-keys-v1", "keys": [%s]}\n' "$(grep -m 1 '^{' <<<"$out")" > catalog/keys.json
+          rm -r "$RUNNER_TEMP/filled"
+          cp packaging/keys/distribution.json before.json
+          sh packaging/keys/ci-keys.sh
+          cmp packaging/keys/distribution.json before.json
+          sh packaging/build-daemon.sh "$RUNNER_TEMP/daemon"
+          sh packaging/check-daemon.sh "$RUNNER_TEMP/daemon"
+          if PKG_VERSION=9.9.8 sh packaging/check-daemon.sh "$RUNNER_TEMP/daemon"; then echo "another version accepted"; exit 1; fi
+          if SERVICE_URL=https://other.example.test sh packaging/check-daemon.sh "$RUNNER_TEMP/daemon"; then echo "another address accepted"; exit 1; fi
+          go test -count=1 ./...
+          git checkout -- packaging/keys/distribution.json catalog/keys.json
+          if sh packaging/check-daemon.sh "$RUNNER_TEMP/daemon"; then echo "other keys accepted"; exit 1; fi
+
+      - name: signature and placement of a release
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          deploy/roketlab/release/test-release.sh "$RUNNER_TEMP/release"
+
+      - name: scripts of the workflows
+        env:
+          RELEASE_TOOL: ${{ runner.temp }}/release/release-tool
+          SIGNED_DIR: ${{ runner.temp }}/release/signed
+          SIGNED_VERSION: 0.10.0
+          FILES_TXT: ${{ runner.temp }}/release/files.txt
+        run: python3 -m unittest discover -s .github/scripts -v
+
   # Story 4.8, E04-REQ-132 to E04-REQ-135: a real update from N to N+1, then
   # a forged one. The updater of the first version can never be corrected
   # from afar once players have it. Both versions are built like the packages
