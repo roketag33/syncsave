@@ -134,7 +134,7 @@ La section Verification de la story fait foi, ligne par ligne.
   - `[low]` `[reject]` `admin_policy_enforced` (compte Google d'entreprise) est journalisé comme une erreur de configuration du Service. Le joueur voit bien un refus et rien n'est enregistré.
   - `[false]` `[reject]` Accord obtenu d'un autre joueur, ou réponse d'un autre compte glissée à une victime — `state` et PKCE tiennent à la session, et l'adresse de retour ne décide rien.
   - `[false]` `[reject]` Régression WebDAV par l'interface commune — mêmes erreurs, mêmes codes, tests `webdav` inchangés.
-- hors de la story : `TestFetchWriteErrorIsLocal` échouait au hasard et a mis `main` au rouge (run 51123489013). Il cherchait dans le journal un nom de dossier à trois chiffres, que l'heure d'une ligne peut contenir. Corrigé.
+- hors de la story : `TestFetchWriteErrorIsLocal` échouait au hasard et a mis `main` au rouge (run 51123489013). Il cherchait dans le journal un nom de dossier à trois chiffres, que l'heure d'une ligne peut contenir. Corrigé sur `main` (b6ca626).
 - comparaison avec la revue de l'auteur : ses 6 corrections sont confirmées. Celle de la recherche en retard ne couvrait que l'ajout, dans un même client. Le lien d'accès envoyé à une victime (`deferred`) pèse plus qu'écrit : si la victime garde déjà ses propres sauvegardes SyncSave dans ce Drive, le jeton court les ouvre aussi. À trancher avant d'activer Google Drive, pas avant de publier les clients.
 
 ## Design Notes

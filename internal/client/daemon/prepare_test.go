@@ -708,9 +708,9 @@ func TestFetchWriteErrorIsLocal(t *testing.T) {
 	if !strings.Contains(out, "local error") || strings.Contains(out, "does not match") {
 		t.Errorf("log of a local write failure:\n%s", out)
 	}
-	// The folder of the test, not its numbered one ("002"): three digits may
-	// be in the date or the id of a line.
-	if base := filepath.Base(filepath.Dir(filepath.Dir(b.stateDir))); strings.Contains(out, base) {
+	// The name of the test is in the path of its temporary folder; the last
+	// folder alone ("004") also matches a time or a digest of the log.
+	if strings.Contains(out, "TestFetchWriteErrorIsLocal") {
 		t.Errorf("the log names a path of the device:\n%s", out)
 	}
 	if it := b.sync()["eden/"+synthtest.TitleA]; it.State != daemon.StateUpToDate || !it.Written {
