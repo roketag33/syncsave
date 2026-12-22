@@ -58,7 +58,7 @@ Les clés publiques de confiance sont dans `catalog/keys.json`, embarqué dans l
 }
 ```
 
-- La liste est vide aujourd'hui. Sans clé, tout catalogue distant est refusé et l'embarqué reste en usage.
+- La liste porte la clé de production depuis le 2026-12-22. Sans clé, tout catalogue distant est refusé et l'embarqué reste en usage.
 - Un champ inconnu, un `key_id` qui ne correspond pas à sa clé, une clé de mauvaise taille ou un doublon rendent le fichier invalide.
 - Le Démon et le Service lisent les mêmes clés `[HYPOTHÈSE du ticket]`.
 - Seules des clés publiques entrent dans le dépôt. La clé privée vit dans le secret `CATALOG_SIGNING_KEY` de l'environnement GitHub `catalog`, distinct de celui de la distribution, limité à `main` et ouvert seulement après l'approbation du fondateur (AD-09, AD-24, décision de l'utilisateur du 2026-12-22). Aucun workflow ne l'utilise encore. Elle n'entre ni dans un dépôt, ni sur roketlab ; le fondateur en garde une copie. Le Service ne lit jamais de clé privée. Risque accepté : qui prend la main sur le compte GitHub du fondateur peut approuver à sa place et signer un faux catalogue.

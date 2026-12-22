@@ -239,7 +239,7 @@ Deux clés Ed25519 distinctes, gardées par GitHub et jamais sur roketlab (AD-24
 | `release` | `DISTRIBUTION_SIGNING_KEY` | `packaging/keys/distribution.json` | signer les versions des clients |
 | `catalog` | `CATALOG_SIGNING_KEY` | `catalog/keys.json` | signer les catalogues (aucun workflow ne s'en sert encore) |
 
-Chaque environnement (**Settings > Environments**) exige ton approbation (**Required reviewers**) et n'accepte que la branche `main` (**Deployment branches**). Sans ces deux réglages, un environnement ne protège rien : relis-les avant la première publication.
+Les deux paires en service ont été créées le 2026-12-22, avec leurs environnements. Chaque environnement (**Settings > Environments**) exige ton approbation (**Required reviewers**) et n'accepte que la branche `main` (**Deployment branches**). Sans ces deux réglages, un environnement ne protège rien : relis-les avant la première publication.
 
 **Risque accepté** : qui prend la main sur ton compte GitHub peut approuver à ta place et signer une fausse mise à jour, que les clients installeraient. La double authentification du compte est la vraie barrière. Une prise de contrôle de roketlab ou de Portainer ne permet pas de signer ; elle permettrait encore de servir un faux installateur à une première installation, tant que l'installateur Windows n'a pas de certificat (OQ-24).
 

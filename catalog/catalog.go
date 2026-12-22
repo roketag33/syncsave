@@ -4,8 +4,7 @@
 // parses and validates it (internal/core/adapters).
 //
 // It also embeds the public keys that sign the catalogues received from the
-// Service (keys.json, read by internal/core/catalogsign). The list is empty
-// until the founder adds the key of production: without a key, every
+// Service (keys.json, read by internal/core/catalogsign). Without a key, every
 // received catalogue is refused and the embedded one stays in use. Only
 // public keys go here; the private key is a secret of the GitHub environment
 // "catalog" (AD-09, AD-24), never in the repository nor on roketlab.
