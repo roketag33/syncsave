@@ -445,7 +445,7 @@ sequenceDiagram
   - Un Démon ignore, dans un manifeste signé, un genre ou une cible inconnus de forme valide ; l'outil de publication, lui, refuse de les signer (story 4.7).
   - Les clés privées de distribution et du catalogue vivent dans deux environnements GitHub distincts, `release` et `catalog`, limités à `main` et ouverts seulement après l'approbation de l'utilisateur, à chaque usage `[DÉCISION DE L'UTILISATEUR 2026-12-22]`. Seul le job de signature reçoit la clé. Aucune clé privée n'entre dans le dépôt, sur roketlab, dans un journal, un artefact ni une image.
   - **Risque accepté :** qui prend la main sur le compte GitHub de l'utilisateur peut approuver à sa place et signer une fausse mise à jour, que les clients installeraient. **Ce qui le borne :** la double authentification du compte, et des clients qui refusent tout ce que cette clé n'a pas signé. Une prise de contrôle de roketlab, du Service ou de Portainer ne permet pas de signer ; elle permet encore de servir un faux installateur à une première installation, que rien ne vérifie tant que l'installateur Windows n'a pas de certificat (OQ-24).
-  - Le plugin Decky s'installe à la main depuis le fichier publié par le Service (genre `decky`, story 4.7) ; la boutique Decky reste possible plus tard `[HYPOTHÈSE]`.
+  - Le plugin Decky s'installe à la main depuis le fichier publié par le Service (genre `decky`, story 4.7) ; la boutique Decky reste possible plus tard `[HYPOTHÈSE]`. Le Démon du Deck se met à jour depuis le panneau, sur un geste du joueur, ou par un plugin plus récent ; il n'est jamais remplacé par un plus ancien (story 5.4).
 - **Why :** les versions publiées d'un dépôt GitHub privé ne sont pas téléchargeables par les joueurs.
 
 ### Réponses aux questions techniques du PRD

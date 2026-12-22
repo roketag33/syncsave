@@ -34,7 +34,7 @@ deferred:
   - summary: >-
       Sur Steam Deck, rien dans l'interface ne met le Démon à jour, et réinstaller le plugin ne le remplace pas.
     evidence: |-
-      Le Démon du Deck est du genre daemon, sans vérification automatique (UpdateTick ne vaut que pour muos) ; le plugin n'appelle jamais /v1/update/* ; setup.py garde le binaire déjà présent dans ~/.local/bin. Seul syncsave update apply, dans un terminal, le met à jour, et seulement si la version publiée nomme aussi un fichier daemon linux-amd64. Hors de cette story, qui exclut la mise à jour du plugin.
+      Le Démon du Deck est du genre daemon, sans vérification automatique (UpdateTick ne vaut que pour muos) ; le plugin n'appelle jamais /v1/update/* ; setup.py garde le binaire déjà présent dans ~/.local/bin. Seul syncsave update apply, dans un terminal, le met à jour, et seulement si la version publiée nomme aussi un fichier daemon linux-amd64. Hors de cette story, qui exclut la mise à jour du plugin. Fermé par la story 5.4.
     location: >-
       apps/decky/py_modules/syncsave_decky/setup.py ; internal/client/daemon/update.go (UpdateTick)
     severity: high

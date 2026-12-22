@@ -133,8 +133,18 @@ Story 4.7. `/{lang}/download` (`en`, `fr`, `es`) montre la version et les fichie
   - `desktop` sous Linux : l'AppImage vérifiée remplace le fichier désigné par `$APPIMAGE`, de la même façon que l'exécutable ; l'application, qui surveille ce fichier, se relance alors d'elle-même avec son nouveau Démon (story 4.8) `[HYPOTHÈSE : l'AppImage d'où tourne l'application est inscriptible par le joueur ; à confirmer]`.
   - Échec : `refused`, `update_install_failed`, la version en place est gardée.
   - Succès : `installed`, `restart_required` vaut `true`. Le Démon répond, puis s'arrête proprement ; systemd (`Restart=always`) ou l'application lance la nouvelle version.
+- **Démon seul, celui du Steam Deck compris** (story 5.4). Tant qu'un émulateur du catalogue tourne, ou si la liste des processus est illisible, rien n'est installé : `postponed`, `update_game_running`. Le Démon ne réessaie pas de lui-même : le joueur redemande.
+- **Avancement et adresse** (story 5.4). Pendant le téléchargement, `GET /v1/status` rend `update_progress` (version, octets reçus, taille) ; il rend toujours `daemon_version`. `download_url` d'un résultat est l'adresse courte `<Service>/download`.
 - **Console muOS** (story 6.4). Voir « Paquet muOS » ci-dessous : report pendant un jeu, installation par transaction, relance par `exec`, vérification automatique.
 - **Refus visibles** (INV-9). Le dernier refus est gardé en mémoire par le processus du Démon et rendu par `GET /v1/status` dans `update_failure` (`code`, et `version` quand la signature a été vérifiée), jusqu'à une vérification ou une installation réussie ; `syncsave status` l'affiche et l'application le liste dans Problèmes. Un état `disabled` ne remplace pas un refus.
+
+## Plugin Decky
+
+Story 5.4 (E05-REQ-70 à E05-REQ-79). Aucun Démon n'installe le genre `decky` : Decky remplace le plugin, à la main.
+
+- **Depuis le panneau.** Sur un geste du joueur, le backend du plugin appelle `POST /v1/update/apply`, puis attend que `GET /v1/status` donne la nouvelle `daemon_version`. Si elle n'arrive pas en 45 s, il remet l'ancien binaire, gardé sous `syncsave.previous`, et le relance.
+- **À l'installation d'un plugin plus récent.** Au chargement, le plugin remplace `~/.local/bin/syncsave` par le Démon qu'il embarque si sa version est strictement plus récente et si l'unité systemd lance bien ce fichier. Même retour à l'ancien. Rien pendant un jeu ni pendant une opération du Démon : nouvel essai toutes les 60 s.
+- **Compatibilité.** Un champ absent ou un état inconnu ne fait rien planter ; un Démon sans ces opérations répond `not_found`, et le panneau dit de réinstaller le plugin.
 
 ## Paquet muOS
 
@@ -170,7 +180,7 @@ Story 6.4 (E06-REQ-67 à E06-REQ-72). La CI ou le fondateur publie le paquet de 
 | `update_unreachable` | Démon | Service injoignable, en erreur, ou téléchargement coupé |
 | `update_install_failed` | Démon | le fichier vérifié n'a pas pu être gardé ou installé |
 | `update_invalid_package` | Démon | paquet muOS vérifié mais au contenu refusé : entrée obligatoire absente, entrée répétée, mal formée ou trop grosse, trop d'entrées, `VERSION` différente du manifeste, binaire non arm64 (story 6.4) |
-| `update_game_running` | Démon | un jeu tourne sur la console : mise à jour reportée, état `postponed` (story 6.4) |
+| `update_game_running` | Démon | un jeu tourne sur la console (story 6.4) ou à côté du Démon seul (story 5.4) : mise à jour reportée, état `postponed` |
 | `not_enrolled` | Démon | l'appareil n'a pas encore de compte ; rien n'est demandé |
 | `release_not_found` | Service | rien n'est publié, ou nom absent du manifeste publié |
 
