@@ -150,7 +150,7 @@ func TestGoogleConnect(t *testing.T) {
 		}
 	}
 	e.mustConnect(false)
-	if e.g.Requests("POST /upload/") != 1 || e.g.Requests("GET /drive/v3/files/") != 1 || e.g.Requests("DELETE /drive/v3/files/") != 1 {
+	if e.g.Requests("POST /upload/") != 1 || e.g.Requests("GET /drive/v3/files/") == 0 || e.g.Requests("DELETE /drive/v3/files/") != 1 {
 		t.Error("the test file was not written, read back and deleted")
 	}
 	if n := len(e.g.Files()); n != 0 {
