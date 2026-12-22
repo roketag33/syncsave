@@ -29,14 +29,27 @@ runs:
         version="$(node packaging/version.mjs)"
         echo "PKG_VERSION=$version" >> "$GITHUB_ENV"
 
+    # The mirror of Ubuntu the runners use sometimes takes 6 minutes for
+    # these packages: they are kept from one run to the next. apt checks
+    # each file again and downloads only what changed.
+    - name: Cache system packages
+      if: runner.os == 'Linux'
+      uses: actions/cache@v6
+      with:
+        path: ~/apt-archives/*.deb
+        key: apt-desktop-${{ hashFiles('.github/actions/desktop-setup/action.yml') }}
+
     # The packages of the desktop job, plus patchelf and libfuse2 for the
-    # AppImage tools that Tauri downloads.
+    # AppImage tools that Tauri downloads, and xvfb for the update test.
     - name: Tauri system packages
       if: runner.os == 'Linux'
       shell: bash
       run: |
+        mkdir -p ~/apt-archives/partial
         sudo apt-get update
-        sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential patchelf libfuse2t64 xvfb
+        sudo apt-get install -y -o "Dir::Cache::Archives=$HOME/apt-archives" -o APT::Keep-Downloaded-Packages=true \
+          -o Acquire::Retries=3 \
+          libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential patchelf libfuse2t64 xvfb
 
     # Without a committed Cargo.lock, the crates are resolved at each run:
     # the resolution is the key of the cache, so that a cache never holds
