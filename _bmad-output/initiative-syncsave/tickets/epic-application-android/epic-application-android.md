@@ -81,6 +81,67 @@ Lu le 2026-12-22 dans la documentation publique et le code public des émulateur
 | Installer hors de Play | Vérification du développeur depuis le 2026-09-30 dans quatre pays, étendue au monde en 2027 ; un compte à distribution limitée couvre 50 appareils sans pièce d'identité ni frais. | [vérification](https://developer.android.com/developer-verification) |
 | Émulateur Android en CI | L'action s'appuie sur KVM des runners Ubuntu. | [android-emulator-runner](https://github.com/ReactiveCircus/android-emulator-runner) |
 
+## Résultats du spike 10.1
+
+Essayé le 2026-12-22 dans GitHub Actions, sur des émulateurs Android x86_64, avec des données inventées. Aucun vrai émulateur de jeu ni aucune console n'a servi.
+
+| Critère | Résultat | API 30, 33, 34, 35, 36 |
+| --- | --- | --- |
+| 1. Lien gomobile | tenu : AAR `arm64` et `amd64`, Go 1.27.4, NDK 29 ; les autres binaires restent en `CGO_ENABLED=0` | construction |
+| 2. Pages de 16 Ko | tenu : archive et segments ELF alignés ; la suite passe aussi sur une image à pages de 16 Ko (API 36) | construction |
+| 3. Comportement inchangé | tenu : mêmes attentes ; seuls des appels internes ont reçu le pilote en paramètre | tests Go |
+| 4. Même empreinte | tenu, noms accentués composés et décomposés compris | tenu partout |
+| 5. Écriture sûre | tenu sur A, B, C et le stockage partagé | tenu partout |
+| 6. Changement concurrent | tenu : `ErrLocalChanged`, contenu laissé en place | tenu partout |
+| 7. Coupure | tenu : processus tué à 57 moments (dossier) et 15 (fichier) ; ancienne ou nouvelle version entière à chaque fois | tenu partout |
+| 8. Nom rendu | tenu sur A, B et C ; voir la limite du renommage plus bas | tenu partout |
+| 9. Périmètre | tenu, vu du fournisseur ; un dossier de sauvegarde qui contient un fichier refusé n'est pas écrit | tenu partout |
+| 10. Accès durable | tenu après la mort du processus, un arrêt forcé du fournisseur et un redémarrage | tenu partout |
+| 11. `FLAG_STOPPED` | vrai après un arrêt forcé, faux après un lancement ; **faux aussi après une simple lecture par SAF** ; faux pour un jeu quitté par le bouton Accueil | même résultat partout |
+| 12. Durée | voir le tableau suivant ; au-delà de 10 s sur le stockage partagé | mesuré partout |
+| 13. Versions d'Android | les cinq images existent, aucune ne manque | — |
+| 14. Décision écrite | tenu | — |
+
+Durées pour 200 fichiers et 20 Mo, empreinte puis écriture complète, coffre compris. Les runners partagés varient : l'API 34 a donné 8,5 s puis 10,8 s sur le stockage partagé.
+
+| API | Faux fournisseurs | Stockage partagé | Fichiers privés, sans SAF |
+| --- | --- | --- | --- |
+| 30 | 0,3 s puis 2,9 à 3,1 s | 1,2 s puis **16,3 s** | 0,2 s puis 1,6 s |
+| 33 | 0,2 s puis 2,2 à 2,4 s | 0,9 s puis **11,2 s** | 0,2 s puis 1,3 s |
+| 34 | 0,3 s puis 3,0 à 4,0 s | 0,8 s puis **10,8 s** | 0,2 s puis 1,4 s |
+| 35 | 0,3 s puis 3,5 à 3,6 s | 0,9 s puis **12,2 s** | 0,2 s puis 3,1 s |
+| 36 | 0,2 s puis 2,5 à 2,6 s | 0,8 s puis 9,9 s | 0,3 s puis 2,1 s |
+| 36, pages de 16 Ko | 0,2 à 0,3 s puis 2,5 à 2,6 s | 0,8 s puis 9,4 s | 0,2 s puis 3,0 s |
+
+**Conséquence pour la porte avant le jeu.** L'empreinte tient sous 1,5 s partout. L'écriture d'une sauvegarde de nombreux petits fichiers sur le stockage partagé peut dépasser à elle seule les 10 s de E10-REQ-36. La limite doit donc porter sur l'attente du réseau : une écriture commencée va à son terme, avec sa progression affichée. Un fichier seul (RetroArch) n'est pas concerné.
+
+**Écarts avec l'epic et faits nouveaux :**
+
+- `FLAG_STOPPED` ne prouve la fermeture que s'il est lu avant tout accès au dossier : la lecture par SAF démarre le processus de l'émulateur de jeu et efface le drapeau. Le second contrôle du Cœur, juste avant l'échange, ne peut pas s'en servir. Proposition pour la 10.2 : lire le drapeau une fois, puis tenir l'émulateur pour fermé tant que SyncSave n'a pas quitté le premier plan. `[HYPOTHÈSE]`
+- Un jeu quitté par le bouton Accueil n'a pas ce drapeau : le joueur devra forcer l'arrêt, ou accorder l'accès à l'usage.
+- RetroArch ne sait renommer que depuis octobre 2025 dans son code public. Avec une version plus ancienne, le Cœur refuse d'écrire et la sauvegarde reste intacte ; la 10.2 doit le dire au joueur.
+- Le sélecteur s'ouvre sur un fournisseur d'émulateur par l'adresse de sa **racine**. Les fournisseurs lus n'implémentent pas `findDocumentPath`, donc l'adresse d'un dossier profond n'est pas une voie sûre.
+- Le pilote tient un client « instable » du fournisseur. La mort du fournisseur est ainsi survécue (essayé). Avec un client ordinaire, Android peut tuer aussi l'application (comportement connu de la plateforme, non essayé).
+- Le joueur doit autoriser un dossier au-dessus de la sauvegarde : l'échange a besoin d'un voisin.
+- Dans un dossier SAF, un renommage ne change pas de dossier. Le voisin temporaire d'un fichier seul est donc un fichier, pas un dossier.
+- Un dossier de sauvegarde qui contient un fichier de la liste de refus est refusé en écriture (`denied_inside`), car l'échange obligerait à copier ce fichier. Sur PC, il est recopié sans être envoyé.
+
+**Limite connue, non résolue.** Eden et RetroArch remplacent sans signe un fichier de même nom au renommage. Si l'émulateur de jeu crée sa sauvegarde entre le dernier contrôle et le renommage, ce fichier est perdu et rien ne le signale. SAF n'offre aucun renommage exclusif. La fenêtre dure deux appels au fournisseur ; elle existe aussi sur PC. Seule la fermeture établie de l'émulateur la ferme. Un dossier n'est pas concerné : le système refuse de remplacer un dossier non vide.
+
+**Ce que le spike ne prouve pas :**
+
+- les vrais Eden, RetroArch et Dolphin, ni une console : les faux fournisseurs imitent leur code public lu ce jour-là ;
+- l'exécution sur `arm64` : la bibliothèque est construite et alignée, mais seule celle d'`amd64` a tourné ;
+- une coupure de courant : le processus est tué, l'appareil ne l'est pas en pleine écriture. Les fichiers sont vidés sur le disque, pas les noms des dossiers ;
+- une carte SD, un nom interdit par FAT, ou un fournisseur dont l'identifiant change au renommage ;
+- la durée sur une vraie console.
+
+**Effets sur l'architecture :**
+
+- **AD-02 :** l'exception cgo est confirmée, bornée à l'AAR Android. `golang.org/x/mobile` entre dans `go.mod` comme outil et relève `x/net` et `x/term`, que d'autres binaires utilisent, d'une version mineure.
+- **AD-03 :** la règle Android tient. Le Cœur est le seul à lire, écrire et décider ; Kotlin exécute six opérations sur des documents, sans aucune décision.
+- **AD-07 :** la règle Android tient, avec trois ajouts : relecture avant et après l'échange, voisin fichier pour un fichier seul, fermeture lue avant le premier accès au dossier.
+
 ## Requirements
 
 Application, compte et appairage (story 10.3) :
@@ -215,6 +276,7 @@ Distribution (story 10.7) :
 
 - Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — OQ-21 : Kotlin pour SAF et DocumentsProvider ; le Cœur accède aux fichiers par une interface.
 - Decision: 2026-12-22 [DÉCISION DÉLÉGUÉE] — Le Cœur est réutilisé par `gomobile bind`, sous réserve du spike. Un exécutable Go dans l'APK marcherait, mais il faudrait cgo pour le DNS et un second canal vers SAF. Une réécriture en Kotlin créerait un second moteur de décision. `[HYPOTHÈSE]`
+- Decision: 2026-12-22 — Réponse du spike 10.1 : le Cœur Go, lié par `gomobile bind` avec Go 1.27.4, écrit une sauvegarde par SAF avec coffre, voisin temporaire et renommage, sans version perdue, sur trois faux fournisseurs et le stockage partagé, des API 30 à 36. gomobile et SAF seul sont retenus ; aucun repli n'est nécessaire. Détail : section Résultats du spike 10.1.
 - Decision: 2026-12-22 [DÉCISION DÉLÉGUÉE] — L'accès passe par SAF seul (`ACTION_OPEN_DOCUMENT_TREE`), sur le fournisseur de l'émulateur de jeu ou sur le stockage partagé. L'accès à tous les fichiers n'ouvre pas `Android/data` et complique Google Play. `[HYPOTHÈSE]`
 - Decision: 2026-12-22 [DÉCISION DÉLÉGUÉE] — Distribution par roketlab d'abord, Google Play plus tard. `[HYPOTHÈSE]`
 - Decision: 2026-12-22 [DÉCISION DÉLÉGUÉE] — Découpage en un spike et six stories, une voie de code. La story 2 garde son id ; l'appairage et l'accès aux dossiers passent devant elle. Les stories 10.2, 10.5, 10.6 et 10.7 s'affinent après le spike.
@@ -222,7 +284,7 @@ Distribution (story 10.7) :
 - Decision: 2026-12-22 [DÉCISION DÉLÉGUÉE] — Pas de `prd-epic` ni d'`ux-epic` : le parcours reprend ceux du bureau et de la console. Les écrans ECR-50 à ECR-56 sont à ajouter à EXPERIENCE.md.
 - Source conflict: AD-02 impose `CGO_ENABLED=0` à chaque binaire ; gomobile exige cgo. Proposition : une exception bornée à l'AAR Android. Ne bloque pas le spike, qui garde les autres binaires sans cgo.
 - Source conflict: INV-14 veut un émulateur trouvé sans chemin saisi ; Android impose que le joueur désigne le dossier. Lecture retenue : ouvrir le sélecteur au bon endroit et ne rien faire taper. `[HYPOTHÈSE]`
-- Assumption: La fermeture d'un émulateur de jeu s'établit par son état arrêté (`FLAG_STOPPED`) ou, avec l'accès à l'usage, par l'absence d'activité depuis le démarrage de l'appareil. Le critère 11 du spike l'éprouve. `[HYPOTHÈSE]`
+- Assumption: La fermeture d'un émulateur de jeu s'établit par son état arrêté (`FLAG_STOPPED`) ou, avec l'accès à l'usage, par l'absence d'activité depuis le démarrage de l'appareil. Le spike 10.1 l'a éprouvé : le drapeau dit vrai, mais une lecture par SAF l'efface ; il se lit une fois, avant tout accès au dossier. `[HYPOTHÈSE]`
 - Assumption: Le suivi de session part de « Jouer », quand l'application est visible, seul moment où un service au premier plan peut démarrer librement ; son type se fixe à l'affinage de la 10.5. `[HYPOTHÈSE]`
 - Assumption: Le code public lu est celui de la branche principale de chaque émulateur ; une version installée peut différer. `[HYPOTHÈSE]`
 - Risque : demander de fermer l'émulateur avant chaque écriture peut faire manquer OKR-3. L'alternative, écrire sans preuve, laisserait RetroArch recopier par-dessus une partie plus ancienne gardée en mémoire.

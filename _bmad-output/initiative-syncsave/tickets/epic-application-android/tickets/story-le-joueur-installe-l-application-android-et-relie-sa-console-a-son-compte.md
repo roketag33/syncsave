@@ -99,3 +99,4 @@ Verify: Dans GitHub Actions, sur les API 30 et 36, l'APK installé crée un comp
 - Assumption: Les textes neufs vont dans un fichier `android.json` par langue, contrôlé comme les autres. `[HYPOTHÈSE]`
 - Assumption: Les versions de Kotlin, du plugin Gradle, du SDK et du NDK (r28 au moins) sont épinglées par la construction, puis reportées dans la Pile technique de l'arch-spine. `[HYPOTHÈSE]`
 - Assumption: Si le spike retient une voie de repli, seule la liaison change ; les exigences restent, sauf E10-REQ-01, à relire. `[HYPOTHÈSE]`
+- Spike 10.1 : lier ./mobile seul, sans ./mobile/mobiletest ; installer Go après les autres outils dans le job.
