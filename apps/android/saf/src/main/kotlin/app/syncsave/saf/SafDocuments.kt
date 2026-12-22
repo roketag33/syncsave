@@ -18,9 +18,10 @@ import java.io.IOException
  * document under another name than the one asked for.
  *
  * It holds an unstable client of the provider: with a stable one, Android
- * kills this process when the emulator that serves the folder dies.
+ * kills this process when the emulator that serves the folder dies. While it
+ * holds one, the process of the emulator stays alive: close it once done.
  */
-class SafDocuments(context: Context, private val tree: Uri) : Documents {
+class SafDocuments(context: Context, private val tree: Uri) : Documents, AutoCloseable {
 
     private class Entry(val id: String, val name: String, val folder: Boolean, val size: Long)
 
@@ -102,7 +103,11 @@ class SafDocuments(context: Context, private val tree: Uri) : Documents {
             ?: throw Failed("the provider did not rename")
         val renamedId = DocumentsContract.getDocumentId(renamed)
         val after = children(parent)
-        if (after.any { it.name == newName } && after.none { it.name == oldName }) return@guarded
+        // The new name alone proves nothing: the emulator may have just taken
+        // it, and the document be elsewhere. The id tells which one it is.
+        if (after.any { it.name == newName && it.id == renamedId } && after.none { it.name == oldName }) {
+            return@guarded
+        }
         val known = before.map { it.id }.toSet() - entry.id
         val stray = after.find { it.id == renamedId && it.id !in known && it.name != oldName }
             ?: throw Failed("the provider did not rename")
@@ -121,6 +126,13 @@ class SafDocuments(context: Context, private val tree: Uri) : Documents {
         erase(id)
         forget(seen, path)
         forget(own, path)
+    }
+
+    /** Lets the provider go; a later call takes it again. */
+    @Synchronized
+    override fun close() {
+        client?.close()
+        client = null
     }
 
     /** Creates a document and returns its id, or deletes it when the provider
