@@ -438,6 +438,26 @@ func TestSignMuOSPackage(t *testing.T) {
 	}
 }
 
+// Story 4.7, E04-REQ-121: the Decky plugin enters the signed manifest with
+// kind decky and target linux-amd64; verify accepts it.
+func TestSignDeckyPlugin(t *testing.T) {
+	dir := keyDir(t)
+	keyFile := filepath.Join(dir, "k.pem")
+	pub := keygenAt(t, keyFile)
+	bins := []binary{
+		{"decky", "linux-amd64", "SyncSave-0.3.0-decky.zip", []byte("PK a Decky plugin")},
+		{"desktop", "linux-amd64", "SyncSave_0.3.0_amd64.AppImage", []byte("an AppImage")},
+	}
+	out := filepath.Join(dir, "release")
+	if r := runTool(signArgs(keyFile, "0.3.0", out, fileArgs(t, dir, bins))...); r.code != 0 {
+		t.Fatalf("sign: code %d, stderr %s", r.code, r.stderr)
+	}
+	r := runTool("verify", "--dir", out, "--public-key", base64.StdEncoding.EncodeToString(pub))
+	if r.code != 0 || !strings.Contains(r.stdout, "file: decky linux-amd64 SyncSave-0.3.0-decky.zip ") {
+		t.Errorf("verify: code %d, stdout %s, stderr %s", r.code, r.stdout, r.stderr)
+	}
+}
+
 // E04-REQ-29: sign refuses a key of the catalogue, whether embedded in the
 // binary or listed by --catalog-keys; it writes nothing and its message
 // names neither the key file nor the key.
@@ -567,6 +587,7 @@ func TestSignRefusesBadInput(t *testing.T) {
 		"name of the envelope":      {"0.3.0", []string{daemon + manifest}},
 		"unknown kind":              {"0.3.0", []string{"tool:linux-amd64:" + good}},
 		"unknown target":            {"0.3.0", []string{"daemon:darwin-arm64:" + good}},
+		"well-formed unknown kind":  {"0.3.0", []string{daemon + good, "android:android-arm64:" + other}},
 		"same kind and target":      {"0.3.0", []string{daemon + good, daemon + other}},
 		"same name twice":           {"0.3.0", []string{daemon + good, "desktop:linux-amd64:" + good}},
 		"names that differ by case": {"0.3.0", []string{daemon + lower, "desktop:linux-amd64:" + upper}},

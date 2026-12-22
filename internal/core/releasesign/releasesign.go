@@ -75,6 +75,10 @@ const (
 	// KindMuOS is the .muxzip package of the muOS console (story 6.4): the
 	// application folder with the Daemon, on linux-arm64.
 	KindMuOS = "muos"
+	// KindDecky is the .zip of the Decky plugin of the Steam Deck (story
+	// 4.7), on linux-amd64: a player installs it by hand from the download
+	// page, no Daemon installs it.
+	KindDecky = "decky"
 )
 
 // Targets of a file.
@@ -85,8 +89,12 @@ const (
 	TargetLinuxARMv7   = "linux-armv7"
 )
 
+// The kinds and targets this source knows. Only signing is limited to them
+// (ValidateKnown): a reader accepts any well-formed one, so that a Daemon
+// already installed still reads the manifest of a later version that names
+// a file for a new platform (E04-REQ-122).
 var (
-	kinds   = []string{KindDaemon, KindDesktop, KindMuOS}
+	kinds   = []string{KindDaemon, KindDesktop, KindMuOS, KindDecky}
 	targets = []string{TargetWindowsAMD64, TargetLinuxAMD64, TargetLinuxARM64, TargetLinuxARMv7}
 )
 
@@ -239,9 +247,11 @@ func EmbeddedKeys() (*KeySet, error) { return ParseKeys(keys.Distribution()) }
 
 // File is a binary named by a manifest.
 type File struct {
-	// Kind is KindDaemon, KindDesktop or KindMuOS.
+	// Kind is KindDaemon, KindDesktop, KindMuOS or KindDecky, or a kind made
+	// after this binary, which ignores it.
 	Kind string `json:"kind"`
-	// Target is one of the targets, such as linux-amd64.
+	// Target is one of the targets, such as linux-amd64, or a target made
+	// after this binary, which ignores it.
 	Target string `json:"target"`
 	// Name is the name of the file, served under /v1/releases/files/{name}.
 	Name string `json:"name"`
@@ -263,7 +273,9 @@ var (
 	// releaseVersion is a strict X.Y.Z: no prefix, no leading zero.
 	releaseVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 	filePattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	digestPattern  = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	// labelPattern is the form of a kind and of a target (E04-REQ-123).
+	labelPattern  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	digestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
 // ValidReleaseVersion reports whether v is a strict X.Y.Z version, the only
@@ -283,10 +295,13 @@ func ValidFileName(name string) bool {
 	return filePattern.MatchString(name) && name != ManifestFileName
 }
 
-// Validate checks a manifest: its format, a strict X.Y.Z version, 1 to
-// MaxFiles files of a known kind and target, valid and unique names, one
-// file at most per kind and target, sizes from 1 byte to MaxFileBytes and
-// SHA-256 digests in lower-case hex.
+// Validate checks a manifest as a reader does: its format, a strict X.Y.Z
+// version, 1 to MaxFiles files whose kind and target are well-formed (1 to
+// 32 lower-case letters, digits or '-', starting with a letter), valid and
+// unique names, one file at most per kind and target, sizes from 1 byte to
+// MaxFileBytes and SHA-256 digests in lower-case hex. A kind or a target
+// this binary does not know is accepted and its file ignored, as no Daemon
+// looks it up (E04-REQ-122); the other rules hold for such a file too.
 func (m Manifest) Validate() error {
 	if m.Format != ManifestFormat {
 		return fmt.Errorf("format %q, want %q", m.Format, ManifestFormat)
@@ -301,10 +316,10 @@ func (m Manifest) Validate() error {
 	pairs := map[[2]string]bool{}
 	for i, f := range m.Files {
 		switch {
-		case !slices.Contains(kinds, f.Kind):
-			return fmt.Errorf("file %d: unknown kind %q", i, f.Kind)
-		case !slices.Contains(targets, f.Target):
-			return fmt.Errorf("file %d: unknown target %q", i, f.Target)
+		case !labelPattern.MatchString(f.Kind):
+			return fmt.Errorf("file %d: invalid kind %q", i, f.Kind)
+		case !labelPattern.MatchString(f.Target):
+			return fmt.Errorf("file %d: invalid target %q", i, f.Target)
 		case !ValidFileName(f.Name):
 			return fmt.Errorf("file %d: invalid name %q", i, f.Name)
 		case f.Size < 1 || f.Size > MaxFileBytes:
@@ -318,6 +333,24 @@ func (m Manifest) Validate() error {
 		}
 		names[f.Name] = true
 		pairs[[2]string{f.Kind, f.Target}] = true
+	}
+	return nil
+}
+
+// ValidateKnown checks a manifest before it is signed: Validate, and only
+// kinds and targets this source knows, so that a typing mistake is never
+// published (E04-REQ-124).
+func (m Manifest) ValidateKnown() error {
+	if err := m.Validate(); err != nil {
+		return err
+	}
+	for i, f := range m.Files {
+		if !slices.Contains(kinds, f.Kind) {
+			return fmt.Errorf("file %d: unknown kind %q", i, f.Kind)
+		}
+		if !slices.Contains(targets, f.Target) {
+			return fmt.Errorf("file %d: unknown target %q", i, f.Target)
+		}
 	}
 	return nil
 }
@@ -342,11 +375,12 @@ func (m Manifest) Named(name string) (File, bool) {
 	return File{}, false
 }
 
-// Canonical returns the canonical bytes of a valid manifest: compact JSON,
+// Canonical returns the canonical bytes of a manifest to sign: compact JSON,
 // fields in the order format, version, files, the files sorted by name,
-// each with kind, target, name, size, sha256.
+// each with kind, target, name, size, sha256. It refuses what ValidateKnown
+// refuses.
 func Canonical(m Manifest) ([]byte, error) {
-	if err := m.Validate(); err != nil {
+	if err := m.ValidateKnown(); err != nil {
 		return nil, err
 	}
 	c := Manifest{Format: m.Format, Version: m.Version, Files: slices.Clone(m.Files)}

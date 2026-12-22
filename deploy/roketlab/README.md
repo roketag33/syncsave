@@ -127,6 +127,7 @@ Variables d'environnement de la stack :
 | `SYNCSAVE_TRUSTED_PROXIES` | le sous-réseau relevé ci-dessus, par exemple `172.18.0.0/16` |
 | `IMAGE_TAG` | le sha publié à l'étape 4 ; évite `latest`, qui empêche tout retour arrière |
 | `SYNCSAVE_CONTACT_EMAIL`, `SYNCSAVE_PUBLISHER_NAME`, `SYNCSAVE_HOSTING_PROVIDER` | facultatives ; vides, les mentions légales affichent « à fournir » |
+| `SYNCSAVE_DOWNLOAD_PUBLIC` | facultative ; `true` annonce la page de téléchargement (lien sur l'accueil, page indexable). Vide ou `false` : la page `/fr/download` existe à son adresse, sans être annoncée |
 | `SYNCSAVE_SECRETS_DIR` | seulement si les secrets ne sont pas sous `/opt/syncsave/secrets` |
 | `SYNCSAVE_TRAEFIK_MIDDLEWARES` | seulement si CrowdSec est un middleware de routeur (étape 1) |
 | `SYNCSAVE_GLITCHTIP_SERVER_DSN` | facultative ; DSN du projet GlitchTip `syncsave-server`, qui reçoit les erreurs internes du Service. Vide : rien n'est envoyé |

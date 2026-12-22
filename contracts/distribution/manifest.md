@@ -36,12 +36,15 @@ Le message signé est la chaîne `syncsave-signed-release-v1`, puis un saut de l
 - `format` vaut `syncsave-release-manifest-v1`.
 - `version` est une version stricte `X.Y.Z` : nombres sans zéro de tête, ni préfixe `v`, ni préversion, ni métadonnée de construction.
 - `files` nomme de 1 à 64 fichiers (`MaxFiles`), chacun avec :
-  - `kind` : `daemon` (le Démon seul), `desktop` (l'installateur de l'application et du Démon : NSIS sur `windows-amd64`, AppImage sur `linux-amd64`) ou `muos` (le paquet `.muxzip` de la console muOS sur `linux-arm64`, story 6.4 ; voir « Paquet muOS ») ;
+  - `kind` : `daemon` (le Démon seul), `desktop` (l'installateur de l'application et du Démon : NSIS sur `windows-amd64`, AppImage sur `linux-amd64`), `muos` (le paquet `.muxzip` de la console muOS sur `linux-arm64`, story 6.4 ; voir « Paquet muOS ») ou `decky` (le `.zip` du plugin Decky du Steam Deck sur `linux-amd64`, story 4.7 : le joueur l'installe à la main depuis la page de téléchargement, aucun Démon ne l'installe) ;
   - `target` : `windows-amd64`, `linux-amd64`, `linux-arm64` ou `linux-armv7` ;
+  - un genre ou une cible a toujours la forme `^[a-z][a-z0-9-]{0,31}$` : 1 à 32 lettres minuscules ASCII, chiffres ou `-`, en commençant par une lettre `[HYPOTHÈSE]` ;
   - `name` : 1 à 128 lettres ASCII, chiffres, `.`, `_` ou `-`, commençant par une lettre ou un chiffre, jamais `manifest.json` ; c'est le nom sous lequel le Service sert le fichier ;
   - `size` : de 1 octet à 2 Gio (`MaxFileBytes`) ;
   - `sha256` : le SHA-256 des octets du fichier, 64 caractères hexadécimaux minuscules.
 - Un nom n'apparaît qu'une fois ; un couple (`kind`, `target`) aussi.
+- **Le lecteur est tolérant, l'outil est strict** (story 4.7). Un lecteur (Démon, Service, `release-tool verify`) accepte un genre ou une cible qu'il ne connaît pas, s'ils ont la forme valide, et ignore ce fichier : un Démon déjà installé continue de se mettre à jour quand un nouveau genre apparaît. Les autres règles (nom, taille, SHA-256, doublons, nombre de fichiers) valent aussi pour un fichier ignoré, et une forme invalide refuse le manifeste (`update_invalid_manifest`). `release-tool sign` refuse tout genre et toute cible hors des listes ci-dessus.
+- Un champ JSON inconnu reste refusé : un nouveau champ demande un nouveau `format`, servi à côté de celui-ci `[HYPOTHÈSE]`.
 - Le manifeste ne porte aucune date : seule `version` ordonne les versions (INV-16).
 
 Forme canonique, produite par `release-tool sign` : JSON compact, champs dans l'ordre `format`, `version`, `files`, fichiers triés par `name`, chacun dans l'ordre `kind`, `target`, `name`, `size`, `sha256`. Signer deux fois le même manifeste donne la même enveloppe. Le Démon ne recalcule pas cette forme : il lit les octets signés.
@@ -56,7 +59,7 @@ Le Démon et `release-tool verify` passent par `releasesign`, dans cet ordre :
 4. JSON strict du manifeste et toutes les règles ci-dessus (`update_invalid_manifest`).
 5. Pour un binaire, après son téléchargement : taille exacte (`update_size_mismatch`), lue jusqu'à `size + 1` octets au plus, puis SHA-256 (`update_digest_mismatch`).
 
-Le Service lit le manifeste **sans** vérifier sa signature, seulement pour savoir quels noms il peut servir. Rien de ce qu'il lit ne fait foi.
+Pour ses routes `/v1/releases`, le Service lit le manifeste **sans** vérifier sa signature, seulement pour savoir quels noms il peut servir. Rien de ce qu'il lit ainsi ne fait foi. Sa page de téléchargement, elle, passe par les contrôles 1 à 4 (voir « Page de téléchargement »).
 
 ## Clés de confiance
 
@@ -112,15 +115,19 @@ Le dossier écrit par `sign` est monté en lecture seule sur le conteneur du Ser
 
 Rien de publié, un nom absent du manifeste ou un fichier manquant répondent 404 `release_not_found`. Le Service ne réécrit rien, ne date rien et n'ouvre aucun fichier hors du dossier, lien symbolique compris. Comme toute route, elles répondent 503 `sync_disabled` quand le Service n'a pas de stockage de versions.
 
+### Page de téléchargement
+
+Story 4.7. `/{lang}/download` (`en`, `fr`, `es`) montre la version et les fichiers d'un manifeste dont la signature vaut pour une clé embarquée dans le Service, et rien d'autre : sans un tel manifeste, elle dit qu'aucune version n'est disponible. Elle propose `desktop` `windows-amd64`, `desktop` `linux-amd64`, `decky` `linux-amd64` et `muos` `linux-arm64`, chacun seulement si le fichier est dans le dossier avec la taille du manifeste ; elle ne recalcule aucun SHA-256. Ses liens passent par `GET /v1/releases/files/{name}`. `SYNCSAVE_DOWNLOAD_PUBLIC=true` l'annonce (lien sur l'accueil, page indexable) ; sinon elle existe à son adresse, avec `noindex`.
+
 ## Démon
 
 - **Genre et cible.** Le Démon installe des fichiers `desktop` quand il a été compilé pour l'application (`buildinfo.Packaging` vaut `desktop`), sinon des fichiers `muos` quand `SYNCSAVE_APP_DIR` est posé (le paquet muOS le pose, story 6.4), sinon des fichiers `daemon`. Sa cible vient de `GOOS` et `GOARCH`.
 - **Vérification** (`syncsave update check`, `POST /v1/update/check`). Sans clé embarquée : `disabled`, `update_no_trusted_key`, aucune requête. Avant toute inscription : `disabled`, `not_enrolled`. Sinon le Démon demande le manifeste sans envoyer son jeton, hors du verrou des opérations, et le vérifie. 404 : `up_to_date` (rien n'est publié). Service injoignable ou en erreur : `refused`, `update_unreachable`.
 - **Ordre des versions** (INV-16). La version du manifeste est comparée à celle du Démon selon la précédence de la gestion sémantique de version (`0.3.0-dev` précède `0.3.0`, la métadonnée de construction est ignorée) :
-  - plus récente : `available` si le manifeste nomme un fichier pour ce genre et cette cible, sinon `refused`, `update_no_file` ;
+  - plus récente : `available` si le manifeste nomme un fichier pour ce genre et cette cible, sinon `refused`, `update_no_file` (aussi quand il ne nomme que des genres inconnus) ;
   - égale (un rejeu compris) : `up_to_date`, rien n'est installé ;
   - plus ancienne : `refused`, `update_downgrade` (E04-REQ-33). Une version du Démon illisible ne prouve aucun ordre et donne aussi `update_downgrade`.
-- **Installation** (`syncsave update apply`, `POST /v1/update/apply`). Le Démon refait la vérification, puis télécharge le fichier dans `<dossier d'état>/updates/<name>.part`, en lisant au plus `size + 1` octets, vérifie la taille et le SHA-256, et ne garde le fichier sous `<name>` qu'en cas d'accord. Un fichier refusé ou partiel est supprimé ; un fichier que le Service ne sert pas donne `update_no_file`, un téléchargement coupé `update_unreachable`. Il prend ensuite le verrou des opérations : l'installation attend la fin de tout envoi ou de toute écriture de Sauvegarde (E04-REQ-36, INV-3). Elle ne touche ni l'état local ni un dossier de sauvegarde.
+- **Installation** (`syncsave update apply`, `POST /v1/update/apply`). Le Démon refait la vérification, puis télécharge le fichier dans `<dossier d'état>/updates/<name>.part`, en lisant au plus `size + 1` octets, vérifie la taille et le SHA-256, et ne garde le fichier sous `<name>` qu'en cas d'accord. Un fichier refusé ou partiel est supprimé ; un fichier que le Service ne sert pas donne `update_no_file`, un téléchargement coupé `update_unreachable`. Le téléchargement a 30 minutes et continue quand l'appelant de `POST /v1/update/apply` raccroche : l'application n'attend que 10 minutes une réponse (story 4.7). Il prend ensuite le verrou des opérations : l'installation attend la fin de tout envoi ou de toute écriture de Sauvegarde (E04-REQ-36, INV-3). Elle ne touche ni l'état local ni un dossier de sauvegarde.
   - `daemon` : le fichier vérifié est copié en `<exe>.new`, `<exe>` devient `<exe>.old`, `<exe>.new` devient `<exe>` ; si le second renommage échoue, `<exe>.old` revient en place. L'exécutable en place reste identique octet pour octet tant que tout n'a pas réussi.
   - `desktop` sous Windows : l'installateur NSIS vérifié est lancé détaché et silencieux, avec `/S` puis `/R` pour relancer l'application ; l'installateur remplace l'application et le Démon en place pour l'utilisateur courant (constaté par l'essai de la story 4.8).
   - `desktop` sous Linux : l'AppImage vérifiée remplace le fichier désigné par `$APPIMAGE`, de la même façon que l'exécutable ; l'application, qui surveille ce fichier, se relance alors d'elle-même avec son nouveau Démon (story 4.8) `[HYPOTHÈSE : l'AppImage d'où tourne l'application est inscriptible par le joueur ; à confirmer]`.
@@ -131,7 +138,7 @@ Rien de publié, un nom absent du manifeste ou un fichier manquant répondent 40
 
 ## Paquet muOS
 
-Story 6.4 (E06-REQ-67 à E06-REQ-72). La CI ou le fondateur publie le paquet de la console avec `release-tool sign --file muos:linux-arm64:SyncSave-X.Y.Z-arm64.muxzip`, à côté des autres fichiers de la version ; le genre `muos` est le seul ajout au manifeste (enveloppe, préfixe signé, clé et champs inchangés). `[HYPOTHÈSE : un Démon antérieur à la 6.4 refuserait tout manifeste qui porte ce genre ; sans effet aujourd'hui, aucune clé de distribution n'étant publiée.]`
+Story 6.4 (E06-REQ-67 à E06-REQ-72). La CI ou le fondateur publie le paquet de la console avec `release-tool sign --file muos:linux-arm64:SyncSave-X.Y.Z-arm64.muxzip`, à côté des autres fichiers de la version ; le genre `muos` est le seul ajout au manifeste (enveloppe, préfixe signé, clé et champs inchangés).
 
 - **Contenu du paquet.** Avant toute écriture, le Démon exige la liste exacte des entrées que construit `packaging/cfw/muos` (`mux_launch.sh`, `syncsave`, `syncsave.conf`, `hooks/retroarch-wrapper.sh`, `hooks/halt-wrapper.sh`, `VERSION` sous le dossier d'application, et le script d'init), chacune une fois, fichier ordinaire ; `VERSION` égale à la version du manifeste ; `syncsave` un exécutable ELF 64 bits petit-boutiste pour arm64. Sinon : `refused`, `update_invalid_package`, rien n'est écrit.
 - **Jamais pendant un jeu** (E06-REQ-71). Si un émulateur du catalogue tourne, ou si la liste des processus est illisible, rien n'est téléchargé : `postponed`, `update_game_running` ; la vérification est refaite sous le verrou des opérations juste avant l'installation. Un report n'est pas un refus : il ne remplace pas `update_failure`.

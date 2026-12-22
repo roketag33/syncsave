@@ -3,9 +3,11 @@
 // The founder fills it with the output of `release-tool sign`:
 // manifest.json, the signed envelope, and the binaries it names.
 //
-// The Service reads the manifest WITHOUT checking its signature, only to
-// know which file names it may serve: the Daemon checks the signature, then
-// the size and the SHA-256 of a binary, itself. Nothing is rewritten and no
+// The Service serves the files WITHOUT checking the signature of the
+// manifest, which it reads only to know their names: the Daemon checks the
+// signature, then the size and the SHA-256 of a binary, itself. The
+// download page (story 4.7) shows only what Published returns, whose
+// signature is checked. Nothing is rewritten and no
 // date is used. Every file is opened through an os.Root, so that neither a
 // name nor a symbolic link leads out of the folder. Errors hold no path.
 package releases
@@ -88,6 +90,54 @@ func (d *Dir) Open(ctx context.Context, name string) (io.ReadSeekCloser, int64, 
 		return nil, 0, err
 	}
 	return f, fi.Size(), nil
+}
+
+// Published is a release whose manifest is signed by a trusted key.
+type Published struct {
+	// Version is the version of the manifest.
+	Version string
+	// Files are the files of the manifest found in the folder with the size
+	// it gives, in the order of the manifest.
+	Files []releasesign.File
+	// Missing are the names of the files that are absent, not regular, or of
+	// another size: a publication under way, or a broken one.
+	Missing []string
+}
+
+// Published reads the published manifest, checks its signature with keys,
+// then keeps the files it names that the folder holds with the size it
+// gives (E04-REQ-113). It never reads the content of a binary: a page calls
+// it at each visit, and a binary may weigh hundreds of megabytes. The error
+// is ErrNotFound when nothing is published, a *releasesign.Error when the
+// manifest is refused.
+func (d *Dir) Published(ctx context.Context, keys *releasesign.KeySet) (Published, error) {
+	if err := ctx.Err(); err != nil {
+		return Published{}, err
+	}
+	root, err := d.openRoot()
+	if err != nil {
+		return Published{}, err
+	}
+	defer root.Close()
+	env, err := readManifest(root)
+	if err != nil {
+		return Published{}, err
+	}
+	checked, err := releasesign.Check(env, keys)
+	if err != nil {
+		return Published{}, err
+	}
+	p := Published{Version: checked.Manifest.Version}
+	for _, f := range checked.Manifest.Files {
+		// Root.Stat follows links inside the folder only, as Open does.
+		fi, err := root.Stat(f.Name)
+		if err != nil || !fi.Mode().IsRegular() || fi.Size() != f.Size {
+			p.Missing = append(p.Missing, f.Name)
+			continue
+		}
+		p.Files = append(p.Files, f)
+	}
+	return p, nil
 }
 
 // openRoot opens the folder; ErrNotFound when it does not exist.

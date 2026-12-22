@@ -41,6 +41,7 @@ import (
 
 	"github.com/roketag33/syncsave/i18n"
 	"github.com/roketag33/syncsave/internal/core/catalogsign"
+	"github.com/roketag33/syncsave/internal/core/releasesign"
 	"github.com/roketag33/syncsave/internal/server/api"
 	"github.com/roketag33/syncsave/internal/server/billing"
 	"github.com/roketag33/syncsave/internal/server/blob"
@@ -100,6 +101,9 @@ Configuration (environment):
   SYNCSAVE_BILLING_SANDBOX  true uses the sandbox of the provider (default false)
   SYNCSAVE_RELEASES_DIR  folder of the signed client binaries (release-tool sign), served
                           on /v1/releases; empty publishes nothing (optional)
+  SYNCSAVE_DOWNLOAD_PUBLIC  true announces the download page (/en/download): a link on the
+                          home page, and search engines may index it; false or empty: the
+                          page exists at its address only (default false)
   SYNCSAVE_GLITCHTIP_SERVER_DSN   DSN of the GlitchTip project syncsave-server, which receives
                           the internal errors of the Service; empty sends nothing (optional)
   SYNCSAVE_GLITCHTIP_CLIENTS_DSN  DSN of the GlitchTip project syncsave-clients, which receives
@@ -268,6 +272,18 @@ func serve(logOut io.Writer) int {
 	// The amounts of the page and of the preorders (E01-REQ-18): those of
 	// the configuration, the decided ones otherwise.
 	pricing := pagePricing(cfg.Prices)
+	// The signed client binaries are optional (story 4.1): without a folder,
+	// /v1/releases answers 404. A nil *releases.Dir never goes into the
+	// interface.
+	var releaseStore api.ReleaseStore
+	if cfg.ReleasesDir != "" {
+		releaseStore = releases.New(cfg.ReleasesDir)
+	}
+	download, err := downloadPage(cfg)
+	if err != nil {
+		log.Error("invalid distribution keys", "error", err.Error())
+		return 1
+	}
 	page, err := web.New(web.Options{
 		Store:              st,
 		Catalog:            catalog,
@@ -289,17 +305,11 @@ func serve(logOut io.Writer) int {
 			// the guarded client: no internal address, no redirect.
 			Storage: &web.AccountStorage{Store: st, Sealer: sealer},
 		},
+		Download: download,
 	})
 	if err != nil {
 		log.Error("cannot build the HTTP handler", "error", err.Error())
 		return 1
-	}
-	// The signed client binaries are optional too (story 4.1): without a
-	// folder, /v1/releases answers 404. A nil *releases.Dir never goes into
-	// the interface.
-	var releaseStore api.ReleaseStore
-	if cfg.ReleasesDir != "" {
-		releaseStore = releases.New(cfg.ReleasesDir)
 	}
 	sync, err := api.New(api.Options{
 		Store:           st,
@@ -401,6 +411,23 @@ func serve(logOut io.Writer) int {
 		}
 	}
 	return 0
+}
+
+// downloadPage configures the download page (story 4.7), which trusts the
+// distribution keys embedded in this binary. It offers a version only when
+// its links work: they go through /v1, which serves the releases folder and
+// answers 503 without a blob folder.
+func downloadPage(cfg config.Config) (*web.Download, error) {
+	d := &web.Download{Public: cfg.DownloadPublic}
+	if cfg.ReleasesDir == "" || cfg.BlobDir == "" {
+		return d, nil
+	}
+	keys, err := releasesign.EmbeddedKeys()
+	if err != nil {
+		return nil, err
+	}
+	d.Releases, d.Keys = releases.New(cfg.ReleasesDir), keys
+	return d, nil
 }
 
 // storageSealer returns the sealer of the storage credentials of the

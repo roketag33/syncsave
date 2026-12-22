@@ -22,9 +22,10 @@ const (
 	pageBuy          = "buy"
 	pageAccount      = "account"
 	pagePreorder     = "preorder"
+	pageDownload     = "download"
 )
 
-var pageNames = []string{pageLanding, pageSurvey, pageConfirmation, pageInfo, pageError, pageBuy, pageAccount, pagePreorder}
+var pageNames = []string{pageLanding, pageSurvey, pageConfirmation, pageInfo, pageError, pageBuy, pageAccount, pagePreorder, pageDownload}
 
 func parseTemplates() (map[string]*template.Template, error) {
 	fsys := landing.Templates()
@@ -73,6 +74,12 @@ type view struct {
 	Buy             *buyPage
 	Account         *accountPage
 	Preorder        *preorderPage
+	Download        *downloadPage
+	// NoIndex asks search engines not to index the page.
+	NoIndex bool
+	// DownloadPublic shows the link of the home page to the download page
+	// (story 4.7).
+	DownloadPublic bool
 	// PreordersOpen shows the preorder actions of the page (story 1.2).
 	PreordersOpen bool
 	// PreorderScriptURL is the local script of the summary, with a hash of
@@ -271,6 +278,7 @@ func (s *server) newView(lang, path, community string) *view {
 		HostingProvider:   s.hostingProvider,
 		Pricing:           s.pricing,
 		PreordersOpen:     s.preordersOpen(),
+		DownloadPublic:    s.download.Public,
 		PreorderScriptURL: s.preorderScriptURL,
 		polarScriptURL:    s.polarScriptURL,
 	}

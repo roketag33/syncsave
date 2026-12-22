@@ -1,0 +1,48 @@
+{{define "title"}}{{.T "download.title"}} · {{.T "product.name"}}{{end}}
+
+{{define "content"}}
+<section class="container narrow page" data-section="download" aria-labelledby="page-title">
+  <h1 id="page-title">{{.T "download.title"}}</h1>
+  {{- with .Download}}
+  {{- if .Version}}
+  <p class="lead" data-download="version">{{$.T "download.version" "version" .Version}}</p>
+  {{- end}}
+  {{- if .Platforms}}
+  <div class="notice" data-download="backup">
+    <h2>{{$.T "download.backup_title"}}</h2>
+    <p>{{$.T "download.backup_body"}}</p>
+  </div>
+  {{- range .Platforms}}
+  <section class="info-section" data-platform="{{.ID}}" aria-labelledby="platform-{{.ID}}">
+    <h2 id="platform-{{.ID}}">{{$.T (printf "download.%s_title" .ID)}}</h2>
+    <p><a class="button button-primary" href="{{.Href}}">{{$.T (printf "download.%s_action" .ID)}}</a></p>
+    <p data-download="size">{{$.T "download.size" "size" .Size}}</p>
+    <p class="download-digest">{{$.T "download.sha256"}} <code data-download="sha256">{{.SHA256}}</code></p>
+    <ol class="steps steps-compact" data-download="steps">
+      {{- range .StepKeys}}
+      <li>{{$.T .}}</li>
+      {{- end}}
+    </ol>
+    {{- if .SmartScreen}}
+    <div class="notice" data-download="smartscreen">
+      <h3>{{$.T "download.smartscreen_title"}}</h3>
+      <p>{{$.T "download.smartscreen_body"}}</p>
+      <p>{{$.T "download.smartscreen_action"}}</p>
+    </div>
+    {{- end}}
+  </section>
+  {{- end}}
+  {{- else}}
+  <div class="notice" data-download="none">
+    {{- if .Version}}
+    <p>{{$.T "download.no_file"}}</p>
+    {{- else}}
+    <p>{{$.T "download.none"}}</p>
+    {{- end}}
+    <p><a href="{{$.Link ""}}#waitlist">{{$.T "download.none_waitlist"}}</a></p>
+  </div>
+  {{- end}}
+  {{- end}}
+  <p class="note"><a href="{{.Link ""}}">{{.T "back.home"}}</a></p>
+</section>
+{{end}}

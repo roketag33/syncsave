@@ -64,8 +64,9 @@ const usage = `Usage:
   release-tool sign --key FILE --version X.Y.Z --file KIND:TARGET:PATH [--file ...]
                     --out DIR [--catalog-keys FILE]
       sign the manifest of the binaries of a release: KIND is daemon,
-      desktop or muos, TARGET is windows-amd64, linux-amd64, linux-arm64 or
-      linux-armv7, PATH is a binary, published under its file name; DIR,
+      desktop, muos or decky, TARGET is windows-amd64, linux-amd64,
+      linux-arm64 or linux-armv7, any other kind or target is refused; PATH
+      is a binary, published under its file name; DIR,
       absent or empty, receives a copy of each binary and manifest.json, the
       signed envelope; the key must not be a key of the catalogue, embedded
       in this binary or listed in FILE of --catalog-keys
@@ -353,7 +354,7 @@ func sign(args []string, stdout, stderr io.Writer) int {
 			Size: 1, SHA256: strings.Repeat("0", 64),
 		})
 	}
-	if err := m.Validate(); err != nil {
+	if err := m.ValidateKnown(); err != nil {
 		return fail("invalid manifest: %v", err)
 	}
 	// Two names that differ by case only would be one file on a
@@ -375,7 +376,7 @@ func sign(args []string, stdout, stderr io.Writer) int {
 		m.Files[i].Size, m.Files[i].SHA256 = size, digest
 		sources[m.Files[i].Name] = s.path
 	}
-	if err := m.Validate(); err != nil {
+	if err := m.ValidateKnown(); err != nil {
 		return fail("invalid manifest: %v", err)
 	}
 	env, err := releasesign.Sign(m, priv)
