@@ -43,10 +43,10 @@ abstract class FakeProvider(private val key: String) : DocumentsProvider() {
 
     override fun queryRoots(projection: Array<out String>?): Cursor {
         val c = MatrixCursor(ROOT_COLUMNS)
-        c.addRow(arrayOf(ROOT, ROOT, "Fake $key", Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD, android.R.drawable.ic_menu_save))
+        c.addRow(arrayOf<Any>(ROOT, ROOT, "Fake $key", Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD, android.R.drawable.ic_menu_save))
         if (behaviour.twoRoots) {
             val user = File(base, "user").apply { mkdirs() }
-            c.addRow(arrayOf("user", idOf(user), "Fake $key user", Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD, android.R.drawable.ic_menu_save))
+            c.addRow(arrayOf<Any>("user", idOf(user), "Fake $key user", Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD, android.R.drawable.ic_menu_save))
         }
         return c
     }

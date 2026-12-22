@@ -36,6 +36,9 @@ wait_for_device() {
 
 wait_for_device
 adb logcat -G 8M
+# A slow runner makes the launcher stop answering; its dialog would cover the
+# picker.
+adb shell settings put global hide_error_dialogs 1
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0

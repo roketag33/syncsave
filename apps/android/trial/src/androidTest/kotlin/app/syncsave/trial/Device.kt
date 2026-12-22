@@ -83,6 +83,7 @@ fun pick(place: Place): Uri {
     val allow = By.text(Pattern.compile("allow", Pattern.CASE_INSENSITIVE)).enabled(true)
     val end = SystemClock.elapsedRealtime() + 90_000
     while (place.tree(context) == null && SystemClock.elapsedRealtime() < end) {
+        device.findObject(By.res("android", "aerr_wait"))?.click() // "... isn't responding"
         val button = device.wait(Until.findObject(allow), 1_500) ?: device.wait(Until.findObject(use), 1_500)
         runCatching { button?.click() } // the screen may change under it
         eventually(3) { place.tree(context) != null }
