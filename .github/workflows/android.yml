@@ -1,10 +1,26 @@
 name: android
 
 # Checks of the Android client (E10), apart from ci: Android emulators are
-# slow, and deploy.yml never waits for them. The jobs come with story 10.1.
+# slow, and deploy.yml never waits for them. The PC of the developer builds
+# neither the AAR nor an APK.
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/android.yml
+      - apps/android/**
+      - mobile/**
+      - internal/core/**
+      - internal/protocol/**
+      - go.mod
+      - go.sum
+  # On a work branch: gh workflow run android --ref BRANCH
   workflow_dispatch:
+    inputs:
+      emulators:
+        description: Emulators to play, as "<API level>/<system image>"
+        default: '["30/google_apis", "33/google_apis", "34/google_apis", "35/google_apis", "36/google_apis", "36/google_apis_ps16k"]'
 
 permissions:
   contents: read
@@ -13,9 +29,121 @@ concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  NDK_VERSION: 29.0.14206865
+  BUILD_TOOLS_VERSION: 36.0.0
+
 jobs:
-  pending:
-    name: Nothing to check yet
+  build:
+    name: Library and test applications
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
-      - run: echo "The Android jobs come with story 10.1."
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: "9.9.3"
+
+      - name: Android NDK and build tools
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "build-tools;$BUILD_TOOLS_VERSION" "platforms;android-36" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >>"$GITHUB_ENV"
+
+      # The versions of gomobile and gobind are those of go.mod.
+      - name: gomobile bind
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
+          mkdir -p apps/android/libs
+          "$(go env GOPATH)/bin/gomobile" version || true
+          PATH="$(go env GOPATH)/bin:$PATH" gomobile bind -v -trimpath \
+            -target=android/arm64,android/amd64 -androidapi 30 -javapkg=app.syncsave.core \
+            -o apps/android/libs/syncsave.aar ./mobile ./mobile/mobiletest
+          git diff --exit-code go.mod go.sum
+          {
+            echo "- AAR built with $(go version), NDK $NDK_VERSION"
+            echo "- AAR: $(stat -c %s apps/android/libs/syncsave.aar) bytes"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Build the test applications
+        working-directory: apps/android
+        run: gradle --no-daemon --warning-mode all :trial:assembleDebug :trial:assembleDebugAndroidTest :providers:assembleDebug
+
+      - name: 16 KB pages
+        run: |
+          bash apps/android/ci/check-alignment.sh apps/android/trial/build/outputs/apk/debug/trial-debug.apk \
+            "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+            "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/zipalign"
+          echo "- every native library is aligned on 16 KB" >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: trial
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            apps/android/trial/build/outputs/apk/debug/trial-debug.apk
+            apps/android/trial/build/outputs/apk/androidTest/debug/trial-debug-androidTest.apk
+            apps/android/providers/build/outputs/apk/debug/providers-debug.apk
+
+  emulator:
+    name: Emulator ${{ matrix.emulator }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        emulator: ${{ fromJSON(inputs.emulators || '["30/google_apis", "33/google_apis", "34/google_apis", "35/google_apis", "36/google_apis", "36/google_apis_ps16k"]') }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trial
+          path: trial
+
+      - name: Collect the applications
+        id: image
+        env:
+          EMULATOR: ${{ matrix.emulator }}
+        run: |
+          mkdir apks
+          find trial -name '*.apk' -exec mv {} apks/ \;
+          echo "api=${EMULATOR%%/*}" >>"$GITHUB_OUTPUT"
+          echo "target=${EMULATOR##*/}" >>"$GITHUB_OUTPUT"
+
+      - name: Open KVM to the runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ steps.image.outputs.api }}
+          target: ${{ steps.image.outputs.target }}
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: bash apps/android/ci/emulator.sh apks
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: screen-${{ steps.image.outputs.api }}-${{ steps.image.outputs.target }}
+          path: screen.png
+          if-no-files-found: ignore
+          retention-days: 3

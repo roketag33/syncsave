@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test application of story 10.1: it asks no permission. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="app.syncsave.fakes" />
+    </queries>
+    <application
+        android:allowBackup="false"
+        android:label="SyncSave trial">
+        <activity
+            android:name=".PickActivity"
+            android:exported="false" />
+        <provider
+            android:name=".DyingWriter"
+            android:authorities="app.syncsave.trial.writer"
+            android:exported="false"
+            android:process=":writer" />
+    </application>
+</manifest>
