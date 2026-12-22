@@ -577,9 +577,10 @@ fieldset {
   position: absolute;
 }
 
+/* Between the words above and the plate of the Steam Deck. */
 .world-moon {
   left: calc(var(--p) * 327);
-  top: calc(var(--p) * 140);
+  top: calc(var(--p) * 161);
   width: calc(var(--p) * 31);
   height: calc(var(--p) * 31);
   background: url(img/moon.png) 0 0 / 100% 100%;
@@ -1578,6 +1579,11 @@ figcaption {
     inset: 0;
     height: auto;
     pointer-events: none;
+  }
+
+  /* The ground of the hero fades over the top of the next section. */
+  .hero + .below > .section:first-child {
+    padding-top: calc(var(--p) * 20 + 64px);
   }
 
   .screen,

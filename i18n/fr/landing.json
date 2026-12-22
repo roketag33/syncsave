@@ -62,7 +62,7 @@
   "conflict.reassure": "L'autre version restera dans l'historique. Rien n'est supprimé.",
   "conflict.this_device": "Sur cet appareil",
   "conflict.from_device": "Depuis {device}",
-  "conflict.session": "Dernière session\u00a0: {duration}",
+  "conflict.session": "Dernière session : {duration}",
   "devices.title": "Sur quels appareils",
   "devices.pc": "PC Windows et Linux",
   "devices.deck": "Steam Deck",
