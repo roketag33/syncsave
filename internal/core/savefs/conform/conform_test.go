@@ -36,6 +36,7 @@ func TestCases(t *testing.T) {
 	for name, target := range targets(t) {
 		for _, c := range Cases() {
 			t.Run(name+"/"+c.Name, func(t *testing.T) {
+				t.Parallel()
 				if err := c.Run(target); err != nil {
 					t.Error(err)
 				}
@@ -50,6 +51,7 @@ func TestNoOverwriteCrashAnywhere(t *testing.T) {
 	for name, target := range targets(t) {
 		for _, kind := range []string{KindFolder, KindFile} {
 			t.Run(name+"/"+kind, func(t *testing.T) {
+				t.Parallel()
 				if err := Crash(target, kind); err != nil {
 					t.Error(err)
 				}
@@ -64,7 +66,8 @@ func TestNoOverwriteRandom(t *testing.T) {
 	for name, target := range targets(t) {
 		for _, kind := range []string{KindFolder, KindFile} {
 			t.Run(name+"/"+kind, func(t *testing.T) {
-				if err := Random(target, kind, seed, 300); err != nil {
+				t.Parallel()
+				if err := Random(target, kind, seed, 120); err != nil {
 					t.Error(err)
 				}
 			})

@@ -62,9 +62,10 @@ jobs:
       # The versions of gomobile and gobind are those of go.mod.
       - name: gomobile bind
         run: |
+          type -a go
+          go version
           go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind
           mkdir -p apps/android/libs
-          "$(go env GOPATH)/bin/gomobile" version || true
           PATH="$(go env GOPATH)/bin:$PATH" gomobile bind -v -trimpath \
             -target=android/arm64,android/amd64 -androidapi 30 -javapkg=app.syncsave.core \
             -o apps/android/libs/syncsave.aar ./mobile ./mobile/mobiletest

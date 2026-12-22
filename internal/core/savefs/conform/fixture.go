@@ -98,12 +98,14 @@ func newSubject(t *Target, name, kind string) *subject {
 	return s
 }
 
-// savePath is the path of the save itself: what a write renames.
-func (s *subject) savePath() string {
+// moves reports whether e is the rename that moves the save aside. Only the
+// names are compared: the Core may have resolved the links above them.
+func (s *subject) moves(e Event, phase string) bool {
+	name := filepath.Base(s.dir)
 	if s.kind == KindFile {
-		return filepath.Join(s.dir, saveFile)
+		name = saveFile
 	}
-	return s.dir
+	return e.Op == "rename" && e.Phase == phase && filepath.Base(e.Name) == name
 }
 
 // neighbours are the files a write must leave alone.

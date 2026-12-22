@@ -305,7 +305,7 @@ func changeBeforeSwap(t *Target, kind string) error {
 	changed := false
 	p := NewProbe(t.FS)
 	p.OnEvent = func(e Event) error {
-		if e.Op == "rename" && e.Phase == "before" && e.Name == s.savePath() && !changed {
+		if s.moves(e, "before") && !changed {
 			changed = true
 			return t.Outside(filepath.Join(s.dir, s.progressFile()), []byte("played meanwhile"))
 		}
@@ -340,7 +340,7 @@ func createdBeforeRename(t *Target) error {
 	}
 	p := NewProbe(t.FS)
 	p.OnEvent = func(e Event) error {
-		if e.Op == "rename" && e.Phase == "after" && e.Name == s.savePath() {
+		if s.moves(e, "after") {
 			return putTree(t.FS, s.dir, tree{saveFile: "created meanwhile"})
 		}
 		return nil
@@ -511,7 +511,7 @@ func Random(t *Target, kind string, seed uint64, steps int) error {
 			case "race":
 				at, done := 1+rng.IntN(total), false
 				p.OnEvent = func(e Event) error {
-					moving := e.Op == "rename" && e.Phase == "before" && e.Name == s.savePath()
+					moving := s.moves(e, "before")
 					if done || (e.N < at && !moving) {
 						return nil
 					}

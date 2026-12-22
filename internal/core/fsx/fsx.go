@@ -482,7 +482,7 @@ func writeArchiveFile(fsys savefs.FS, path, dir string, m version.Manifest) erro
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := fsys.Rename(name, path); err != nil {
+	if err := os.Rename(name, path); err != nil {
 		return err
 	}
 	ok = true
