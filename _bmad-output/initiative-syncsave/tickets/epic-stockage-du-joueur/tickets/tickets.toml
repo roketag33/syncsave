@@ -1,6 +1,7 @@
 # Stories de E08, dans l'ordre de construction (une voie de code : client WebDAV et Démon, Service, puis espace compte web).
 # Redécoupage du 2026-12-08 [DÉCISION DÉLÉGUÉE] : la 1 garde son id et n'attend plus que la 7.1 ; deux ids neufs,
 # 3 (élagage chez le joueur et export sans roketlab) et 4 (panneau Stockage de l'espace compte) ; la 2 reste en seconde vague.
+# Coupe du 2026-12-22 [DÉCISION DÉLÉGUÉE] : seconde vague ouverte ; la 2 prend le chemin OAuth et Google Drive, la 5 (neuve) prend Dropbox.
 
 [[entry]]
 id = 1
@@ -54,16 +55,33 @@ notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Story neuve, née du 
 [[entry]]
 id = 2
 type = "story"
-title = "Un joueur synchronise par son Google Drive ou son Dropbox"
-description = "Seconde vague, hors MVP [DÉCISION DÉLÉGUÉE 2026-12-07, OQ-9] : le Service, client OAuth, garde les jetons de rafraîchissement chiffrés et remet des jetons courts aux appareils, consoles comprises. Ne pas construire avant la fin du MVP ; la construction se fait contre de faux serveurs OAuth et de faux serveurs d'API, seuls les essais réels attendent les applications de l'éditeur."
-verify = "Dans l'intégration continue, faux serveurs OAuth et faux serveurs des API Google Drive et Dropbox : les deux clients passent la suite de conformité de `BlobStore` et une sauvegarde passe d'un Démon à l'autre sans navigateur sur le second ; contrôle humain : les mêmes essais avec les applications OAuth réelles de l'éditeur."
-covers = ["E08-REQ-43", "E08-REQ-44", "E08-REQ-45", "E08-REQ-46", "E08-REQ-47"]
+title = "Un joueur synchronise par son Google Drive"
+description = "Le joueur connecte son Google Drive depuis l'espace compte ; le Service, client OAuth, garde le jeton de rafraîchissement chiffré et remet des jetons courts aux appareils, consoles comprises. Sans application OAuth configurée, Google Drive reste masqué."
+verify = "Dans GitHub Actions, faux serveur OAuth et faux serveur de l'API Google Drive v3 : le client passe la suite de conformité de `BlobStore`, une sauvegarde passe d'un Démon simulé à l'autre sans navigateur sur le second, deux envois concurrents ouvrent un Conflit, et un accès retiré met le stockage en erreur jusqu'à la reconnexion ; sans application configurée, Google Drive est masqué. Contrôle humain différé, sans bloquer la construction : le même essai avec l'application Google de l'éditeur et un vrai compte."
+covers = ["E08-REQ-43", "E08-REQ-45", "E08-REQ-46", "E08-REQ-47", "E08-REQ-48", "E08-REQ-49", "E08-REQ-50", "E08-REQ-51", "E08-REQ-52", "E08-REQ-53", "E08-REQ-54", "E08-REQ-55", "E08-REQ-56", "E08-REQ-57", "E08-REQ-58", "E08-REQ-59", "E08-REQ-60", "E08-REQ-61", "E08-REQ-62", "E08-REQ-63", "E08-REQ-64"]
 okrs = ["OKR-3", "OKR-5"]
-invariants = ["INV-8", "INV-9", "INV-11"]
-context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "internal/server/blob/blobtest/blobtest.go"]
-references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-13 ; Réponses aux questions techniques, OQ-16)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#bureau-e04"]
+invariants = ["INV-3", "INV-8", "INV-9", "INV-11", "INV-13", "INV-15", "INV-16", "INV-20"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/DESIGN.md", "contracts/openapi/syncsave-v1.yaml", "contracts/localapi/localapi-v1.yaml", "internal/server/blob/blob.go", "internal/server/blob/blobtest/blobtest.go", "internal/client/blobtargets/webdav/webdav.go", "internal/client/daemon/storage.go", "internal/server/web/storage.go", "internal/server/api/storage.go", "internal/server/api/prune.go"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-06, AD-12, AD-13, AD-14, AD-22, AD-23 ; Réponses aux questions techniques, OQ-16)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#bureau-e04 (ECR-11) ; EXPERIENCE.md#web-e01-e07 (ECR-06) ; EXPERIENCE.md#états-globaux (Stockage en erreur)"]
 after = [1, 3, 4]
-hitl = true
+hitl = false
+risk = "high"
+refine = true
+notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — OQ-9 : seconde vague, hors MVP.", "Decision: 2026-12-22 [DÉCISION DÉLÉGUÉE] — Seconde vague ouverte ; story coupée : la 2 garde son id avec le chemin OAuth et Google Drive, la 5 prend Dropbox ; `hitl` passe à false, l'application OAuth de l'éditeur et l'essai réel sont un contrôle humain différé."]
+
+[[entry]]
+id = 5
+type = "story"
+title = "Un joueur synchronise par son Dropbox"
+description = "Le joueur connecte son Dropbox par le même chemin OAuth que Google Drive ; les blobs vont dans le dossier de l'application, sans jamais écraser. Sans application Dropbox configurée, le fournisseur reste masqué."
+verify = "Dans GitHub Actions, faux serveur OAuth et faux serveur de l'API Dropbox v2 : le client passe la suite de conformité de `BlobStore`, une sauvegarde passe d'un Démon simulé à l'autre sans navigateur sur le second, et un accès retiré met le stockage en erreur jusqu'à la reconnexion. Contrôle humain différé, sans bloquer la construction : le même essai avec l'application Dropbox de l'éditeur."
+covers = ["E08-REQ-44", "E08-REQ-65", "E08-REQ-66", "E08-REQ-67", "E08-REQ-68", "E08-REQ-69", "E08-REQ-70"]
+okrs = ["OKR-3", "OKR-5"]
+invariants = ["INV-3", "INV-8", "INV-9", "INV-11", "INV-13", "INV-20"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "_bmad-output/initiative-syncsave/tickets/epic-stockage-du-joueur/tickets/story-un-joueur-synchronise-par-son-google-drive.md", "contracts/openapi/syncsave-v1.yaml", "contracts/localapi/localapi-v1.yaml", "internal/server/blob/blob.go", "internal/server/blob/blobtest/blobtest.go"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-12, AD-13 ; Monorepo)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#bureau-e04 (ECR-11) ; EXPERIENCE.md#web-e01-e07 (ECR-06)"]
+after = [2]
+hitl = false
 risk = "medium"
 refine = true
-notes = ["hitl : création des applications OAuth Google et Dropbox au nom de l'éditeur, vérification Google et examen Dropbox, par l'utilisateur.", "Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-9 : Google Drive et Dropbox font-ils partie du MVP ou d'une seconde vague ? » résolue : seconde vague, hors MVP. L'entrée reste au plan pour garder la trace ; le spike de E08 garde les portées Google et Dropbox et la durée des jetons pour cette vague.", "Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Garde son id ; passe après 3 et 4 pour réutiliser l'élagage et le panneau Stockage ; reste `refined: false` pour qu'aucune construction sans surveillance ne la prenne avant la fin du MVP."]
+notes = ["Decision: 2026-12-22 [DÉCISION DÉLÉGUÉE] — Story neuve, née de la coupe de la 2 ; elle attend le chemin OAuth que la 2 construit."]

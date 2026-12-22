@@ -48,7 +48,7 @@ Hérités de l'initiative ; texte complet dans [l'initiative](../../initiative-s
 - **INV-7 — Copie avant écriture** (hérité ; tenue par le Démon, montrée par `conflict.done`).
 - **INV-8 — Historique** (hérité ; tenu par le Démon et le Service, montré par l'application).
 - **INV-9 — Échec visible** (hérité ; un échec reste dans Problèmes jusqu'à sa résolution).
-- **INV-10 — Auto-hébergé** (hérité ; signature et distribution des clients sur roketlab).
+- **INV-10 — Auto-hébergé** (hérité ; distribution des clients par roketlab, sans service tiers pour le joueur).
 - **INV-12 — Ressources bornées** (hérité ; conteneur de publication compris).
 - **INV-13 — Trois langues** (hérité).
 - **INV-14 — Aucun chemin à saisir** (hérité ; le sélecteur natif remplace tout champ de chemin).
@@ -206,7 +206,7 @@ Page de téléchargement et manifeste lisible par les futures versions (AD-22, A
 - **E04-REQ-123 — Forme invalide :** IF un genre ou une cible du manifeste n'a pas la forme valide, THEN le Démon doit refuser le manifeste.
 - **E04-REQ-124 — Signature stricte :** IF un genre ou une cible est inconnu de l'outil de publication, THEN l'outil doit refuser de signer.
 
-Publication d'une version signée depuis roketlab (AD-09, AD-24) :
+Publication d'une version signée depuis GitHub, servie par roketlab (AD-09, AD-24) :
 
 - **E04-REQ-125 — Clés du dépôt :** WHERE le dépôt liste des clés publiques de distribution, les paquets publiables de la CI doivent embarquer exactement ces clés.
 - **E04-REQ-126 — Clé de test :** WHERE le dépôt ne liste aucune clé de distribution, les paquets de la CI doivent embarquer une clé de test jetée après la construction.
@@ -220,24 +220,24 @@ Publication d'une version signée depuis roketlab (AD-09, AD-24) :
 - **E04-REQ-134 — Mise à jour du Démon seul :** WHEN un manifeste signé annonce N+1 à un Démon Linux seul installé en N, la CI doit constater ce Démon en N+1.
 - **E04-REQ-135 — Mise à jour falsifiée :** IF le manifeste de l'essai est falsifié, THEN la CI doit constater le refus et la version N toujours en place.
 - **E04-REQ-136 — Lancement à la main :** Le workflow de publication doit partir seulement d'un lancement manuel sur `main`.
-- **E04-REQ-137 — Création des clés :** WHEN le fondateur lance l'action `keys`, le workflow doit créer sur roketlab chaque clé absente, distribution et catalogue.
-- **E04-REQ-138 — Clé existante gardée :** IF une clé existe déjà, THEN l'action `keys` doit la laisser inchangée.
-- **E04-REQ-139 — Sortie publique seule :** L'action `keys` doit afficher seulement les entrées publiques à ajouter au dépôt.
-- **E04-REQ-140 — Artefacts de la CI verte :** WHEN le fondateur lance l'action `publish`, le workflow doit publier les artefacts de la CI verte de la tête de `main`, sans rien reconstruire.
-- **E04-REQ-141 — CI absente ou rouge :** IF la CI de la tête de `main` n'est pas verte, THEN l'action `publish` doit échouer sans rien publier.
-- **E04-REQ-142 — Version demandée fausse :** IF la version demandée n'est pas celle de l'application de bureau, THEN l'action `publish` doit échouer sans rien publier.
-- **E04-REQ-143 — Version déjà dépassée :** IF la version demandée n'est pas plus récente que la version publiée, THEN l'action `publish` doit refuser de la remplacer.
-- **E04-REQ-144 — Clé non embarquée :** IF la clé de signature n'est pas listée dans le dépôt au commit publié, THEN l'action `publish` doit échouer sans rien publier.
-- **E04-REQ-145 — Signature isolée :** Le workflow doit signer sur roketlab, dans un conteneur ponctuel sans réseau, supprimé à la fin.
+- **E04-REQ-137 — Clés protégées :** Les clés privées de distribution et du catalogue doivent vivre dans deux environnements GitHub distincts, protégés par l'approbation du fondateur et limités à `main`.
+- **E04-REQ-138 — Approbation avant signature :** Le workflow de publication doit attendre l'approbation du fondateur avant de recevoir la clé.
+- **E04-REQ-139 — Approbation refusée :** IF le fondateur refuse l'approbation ou la laisse expirer, THEN rien ne doit être signé ni publié.
+- **E04-REQ-140 — Artefacts de la CI verte :** WHEN le fondateur lance la publication, le workflow doit publier les artefacts de la CI verte de la tête de `main`, sans rien reconstruire.
+- **E04-REQ-141 — CI absente ou rouge :** IF la CI de la tête de `main` n'est pas verte, THEN la publication doit échouer sans rien publier.
+- **E04-REQ-142 — Version demandée fausse :** IF la version demandée n'est pas celle de l'application de bureau, THEN la publication doit échouer sans rien publier.
+- **E04-REQ-143 — Version déjà dépassée :** IF la version demandée n'est pas plus récente que la version publiée, THEN la publication doit refuser de la remplacer.
+- **E04-REQ-144 — Clé non embarquée :** IF la clé de signature n'est pas listée dans le dépôt au commit publié, THEN la publication doit échouer sans rien publier.
+- **E04-REQ-145 — Signature isolée :** Le workflow doit signer dans un job à part, sur un runner hébergé par GitHub, seul à recevoir la clé, qu'il efface à la fin.
 - **E04-REQ-146 — Remplacement sûr :** WHILE une version en remplace une autre, le manifeste servi doit nommer seulement des fichiers présents et complets.
 - **E04-REQ-147 — Contrôle public :** WHEN la version est en place, le workflow doit contrôler par HTTPS la signature du manifeste, puis la taille et le SHA-256 de chaque fichier.
 - **E04-REQ-148 — Étiquette :** WHEN le contrôle public réussit, le workflow doit poser l'étiquette Git `vX.Y.Z` sur le commit construit.
 - **E04-REQ-149 — Contrôle public en échec :** IF le contrôle public échoue, THEN le workflow doit échouer sans poser d'étiquette.
-- **E04-REQ-150 — Reprise :** WHEN `publish` est relancé pour la version publiée avec des fichiers identiques, le workflow doit reprendre au contrôle public.
-- **E04-REQ-151 — Clé jamais montrée :** La clé privée ne doit apparaître dans aucun journal, aucun artefact, aucune image et aucun réglage de GitHub.
-- **E04-REQ-152 — Clé hors de la pile :** Aucun service de la pile SyncSave ne doit monter le dossier des clés de signature.
+- **E04-REQ-150 — Reprise :** WHEN la publication est relancée pour la version publiée avec des fichiers identiques, le workflow doit reprendre au contrôle public.
+- **E04-REQ-151 — Clé jamais montrée :** La clé privée ne doit apparaître dans aucun journal, aucun artefact et aucune image.
+- **E04-REQ-152 — Clé hors de roketlab :** Aucune clé privée de distribution ni du catalogue ne doit se trouver sur roketlab.
 - **E04-REQ-153 — Envoi d'image retenté :** IF l'envoi d'une image vers GHCR échoue, THEN le workflow doit le retenter, trois essais au plus. `[HYPOTHÈSE : trois]`
-- **E04-REQ-154 — Runbook :** Le runbook de roketlab doit décrire publier, corriger une mauvaise version, changer ou perdre une clé, et copier les clés hors de roketlab.
+- **E04-REQ-154 — Runbook :** Le runbook de roketlab doit décrire publier, corriger une mauvaise version, changer ou perdre une clé, et garder une copie des clés.
 - **E04-REQ-155 — Scripts essayés :** La CI doit essayer les scripts du conteneur de publication avec des clés jetables.
 
 ## Story Coverage Matrix
@@ -253,7 +253,7 @@ Ordre de construction : 4.4, 4.1, 4.2, 4.5, 4.6, 4.3, puis 4.7 et 4.8 en parall�
 | **4.6** | Réglages, clé de licence, ECR-27 quand la licence suspend l'envoi, notifications système | E04-REQ-84 à E04-REQ-95 | INV-13, INV-15, INV-19, INV-20 | — |
 | **4.3** | La sauvegarde est récupérée avant le jeu et envoyée après, par la surveillance des processus ou `syncsave run` ; délai d'envoi et sessions mesurés | E04-REQ-96 à E04-REQ-107 | INV-3, INV-9, INV-16, INV-18 | OKR-3, OKR-4 |
 | **4.7** | Le joueur télécharge sa version sur le site, seulement si sa signature est valide ; le manifeste accepte le plugin Decky et tolère les genres futurs | E04-REQ-108 à E04-REQ-124 | INV-9, INV-13, INV-16 | — |
-| **4.8** | Le fondateur publie depuis GitHub une version essayée en CI, signée sur roketlab et contrôlée par HTTPS | E04-REQ-125 à E04-REQ-155 | INV-3, INV-10, INV-12, INV-16 | — |
+| **4.8** | Le fondateur publie depuis GitHub une version essayée en CI, signée après son approbation et contrôlée par HTTPS | E04-REQ-125 à E04-REQ-155 | INV-3, INV-10, INV-12, INV-16 | — |
 
 ## Done when
 
@@ -278,7 +278,7 @@ Ordre de construction : 4.4, 4.1, 4.2, 4.5, 4.6, 4.3, puis 4.7 et 4.8 en parall�
 - Touch point : compte, appairage, licence, clé, espace compte, achat — consommés par l'API locale ; owner : epic-comptes-appareils-licences (7.1, 7.2, 7.3, 7.4).
 - Touch point : catalogue de départ, logique « jeu à confirmer », version du catalogue — consommés ; l'écran de liaison manuelle ECR-25 est porté ici ; owner : epic-catalogue-et-identite-des-jeux (3.3, 3.4).
 - Touch point : Démon Linux empaqueté et distribution signée (AD-24) — produits ici par la story 4.1, consommés par epic-steam-deck-mode-jeu, epic-client-firmwares-alternatifs et epic-stockage-du-joueur.
-- Touch point : clés publiques de licence et de distribution embarquées dans les clients — produites ici ; la paire de licence appartient à E07, la paire de distribution de production naît sur roketlab par la story 4.8 (décision de l'utilisateur du 2026-12-22).
+- Touch point : clés publiques de licence et de distribution embarquées dans les clients — produites ici ; la paire de licence appartient à E07, la clé privée de distribution de production vit dans un environnement GitHub protégé (story 4.8, décision de l'utilisateur du 2026-12-22).
 - Touch point : plugin Decky et paquet muOS — publiés ici par la story 4.8, avec leur version et l'adresse du Service ; owners : epic-steam-deck-mode-jeu (5.1) et epic-client-firmwares-alternatifs (6.1, 6.4).
 - Touch point : clé de signature du catalogue — créée ici par la story 4.8 ; le premier catalogue distant reste à epic-catalogue-et-identite-des-jeux (3.1).
 - Touch point : site public et ses gabarits — étendus ici par la page de téléchargement (4.7) ; owner : epic-page-et-precommandes.
@@ -310,7 +310,7 @@ Ordre de construction : 4.4, 4.1, 4.2, 4.5, 4.6, 4.3, puis 4.7 et 4.8 en parall�
 - Assumption: Coque Tauri v2 avec vue système, interface en TypeScript et React : penchant de l'arch-spine (Pile technique) retenu ; versions épinglées au premier commit de la story 4.4. La couche native de la coque lit `localapi.addr` et `localapi.token` et relaie les appels ; la vue web ne voit jamais le jeton, et l'API locale reste sans CORS. `[HYPOTHÈSE]`
 - Assumption: L'application lit l'état par l'API locale à intervalle court (environ 2 s), sans appel au Service : `GET /v1/status` ne touche que l'état local ; AD-17 interdit de sonder le stockage, pas le Démon local. `[HYPOTHÈSE]`
 - Assumption: Installateur Windows par utilisateur (NSIS de Tauri) et AppImage sous Linux, installables sans droits d'administrateur, y compris en mode Bureau du Steam Deck, dont le système est en lecture seule. `[HYPOTHÈSE]`
-- Assumption: Les clés publiques embarquées (catalogue, licence, distribution) sont des fichiers du dépôt lus à la construction ; la CI construit avec des paires de test ; sans clé publique de production, le Démon refuse toute mise à jour distante, comme il refuse tout catalogue distant (décision 3.1). La paire de distribution de production se génère sur le poste du fondateur, comme celle du catalogue (AD-09). `[HYPOTHÈSE]` → Remplacé le 2026-12-22 par l'utilisateur : les deux paires naissent et restent sur roketlab.
+- Assumption: Les clés publiques embarquées (catalogue, licence, distribution) sont des fichiers du dépôt lus à la construction ; la CI construit avec des paires de test ; sans clé publique de production, le Démon refuse toute mise à jour distante, comme il refuse tout catalogue distant (décision 3.1). La paire de distribution de production se génère sur le poste du fondateur, comme celle du catalogue (AD-09). `[HYPOTHÈSE]` → Remplacé le 2026-12-22 par l'utilisateur : les deux clés privées vivent dans des environnements GitHub protégés par son approbation.
 - Assumption: L'outil de publication des clients est une commande du fondateur, placée dans `cmd/` à côté de `catalog-tool` ; le Service sert le manifeste et les binaires depuis un volume Docker en lecture seule. `[HYPOTHÈSE : emplacement et volume à reporter dans la section Monorepo et le déploiement de l'arch-spine]`
 - Assumption: L'écran du stockage présente ce que le Démon déclare ; avant la story 8.1, seul le Service est déclaré, et la carte WebDAV/Nextcloud s'active quand le Démon la déclare. L'application ne décide pas qui reçoit l'option hébergée. `[HYPOTHÈSE]`
 - Assumption: La mesure d'OKR-5 démarre quand l'application signale au Démon son premier lancement et s'arrête au premier envoi réussi ; un redémarrage du Démon pendant la mesure la marque « interrompue » (AD-16). Les mesures partent par le relais `/v1/telemetry` de la story 2.4 ; avant lui, une réponse 404 du Service garde la mesure sur l'Appareil, sans échec visible. `[HYPOTHÈSE]`
@@ -318,5 +318,5 @@ Ordre de construction : 4.4, 4.1, 4.2, 4.5, 4.6, 4.3, puis 4.7 et 4.8 en parall�
 - Open question: Quel stockage proposer aux joueurs de la bêta si la story 8.1 (WebDAV) n'est pas prête : le Service, c'est-à-dire l'option hébergée que E09 n'ouvre que sur demande mesurée, ou attendre 8.1 ? (utilisateur ; ne bloque pas la construction, l'écran suit ce que le Démon déclare)
 - Open question: Identité de l'éditeur dans « À propos », dans les métadonnées de l'installateur et du certificat de signature Windows (OQ-31) : un emplacement marqué en attendant. (utilisateur ; ne bloque pas la construction)
 - Open question: Raccourci du bureau qui lance un émulateur par `syncsave run` : aucun écran de l'UX ne le décrit ; l'accroche marche sans lui, par la surveillance des processus et par `syncsave run` dans n'importe quel lanceur. (Sally, `ux-epic` E04 ; ne bloque pas)
-- Decision: 2026-12-22 — L'utilisateur a accepté (« Vas-y ») deux stories de plus : 4.7, la page de téléchargement, et 4.8, la publication d'une version, avec les clés privées de distribution et du catalogue sur roketlab (AD-09 et AD-24 amendées). Sans elles, aucun joueur ne peut installer SyncSave.
+- Decision: 2026-12-22 — L'utilisateur a accepté (« Vas-y ») deux stories de plus : 4.7, la page de téléchargement, et 4.8, la publication d'une version, avec les clés privées de distribution et du catalogue dans des environnements GitHub protégés (AD-09 et AD-24 amendées). Sans elles, aucun joueur ne peut installer SyncSave.
 - Parked: « Relier cet appareil à un autre compte » (ECR-26, Réglages > Compte) demande une opération que 7.1 ne prévoit pas ; à reprendre après 7.1 avec E07.

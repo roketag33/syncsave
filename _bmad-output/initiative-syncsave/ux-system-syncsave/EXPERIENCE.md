@@ -34,7 +34,7 @@ Contrat de comportement partagé par toutes les surfaces. Les jetons visuels viv
 | Bureau | ECR-10 à ECR-27 | installateur, puis icône de la zone de notification | première synchro, état, conflits, historique, appareils, réglages | E04 (E02, E03, E07, E08, E09) |
 | Decky (mode Jeu) | ECR-30 à ECR-35 | menu d'accès rapide (bouton « … ») et lancement d'un jeu | porte avant le jeu, état, conflits à la manette | E05 |
 | Console à firmware alternatif | ECR-40 à ECR-46 | application dans le menu Applications du firmware, accroches de lancement et d'extinction | appairage, porte avant le jeu, conflits, envoi à l'extinction | E06 |
-| Android (après le MVP) | ECR-50 et suivants, réservés | — | — | E10 |
+| Android (après le MVP) | ECR-50 à ECR-56 | icône de l'application, bouton « Jouer », notification de session | appairage, dossiers autorisés, porte avant le jeu, conflits, historique, réglages | E10 |
 
 ```mermaid
 flowchart LR
@@ -210,7 +210,7 @@ stateDiagram-v2
 | Bureau | ECR-18 | modale, deux cartes côte à côte, « Sur cet appareil » à gauche | clic ou flèches pour sélectionner ; bouton « Reprendre cette version » actif seulement après sélection ; Échap = Plus tard |
 | Decky | ECR-33 | modale plein écran, deux cartes côte à côte (1280 × 800) | gauche/droite pour le focus ; maintenir A = choisir ; B = Plus tard ; Y = détails |
 | Console | ECR-43 | une colonne, deux options empilées, détails sous l'option qui a le focus | haut/bas ; maintenir A = choisir ; B = Plus tard |
-| Android (E10) | ECR-5x | à définir dans le run `ux-epic` de E10 | |
+| Android (E10) | ECR-54 | règles d'ECR-43 ; disposition à fixer dans le run `ux-epic` de E10 | manette seule, ou doigt seul |
 
 ## Modèles de composants
 
@@ -424,7 +424,7 @@ Mise en route visée : moins de 5 minutes d'effort du joueur, soit le palier Bon
   - `account.key` : champ de clé de licence ; la clé retrouve le compte d'un acheteur, ou crée le compte avec la licence active si c'était une précommande (Précommandée vers Active), sans essai.
   Case « Envoyer des rapports anonymes » non cochée, avec ce qui part et ce qui ne part jamais (aucune sauvegarde, aucun nom de jeu) ; télémétrie désactivée par défaut, les rapports passent par le service seulement avec cet accord explicite (INV-19, OQ-11) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Un joueur qui a créé un second compte par erreur relie l'appareil au bon compte depuis Réglages > Compte (ECR-26) ; ses sauvegardes locales passent alors par le premier rapprochement (INV-17) `[HYPOTHÈSE]`.
   - *Variante par code e-mail :* écartée au MVP (OQ-26) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Elle ne reviendrait qu'avec un relais d'e-mail (AD-14, section « Si OQ-26 retient… ») ; ECR-10 n'a alors qu'un écran à ajouter, sans mot de passe (INV-20).
-- **ECR-11 — Choix du stockage.** Deux cartes : « Hébergé pour vous » (option à l'année, montrée seulement si E09 est ouvert) et « Votre stockage ». Au MVP, « Votre stockage » propose Nextcloud ou WebDAV seulement ; Google Drive et Dropbox restent visibles, non sélectionnables, avec la mention `storage.later` (OQ-9) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Nextcloud : adresse du serveur puis connexion dans le navigateur `[HYPOTHÈSE : Login Flow de Nextcloud]`. WebDAV générique : adresse, identifiant, mot de passe d'application. Test immédiat, message clair en cas d'échec. Sur un second appareil, le stockage du compte est repris sans nouvelle saisie : l'appareil appairé reçoit du service l'accès au stockage (AD-13, UXQ-5) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
+- **ECR-11 — Choix du stockage.** Deux cartes : « Hébergé pour vous » (option à l'année, montrée seulement si E09 est ouvert) et « Votre stockage ». Au MVP, « Votre stockage » propose Nextcloud ou WebDAV seulement ; Google Drive et Dropbox restent visibles, non sélectionnables, avec la mention `storage.later` (OQ-9) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Dès que la seconde vague construit un fournisseur (stories 8.2 et 8.5), sa carte devient active s'il est configuré sur le Service, et absente sinon (E08-REQ-47). Nextcloud : adresse du serveur puis connexion dans le navigateur `[HYPOTHÈSE : Login Flow de Nextcloud]`. WebDAV générique : adresse, identifiant, mot de passe d'application. Test immédiat, message clair en cas d'échec. Sur un second appareil, le stockage du compte est repris sans nouvelle saisie : l'appareil appairé reçoit du service l'accès au stockage (AD-13, UXQ-5) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
 - **ECR-12 — Détection automatique.** Démarre seule. Liste qui se remplit émulateur par émulateur (« Eden… trouvé, 2 jeux »). Rappel `detection.never`. Durée visée : moins de 30 s `[HYPOTHÈSE]`.
 - **ECR-13 — Résultat de la détection.** `detection.found`. Par émulateur : nom, nombre de jeux, emplacement en texte secondaire repliable. Regroupement sur le même PC : « Eden et Lichii ont 2 jeux en commun : ils garderont la même sauvegarde » (activé par défaut, réglable par jeu dans ECR-17) (UJ-2). Jeux non identifiés : « 1 jeu à confirmer » (ECR-25). Action principale : « Continuer ». Lien : « Un émulateur manque ? » (ECR-25).
 - **ECR-14 — Premier rapprochement.** Seulement si des jeux existent déjà sur le compte avec un contenu différent. « Ce PC a déjà des sauvegardes de 2 jeux que vous avez ailleurs. » Une carte de conflit par jeu ([CONF-1 à CONF-10](#règles)).
@@ -545,6 +545,10 @@ ECR-40 Appairage (console)
 │ B : quitter            X : nouveau code│
 └────────────────────────────────────────┘
 ```
+
+### Android (E10)
+
+`[HYPOTHÈSE 2026-12-22]` ECR-50 Bienvenue et compte (règles d'ECR-10 et ECR-40, sans saisie de clé). ECR-51 Accueil et jeux (ECR-41). ECR-52 Émulateurs et dossiers : liste des émulateurs installés, sélecteur d'Android ouvert au bon endroit, refus expliqué d'un mauvais dossier. ECR-53 Porte avant le jeu (ECR-42), avec « Fermez {émulateur} » et un raccourci vers sa fiche Android. ECR-54 Conflit (ECR-43). ECR-55 Détail et historique (ECR-44). ECR-56 Réglages, licence et appareil. Tout se fait à la manette seule et au doigt seul.
 
 ## Parcours clés
 
