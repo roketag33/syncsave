@@ -13,6 +13,7 @@ import { DaemonUnreachableError, LocalApiError } from './api/transport';
 import { countdown, emulatorChoices, stepOf } from './components/Onboarding';
 import { createTranslator, storageKey } from './i18n';
 import {
+  accountLinkUrl,
   conflictEntry,
   conflictVersion,
   FakeTransport,
@@ -269,22 +270,42 @@ describe('welcome (ECR-10)', () => {
 });
 
 describe('storage (ECR-11)', () => {
-  it('offers the Service; Google Drive, Dropbox and your own storage are inactive', async () => {
+  it('offers the Service; Dropbox and your own storage are inactive, Google Drive hidden without its application (E08-REQ-47)', async () => {
     const user = userEvent.setup();
     const fake = new FakeTransport();
     fake.setup = setupState({ setup_pending: true, storage_chosen: false, storage_needed: true });
     start(fake);
     const service = await screen.findByTestId('storage-service');
     expect(service).toBeEnabled();
-    for (const id of ['gdrive', 'dropbox']) {
-      expect(screen.getByTestId(`storage-${id}`)).toBeDisabled();
-      expect(screen.getByTestId(`storage-${id}`)).toHaveTextContent(t('storage.later'));
-    }
+    expect(screen.getByTestId('storage-dropbox')).toBeDisabled();
+    expect(screen.getByTestId('storage-dropbox')).toHaveTextContent(t('storage.later'));
+    await waitFor(() => expect(fake.callsTo('GET', '/v1/storage').length).toBeGreaterThan(0));
+    expect(screen.queryByTestId('storage-gdrive')).toBeNull();
     expect(screen.getByTestId('storage-own')).toBeDisabled();
     await user.click(service);
     expect(await screen.findByRole('heading', { name: t('desktop.setup.detection_title') })).toBeInTheDocument();
     expect(fake.callsTo('POST', '/v1/setup/storage').map((c) => c.options.body)).toEqual([{ kind: 'service' }]);
   });
+
+  // E08-REQ-62: the browser opens on the account space, then the window goes
+  // on by itself once the storage is connected.
+  it('connects Google Drive in the browser, then goes on without any input', async () => {
+    const user = userEvent.setup();
+    const fake = new FakeTransport();
+    fake.setup = setupState({ setup_pending: true, storage_chosen: false, storage_needed: true });
+    fake.onStorage = async () => ({ state: 'not_connected', offered_kinds: ['webdav', 'google_drive'] });
+    start(fake);
+    await user.click(await screen.findByTestId('storage-gdrive'));
+    await waitFor(() => expect(fake.opened).toEqual([accountLinkUrl]));
+    expect(fake.callsTo('POST', '/v1/storage/connect').map((c) => c.options.body)).toEqual([{ kind: 'google_drive' }]);
+    expect(await screen.findByText(t('desktop.setup.storage_gdrive_waiting'))).toBeInTheDocument();
+    fake.onStorage = async () => {
+      fake.setup = { ...fake.setup, storage_chosen: true, storage_needed: false };
+      return { state: 'connected', kind: 'google_drive', account_label: 'player@example.test' };
+    };
+    expect(await screen.findByRole('heading', { name: t('desktop.setup.detection_title') }, { timeout: 5000 })).toBeInTheDocument();
+    expect(fake.callsTo('POST', '/v1/setup/storage')).toHaveLength(0);
+  }, 10_000);
 
   it('keeps the step and tells the cause when the test of the storage fails', async () => {
     const user = userEvent.setup();

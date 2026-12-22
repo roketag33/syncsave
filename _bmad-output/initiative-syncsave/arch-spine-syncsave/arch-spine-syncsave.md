@@ -253,7 +253,7 @@ sequenceDiagram
   - Le catalogue porte une version de format et une version minimale du Démon.
   - Le Démon embarque un catalogue de base, pour un premier lancement hors réseau.
   - Le catalogue embarqué donne aussi le nom des Jeux à partir du TitleID ; sans nom connu, le client montre le TitleID et le joueur confirme `[DÉCISION DÉLÉGUÉE 2026-12-07, UXQ-7]`.
-  - Le Démon vérifie la signature Ed25519 du catalogue avant de l'utiliser. La clé privée de signature vit sur roketlab, dans le dossier de signature décrit par AD-24 `[DÉCISION DE L'UTILISATEUR 2026-12-22, remplace « hors de roketlab, sur le poste du fondateur »]`.
+  - Le Démon vérifie la signature Ed25519 du catalogue avant de l'utiliser. La clé privée de signature reste hors de roketlab, dans un environnement GitHub protégé décrit par AD-24 `[DÉCISION DE L'UTILISATEUR 2026-12-22, remplace « sur le poste du fondateur »]`.
 - **Why :** l'écosystème Switch bouge (R-1) ; un catalogue mis à jour sans nouvelle version tient OKR-6 et INV-14.
 
 ### AD-10 — Familles de format et compatibilité entre forks (OQ-23)
@@ -443,8 +443,8 @@ sequenceDiagram
   - Le Service publie les binaires des clients et leur manifeste signé en Ed25519, avec une clé distincte de celle du catalogue.
   - Le Démon vérifie la signature avant toute mise à jour.
   - Un Démon ignore, dans un manifeste signé, un genre ou une cible inconnus de forme valide ; l'outil de publication, lui, refuse de les signer (story 4.7).
-  - Les clés privées de distribution et du catalogue sont deux fichiers distincts dans `/opt/syncsave/signing` sur roketlab (dossier 0700 root, fichiers 0400 root) `[DÉCISION DE L'UTILISATEUR 2026-12-22]`. Aucun service de la pile ne monte ce dossier ; seul un conteneur ponctuel sans réseau le lit, le temps de signer. Aucune clé privée n'entre dans GitHub, dans un journal ni dans une image.
-  - **Risque accepté :** qui prend la main sur l'hôte roketlab ou sur Portainer peut signer une fausse mise à jour, que les clients installeraient. **Ce qui le borne :** le Service, exposé à Internet, ne voit pas les clés et monte les versions en lecture seule ; il ne peut ni signer ni modifier un fichier publié.
+  - Les clés privées de distribution et du catalogue vivent dans deux environnements GitHub distincts, `release` et `catalog`, limités à `main` et ouverts seulement après l'approbation de l'utilisateur, à chaque usage `[DÉCISION DE L'UTILISATEUR 2026-12-22]`. Seul le job de signature reçoit la clé. Aucune clé privée n'entre dans le dépôt, sur roketlab, dans un journal, un artefact ni une image.
+  - **Risque accepté :** qui prend la main sur le compte GitHub de l'utilisateur peut approuver à sa place et signer une fausse mise à jour, que les clients installeraient. **Ce qui le borne :** la double authentification du compte, et des clients qui refusent tout ce que cette clé n'a pas signé. Une prise de contrôle de roketlab, du Service ou de Portainer ne permet pas de signer ; elle permet encore de servir un faux installateur à une première installation, que rien ne vérifie tant que l'installateur Windows n'a pas de certificat (OQ-24).
   - Le plugin Decky s'installe à la main depuis le fichier publié par le Service (genre `decky`, story 4.7) ; la boutique Decky reste possible plus tard `[HYPOTHÈSE]`.
 - **Why :** les versions publiées d'un dépôt GitHub privé ne sont pas téléchargeables par les joueurs.
 

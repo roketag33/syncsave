@@ -9,6 +9,7 @@ import (
 
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/credentials"
+	"github.com/roketag33/syncsave/internal/server/storageoauth"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
 )
@@ -120,6 +121,10 @@ func (s *server) handleGetStorage(w http.ResponseWriter, r *http.Request, dev st
 		s.internalError(w, r, err)
 		return
 	}
+	if protocol.OAuthStorageKind(conn.Kind) {
+		s.answerAccessToken(w, r, conn)
+		return
+	}
 	plain, err := s.sealer.Open(conn.PasswordSealed, credentials.StorageAAD(dev.PlayerID, conn.Kind, conn.URL, conn.Username))
 	if err != nil {
 		s.unsealFailed(w, r)
@@ -129,6 +134,79 @@ func (s *server) handleGetStorage(w http.ResponseWriter, r *http.Request, dev st
 	clear(plain)
 	// writeJSON sets Cache-Control: no-store; the answer holds a secret.
 	writeJSON(w, http.StatusOK, cred)
+}
+
+// answerAccessToken gives a Device a short access token of an OAuth storage
+// (E08-REQ-45), never the refresh token. A storage whose access the player
+// withdrew answers 409 storage_auth_failed until it is connected again in
+// the account space, the provider being asked once only (E08-REQ-52); a
+// token server that fails, or that refuses the configuration of the Service,
+// answers 503 storage_unavailable and marks nothing (E08-REQ-53).
+func (s *server) answerAccessToken(w http.ResponseWriter, r *http.Request, conn store.StorageConnection) {
+	withdrawn := func() {
+		s.problem(w, r, http.StatusConflict, protocol.CodeStorageAuthFailed,
+			"the access to the storage was withdrawn: the player connects it again in the web account space")
+	}
+	if conn.ErrorCode == store.StorageErrorAuthFailed {
+		withdrawn()
+		return
+	}
+	unavailable := func() {
+		s.problem(w, r, http.StatusServiceUnavailable, protocol.CodeStorageUnavailable,
+			"the provider of the storage gives no access token now; try again later")
+	}
+	if s.google == nil {
+		s.log.LogAttrs(r.Context(), slog.LevelError, "a player keeps their archives in Google Drive, which is not configured",
+			slog.String("request_id", web.RequestID(r.Context())))
+		unavailable()
+		return
+	}
+	plain, err := s.sealer.Open(conn.PasswordSealed, credentials.OAuthStorageAAD(conn.PlayerID, conn.Kind, conn.Username))
+	if err != nil {
+		s.unsealFailed(w, r)
+		return
+	}
+	access, err := s.google.Refresh(r.Context(), string(plain))
+	clear(plain)
+	switch {
+	case errors.Is(err, storageoauth.ErrInvalidGrant):
+		if _, err := s.storage.MarkStorageError(r.Context(), conn.PlayerID, store.StorageErrorAuthFailed, conn.PasswordSealed); err != nil {
+			s.internalError(w, r, err)
+			return
+		}
+		withdrawn()
+		return
+	case err != nil:
+		level := slog.LevelWarn
+		if errors.Is(err, storageoauth.ErrClient) {
+			level = slog.LevelError // for the operator: no player can fix it
+		}
+		s.log.LogAttrs(r.Context(), level, "no access token of the storage",
+			slog.String("request_id", web.RequestID(r.Context())),
+			slog.String("error", err.Error()), // never a token nor an answer of the provider
+		)
+		unavailable()
+		return
+	}
+	writeJSON(w, http.StatusOK, protocol.StorageCredential{
+		Kind: conn.Kind, URL: conn.URL, Username: conn.Username, AccountLabel: conn.AccountLabel,
+		AccessToken: access.Token, ExpiresInSeconds: access.ExpiresInSeconds,
+	})
+}
+
+// handleStorageKinds answers GET /v1/storage/kinds: the kinds of storage a
+// Player can connect on this Service. A provider without a configured OAuth
+// application is left out (E08-REQ-47); without a sealing key nothing can be
+// connected.
+func (s *server) handleStorageKinds(w http.ResponseWriter, _ *http.Request, _ store.Device) {
+	kinds := []string{}
+	if s.storageReady() {
+		kinds = append(kinds, protocol.StorageKindWebDAV)
+		if s.google != nil {
+			kinds = append(kinds, protocol.StorageKindGoogleDrive)
+		}
+	}
+	writeJSON(w, http.StatusOK, protocol.StorageKindsResponse{Kinds: kinds})
 }
 
 // unsealFailed logs, without any content, a sealed password that no longer
@@ -184,6 +262,13 @@ func (s *server) handleStorageRefusal(w http.ResponseWriter, r *http.Request, de
 	}
 	if err != nil {
 		s.internalError(w, r, err)
+		return
+	}
+	if protocol.OAuthStorageKind(conn.Kind) {
+		// The Service learns itself, from the provider, that the access was
+		// withdrawn: a Device whose short token is refused asks for another.
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	plain, err := s.sealer.Open(conn.PasswordSealed, credentials.StorageAAD(dev.PlayerID, conn.Kind, conn.URL, conn.Username))

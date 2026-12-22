@@ -613,7 +613,8 @@ legend {
 
 /* Preorder (ECR-04, story 1.2): the actions of the page and the summary. */
 
-.hero-preorder {
+.hero-preorder,
+.hero-download {
   margin-top: var(--space-3);
 }
 
@@ -624,6 +625,26 @@ legend {
 .cta-bar .container {
   display: grid;
   gap: var(--space-2);
+}
+
+/* Download page (story 4.7). A SHA-256 has no space: it breaks anywhere
+   rather than widen the page on a phone. */
+.download-digest {
+  color: var(--ink-secondary);
+  font-size: var(--text-meta);
+  overflow-wrap: anywhere;
+}
+
+.download-digest code {
+  font-size: var(--text-meta);
+}
+
+.steps-compact {
+  margin-top: var(--space-4);
+}
+
+.steps-compact li {
+  min-height: 32px;
 }
 
 .summary-list dt {

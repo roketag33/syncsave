@@ -35,6 +35,8 @@ type playerPruneEnv struct {
 	ps   api.PlayerStorage
 	logs *lockedBuffer
 	log  *slog.Logger
+	// place writes an archive in another storage than wd; nil means wd.
+	place func(key string, data []byte)
 }
 
 func newPlayerPruneEnv(t *testing.T) *playerPruneEnv {
@@ -73,7 +75,11 @@ func (p *playerPruneEnv) key(id string) string {
 func (p *playerPruneEnv) pushPlayer(token, content string, base *string) (string, response) {
 	p.t.Helper()
 	id, arc := archive(p.t, map[string]string{"save.bin": content})
-	p.wd.Place(p.key(id), arc)
+	if p.place != nil {
+		p.place(p.key(id), arc)
+	} else {
+		p.wd.Place(p.key(id), arc)
+	}
 	r := p.commit(token, protocol.CommitRequest{Key: testKey, VersionID: id, BaseVersionID: base,
 		Blob: &protocol.CommitBlob{CompressedBytes: int64(len(arc)), SizeBytes: int64(len(content)), FileCount: 1}})
 	return id, r

@@ -41,6 +41,7 @@ import (
 
 	"github.com/roketag33/syncsave/i18n"
 	"github.com/roketag33/syncsave/internal/core/catalogsign"
+	"github.com/roketag33/syncsave/internal/core/releasesign"
 	"github.com/roketag33/syncsave/internal/server/api"
 	"github.com/roketag33/syncsave/internal/server/billing"
 	"github.com/roketag33/syncsave/internal/server/blob"
@@ -85,6 +86,9 @@ Configuration (environment):
   SYNCSAVE_STORAGE_KEY_FILE  file holding the key that seals the storage credentials of
                           the Players (standard base64 of 32 bytes); empty or invalid
                           disables the storage of the Players (optional)
+  SYNCSAVE_GOOGLE_CLIENT_ID, SYNCSAVE_GOOGLE_CLIENT_SECRET_FILE
+                          OAuth application at Google and path of its secret; without both,
+                          or without the storage key, Google Drive is hidden (optional)
   SYNCSAVE_BILLING_PROVIDER  payment provider: paddle, polar or empty (no purchase)
   SYNCSAVE_BILLING_API_KEY_FILE, SYNCSAVE_BILLING_WEBHOOK_SECRET_FILE
                           paths of the Docker secrets of the provider; unreadable: no purchase
@@ -100,6 +104,9 @@ Configuration (environment):
   SYNCSAVE_BILLING_SANDBOX  true uses the sandbox of the provider (default false)
   SYNCSAVE_RELEASES_DIR  folder of the signed client binaries (release-tool sign), served
                           on /v1/releases; empty publishes nothing (optional)
+  SYNCSAVE_DOWNLOAD_PUBLIC  true announces the download page (/en/download): a link on the
+                          home page, and search engines may index it; false or empty: the
+                          page exists at its address only (default false)
   SYNCSAVE_GLITCHTIP_SERVER_DSN   DSN of the GlitchTip project syncsave-server, which receives
                           the internal errors of the Service; empty sends nothing (optional)
   SYNCSAVE_GLITCHTIP_CLIENTS_DSN  DSN of the GlitchTip project syncsave-clients, which receives
@@ -265,9 +272,24 @@ func serve(logOut io.Writer) int {
 	// The key of the storage credentials is optional (story 8.1): without
 	// it, /v1/storage and the Storage panel of the account space answer 503.
 	sealer := storageSealer(cfg.StorageKeyFile, log)
+	// Google Drive is optional too (story 8.2): hidden without its OAuth
+	// application or without the storage key.
+	google := googleStorage(cfg, sealer, os.ReadFile, log)
 	// The amounts of the page and of the preorders (E01-REQ-18): those of
 	// the configuration, the decided ones otherwise.
 	pricing := pagePricing(cfg.Prices)
+	// The signed client binaries are optional (story 4.1): without a folder,
+	// /v1/releases answers 404. A nil *releases.Dir never goes into the
+	// interface.
+	var releaseStore api.ReleaseStore
+	if cfg.ReleasesDir != "" {
+		releaseStore = releases.New(cfg.ReleasesDir)
+	}
+	download, err := downloadPage(cfg)
+	if err != nil {
+		log.Error("invalid distribution keys", "error", err.Error())
+		return 1
+	}
 	page, err := web.New(web.Options{
 		Store:              st,
 		Catalog:            catalog,
@@ -287,19 +309,13 @@ func serve(logOut io.Writer) int {
 			MaxVersionBytes: cfg.MaxVersionBytes,
 			// The Storage panel (story 8.4) reaches the storage of a player by
 			// the guarded client: no internal address, no redirect.
-			Storage: &web.AccountStorage{Store: st, Sealer: sealer},
+			Storage: &web.AccountStorage{Store: st, Sealer: sealer, Google: google},
 		},
+		Download: download,
 	})
 	if err != nil {
 		log.Error("cannot build the HTTP handler", "error", err.Error())
 		return 1
-	}
-	// The signed client binaries are optional too (story 4.1): without a
-	// folder, /v1/releases answers 404. A nil *releases.Dir never goes into
-	// the interface.
-	var releaseStore api.ReleaseStore
-	if cfg.ReleasesDir != "" {
-		releaseStore = releases.New(cfg.ReleasesDir)
 	}
 	sync, err := api.New(api.Options{
 		Store:           st,
@@ -312,6 +328,7 @@ func serve(logOut io.Writer) int {
 		LicenceKey:      licenceKey,
 		Storage:         st,
 		Sealer:          sealer,
+		Google:          google,
 		Purchases:       purchases,
 		Releases:        releaseStore,
 		AccountWeb:      st,
@@ -367,7 +384,7 @@ func serve(logOut io.Writer) int {
 		pruned := make(chan struct{})
 		var player *api.PlayerStorage
 		if sealer != nil {
-			player = &api.PlayerStorage{Store: st, Sealer: sealer}
+			player = &api.PlayerStorage{Store: st, Sealer: sealer, Google: google}
 		}
 		go func() {
 			defer close(pruned)
@@ -401,6 +418,23 @@ func serve(logOut io.Writer) int {
 		}
 	}
 	return 0
+}
+
+// downloadPage configures the download page (story 4.7), which trusts the
+// distribution keys embedded in this binary. It offers a version only when
+// its links work: they go through /v1, which serves the releases folder and
+// answers 503 without a blob folder.
+func downloadPage(cfg config.Config) (*web.Download, error) {
+	d := &web.Download{Public: cfg.DownloadPublic}
+	if cfg.ReleasesDir == "" || cfg.BlobDir == "" {
+		return d, nil
+	}
+	keys, err := releasesign.EmbeddedKeys()
+	if err != nil {
+		return nil, err
+	}
+	d.Releases, d.Keys = releases.New(cfg.ReleasesDir), keys
+	return d, nil
 }
 
 // storageSealer returns the sealer of the storage credentials of the

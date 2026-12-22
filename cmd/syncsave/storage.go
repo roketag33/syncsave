@@ -18,6 +18,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/protocol"
 )
 
 // storagePollEvery is the period at which storage connect --nextcloud asks
@@ -71,10 +72,12 @@ func runStorage(args []string, d deps) int {
 	fs.SetOutput(d.Stderr)
 	stateFlag := fs.String("state-dir", "", "state folder")
 	var req daemon.StorageRequest
+	google := false
 	if sub != "status" {
 		fs.StringVar(&req.URL, "url", "", "WebDAV address of the folder that holds syncsave/, https://… (http only towards this computer)")
 		fs.StringVar(&req.Username, "user", "", "user name of the storage; the app password is read on standard input")
 		fs.StringVar(&req.Nextcloud, "nextcloud", "", "address of a Nextcloud server: connect by approving SyncSave in a browser")
+		fs.BoolVar(&google, "google", false, "connect your Google Drive from the web account space, opened in a browser")
 	}
 	if code, ok := parse(fs, args, 0, 0, d); !ok {
 		return code
@@ -82,12 +85,17 @@ func runStorage(args []string, d deps) int {
 	needPassword := false
 	switch {
 	case sub == "status":
+	case google && (req.Nextcloud != "" || req.URL != "" || req.Username != ""):
+		fmt.Fprintf(d.Stderr, "syncsave %s: give --google alone\n", label)
+		return 2
+	case google:
+		req.Kind = protocol.StorageKindGoogleDrive
 	case req.Nextcloud != "" && (req.URL != "" || req.Username != ""):
 		fmt.Fprintf(d.Stderr, "syncsave %s: give either --nextcloud or --url and --user\n", label)
 		return 2
 	case req.Nextcloud != "":
 	case sub == "connect" && (req.URL == "" || req.Username == ""):
-		fmt.Fprintf(d.Stderr, "syncsave %s: give --url and --user (the app password on standard input), or --nextcloud\n", label)
+		fmt.Fprintf(d.Stderr, "syncsave %s: give --url and --user (the app password on standard input), --nextcloud or --google\n", label)
 		return 2
 	case sub == "connect", req.URL != "" || req.Username != "":
 		needPassword = true
@@ -187,7 +195,12 @@ func waitStorageLogin(ctx context.Context, se daemon.StorageExecutor, st daemon.
 	if clock == nil {
 		clock = newWaitClock()
 	}
-	fmt.Fprintf(d.Stdout, "Open this address in a browser and approve SyncSave in your Nextcloud:\n  %s\n", st.LoginURL)
+	google := st.Kind == protocol.StorageKindGoogleDrive
+	if google {
+		fmt.Fprintf(d.Stdout, "Open this address in a browser, on this device or another one, and connect Google Drive in the Storage section of your account:\n  %s\n", st.LoginURL)
+	} else {
+		fmt.Fprintf(d.Stdout, "Open this address in a browser and approve SyncSave in your Nextcloud:\n  %s\n", st.LoginURL)
+	}
 	if err := openBrowser(st.LoginURL); err != nil {
 		fmt.Fprintln(d.Stderr, "syncsave "+label+": no browser could be opened; open the address yourself")
 	}
@@ -211,7 +224,7 @@ func waitStorageLogin(ctx context.Context, se daemon.StorageExecutor, st daemon.
 		case err != nil:
 			return fail(d, label, err)
 		case st.State == daemon.StorageWaitingLogin:
-			if st.Code == daemon.CodeStorageUnavailable && !unreachable {
+			if st.Code == daemon.CodeStorageUnavailable && !unreachable && !google {
 				fmt.Fprintf(d.Stderr, "syncsave %s: Nextcloud cannot be reached; still waiting for the approval\n", label)
 			}
 			unreachable = st.Code == daemon.CodeStorageUnavailable
@@ -229,8 +242,16 @@ func waitStorageLogin(ctx context.Context, se daemon.StorageExecutor, st daemon.
 func printStorage(w io.Writer, st daemon.StorageStatus) {
 	switch st.State {
 	case daemon.StorageConnected:
+		if st.Kind == protocol.StorageKindGoogleDrive {
+			fmt.Fprintf(w, "Storage connected: Google Drive%s. New saves go to its SyncSave folder; every device of the account uses it.\n", account(st))
+			return
+		}
 		fmt.Fprintf(w, "Storage connected: %s %s as %s. New saves go there; every device of the account uses it.\n", st.Kind, st.URL, st.Username)
 	case daemon.StorageError:
+		if st.Kind == protocol.StorageKindGoogleDrive || st.Kind == "" {
+			printGoogleError(w, st)
+			return
+		}
 		fmt.Fprintf(w, "Storage %s as %s: %s.\n", st.URL, st.Username, st.Code)
 		switch st.Code {
 		case daemon.CodeStorageAuthFailed:
@@ -239,6 +260,10 @@ func printStorage(w io.Writer, st daemon.StorageStatus) {
 			fmt.Fprintln(w, "The storage does not answer; the saves wait on this device and leave on their own when it answers again.")
 		}
 	case daemon.StorageWaitingLogin:
+		if st.Kind == protocol.StorageKindGoogleDrive {
+			fmt.Fprintf(w, "Waiting for the connection to Google Drive: open %s\n", st.LoginURL)
+			return
+		}
 		fmt.Fprintf(w, "Waiting for the Nextcloud login: open %s\n", st.LoginURL)
 	default:
 		fmt.Fprintln(w, "No storage connected: the saves go to the Service.")
@@ -248,5 +273,26 @@ func printStorage(w io.Writer, st daemon.StorageStatus) {
 		case daemon.CodeStorageEncryptionUnavailable:
 			fmt.Fprintln(w, "(The Service has no key to protect a storage credential.)")
 		}
+	}
+}
+
+// account names the account of a Google Drive, when it is known.
+func account(st daemon.StorageStatus) string {
+	if st.AccountLabel == "" {
+		return ""
+	}
+	return " (" + st.AccountLabel + ")"
+}
+
+// printGoogleError explains the error of a storage without a password.
+func printGoogleError(w io.Writer, st daemon.StorageStatus) {
+	fmt.Fprintf(w, "Storage%s: %s.\n", account(st), st.Code)
+	switch st.Code {
+	case daemon.CodeStorageAuthFailed:
+		fmt.Fprintln(w, "The access to your storage was withdrawn; your saves wait on this device until you run: syncsave storage reconnect --google")
+	case daemon.CodeStorageKindUnsupported:
+		fmt.Fprintln(w, "This version does not know the storage of the account: update SyncSave. Your saves stay on this device.")
+	default:
+		fmt.Fprintln(w, "The saves wait on this device and leave on their own when the storage answers again.")
 	}
 }

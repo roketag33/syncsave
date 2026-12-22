@@ -1,6 +1,6 @@
 // Command catalog-tool makes and checks the signed catalogues of Adapters
-// (E03, AD-09). It runs on the workstation of the founder, where the private
-// key lives; publication goes through `syncsave-server admin
+// (E03, AD-09). The private key is a secret of the protected GitHub
+// environment "catalog" (AD-24); publication goes through `syncsave-server admin
 // publish-catalog` (AD-19: administration by the command line only).
 //
 //	catalog-tool keygen --out FILE

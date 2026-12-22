@@ -89,14 +89,15 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           set -euo pipefail
-          docker push "ghcr.io/roketag33/syncsave-server:$TAG"
-          docker push "ghcr.io/roketag33/syncsave-backup:$TAG"
+          # Three attempts at most for each image (E04-REQ-153).
+          .github/scripts/push-image.sh "ghcr.io/roketag33/syncsave-server:$TAG" \
+            "ghcr.io/roketag33/syncsave-backup:$TAG"
           # latest follows the head of main only, never an older commit
           # whose run finished late.
           head="$(git ls-remote origin refs/heads/main | cut -f1)"
           if [ "$head" = "$TAG" ]; then
-            docker push ghcr.io/roketag33/syncsave-server:latest
-            docker push ghcr.io/roketag33/syncsave-backup:latest
+            .github/scripts/push-image.sh ghcr.io/roketag33/syncsave-server:latest \
+              ghcr.io/roketag33/syncsave-backup:latest
           else
             echo "::notice::$TAG is no longer the head of main: latest left as is"
           fi

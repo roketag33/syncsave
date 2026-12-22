@@ -1,4 +1,10 @@
 {
   "format": "syncsave-release-keys-v1",
-  "keys": []
+  "keys": [
+    {
+      "key_id": "9c98992a02657479",
+      "public_key": "Jf0yzJdPx3kjNLTmu+ahsYGsJp2Kw6ZCV7BlaHaMVmE=",
+      "note": "Distribution signing key, created on 2026-12-22; the private key lives in the protected GitHub environment \"release\"."
+    }
+  ]
 }

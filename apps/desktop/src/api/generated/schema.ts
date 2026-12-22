@@ -764,7 +764,9 @@ export interface paths {
          *     Since story 8.3, a Head kept in the storage of the Player is read
          *     there (E08-REQ-33). A Head that cannot be read does not stop the
          *     export: it is listed in `missing` with a stable code
-         *     (`storage_blob_missing`, `storage_unavailable`,
+         *     (`storage_blob_missing`, `storage_access_expired` since story 8.2: the
+         *     access to Google Drive ended while the Service does not answer, the
+         *     message names the folder and the file, `storage_unavailable`,
          *     `storage_auth_failed`…) and the others are written; the answer is
          *     still 200 and the export is partial (E08-REQ-35, INV-9). When the
          *     Service cannot be reached and this Device keeps the credential of
@@ -807,8 +809,13 @@ export interface paths {
          *     (E08-REQ-03). With `nextcloud`: starts a Nextcloud Login Flow v2 and
          *     answers `waiting_login` with the `login_url` to open; the wait stays
          *     in the memory of the Daemon, and `GET /v1/storage` asks Nextcloud
-         *     whether it was approved (E08-REQ-04). A Device not linked to an
-         *     account answers `not_enrolled`.
+         *     whether it was approved (E08-REQ-04). With `kind: google_drive`
+         *     alone (story 8.2): answers `waiting_login` with a single-use link to
+         *     the web account space, where the player connects Google Drive; the
+         *     Daemon never talks to the OAuth server, and `GET /v1/storage` then
+         *     follows the storage at the Service (E08-REQ-62). A Service without an
+         *     OAuth application answers `storage_not_offered` (400). A Device not
+         *     linked to an account answers `not_enrolled`.
          */
         post: operations["connectStorage"];
         delete?: never;
@@ -929,7 +936,9 @@ export interface paths {
          *     end of any upload or write of a Save (E04-REQ-36, INV-3). Once the
          *     state is `installed` (`restart_required` true), the Daemon answers,
          *     then stops cleanly; its service manager, or the application, starts
-         *     the new version. A manifest of an older version is refused
+         *     the new version. A caller that hangs up does not cancel the
+         *     update, whose download may take 30 minutes: a refusal is
+         *     then in `update_failure` of `GET /v1/status`. A manifest of an older version is refused
          *     (`update_downgrade`, E04-REQ-33); one of the version in place is
          *     `up_to_date` and installs nothing. The body may be empty or `{}`.
          */
@@ -1419,6 +1428,9 @@ export interface components {
          *     reconnection) and `storage_blob_invalid` (the storage holds, under
          *     the key of the Version, a file that is not its archive; nothing is
          *     committed and the Version stays queued).
+         *     Since story 8.2, with `failed`: `storage_kind_unsupported` (the
+         *     account keeps its saves in a kind of storage this version does not
+         *     know: update SyncSave; nothing was sent and the Version stays queued).
          *     Since story 8.4, with `failed`: `storage_changed` (the storage of the
          *     Player was replaced again while the Daemon took the new one; the
          *     Version stays queued and the next sync reads the credential again).
@@ -1914,10 +1926,15 @@ export interface components {
         };
         /**
          * @description Either `url`, `username` and `password` (an app password of the
-         *     storage), or `nextcloud` alone. The password is never written to a
-         *     log nor echoed in an answer.
+         *     storage), or `nextcloud` alone, or `kind: google_drive` alone. The
+         *     password is never written to a log nor echoed in an answer.
          */
         StorageRequest: {
+            /**
+             * @description Since story 8.2: `google_drive` connects Google Drive in the web account space; absent means `webdav`.
+             * @enum {string}
+             */
+            kind?: "webdav" | "google_drive";
             /**
              * @description WebDAV address of the folder that holds `syncsave/`, https (or http towards a loopback address), without credentials, query or fragment.
              * @example https://cloud.example.org/remote.php/dav/files/alice/
@@ -1937,7 +1954,10 @@ export interface components {
             /** @enum {string} */
             state: "not_connected" | "waiting_login" | "connected" | "error";
             /**
-             * @description With `error`: `storage_auth_failed`, `storage_unavailable` or
+             * @description With `error`: `storage_kind_unsupported` (since story 8.2: the
+             *     account keeps its saves in a kind of storage this version does not
+             *     know; update SyncSave), `storage_auth_failed`,
+             *     `storage_unavailable` or
              *     `storage_refused` (the storage refused a write by itself, a full
              *     quota or a read-only folder: the archives wait 15 minutes, or a
              *     reconnection).
@@ -1948,10 +1968,14 @@ export interface components {
              */
             code?: string;
             /** @enum {string} */
-            kind?: "webdav";
-            /** @description Normalized WebDAV address, with a final slash. */
+            kind?: "webdav" | "google_drive";
+            /** @description Normalized WebDAV address, with a final slash; absent for `google_drive`. */
             url?: string;
             username?: string;
+            /** @description Since story 8.2: name of the Google account, for display only. */
+            account_label?: string;
+            /** @description Since story 8.2, with `not_connected` and `error`: the kinds of storage the player can connect at this Service; a provider that is not configured there is left out (E08-REQ-47). Absent when the Service did not tell. */
+            offered_kinds?: ("webdav" | "google_drive")[];
             /** @description Address to open in a browser to approve SyncSave; only while `waiting_login`. */
             login_url?: string;
         };
@@ -2392,7 +2416,8 @@ export interface components {
              *     licence_unavailable, storage_not_connected, storage_url_insecure,
              *     storage_url_invalid, storage_encryption_unavailable,
              *     player_storage_connected, blob_in_player_storage,
-             *     storage_change_unsupported, storage_changed, purchase_unavailable.
+             *     storage_change_unsupported, storage_changed, storage_auth_failed,
+             *     storage_unavailable, purchase_unavailable.
              *     `POST /webhooks/billing`, outside /v1, answers the same problem
              *     with webhook_signature_invalid (400) for a webhook of the payment
              *     provider whose signature is wrong or too old.

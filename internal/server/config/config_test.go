@@ -302,3 +302,20 @@ func TestLoadGlitchTipDSNs(t *testing.T) {
 		t.Errorf("set: %q, %q", cfg.GlitchTipServerDSN, cfg.GlitchTipClientsDSN)
 	}
 }
+
+// Story 4.7: the download page is announced by "true" alone; a typing
+// mistake stops the start.
+func TestLoadDownloadPublic(t *testing.T) {
+	for raw, want := range map[string]bool{"": false, "  ": false, "false": false, "true": true, " true ": true} {
+		cfg, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db", EnvDownloadPublic: raw}), noFile)
+		if err != nil || cfg.DownloadPublic != want {
+			t.Errorf("%q: %v, %v; want %v", raw, cfg.DownloadPublic, err, want)
+		}
+	}
+	for _, raw := range []string{"yes", "1", "True", "TRUE", "vrai", "0"} {
+		_, err := Load(env(map[string]string{EnvDatabaseURL: "postgres://db", EnvDownloadPublic: raw}), noFile)
+		if err == nil || !strings.Contains(err.Error(), EnvDownloadPublic) {
+			t.Errorf("%q: error %v, want one that names %s", raw, err, EnvDownloadPublic)
+		}
+	}
+}

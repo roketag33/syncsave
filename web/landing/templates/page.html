@@ -33,6 +33,9 @@
     {{- if .PreordersOpen}}
     <p class="hero-preorder"><a class="button button-secondary" href="{{.PreorderHref ""}}" data-preorder="hero">{{.T "preorder.cta"}}</a></p>
     {{- end}}
+    {{- if .DownloadPublic}}
+    <p class="hero-download"><a class="button button-secondary" href="{{.Link "/download"}}" data-download="hero">{{.T "download.cta"}}</a></p>
+    {{- end}}
   </div>
 </section>
 

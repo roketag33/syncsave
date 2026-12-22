@@ -226,7 +226,7 @@ Distribution (story 10.7) :
 
 - **E10-REQ-64 — Genre android :** Le manifeste signé doit pouvoir nommer un fichier de genre `android`, cible `android-arm64`. `[HYPOTHÈSE]`
 - **E10-REQ-65 — Page de téléchargement :** WHERE une version porte un APK, la page de téléchargement doit le proposer avec la marche à suivre.
-- **E10-REQ-66 — Clé Android gardée :** La publication doit signer l'APK avec une clé Android stable, qui ne quitte pas roketlab. `[HYPOTHÈSE]`
+- **E10-REQ-66 — Clé Android gardée :** La publication doit signer l'APK avec une clé Android stable, gardée dans un environnement GitHub protégé, comme les autres clés de signature (AD-24). `[HYPOTHÈSE]`
 - **E10-REQ-67 — Mise à jour proposée :** WHEN une version plus récente est publiée, l'application doit la vérifier, puis la présenter à l'installateur d'Android.
 - **E10-REQ-68 — Fichier modifié :** IF la signature, la taille ou l'empreinte est fausse, THEN l'application doit refuser le fichier avant l'installateur.
 - **E10-REQ-69 — Autre clé :** IF l'APK porte une autre clé Android, THEN la mise à jour doit échouer sans rien perdre.

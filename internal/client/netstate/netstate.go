@@ -14,7 +14,10 @@ import (
 const SysfsRoot = "/sys"
 
 // WifiUpIn reports whether a wireless interface (wl*) of the sysfs at root
-// is up: its operstate reads "up".
+// is up: its operstate reads "up", or "unknown", which the kernel gives for
+// an interface in service whose driver does not report its link. Such a
+// console would otherwise never look for an update (story 6.4), which it has
+// no other way to get; a try without network only fails.
 func WifiUpIn(root string) bool {
 	paths, err := filepath.Glob(filepath.Join(root, "class", "net", "wl*", "operstate"))
 	if err != nil {
@@ -22,7 +25,10 @@ func WifiUpIn(root string) bool {
 	}
 	for _, p := range paths {
 		data, err := os.ReadFile(p)
-		if err == nil && strings.TrimSpace(string(data)) == "up" {
+		if err != nil {
+			continue
+		}
+		if s := strings.TrimSpace(string(data)); s == "up" || s == "unknown" {
 			return true
 		}
 	}

@@ -5,6 +5,8 @@
 //! and menu labels). The local API token never leaves this process: it is
 //! in no command result, error, event nor log line.
 
+#[cfg(target_os = "linux")]
+pub mod appimage;
 pub mod autostart;
 pub mod daemon;
 pub mod http;
@@ -377,6 +379,28 @@ fn quit_app<R: Runtime>(app: &AppHandle<R>) {
     app.exit(0);
 }
 
+/// Starts the application and its Daemon again once an update replaced the
+/// AppImage they run from (story 4.8). The exit stops the Daemon, as Quit
+/// does; the new process starts its own.
+#[cfg(target_os = "linux")]
+fn watch_appimage(app: AppHandle) {
+    let Some(mut watch) = appimage::Watch::from_env() else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("appimage-watch".to_owned())
+        .spawn(move || {
+            while !watch.replaced() {
+                std::thread::sleep(appimage::POLL_INTERVAL);
+            }
+            log_line("a new version is in place: restarting", "");
+            app.request_restart();
+        });
+    if spawned.is_err() {
+        log_line("could not watch the AppImage", "");
+    }
+}
+
 /// Runs the desktop application.
 pub fn run() {
     let supervisor = Arc::new(Supervisor::from_env());
@@ -414,6 +438,8 @@ pub fn run() {
         .setup(move |app| {
             // Linux, from an AppImage: start with the session (E04-REQ-26).
             autostart::ensure_from_env();
+            #[cfg(target_os = "linux")]
+            watch_appimage(app.handle().clone());
             let no_tray = std::env::var(ENV_NO_TRAY).ok();
             let tray_built = no_tray.as_deref() != Some("1") && build_tray(app.handle());
             let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();

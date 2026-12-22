@@ -617,7 +617,11 @@ func (s *server) updateApply(w http.ResponseWriter, r *http.Request) {
 	if !decodeOptional(w, r, &req) {
 		return
 	}
-	res, err := s.exec.UpdateApply(r.Context())
+	// The download may outlast the wait of the application (10 minutes),
+	// over the slow upload link of a home server: a caller that hangs up
+	// must not cancel it, or its player would never get any update.
+	// UpdateApply bounds its own requests, the download included.
+	res, err := s.exec.UpdateApply(context.WithoutCancel(r.Context()))
 	s.answer(w, res, err)
 }
 
@@ -690,7 +694,7 @@ func statusOf(code string) int {
 		return http.StatusUnprocessableEntity
 	case daemon.CodeStorageChangeUnsupported:
 		return http.StatusConflict
-	case daemon.CodeStorageUnavailable, daemon.CodeStorageEncryptionUnavailable:
+	case daemon.CodeStorageUnavailable, daemon.CodeStorageEncryptionUnavailable, daemon.CodeStorageKindUnsupported:
 		return http.StatusServiceUnavailable
 	case daemon.CodeStorageLoginExpired:
 		return http.StatusGone

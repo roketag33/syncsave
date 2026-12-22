@@ -6,6 +6,9 @@
 <meta name="color-scheme" content="dark">
 <title>{{block "title" .}}{{.T "meta.title"}}{{end}}</title>
 <meta name="description" content="{{.T "meta.description"}}">
+{{- if .NoIndex}}
+<meta name="robots" content="noindex">
+{{- end}}
 <link rel="stylesheet" href="{{.StylesheetURL}}">
 </head>
 <body>

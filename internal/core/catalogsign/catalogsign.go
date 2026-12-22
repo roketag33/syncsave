@@ -14,8 +14,8 @@
 // (INV-2). A refusal is an *Error with a stable code.
 //
 // The trusted public keys are embedded in the binaries (catalog/keys.json);
-// the private key stays on the workstation of the founder, never in the
-// repository, on roketlab nor in a binary. The contract is
+// the private key is a secret of a protected GitHub environment (AD-24),
+// never in the repository, on roketlab nor in a binary. The contract is
 // contracts/catalog/signed-catalog.md.
 package catalogsign
 

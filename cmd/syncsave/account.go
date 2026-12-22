@@ -69,6 +69,10 @@ func runAccount(name string, args []string, d deps) int {
 		// E06-REQ-05: a handheld package carries the address of the
 		// Service in its syncsave.conf.
 		req.ServerURL = configServer(d)
+		if req.ServerURL == "" && (sub == "start" || sub == "join") {
+			// Story 4.8, E04-REQ-129: a published Daemon knows its Service.
+			req.ServerURL = defaultServerURL(d.Getenv)
+		}
 	}
 	if (label == "account start" || label == "account join") && strings.TrimSpace(req.ServerURL) == "" {
 		fmt.Fprintf(d.Stderr, "syncsave %s: --server is required\n", label)

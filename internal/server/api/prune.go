@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/client/blobtargets"
 	"github.com/roketag33/syncsave/internal/client/blobtargets/webdav"
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/blob"
 	"github.com/roketag33/syncsave/internal/server/credentials"
+	"github.com/roketag33/syncsave/internal/server/storageoauth"
 	"github.com/roketag33/syncsave/internal/server/store"
 )
 
@@ -157,6 +159,9 @@ type PlayerStorage struct {
 	Store      PlayerPruneStore
 	Sealer     *credentials.Sealer
 	HTTPClient *http.Client
+	// Google reaches the Google Drive of the Players (story 8.2); nil: their
+	// archives wait, with the code storage_unavailable.
+	Google *storageoauth.Google
 }
 
 // Errors of the opening of the storage of a Player during pruning.
@@ -194,6 +199,36 @@ type pruneError struct {
 func (e *pruneError) Error() string { return "player storage: " + e.code }
 func (e *pruneError) Unwrap() error { return e.err }
 
+// openGoogleDrive opens the Google Drive of conn with the refresh token the
+// Service keeps. An access already known as withdrawn is not tried again
+// until the player connects it again (E08-REQ-52).
+func openGoogleDrive(ps PlayerStorage, conn store.StorageConnection) (blobtargets.Store, error) {
+	if ps.Google == nil {
+		return nil, fmt.Errorf("api: Google Drive is not configured: %w", blobtargets.ErrUnavailable)
+	}
+	if conn.ErrorCode == store.StorageErrorAuthFailed {
+		return nil, fmt.Errorf("api: the access to the storage was withdrawn: %w", blobtargets.ErrUnauthorized)
+	}
+	plain, err := ps.Sealer.Open(conn.PasswordSealed, credentials.OAuthStorageAAD(conn.PlayerID, conn.Kind, conn.Username))
+	if err != nil {
+		return nil, errPruneSealOpen
+	}
+	refresh := string(plain)
+	clear(plain)
+	return ps.Google.Drive(ps.Google.Source(refresh))
+}
+
+// refusedAccess reports whether a failed deletion tells that the player
+// must connect their storage again: a refused password, or for an OAuth
+// storage the provider telling that the access was withdrawn, not a mere
+// refused access token (E08-REQ-52).
+func refusedAccess(kind string, err error) bool {
+	if protocol.OAuthStorageKind(kind) {
+		return errors.Is(err, storageoauth.ErrInvalidGrant)
+	}
+	return pruneCode(err) == webdav.CodeAuthFailed
+}
+
 // PrunePlayerStorage runs one pass over the storage of the Players
 // (E08-REQ-27 to E08-REQ-31): every archive of a pruned Version kept in the
 // storage of its Player and unreferenced for BlobGrace is deleted there,
@@ -224,18 +259,22 @@ func PrunePlayerStorage(ctx context.Context, ps PlayerStorage, log *slog.Logger)
 	if hc == nil {
 		hc = webdav.NewGuardedHTTPClient(webdav.GuardOptions{})
 	}
-	stores := map[string]*webdav.Store{}
+	stores := map[string]blobtargets.Store{}
 	broken := map[string]error{}
 	// sealed is the sealed credential each Player's Store was opened with;
 	// refused, the Players whose storage refused it in this pass.
 	sealed := map[string][]byte{}
+	sealedKind := map[string]string{}
 	var refused []string
-	open := func(ctx context.Context, playerID string) (*webdav.Store, error) {
+	open := func(ctx context.Context, playerID string) (blobtargets.Store, error) {
 		conn, err := ps.Store.StorageConnection(ctx, playerID)
 		if err != nil {
 			return nil, err
 		}
-		sealed[playerID] = conn.PasswordSealed
+		sealed[playerID], sealedKind[playerID] = conn.PasswordSealed, conn.Kind
+		if conn.Kind == protocol.StorageKindGoogleDrive {
+			return openGoogleDrive(ps, conn)
+		}
 		if conn.Kind != protocol.StorageKindWebDAV {
 			return nil, errPruneStorageBad
 		}
@@ -284,7 +323,7 @@ func PrunePlayerStorage(ctx context.Context, ps PlayerStorage, log *slog.Logger)
 			// The storage of this Player failed: its other archives wait for
 			// the next pass.
 			broken[b.PlayerID] = err
-			if pruneCode(err) == webdav.CodeAuthFailed {
+			if refusedAccess(sealedKind[b.PlayerID], err) {
 				refused = append(refused, b.PlayerID)
 			}
 			return err

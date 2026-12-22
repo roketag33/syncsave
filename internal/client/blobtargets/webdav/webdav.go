@@ -31,67 +31,37 @@ import (
 	"sync"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/client/blobtargets"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/blob"
 )
 
-// Stable error codes of the storage of the Player (E08); the codes of a
-// refused address are protocol.CodeStorageURLInsecure and
-// protocol.CodeStorageURLInvalid.
+// Errors and stable codes of the storage of the Player, common to every
+// client (package blobtargets).
 const (
-	// CodeAuthFailed: the storage refused the credential (401).
-	CodeAuthFailed = "storage_auth_failed"
-	// CodeUnavailable: the storage did not answer, or answered 5xx (507
-	// aside) or a status that passes (408, 423, 425, 429).
-	CodeUnavailable = "storage_unavailable"
-	// CodeRefused: the storage refused the request itself (another 4xx,
-	// such as 403 for a read-only folder or 413, or 507 for a full quota):
-	// trying again at once would meet the same answer.
-	CodeRefused = "storage_refused"
-	// CodeTestFailed: any other failure, among them a connection test that
-	// read back something else than it wrote.
-	CodeTestFailed = "storage_test_failed"
+	CodeAuthFailed  = blobtargets.CodeAuthFailed
+	CodeUnavailable = blobtargets.CodeUnavailable
+	CodeRefused     = blobtargets.CodeRefused
+	CodeTestFailed  = blobtargets.CodeTestFailed
 )
 
-// Errors of the storage. Their text holds neither the URL, the username
-// nor the password.
 var (
 	// ErrUnauthorized: the storage answered 401 (or 403 to the Login Flow).
-	ErrUnauthorized = errors.New("storage refused the credential")
+	ErrUnauthorized = blobtargets.ErrUnauthorized
 	// ErrUnavailable: network error, time limit, canceled or expired
 	// context during a request, 5xx answer other than 507, or a status
 	// that passes (408, 423, 425, 429).
-	ErrUnavailable = errors.New("storage unavailable")
+	ErrUnavailable = blobtargets.ErrUnavailable
 	// ErrRefused: the storage refused the request itself: a 4xx other than
 	// 401 and those that pass, or 507 (quota full).
-	ErrRefused = errors.New("storage refused the request")
+	ErrRefused = blobtargets.ErrRefused
 	// ErrTestFailed: the connection test read back something else than it
 	// wrote.
-	ErrTestFailed = errors.New("storage did not give back what was written")
+	ErrTestFailed = blobtargets.ErrTestFailed
 )
 
 // Code maps an error of this package to its stable code: "" for nil.
-func Code(err error) string {
-	switch {
-	case err == nil:
-		return ""
-	case errors.Is(err, ErrAddressForbidden):
-		// First: a refused address is also wrapped in ErrUnavailable.
-		return CodeAddressForbidden
-	case errors.Is(err, ErrUnauthorized):
-		return CodeAuthFailed
-	case errors.Is(err, ErrUnavailable):
-		return CodeUnavailable
-	case errors.Is(err, ErrRefused):
-		return CodeRefused
-	case errors.Is(err, protocol.ErrStorageURLInsecure):
-		return protocol.CodeStorageURLInsecure
-	case errors.Is(err, protocol.ErrStorageURLInvalid):
-		return protocol.CodeStorageURLInvalid
-	default:
-		return CodeTestFailed
-	}
-}
+func Code(err error) string { return blobtargets.Code(err) }
 
 // Time limits of the default HTTP client and of the clean-up of a
 // temporary file.
@@ -151,7 +121,7 @@ type Store struct {
 	keys map[string]*keyLock // one lock per key being moved
 }
 
-var _ blob.Store = (*Store)(nil)
+var _ blobtargets.Store = (*Store)(nil)
 
 type keyLock struct {
 	ch   chan struct{}

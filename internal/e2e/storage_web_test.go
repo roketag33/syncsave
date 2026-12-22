@@ -39,6 +39,7 @@ import (
 	"github.com/roketag33/syncsave/internal/server/blob/fsblob"
 	"github.com/roketag33/syncsave/internal/server/credentials"
 	"github.com/roketag33/syncsave/internal/server/pgtest"
+	"github.com/roketag33/syncsave/internal/server/storageoauth"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
 	"github.com/roketag33/syncsave/internal/synthtest"
@@ -48,7 +49,7 @@ import (
 // 8.4: /v1 with a key to seal the storage credentials, and the pages with
 // the web account space and its Storage panel, which reaches the storage
 // through the guarded client hc. Both log in JSON into logw.
-func startWebStorageService(t *testing.T, logw io.Writer, hc *http.Client) *service {
+func startWebStorageService(t *testing.T, logw io.Writer, hc *http.Client, google *storageoauth.Google) *service {
 	t.Helper()
 	ctx := context.Background()
 	dbURL := pgtest.NewDatabase(t)
@@ -78,7 +79,7 @@ func startWebStorageService(t *testing.T, logw io.Writer, hc *http.Client) *serv
 	keys := web.NewAttemptLimiter(web.MaxWrongAttemptsPerHour, nil)
 	sync, err := api.New(api.Options{
 		Store: st, Blobs: blobs, Catalogs: st, GameBindings: st, LicenceKey: licenceKey,
-		AccountWeb: st, KeyAttempts: keys, Storage: st, Sealer: sealer,
+		AccountWeb: st, KeyAttempts: keys, Storage: st, Sealer: sealer, Google: google,
 		Logger: slog.New(slog.NewJSONHandler(logw, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	if err != nil {
@@ -91,7 +92,7 @@ func startWebStorageService(t *testing.T, logw io.Writer, hc *http.Client) *serv
 	pages, err := web.New(web.Options{
 		Store: st, Catalog: cat, Logger: web.NewLogger(logw),
 		Account: &web.Account{Store: st, Blobs: blobs, KeyAttempts: keys,
-			Storage: &web.AccountStorage{Store: st, Sealer: sealer, HTTPClient: hc}},
+			Storage: &web.AccountStorage{Store: st, Sealer: sealer, HTTPClient: hc, Google: google}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -137,15 +138,26 @@ func trustsAll(t *testing.T, wds ...*webdavtest.Server) {
 // the Storage panel trust every server of wds.
 func newWebStorageEnv(t *testing.T, wds ...*webdavtest.Server) *storageEnv {
 	t.Helper()
+	return newWebStorageEnvWith(t, nil, nil, wds...)
+}
+
+// newWebStorageEnvWith is newWebStorageEnv with Google Drive offered by
+// google (nil: hidden) and the configuration of the Daemons changed by mod.
+func newWebStorageEnvWith(t *testing.T, google *storageoauth.Google, mod func(*daemon.Config), wds ...*webdavtest.Server) *storageEnv {
+	t.Helper()
+	var mods []func(*daemon.Config)
+	if mod != nil {
+		mods = append(mods, mod)
+	}
 	ctx := context.Background()
 	trustsAll(t, wds...)
 	log := &storageLog{}
 	wd := wds[0]
-	svc := startWebStorageService(t, log, guardedClientOf(wd))
+	svc := startWebStorageService(t, log, guardedClientOf(wd), google)
 
 	appA := t.TempDir()
 	synthtest.EdenAndLichii(t, appA)
-	opsA, dirA, clockA := newStorageDaemon(t, appA, wd.Client(), log)
+	opsA, dirA, clockA := newStorageDaemon(t, appA, wd.Client(), log, mods...)
 	acc, err := opsA.CreateAccount(ctx, daemon.AccountRequest{ServerURL: svc.url, DeviceName: "PC"})
 	if err != nil {
 		t.Fatal(err)
@@ -166,7 +178,7 @@ func newWebStorageEnv(t *testing.T, wds ...*webdavtest.Server) *storageEnv {
 
 	appB := t.TempDir()
 	synthtest.SwitchSave(t, appB, "eden", synthtest.ProfileB, synthtest.TitleA, nil)
-	opsB, dirB, clockB := newStorageDaemon(t, appB, wd.Client(), log)
+	opsB, dirB, clockB := newStorageDaemon(t, appB, wd.Client(), log, mods...)
 	waiting, err := opsB.StartJoin(ctx, daemon.AccountRequest{ServerURL: svc.url, DeviceName: "Deck", DeviceType: protocol.DeviceTypeSteamDeck})
 	if err != nil {
 		t.Fatal(err)

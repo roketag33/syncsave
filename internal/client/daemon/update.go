@@ -58,10 +58,10 @@ const (
 	// CodeUpdateInstallFailed: the verified file could not be kept or
 	// installed; the version in place is kept.
 	CodeUpdateInstallFailed = "update_install_failed"
-	// CodeUpdateInvalidPackage: the verified muOS package does not hold
-	// exactly the files of a package, its VERSION is not the version of
-	// the manifest, or its binary is not built for arm64 (story 6.4);
-	// nothing is written.
+	// CodeUpdateInvalidPackage: the verified muOS package lacks its binary
+	// or its VERSION, breaks a bound, its VERSION is not the version of the
+	// manifest, or its binary is not built for arm64 (story 6.4); nothing is
+	// written.
 	CodeUpdateInvalidPackage = "update_invalid_package"
 	// CodeUpdateGameRunning: a game runs on the console; the update is
 	// postponed (story 6.4, E06-REQ-71).
@@ -286,9 +286,10 @@ func (o *Ops) UpdateApply(ctx context.Context) (UpdateResult, error) {
 	// Only a Daemon that replaced its own executable restarts: systemd
 	// (Restart=always) or its supervisor runs the new binary. A desktop
 	// update changes the application around it: the NSIS installer stops
-	// this Daemon itself and relaunches the application (/R), and a replaced
-	// AppImage runs at the next launch of the application; restarting now
-	// would only relaunch the old Daemon of the AppImage still mounted. The
+	// this Daemon itself and relaunches the application (/R), and the
+	// application restarts by itself once its AppImage was replaced
+	// (apps/desktop/src-tauri/src/appimage.rs); restarting now would only
+	// relaunch the old Daemon of the AppImage still mounted. The
 	// Daemon of a muOS package has no supervisor: it runs the installed
 	// binary itself once it stopped (story 6.4).
 	if res.Kind == releasesign.KindDaemon || muOS {

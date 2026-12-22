@@ -2160,6 +2160,15 @@ paths:
         E08-REQ-09). The Daemon keeps it in its protected state and uses it
         for the storage only (INV-20). The answer is never cached
         (`Cache-Control: no-store`); the password is never logged.
+
+        For a storage reached by OAuth (`google_drive`, story 8.2, AD-13),
+        the answer holds no password but a short `access_token` with the
+        seconds it stays valid, asked from the provider at each call; never
+        the refresh token (E08-REQ-45). A Device asks again when the token is
+        refused or ends within 5 minutes (E08-REQ-54), counting on its
+        monotonic clock (INV-16). A Device that meets a `kind` it does not
+        know keeps its Versions, contacts no storage and asks for an update
+        (E08-REQ-61).
       parameters:
         - $ref: '#/components/parameters/SyncSaveClient'
       responses:
@@ -2197,6 +2206,24 @@ paths:
                         const: 404
                       code:
                         const: storage_not_connected
+        '409':
+          description: |
+            `storage_auth_failed`: the player withdrew the access to their
+            storage at its provider (OAuth `invalid_grant`), until they
+            connect it again in the web account space (E08-REQ-52).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 409
+                      code:
+                        const: storage_auth_failed
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -2207,7 +2234,11 @@ paths:
             - `storage_encryption_unavailable`: the Service has no key to seal
               storage credentials (SYNCSAVE_STORAGE_KEY_FILE unset or
               invalid), or its key no longer opens the sealed password (the
-              key changed). The rest of the API is unaffected.
+              key changed). The rest of the API is unaffected;
+            - `storage_unavailable`: the provider of the storage gives the
+              Service no access token now (it does not answer, or refuses the
+              configuration of the Service); nothing is marked in error, try
+              again later (E08-REQ-53).
           headers:
             X-Request-Id:
               $ref: '#/components/headers/X-Request-Id'
@@ -2220,7 +2251,7 @@ paths:
                       status:
                         const: 503
                       code:
-                        enum: [sync_disabled, storage_encryption_unavailable]
+                        enum: [sync_disabled, storage_encryption_unavailable, storage_unavailable]
     put:
       operationId: putStorage
       summary: Connect the storage of the Player
@@ -2372,6 +2403,35 @@ paths:
                         const: 503
                       code:
                         enum: [sync_disabled, storage_encryption_unavailable]
+  /v1/storage/kinds:
+    get:
+      operationId: getStorageKinds
+      summary: List the kinds of storage a Player can connect here
+      description: |
+        The kinds of storage this Service lets a Player connect (story 8.2,
+        E08-REQ-47): `webdav`, and `google_drive` when the OAuth application
+        of the publisher is configured (SYNCSAVE_GOOGLE_CLIENT_ID and
+        SYNCSAVE_GOOGLE_CLIENT_SECRET_FILE). Empty when the Service has no
+        key to seal storage credentials. A client ignores a kind it does not
+        know.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      responses:
+        '200':
+          description: The kinds of storage.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorageKindsResponse'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
   /v1/storage/refusal:
     post:
       operationId: reportStorageRefusal
@@ -2381,7 +2441,8 @@ paths:
         credential named by `credential_digest` (HTTP 401), so that the web
         account space shows the storage in error (story 8.4, E08-REQ-36).
         The Service compares the digest, in constant time, with the
-        credential it keeps, and marks the storage in error only when they
+        credential it keeps (a storage reached by OAuth never matches: the
+        Service learns from the provider), and marks the storage in error only when they
         match: a refusal reported late, after a reconnection, leaves the new
         credential alone. The answer is 204 whether or not it matched. A new
         credential (`PUT /v1/storage`, or the account space) clears the
@@ -2551,7 +2612,7 @@ paths:
         deletes a file that does not match. The file is opened inside the
         folder only: no name nor symbolic link leads out of it.
 
-        The body is streamed; the Service gives a download 10 minutes to be
+        The body is streamed; the Service gives a download 30 minutes to be
         answered. A `Range` request gets the part it asks for (206), so that
         an interrupted download can resume. No date is sent nor compared:
         there is no `Last-Modified`, and `If-Modified-Since` is ignored
@@ -3062,7 +3123,8 @@ components:
             licence_unavailable, storage_not_connected, storage_url_insecure,
             storage_url_invalid, storage_encryption_unavailable,
             player_storage_connected, blob_in_player_storage,
-            storage_change_unsupported, storage_changed, purchase_unavailable.
+            storage_change_unsupported, storage_changed, storage_auth_failed,
+            storage_unavailable, purchase_unavailable.
             `POST /webhooks/billing`, outside /v1, answers the same problem
             with webhook_signature_invalid (400) for a webhook of the payment
             provider whose signature is wrong or too old.
@@ -3851,25 +3913,58 @@ components:
         Answer of `GET /v1/storage`: what every Device of the Player needs to
         reach the storage. Keep it in the protected state of the Daemon,
         never in a log.
-      required: [kind, url, username, password]
+      required: [kind, url, username]
       properties:
         kind:
           type: string
-          const: webdav
+          description: |
+            `webdav` (Nextcloud included, with `password`) or `google_drive`
+            (story 8.2, with `access_token` and `expires_in_seconds`). Other
+            kinds may come: a client that does not know one keeps its Versions
+            and asks for an update.
+          examples: ['webdav', 'google_drive']
         url:
           type: string
           minLength: 1
           maxLength: 2048
-          description: The normalised base address, with a single trailing slash.
+          description: |
+            The normalised base address, with a single trailing slash; always
+            `https://drive.google.com/` for `google_drive`, where it only
+            names the storage: no request goes there.
         username:
           type: string
           minLength: 1
           maxLength: 256
+          description: The user name; for `google_drive`, the stable identifier of the Google account.
         password:
           type: string
           minLength: 1
           maxLength: 1024
-          description: The application password, unsealed for the Devices of the Player only.
+          description: The application password, unsealed for the Devices of the Player only; `webdav` only.
+        access_token:
+          type: string
+          minLength: 1
+          description: Short access token of the storage; `google_drive` only. Never a refresh token.
+        expires_in_seconds:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Validity of `access_token` from this answer, in seconds (INV-16).
+        account_label:
+          type: string
+          maxLength: 320
+          description: Name of the account for display only, such as its email address.
+    StorageKindsResponse:
+      type: object
+      description: Answer of `GET /v1/storage/kinds`.
+      required: [kinds]
+      properties:
+        kinds:
+          type: array
+          items:
+            type: string
+          examples:
+            - ['webdav', 'google_drive']
     CommitBlob:
       type: object
       description: |
@@ -4144,14 +4239,25 @@ components:
       properties:
         kind:
           type: string
-          enum: [daemon, desktop]
+          pattern: '^[a-z][a-z0-9-]{0,31}$'
           description: |
             `daemon`: the Daemon alone; `desktop`: the installer of the
             application and of the Daemon (NSIS on `windows-amd64`, AppImage
-            on `linux-amd64`).
+            on `linux-amd64`); `muos`: the package of the muOS console
+            (`linux-arm64`); `decky`: the Decky plugin of the Steam Deck
+            (`linux-amd64`). A reader ignores a file whose kind it does not
+            know, without refusing the manifest.
+          examples:
+            - 'daemon'
         target:
           type: string
-          enum: [windows-amd64, linux-amd64, linux-arm64, linux-armv7]
+          pattern: '^[a-z][a-z0-9-]{0,31}$'
+          description: |
+            `windows-amd64`, `linux-amd64`, `linux-arm64` or `linux-armv7`. A
+            reader ignores a file whose target it does not know, without
+            refusing the manifest.
+          examples:
+            - 'linux-amd64'
         name:
           type: string
           pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'

@@ -22,9 +22,10 @@ const (
 	pageBuy          = "buy"
 	pageAccount      = "account"
 	pagePreorder     = "preorder"
+	pageDownload     = "download"
 )
 
-var pageNames = []string{pageLanding, pageSurvey, pageConfirmation, pageInfo, pageError, pageBuy, pageAccount, pagePreorder}
+var pageNames = []string{pageLanding, pageSurvey, pageConfirmation, pageInfo, pageError, pageBuy, pageAccount, pagePreorder, pageDownload}
 
 func parseTemplates() (map[string]*template.Template, error) {
 	fsys := landing.Templates()
@@ -73,6 +74,12 @@ type view struct {
 	Buy             *buyPage
 	Account         *accountPage
 	Preorder        *preorderPage
+	Download        *downloadPage
+	// NoIndex asks search engines not to index the page.
+	NoIndex bool
+	// DownloadPublic shows the link of the home page to the download page
+	// (story 4.7).
+	DownloadPublic bool
 	// PreordersOpen shows the preorder actions of the page (story 1.2).
 	PreordersOpen bool
 	// PreorderScriptURL is the local script of the summary, with a hash of
@@ -150,6 +157,7 @@ var privacySections = []infoSection{
 	{TitleKey: "privacy.rights_title", BodyKeys: []string{"privacy.rights_body"}, LinkPath: "/contact", LinkKey: "privacy.rights_link"},
 	{TitleKey: "privacy.hosted_title", BodyKeys: []string{"privacy.hosted_body"}},
 	{TitleKey: "privacy.reports_title", BodyKeys: []string{"privacy.reports_body"}},
+	{TitleKey: "privacy.drive_title", BodyKeys: []string{"privacy.drive_read", "privacy.drive_kept", "privacy.drive_deleted", "privacy.drive_withdraw"}},
 	{TitleKey: "privacy.payment_title", BodyKeys: []string{"privacy.payment_body"}},
 	{TitleKey: "privacy.cookie_title", BodyKeys: []string{"privacy.cookie_body"}},
 }
@@ -271,6 +279,7 @@ func (s *server) newView(lang, path, community string) *view {
 		HostingProvider:   s.hostingProvider,
 		Pricing:           s.pricing,
 		PreordersOpen:     s.preordersOpen(),
+		DownloadPublic:    s.download.Public,
 		PreorderScriptURL: s.preorderScriptURL,
 		polarScriptURL:    s.polarScriptURL,
 	}

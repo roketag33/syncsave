@@ -64,7 +64,7 @@ func (e *storageEnv) waitingLogins() int {
 // newStorageEnv is the account space with the Storage panel, reaching the
 // WebDAV test server by the guarded client (loopback allowed for the test
 // server only), and a session open in English.
-func newStorageEnv(t *testing.T, sealed bool) *storageEnv {
+func newStorageEnv(t *testing.T, sealed bool, mods ...func(*AccountStorage)) *storageEnv {
 	t.Helper()
 	wd := webdavtest.New(t)
 	clock := &moveClock{now: accountStart}
@@ -90,6 +90,9 @@ func newStorageEnv(t *testing.T, sealed bool) *storageEnv {
 			HTTPClient: webdav.NewGuardedHTTPClient(webdav.GuardOptions{Resolver: resolver, AllowLoopback: true, TLSConfig: tlsConfig}),
 			Attempts:   NewAttemptLimiter(0, clock.Now),
 			Now:        clock.Now,
+		}
+		for _, mod := range mods {
+			mod(a.Storage)
 		}
 	})
 	se := &storageEnv{accountEnv: e, wd: wd, clock: clock, resolver: resolver, panel: panel}

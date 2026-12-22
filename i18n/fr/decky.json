@@ -39,6 +39,7 @@
   "decky.cause.invalid_device_token": "Cet appareil n'est plus relié à votre compte.",
   "decky.cause.sync_disabled": "La synchro est suspendue pour votre compte pour l'instant.",
   "decky.cause.storage_unavailable": "Votre stockage n'a pas répondu. Un nouvel essai aura lieu.",
+  "decky.cause.storage_kind_unsupported": "Cette version ne connaît pas le stockage de votre compte. Mettez {product} à jour. Vos sauvegardes restent sur cet appareil.",
   "decky.cause.storage_auth_failed": "Votre stockage a refusé la connexion. Reconnectez-le sur votre PC.",
   "decky.cause.storage_refused": "Votre stockage a refusé la sauvegarde (plein ou en lecture seule).",
   "decky.cause.game_not_launched": "Lancez le jeu une fois dans l'émulateur pour qu'il crée sa sauvegarde.",

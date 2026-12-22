@@ -37,11 +37,35 @@ const (
 	// storage address or user name than the one the Service keeps now; the
 	// Device asks the Service for the credential again (story 8.4).
 	CodeStorageChanged = "storage_changed"
+	// CodeStorageAuthFailed: the storage refused the credential. For a
+	// storage reached by OAuth the Service answers it itself, once the
+	// provider told that the player withdrew the access (story 8.2); the
+	// player reconnects the storage in the web account space.
+	CodeStorageAuthFailed = "storage_auth_failed"
+	// CodeStorageUnavailable: the storage, or the provider that gives its
+	// access tokens, does not answer for now; trying again later may work.
+	CodeStorageUnavailable = "storage_unavailable"
 )
 
-// StorageKindWebDAV is the only storage kind of this version: a WebDAV
-// server, Nextcloud included.
-const StorageKindWebDAV = "webdav"
+// Kinds of storage of a Player.
+const (
+	// StorageKindWebDAV is a WebDAV server, Nextcloud included.
+	StorageKindWebDAV = "webdav"
+	// StorageKindGoogleDrive is the Google Drive of the Player (story 8.2),
+	// connected in the web account space only: the Service keeps the refresh
+	// token and gives the Devices short access tokens (AD-13).
+	StorageKindGoogleDrive = "google_drive"
+)
+
+// GoogleDriveStorageURL is the address of every storage of kind
+// StorageKindGoogleDrive, already normalised: the storage is told apart by
+// its user name, the stable identifier of the Google account. It only names
+// the storage; no request goes there.
+const GoogleDriveStorageURL = "https://drive.google.com/"
+
+// OAuthStorageKind reports whether a storage of kind is reached with the
+// short access tokens the Service gives, instead of a password.
+func OAuthStorageKind(kind string) bool { return kind == StorageKindGoogleDrive }
 
 // Where the archive of a Version is kept.
 const (
@@ -67,12 +91,27 @@ type StorageInfo struct {
 }
 
 // StorageCredential is the answer of GET /v1/storage: the credential that
-// every Device of the Player uses to reach the storage.
+// every Device of the Player uses to reach the storage. Password is set for
+// WebDAV only; AccessToken and ExpiresInSeconds for a storage reached by
+// OAuth only (story 8.2), never with the refresh token.
 type StorageCredential struct {
 	Kind     string `json:"kind"`
 	URL      string `json:"url"`
 	Username string `json:"username"`
-	Password string `json:"password"`
+	Password string `json:"password,omitempty"`
+	// AccessToken is a short access token, valid for ExpiresInSeconds from
+	// the answer: a duration, never a date (INV-16).
+	AccessToken      string `json:"access_token,omitempty"`
+	ExpiresInSeconds int64  `json:"expires_in_seconds,omitempty"`
+	// AccountLabel names the account for display only (an email address);
+	// it never identifies the storage.
+	AccountLabel string `json:"account_label,omitempty"`
+}
+
+// StorageKindsResponse is the answer of GET /v1/storage/kinds: the kinds of
+// storage a Player can connect on this Service.
+type StorageKindsResponse struct {
+	Kinds []string `json:"kinds"`
 }
 
 // CommitBlob declares, on a commit, the archive the Device wrote to the

@@ -1,7 +1,8 @@
 // Command release-tool makes and checks the signed manifest of the client
-// binaries (AD-24, story 4.1). It runs on the workstation of the founder,
-// where the private distribution key lives. The folder that sign writes is
-// mounted read-only on the Service (SYNCSAVE_RELEASES_DIR), which serves it
+// binaries (AD-24, story 4.1). sign runs in the job of release.yml that
+// receives the private distribution key, a secret of the protected GitHub
+// environment "release" (story 4.8). The folder that sign writes goes to the
+// volume of the Service (SYNCSAVE_RELEASES_DIR), which serves it
 // without a token under /v1/releases; the Daemon checks the signature, then
 // the size and the SHA-256 of a binary, before it installs anything.
 //
@@ -63,8 +64,9 @@ const usage = `Usage:
   release-tool sign --key FILE --version X.Y.Z --file KIND:TARGET:PATH [--file ...]
                     --out DIR [--catalog-keys FILE]
       sign the manifest of the binaries of a release: KIND is daemon,
-      desktop or muos, TARGET is windows-amd64, linux-amd64, linux-arm64 or
-      linux-armv7, PATH is a binary, published under its file name; DIR,
+      desktop, muos or decky, TARGET is windows-amd64, linux-amd64,
+      linux-arm64 or linux-armv7, any other kind or target is refused; PATH
+      is a binary, published under its file name; DIR,
       absent or empty, receives a copy of each binary and manifest.json, the
       signed envelope; the key must not be a key of the catalogue, embedded
       in this binary or listed in FILE of --catalog-keys
@@ -200,7 +202,7 @@ func keygen(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	fmt.Fprintf(stdout, "Private key written to %s. Keep it off every repository, off roketlab and off the CI.\n", *out)
+	fmt.Fprintf(stdout, "Private key written to %s. Keep it off every repository and off roketlab.\n", *out)
 	fmt.Fprintf(stdout, "key_id: %s\npublic_key: %s\n", releasesign.KeyID(pub), base64.StdEncoding.EncodeToString(pub))
 	fmt.Fprintln(stdout, "Entry to add to the keys list of packaging/keys/distribution.json:")
 	fmt.Fprintf(stdout, "%s\n", entry)
@@ -352,7 +354,7 @@ func sign(args []string, stdout, stderr io.Writer) int {
 			Size: 1, SHA256: strings.Repeat("0", 64),
 		})
 	}
-	if err := m.Validate(); err != nil {
+	if err := m.ValidateKnown(); err != nil {
 		return fail("invalid manifest: %v", err)
 	}
 	// Two names that differ by case only would be one file on a
@@ -374,7 +376,7 @@ func sign(args []string, stdout, stderr io.Writer) int {
 		m.Files[i].Size, m.Files[i].SHA256 = size, digest
 		sources[m.Files[i].Name] = s.path
 	}
-	if err := m.Validate(); err != nil {
+	if err := m.ValidateKnown(); err != nil {
 		return fail("invalid manifest: %v", err)
 	}
 	env, err := releasesign.Sign(m, priv)

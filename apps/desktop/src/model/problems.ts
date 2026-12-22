@@ -26,6 +26,9 @@ export const knownCauses: readonly string[] = [
   'format_family_incompatible',
   'shrink_unconfirmed',
   'storage_error',
+  // The storage of the player: refused, or of a kind this version does not know (story 8.2).
+  'storage_auth_failed',
+  'storage_kind_unsupported',
   'non_portable_path',
   'unknown_adapter',
   'invalid_path',
