@@ -115,7 +115,10 @@ func ApplyFile(p FileParams) (Result, error) {
 		if err := extract(fsys, p.ArchivePath, p.TargetID, p.MaxSize, staged); err != nil {
 			return res, err
 		}
-		if newFile, err = onlyFile(staged, p.Name); err != nil {
+		if newFile, err = onlyFile(fsys, staged, p.Name); err != nil {
+			return res, err
+		}
+		if err := syncDir(fsys, staged); err != nil {
 			return res, err
 		}
 	} else {
@@ -127,6 +130,9 @@ func ApplyFile(p FileParams) (Result, error) {
 		} else if written != p.TargetID {
 			return res, ErrNotWritten
 		}
+	}
+	if err := syncDir(fsys, real); err != nil {
+		return res, err
 	}
 
 	// Second check, as close to the rename as possible.
@@ -152,10 +158,16 @@ func ApplyFile(p FileParams) (Result, error) {
 		if err := fsys.Rename(target, oldFile); err != nil {
 			return res, fmt.Errorf("fsx: move the save file aside: %w", err)
 		}
+		if err := syncDir(fsys, real); err != nil {
+			if back := putBack(fsys, oldFile, target); back != nil {
+				return res, fmt.Errorf("%w (and the file could not be put back: %v; RecoverFile restores it)", err, back)
+			}
+			return res, err
+		}
 		// A write between the second check and the rename moved aside with
 		// the file: measure it there, and put it back if it changed (INV-3).
 		if _, moved, err := currentFile(fsys, real, filepath.Base(oldFile), p.Name); err != nil || moved != localID {
-			if back := fsys.Rename(oldFile, target); back != nil {
+			if back := putBack(fsys, oldFile, target); back != nil {
 				return res, fmt.Errorf("%w (and the file could not be put back: %v; RecoverFile restores it)", ErrLocalChanged, back)
 			}
 			if err != nil {
@@ -179,7 +191,7 @@ func ApplyFile(p FileParams) (Result, error) {
 	}
 	if err := fsys.Rename(newFile, target); err != nil {
 		if oldFile != "" {
-			if back := fsys.Rename(oldFile, target); back != nil {
+			if back := putBack(fsys, oldFile, target); back != nil {
 				return res, fmt.Errorf("fsx: put the new file in place: %w (and the old one back: %v; RecoverFile restores it)", err, back)
 			}
 		}
@@ -187,6 +199,14 @@ func ApplyFile(p FileParams) (Result, error) {
 	}
 	ok = true
 	res.Written = true
+	// The folder the new file left goes first: on a FAT card, two entries for
+	// one file would let the removal of the first destroy the second.
+	if fsys.Native() {
+		err = syncDir(fsys, staged)
+	}
+	if err = errors.Join(err, syncDir(fsys, real)); err != nil {
+		return res, fmt.Errorf("%w: %w", ErrNotDurable, err)
+	}
 	if !fsys.Native() {
 		// The old file stays aside until the new one is seen in place.
 		if _, placed, err := currentFile(fsys, real, p.File, p.Name); err != nil || placed != p.TargetID {
@@ -205,8 +225,9 @@ func ApplyFile(p FileParams) (Result, error) {
 // RecoverFile cleans the siblings of dir/file that a crash during ApplyFile
 // left, and never removes a file that may hold the only copy of a save:
 //
-//   - new folders (.syncsave-new-<file>-<hex>) are removed: they only hold
-//     the Version of an archive of the state folder;
+//   - new folders (.syncsave-new-<file>-<hex>) are removed, once an old file
+//     is back in place: they only hold the Version of an archive of the state
+//     folder, which the next ApplyFile writes again;
 //   - when dir/file is absent, an old file (.syncsave-old-<file>-<hex>),
 //     moved aside, is renamed back in place;
 //   - when dir/file is present and holds target, the old files are removed
@@ -229,24 +250,23 @@ func RecoverFileOn(fsys savefs.FS, dir, file, name, target string) (Recovered, e
 	if err != nil {
 		return rec, err
 	}
-	var olds []string
+	var news, olds []string
 	for _, e := range entries {
 		n := e.Name()
 		switch {
 		case isSibling(n, newPrefix, file):
-			if err := fsys.RemoveAll(filepath.Join(dir, n)); err != nil {
-				return rec, err
-			}
+			news = append(news, filepath.Join(dir, n))
 		case isSibling(n, oldPrefix, file) && e.Type().IsRegular():
 			olds = append(olds, filepath.Join(dir, n))
 		}
 	}
-	if len(olds) == 0 {
+	if len(news) == 0 && len(olds) == 0 {
 		return rec, nil
 	}
 	path := filepath.Join(dir, file)
 	_, err = fsys.Lstat(path)
 	switch {
+	case errors.Is(err, fs.ErrNotExist) && len(olds) == 0:
 	case errors.Is(err, fs.ErrNotExist):
 		// Only one write runs at a time: one old file at most; any other one
 		// becomes an orphan below.
@@ -255,16 +275,24 @@ func RecoverFileOn(fsys savefs.FS, dir, file, name, target string) (Recovered, e
 		}
 		rec.Restored = true
 		olds = olds[1:]
+		if err := syncDir(fsys, dir); err != nil {
+			return rec, err
+		}
 	case err != nil:
 		return rec, err
-	case target != "":
+	case len(olds) > 0 && target != "":
 		if _, id, err := currentFile(fsys, dir, file, name); err == nil && id == target {
-			for _, o := range olds {
-				if err := fsys.Remove(o); err != nil {
-					return rec, err
-				}
+			// The rename may not be on the disk yet when ApplyFile stopped
+			// after it.
+			if err := syncDir(fsys, dir); err != nil {
+				return rec, err
 			}
-			return rec, nil
+			news, olds = append(news, olds...), nil
+		}
+	}
+	for _, n := range news {
+		if err := fsys.RemoveAll(n); err != nil {
+			return rec, err
 		}
 	}
 	for _, o := range olds {
@@ -342,8 +370,8 @@ func currentFile(fsys savefs.FS, dir, file, name string) (version.Manifest, stri
 
 // onlyFile returns the path of the file name in dir, the folder a Version
 // was extracted to, when it is a regular file and the only entry.
-func onlyFile(dir, name string) (string, error) {
-	entries, err := os.ReadDir(dir)
+func onlyFile(fsys savefs.FS, dir, name string) (string, error) {
+	entries, err := fsys.ReadDir(dir)
 	if err != nil {
 		return "", err
 	}

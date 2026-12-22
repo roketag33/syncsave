@@ -264,6 +264,10 @@ func (f documents) Readlink(name string) (string, error) {
 
 func (f documents) Symlink(_, name string) error { return fail("symlink", name, errUnsupported) }
 
+// SyncDir does nothing: a provider has no such operation and decides alone
+// when its folders reach the disk.
+func (f documents) SyncDir(string) error { return nil }
+
 func (f documents) EvalSymlinks(name string) (string, error) {
 	if _, err := f.Lstat(name); err != nil {
 		return "", err

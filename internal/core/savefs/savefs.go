@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // ErrReplaced: OpenSame found another file than the one Lstat saw.
@@ -51,6 +52,12 @@ type FS interface {
 	RemoveAll(name string) error
 	Readlink(name string) (string, error)
 	Symlink(target, name string) error
+	// SyncDir flushes the entries of a folder to the disk: the names created,
+	// renamed or removed in it, not the content of the files. A driver whose
+	// system has no such operation does nothing. The error of the system is
+	// returned as it is; DiskFailure tells a disk that failed from a file
+	// system that does not flush folders.
+	SyncDir(name string) error
 	EvalSymlinks(name string) (string, error)
 	// Native reports whether the names are those of the file system of the
 	// device. When false, another program carries the operations out: the
@@ -71,6 +78,14 @@ func Or(fsys FS) FS {
 		return Host{}
 	}
 	return fsys
+}
+
+// DiskFailure reports whether the error of SyncDir says that the disk failed
+// or is full. Any other error only means that this file system does not
+// flush folders (FAT, FUSE and network mounts answer EINVAL, ENOTSUP, EPERM
+// and others): a write must go on without it.
+func DiskFailure(err error) bool {
+	return errors.Is(err, syscall.EIO) || errors.Is(err, syscall.ENOSPC) || errors.Is(err, syscall.EDQUOT)
 }
 
 // WalkDir is filepath.WalkDir over fsys.
