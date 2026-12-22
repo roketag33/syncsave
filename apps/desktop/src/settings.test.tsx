@@ -69,6 +69,14 @@ describe('Settings tab (ECR-26)', () => {
     expect(await screen.findByTestId('settings-connect-gdrive')).toHaveTextContent(fr('desktop.settings.storage_gdrive_reconnect'));
   });
 
+  it('asks for an update when the storage of the account is of an unknown kind (E08-REQ-61)', async () => {
+    const fake = new FakeTransport();
+    fake.onStorage = async () => ({ state: 'error', code: 'storage_kind_unsupported' });
+    await openSettings(fake);
+    expect(await screen.findByTestId('settings-storage-state')).toHaveTextContent(fr('desktop.cause.storage_kind_unsupported'));
+    expect(screen.queryByTestId('settings-connect-gdrive')).toBeNull();
+  });
+
   it('changes every text to French then Spanish, without a restart (E04-REQ-87)', async () => {
     const fake = new FakeTransport();
     const user = await openSettings(fake, 'en');

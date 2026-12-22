@@ -1325,7 +1325,9 @@ func (o *Ops) send(ctx context.Context, c *service.Client, st *state.State, e st
 	}
 	var blob *protocol.CommitBlob
 	if st.Storage != nil && st.Storage.Error == CauseStorageAuthFailed {
-		o.refreshStorage(ctx, c, st)
+		if err := o.refreshStorage(ctx, c, st); err != nil {
+			return sendKeepError, CodeStorageKindUnsupported, protocol.CommitResponse{}, protocol.Problem{}
+		}
 	}
 	if st.Storage != nil {
 		var outcome sendOutcome
@@ -2040,14 +2042,15 @@ var transientCauses = map[string]bool{
 // retryable reports whether a Binding waits for a synchronisation that may
 // succeed later without the player: content that was still changing
 // (local_changes, unstable: E02-REQ-34, E02-REQ-36), a Binding a prepare
-// left unverified, a Head whose download failed (behind, fetch_failed), or
+// left unverified, a Head whose download failed (behind, fetch_failed, or a
+// kind of storage this version does not know), or
 // a failure of transientCauses.
 func retryable(st *state.State) bool {
 	for _, b := range st.Bindings {
 		switch {
 		case b.State == StateLocalChanges && b.Cause == CauseUnstable,
 			b.State == StateUnverified,
-			b.State == StateBehind && b.Cause == CauseFetchFailed,
+			b.State == StateBehind && (b.Cause == CauseFetchFailed || b.Cause == CodeStorageKindUnsupported),
 			b.State == StateFailed && transientCauses[b.Cause]:
 			return true
 		}

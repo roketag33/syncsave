@@ -54,6 +54,8 @@
   "desktop.cause.shrink_unconfirmed": "Esta partida es mucho más pequeña que antes. Espera tu confirmación para subirse.",
   "desktop.cause.storage_error": "El servicio de sincronización no responde bien en este momento.",
   "desktop.cause.storage_auth_failed": "Tu almacenamiento ha rechazado la conexión. Vuelve a conectarlo desde tu espacio de cuenta.",
+  "desktop.cause.storage_unavailable": "Tu almacenamiento no responde por ahora. Se volverá a intentar.",
+  "desktop.cause.storage_refused": "Tu almacenamiento ha rechazado la partida: está lleno o es de solo lectura. Libera espacio y vuelve a intentarlo.",
   "desktop.cause.storage_kind_unsupported": "Esta versión no conoce el almacenamiento de tu cuenta. Actualiza {product}. Tus partidas se quedan en este dispositivo.",
   "desktop.cause.non_portable_path": "Un nombre dentro de esta partida no se puede compartir con otros dispositivos.",
   "desktop.cause.unknown_adapter": "Este emulador ya no es compatible.",

@@ -1066,6 +1066,8 @@ func describeItem(it daemon.SyncItem) string {
 			s += "; the archive received was not valid, nothing was written"
 		case daemon.CauseFetchFailed:
 			s += "; the download failed, it is tried again"
+		case daemon.CodeStorageKindUnsupported:
+			s += "; the account keeps its saves in a kind of storage this version does not know: update SyncSave"
 		}
 		return s
 	case daemon.StateUnverified:

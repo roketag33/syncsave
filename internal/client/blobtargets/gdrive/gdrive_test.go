@@ -434,6 +434,63 @@ func TestSearchLags(t *testing.T) {
 	}
 }
 
+// A search of Google may still list a file just deleted: nothing relies on
+// it. The key is missing, a new upload writes the archive again and is not
+// given up for the file that is gone (INV-8); a double that is still there
+// is read instead.
+func TestSearchListsDeletedFiles(t *testing.T) {
+	ctx := context.Background()
+	g := gdrivetest.New(t)
+	s, _ := newStore(t, g, 0)
+	if _, err := s.Put(ctx, key, strings.NewReader("archive")); err != nil {
+		t.Fatal(err)
+	}
+	g.SetStale(true)
+	g.Remove(key)
+	if _, err := s.Stat(ctx, key); !errors.Is(err, blob.ErrNotFound) {
+		t.Errorf("Stat of a deleted file still listed = %v, want ErrNotFound", err)
+	}
+	if _, err := s.Get(ctx, key); !errors.Is(err, blob.ErrNotFound) {
+		t.Errorf("Get of a deleted file still listed = %v, want ErrNotFound", err)
+	}
+	other, _ := newStore(t, g, 0)
+	if _, existed, err := other.Upload(ctx, key, strings.NewReader("archive")); err != nil || existed {
+		t.Errorf("Upload over a deleted file still listed: existed %v, %v", existed, err)
+	}
+	if n := len(g.Named(key)); n != 1 {
+		t.Fatalf("%d files under the key, want 1", n)
+	}
+	if got := readAll(t, s, key); string(got) != "archive" {
+		t.Errorf("Get = %q", got)
+	}
+}
+
+// Two clients opened one after the other on the same account share what was
+// just written: the second one finds it although the searches lag.
+func TestWrittenShared(t *testing.T) {
+	ctx := context.Background()
+	g := gdrivetest.New(t)
+	g.SetLag(true)
+	var w gdrive.Written
+	open := func() *gdrive.Store {
+		s, err := gdrive.New(gdrive.Config{Token: renewing(g), HTTPClient: g.Client(), Written: &w,
+			Endpoints: gdrive.Endpoints{APIURL: g.APIURL(), UploadURL: g.UploadURL()}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if _, err := open().Put(ctx, key, strings.NewReader("archive")); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := open().Stat(ctx, key); err != nil || n != int64(len("archive")) {
+		t.Errorf("Stat by a second client = %d, %v", n, err)
+	}
+	if _, existed, err := open().Upload(ctx, key, strings.NewReader("archive")); err != nil || !existed || len(g.Named(key)) != 1 {
+		t.Errorf("Upload by a second client: existed %v, %v, %d files", existed, err, len(g.Named(key)))
+	}
+}
+
 // The token and the archive never follow a session to another address, and
 // an error says nothing of it.
 func TestSessionElsewhereRefused(t *testing.T) {

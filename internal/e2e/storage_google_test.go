@@ -27,6 +27,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/blobtargets/gdrive/gdrivetest"
 	"github.com/roketag33/syncsave/internal/client/blobtargets/webdav/webdavtest"
 	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/storageoauth"
 	"github.com/roketag33/syncsave/internal/server/store"
@@ -446,4 +447,91 @@ func TestE2EGoogleStateOfDevice(t *testing.T) {
 		t.Errorf("once the provider answers: queue %+v", q)
 	}
 	e.checkNoLeak(t)
+}
+
+// INV-8, follow-up review of story 8.2: while the searches of Google lag, an
+// archive is sent once only; and when the pruning deletes it just before the
+// commit while a search still lists it, the Daemon sees it is gone and writes
+// it again: the Head never names a missing file.
+func TestE2EGoogleSearchBehind(t *testing.T) {
+	e := newGoogleEnv(t)
+	e.connect(t)
+	e.g.SetLag(true)
+	it, id := e.changeOn(t, e.a, "sent while the searches lag")
+	if n := len(e.g.Named(e.key(t, id))); it.State != daemon.StateUpToDate || n != 1 {
+		t.Errorf("sync while the searches lag: %+v, %d files, want 1", it, n)
+	}
+	e.g.SetLag(false)
+
+	e.g.SetStale(true)
+	removed := false
+	e.svc.requests.setBefore(func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/commits" || removed {
+			return false
+		}
+		raw, err := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		var req protocol.CommitRequest
+		if err != nil || json.Unmarshal(raw, &req) != nil || req.Blob == nil {
+			return false
+		}
+		if key, err := version.BlobKey(e.player, req.VersionID); err == nil && len(e.g.Named(key)) == 1 {
+			e.g.Remove(key)
+			removed = true
+		}
+		return false
+	})
+	it, id = e.changeOn(t, e.a, "deleted while it is committed")
+	e.svc.requests.setBefore(nil)
+	if !removed {
+		t.Fatal("the archive was not removed while the commit was answered")
+	}
+	if n := len(e.g.Named(e.key(t, id))); it.State != daemon.StateUpToDate || e.serviceHead(t) != id || n != 1 {
+		t.Errorf("the Head names an archive missing from Google Drive: %+v, %d files", it, n)
+	}
+}
+
+// E08-REQ-61: the kind this Daemon does not know is told as well to a Device
+// that only receives, and to one whose former storage is in error: an update
+// helps, neither a new try nor a reconnection.
+func TestE2EUnknownStorageKindElsewhere(t *testing.T) {
+	ctx := context.Background()
+	e := newGoogleEnv(t)
+	e.connect(t)
+	if it, _ := e.changeOn(t, e.a, "progress of game A in Google Drive"); it.State != daemon.StateUpToDate {
+		t.Fatalf("sync of A: %+v", it)
+	}
+	e.g.Withdraw()
+	if it, _ := e.changeOn(t, e.a, "A plays after the access was withdrawn"); it.Cause != daemon.CauseStorageAuthFailed {
+		t.Fatalf("sync without the access: %+v", it)
+	}
+	e.svc.requests.setBefore(func(w http.ResponseWriter, r *http.Request) bool {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/storage" {
+			return false
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"kind": "from_the_future", "url": "https://future.example/", "username": "x"})
+		return true
+	})
+	calls := e.g.Requests("")
+	if st, err := e.a.ops.StorageStatus(ctx); err != nil || st.State != daemon.StorageError || st.Code != daemon.CodeStorageKindUnsupported {
+		t.Errorf("storage of A: %+v, %v", st, err)
+	}
+	it, id := e.changeOn(t, e.a, "A plays on, the storage was replaced")
+	if it.State != daemon.StateFailed || it.Cause != daemon.CodeStorageKindUnsupported {
+		t.Errorf("sync of A: %+v", it)
+	}
+	if now, _ := content(t, e.a.folderA("eden")); now != id || len(queue(t, e.a)) == 0 {
+		t.Error("the Version of A does not wait on this device")
+	}
+	res, err := e.b.ops.Prepare(ctx, "eden")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := itemA(t, res, "eden"); it.State != daemon.StateBehind || it.Cause != daemon.CodeStorageKindUnsupported || it.Written {
+		t.Errorf("prepare of B: %+v", it)
+	}
+	if n := e.g.Requests("") - calls; n != 0 {
+		t.Errorf("%d requests to a storage, want none", n)
+	}
 }

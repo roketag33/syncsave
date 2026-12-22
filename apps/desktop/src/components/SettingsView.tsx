@@ -36,7 +36,9 @@ export function trialDaysLine(t: Translate, licence: LicenceStatus | undefined):
 /** States of the storage with a text of their own. */
 export const storageStates = ['connected', 'not_connected', 'waiting_login', 'error'] as const;
 
-export function storageStateKey(state: string | null): string {
+export function storageStateKey(state: string | null, code?: string): string {
+  // No reconnection helps there: only an update of the application (E08-REQ-61).
+  if (state === 'error' && code === 'storage_kind_unsupported') return 'desktop.cause.storage_kind_unsupported';
   return state !== null && (storageStates as readonly string[]).includes(state)
     ? `desktop.settings.storage_${state}`
     : 'desktop.settings.storage_unknown';
@@ -355,7 +357,7 @@ export function SettingsView({
           <p data-testid="settings-storage-state">
             {storage?.state === 'connected' && storage.kind === googleDrive
               ? t('desktop.settings.storage_gdrive_connected')
-              : t(storageStateKey(storage?.state ?? null))}
+              : t(storageStateKey(storage?.state ?? null, storage?.code))}
           </p>
         ) : (
           <p role="status">{t('desktop.games.loading')}</p>
