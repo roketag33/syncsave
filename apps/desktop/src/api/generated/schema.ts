@@ -929,7 +929,9 @@ export interface paths {
          *     end of any upload or write of a Save (E04-REQ-36, INV-3). Once the
          *     state is `installed` (`restart_required` true), the Daemon answers,
          *     then stops cleanly; its service manager, or the application, starts
-         *     the new version. A manifest of an older version is refused
+         *     the new version. A caller that hangs up does not cancel the
+         *     update, whose download may take 30 minutes: `GET /v1/status` then
+         *     tells its outcome. A manifest of an older version is refused
          *     (`update_downgrade`, E04-REQ-33); one of the version in place is
          *     `up_to_date` and installs nothing. The body may be empty or `{}`.
          */

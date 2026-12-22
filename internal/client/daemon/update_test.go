@@ -732,3 +732,76 @@ func TestSystemInstallerDesktop(t *testing.T) {
 		t.Error("a desktop file was installed on an unknown system")
 	}
 }
+
+// signByHand signs m without the checks of releasesign.Sign: the manifest
+// of a later release-tool, which knows kinds this Daemon does not.
+func signByHand(t *testing.T, m releasesign.Manifest, priv ed25519.PrivateKey) []byte {
+	t.Helper()
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := json.Marshal(map[string]string{
+		"format": releasesign.EnvelopeFormat, "key_id": releasesign.KeyID(priv.Public().(ed25519.PublicKey)),
+		"manifest":  base64.StdEncoding.EncodeToString(raw),
+		"signature": base64.StdEncoding.EncodeToString(ed25519.Sign(priv, append([]byte(releasesign.EnvelopeFormat+"\n"), raw...))),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return env
+}
+
+// E04-REQ-122, INV-9: a newer manifest that also names a file of a kind
+// this Daemon does not know updates it as usual, for each kind of Daemon;
+// the unknown file is never downloaded and nothing is reported as refused.
+func TestUpdateIgnoresUnknownKind(t *testing.T) {
+	for _, packaging := range []string{"", daemon.PackagingDesktop} {
+		f := newReleaseFixture(t)
+		f.packaging = packaging
+		f.open()
+		r := newRelease("0.3.0")
+		apk := []byte("synthetic android package")
+		// First in the manifest, so that nothing stops at it.
+		r.manifest.Files = append([]releasesign.File{fileOf("android", "android-arm64", "SyncSave-0.3.0.apk", apk)}, r.manifest.Files...)
+		r.files["SyncSave-0.3.0.apk"] = apk
+		f.svc.SetRelease(signByHand(t, r.manifest, f.priv), r.files)
+
+		f.want(f.check(), daemon.UpdateAvailable, "", "0.3.0")
+		res := f.apply()
+		f.want(res, daemon.UpdateInstalled, "", "0.3.0")
+		if f.inst.calls() != 1 || f.inst.requests[0].Name != r.name(res.Kind, releasesign.TargetLinuxAMD64) {
+			t.Errorf("packaging %q: install requests %+v", packaging, f.inst.requests)
+		}
+		if n := f.svc.Calls(http.MethodGet, "/v1/releases/files/SyncSave-0.3.0.apk"); n != 0 {
+			t.Errorf("packaging %q: the unknown file was asked for %d times", packaging, n)
+		}
+		if got := f.failure(); got != nil {
+			t.Errorf("packaging %q: update_failure = %+v", packaging, got)
+		}
+	}
+}
+
+// Story 4.7: a manifest of unknown kinds only has no file for this Daemon;
+// a malformed kind refuses the manifest (E04-REQ-123). Nothing is installed.
+func TestUpdateUnknownKindsOnlyOrMalformed(t *testing.T) {
+	f := newReleaseFixture(t)
+	apk := []byte("synthetic android package")
+	publish := func(kind string) {
+		m := releasesign.Manifest{Format: releasesign.ManifestFormat, Version: "0.3.0",
+			Files: []releasesign.File{fileOf(kind, "android-arm64", "SyncSave-0.3.0.apk", apk)}}
+		f.svc.SetRelease(signByHand(t, m, f.priv), map[string][]byte{"SyncSave-0.3.0.apk": apk})
+	}
+	publish("android")
+	f.want(f.apply(), daemon.UpdateRefused, daemon.CodeUpdateNoFile, "0.3.0")
+	for _, kind := range []string{"", "Android", strings.Repeat("a", 33)} {
+		publish(kind)
+		f.want(f.apply(), daemon.UpdateRefused, releasesign.CodeInvalidManifest, "")
+		if got := f.failure(); got == nil || got.Code != releasesign.CodeInvalidManifest {
+			t.Errorf("kind %q: update_failure = %+v", kind, got)
+		}
+	}
+	if f.inst.calls() != 0 || f.svc.Calls(http.MethodGet, "/v1/releases/files/SyncSave-0.3.0.apk") != 0 {
+		t.Error("a file of an unknown kind was downloaded or installed")
+	}
+}

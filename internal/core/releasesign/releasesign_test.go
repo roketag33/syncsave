@@ -200,14 +200,7 @@ func TestOpenRefusals(t *testing.T) {
 func TestCheckRefusesInvalidManifest(t *testing.T) {
 	pub, priv := newKey(t)
 	keys := releasesign.NewKeySet(pub)
-	signRaw := func(raw []byte) []byte {
-		msg := append([]byte(releasesign.EnvelopeFormat+"\n"), raw...)
-		return encode(t, map[string]string{
-			"format": releasesign.EnvelopeFormat, "key_id": releasesign.KeyID(pub),
-			"manifest":  base64.StdEncoding.EncodeToString(raw),
-			"signature": base64.StdEncoding.EncodeToString(ed25519.Sign(priv, msg)),
-		})
-	}
+	signRaw := func(raw []byte) []byte { return signByHand(t, raw, priv) }
 	good, err := releasesign.Canonical(manifest())
 	if err != nil {
 		t.Fatal(err)
@@ -250,8 +243,6 @@ func TestValidate(t *testing.T) {
 		"build metadata": edit(func(m *releasesign.Manifest) { m.Version = "1.2.3+abc" }),
 		"no file":        edit(func(m *releasesign.Manifest) { m.Files = nil }),
 		"too many files": edit(func(m *releasesign.Manifest) { m.Files = many }),
-		"unknown kind":   edit(func(m *releasesign.Manifest) { m.Files[0].Kind = "firmware" }),
-		"unknown target": edit(func(m *releasesign.Manifest) { m.Files[0].Target = "darwin-arm64" }),
 		"path in name":   edit(func(m *releasesign.Manifest) { m.Files[0].Name = "../syncsave" }),
 		"slash in name":  edit(func(m *releasesign.Manifest) { m.Files[0].Name = "bin/syncsave" }),
 		"envelope name":  edit(func(m *releasesign.Manifest) { m.Files[0].Name = releasesign.ManifestFileName }),
@@ -449,5 +440,129 @@ func TestEmbeddedKeys(t *testing.T) {
 				t.Errorf("key %s is trusted for both the distribution and the catalogue", id)
 			}
 		}
+	}
+}
+
+// signByHand signs the bytes of a manifest as they are, without the checks
+// of Sign: what a later release-tool, which knows more kinds, publishes.
+func signByHand(t *testing.T, raw []byte, priv ed25519.PrivateKey) []byte {
+	t.Helper()
+	msg := append([]byte(releasesign.EnvelopeFormat+"\n"), raw...)
+	return encode(t, map[string]string{
+		"format": releasesign.EnvelopeFormat, "key_id": releasesign.KeyID(priv.Public().(ed25519.PublicKey)),
+		"manifest":  base64.StdEncoding.EncodeToString(raw),
+		"signature": base64.StdEncoding.EncodeToString(ed25519.Sign(priv, msg)),
+	})
+}
+
+// with returns the manifest of this test with one more file.
+func with(f releasesign.File) releasesign.Manifest {
+	m := manifest()
+	m.Files = append(m.Files, f)
+	return m
+}
+
+func checkByHand(t *testing.T, m releasesign.Manifest) (*releasesign.Checked, error) {
+	t.Helper()
+	pub, priv := newKey(t)
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := signByHand(t, raw, priv)
+	c, err := releasesign.Check(env, releasesign.NewKeySet(pub))
+	// The Service reads the names it may serve with the same rules.
+	if _, perr := releasesign.PeekManifest(env); (perr == nil) != (err == nil) {
+		t.Errorf("Check = %v, PeekManifest = %v", err, perr)
+	}
+	return c, err
+}
+
+// E04-REQ-121: the Decky plugin is a kind of its own.
+func TestDeckyKind(t *testing.T) {
+	pub, priv := newKey(t)
+	env, err := releasesign.Sign(with(fileOf(releasesign.KindDecky, releasesign.TargetLinuxAMD64, "SyncSave-1.2.3-decky.zip", []byte("plugin"))), priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := releasesign.Check(env, releasesign.NewKeySet(pub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f, ok := c.Manifest.Lookup("decky", "linux-amd64"); !ok || f.Name != "SyncSave-1.2.3-decky.zip" {
+		t.Errorf("Lookup(decky) = %+v, %v", f, ok)
+	}
+}
+
+// E04-REQ-122: a reader accepts a well-formed kind or target it does not
+// know, and still finds the files it knows. E04-REQ-124: signing refuses it.
+func TestUnknownKindAndTarget(t *testing.T) {
+	_, priv := newKey(t)
+	long := "a" + strings.Repeat("9", 31)
+	for name, f := range map[string]releasesign.File{
+		"kind and target": fileOf("android", "android-arm64", "SyncSave-1.2.3.apk", []byte("apk")),
+		"kind":            fileOf("flatpak", releasesign.TargetLinuxAMD64, "SyncSave.flatpak", []byte("x")),
+		"target":          fileOf(releasesign.KindDaemon, "darwin-arm64", "syncsave-darwin", []byte("x")),
+		"one letter":      fileOf("a", "b", "x", []byte("x")),
+		"32 characters":   fileOf(long, long, "y", []byte("x")),
+		"trailing hyphen": fileOf("a-", "b-", "z", []byte("x")),
+	} {
+		m := with(f)
+		c, err := checkByHand(t, m)
+		if err != nil {
+			t.Errorf("%s: refused: %v", name, err)
+			continue
+		}
+		if got, ok := c.Manifest.Lookup(releasesign.KindDaemon, releasesign.TargetLinuxAMD64); !ok || got.Name != "syncsave-linux-amd64" {
+			t.Errorf("%s: the known file is lost: %+v", name, got)
+		}
+		if got, ok := c.Manifest.Named(f.Name); !ok || got.Kind != f.Kind {
+			t.Errorf("%s: the Service cannot serve %s", name, f.Name)
+		}
+		if _, err := releasesign.Sign(m, priv); err == nil {
+			t.Errorf("%s: Sign accepted it", name)
+		}
+	}
+	// The other rules hold for an ignored file too.
+	apk := func() releasesign.File { return fileOf("android", "android-arm64", "a.apk", []byte("x")) }
+	for name, edit := range map[string]func(f *releasesign.File){
+		"name":          func(f *releasesign.File) { f.Name = "../a.apk" },
+		"name in use":   func(f *releasesign.File) { f.Name = "syncsave-linux-amd64" },
+		"size":          func(f *releasesign.File) { f.Size = 0 },
+		"size too much": func(f *releasesign.File) { f.Size = releasesign.MaxFileBytes + 1 },
+		"sha256":        func(f *releasesign.File) { f.SHA256 = "00" },
+	} {
+		f := apk()
+		edit(&f)
+		_, err := checkByHand(t, with(f))
+		wantCode(t, name, err, releasesign.CodeInvalidManifest)
+	}
+	twice := with(apk())
+	second := apk()
+	second.Name = "b.apk"
+	twice.Files = append(twice.Files, second)
+	_, err := checkByHand(t, twice)
+	wantCode(t, "same unknown pair twice", err, releasesign.CodeInvalidManifest)
+}
+
+// E04-REQ-123: a kind or a target that is not well-formed refuses the
+// manifest.
+func TestMalformedKindOrTarget(t *testing.T) {
+	for name, label := range map[string]string{
+		"empty":          "",
+		"upper case":     "Android",
+		"33 characters":  strings.Repeat("a", 33),
+		"digit first":    "3ds",
+		"hyphen first":   "-android",
+		"underscore":     "android_arm64",
+		"space":          "android arm64",
+		"slash":          "android/arm64",
+		"accent":         "\u00e9cran",
+		"trailing break": "android\n",
+	} {
+		_, err := checkByHand(t, with(fileOf(label, releasesign.TargetLinuxAMD64, "x", []byte("x"))))
+		wantCode(t, "kind "+name, err, releasesign.CodeInvalidManifest)
+		_, err = checkByHand(t, with(fileOf(releasesign.KindDaemon, label, "x", []byte("x"))))
+		wantCode(t, "target "+name, err, releasesign.CodeInvalidManifest)
 	}
 }

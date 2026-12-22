@@ -91,6 +91,9 @@ services:
       # Signed client binaries written by release-tool sign, served on
       # /v1/releases (story 4.1); the folder is read-only for the Service.
       SYNCSAVE_RELEASES_DIR: /var/lib/syncsave/releases
+      # true announces the download page (story 4.7): link on the home page,
+      # no noindex; empty or false: the page exists at its address only.
+      SYNCSAVE_DOWNLOAD_PUBLIC: ${SYNCSAVE_DOWNLOAD_PUBLIC:-}
     secrets:
       - licence_signing_key
       - syncsave_storage_key
