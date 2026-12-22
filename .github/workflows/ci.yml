@@ -947,7 +947,7 @@ jobs:
 
       - name: shellcheck
         run: |
-          shellcheck .github/scripts/*.sh deploy/roketlab/release/*.sh packaging/*.sh packaging/keys/*.sh
+          shellcheck -x .github/scripts/*.sh deploy/roketlab/release/*.sh packaging/*.sh packaging/keys/*.sh
 
       - name: one version, any divergence refused
         run: node packaging/version.mjs --test

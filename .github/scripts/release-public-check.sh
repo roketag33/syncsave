@@ -14,6 +14,7 @@
 set -euo pipefail
 
 list="${1:?usage: release-public-check.sh FILES_TXT}"
+# shellcheck source=.github/scripts/site.sh
 . "$(dirname "$0")/site.sh"
 
 dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/public.XXXXXX")"

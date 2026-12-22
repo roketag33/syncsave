@@ -11,6 +11,7 @@
 set -euo pipefail
 
 list="${1:?usage: release-published.sh FILES_TXT}"
+# shellcheck source=.github/scripts/site.sh
 . "$(dirname "$0")/site.sh"
 
 answer="$(mktemp)"
