@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Runs the checks on a work branch before it reaches main:
+  #   gh workflow run ci --ref BRANCH
+  # deploy.yml only follows the runs started by a push on main.
+  workflow_dispatch:
 
 permissions:
   contents: read
