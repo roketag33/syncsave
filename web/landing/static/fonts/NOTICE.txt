@@ -1,0 +1,18 @@
+Fonts of the site, served by the Service itself so that its pages load
+nothing from a third party. Unmodified copies of the "latin" files that
+Google Fonts serves; they cover English, French and Spanish.
+
+  alegreya-sans-500.woff2  23928 bytes
+    SHA-256 55b61d22cc7afd0bca94d17a84f0e92963b8f5216dbfbde56b2f6cf530c9b2dd
+  alegreya-sans-800.woff2  23956 bytes
+    SHA-256 93e1e6c3b5ee009ad7ea835a9f2a49a2503644ecca8a0f0c15e27487fb43a75d
+  jersey-15.woff2  16580 bytes
+    SHA-256 244065acc0429b77f9eb21b4f79ccb5547a8eec944ae1c07d4901f1e9ccd8f3b
+
+Jersey 15, by The Soft Type Project Authors
+  Source: https://github.com/scfried/soft-type-jersey
+  License: SIL Open Font License 1.1, in OFL-jersey-15.txt
+
+Alegreya Sans, weights 500 and 800, by The Alegreya Sans Project Authors
+  Source: https://github.com/huertatipografica/Alegreya-Sans
+  License: SIL Open Font License 1.1, in OFL-alegreya-sans.txt

@@ -2,4 +2,5 @@
 *.png binary
 *.jpg binary
 *.ico binary
+*.woff2 binary
 web/landing/static/vendor/** -text

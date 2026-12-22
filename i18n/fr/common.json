@@ -4,6 +4,7 @@
   "meta.description": "Synchronise uniquement les sauvegardes que vous créez en jouant, entre votre PC, votre Steam Deck et votre console portable. Jamais de jeux, de BIOS ni de clés.",
   "nav.skip": "Aller au contenu",
   "nav.home": "{product}, page d'accueil",
+  "nav.sections": "Dans la page",
   "language.en": "English",
   "language.fr": "Français",
   "language.es": "Español",

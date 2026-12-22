@@ -2,12 +2,13 @@
 
 {{define "content"}}
 {{- if .Preorder.IsConfirmed}}
-<section class="container narrow page confirmation" data-section="preorder-confirmed" aria-labelledby="page-title">
+<section class="container narrow page page-scene confirmation" data-section="preorder-confirmed" aria-labelledby="page-title">
   <h1 id="page-title">{{.T "preorder.confirmed_title"}}</h1>
   <p class="lead">{{.T "preorder.confirmed_next"}}</p>
   <p>{{.T "preorder.confirmed_refund"}}</p>
   <p>{{.T "confirmation.share"}}</p>
   <p><a class="share-link" href="{{.ShareURL}}">{{.ShareURL}}</a></p>
+  <div class="scene scene-rest" aria-hidden="true"></div>
 </section>
 {{- else if .Preorder.IsSummary}}
 {{- with .PreorderSummary}}

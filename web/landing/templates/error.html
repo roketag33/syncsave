@@ -1,9 +1,10 @@
 {{define "title"}}{{.T .Err.TitleKey}} · {{.T "product.name"}}{{end}}
 
 {{define "content"}}
-<section class="container narrow page" aria-labelledby="page-title">
+<section class="container narrow page page-scene" aria-labelledby="page-title">
   <h1 id="page-title">{{.T .Err.TitleKey}}</h1>
   <p>{{.T .Err.BodyKey}}</p>
   <p><a href="{{.Link ""}}">{{.T "back.home"}}</a></p>
+  <div class="scene" aria-hidden="true"></div>
 </section>
 {{end}}

@@ -30,12 +30,15 @@ var forbiddenBrandWords = []string{
 }
 
 var (
-	tokenFieldPattern   = regexp.MustCompile(`name="token" value="([0-9a-f]{32})"`)
-	variantPattern      = regexp.MustCompile(`data-variant="([ab])"`)
-	sectionPattern      = regexp.MustCompile(`data-section="([a-z-]+)"`)
-	assetTagPattern     = regexp.MustCompile(`(?i)<(link|script|img)\b[^>]*>`)
-	assetAttrPattern    = regexp.MustCompile(`(?i)\b(src|href)\s*=\s*"([^"]*)"`)
-	errTestStoreFailure = errors.New("connection refused")
+	tokenFieldPattern = regexp.MustCompile(`name="token" value="([0-9a-f]{32})"`)
+	variantPattern    = regexp.MustCompile(`data-variant="([ab])"`)
+	sectionPattern    = regexp.MustCompile(`data-section="([a-z-]+)"`)
+	assetTagPattern   = regexp.MustCompile(`(?i)<(link|script|img)\b[^>]*>`)
+	assetAttrPattern  = regexp.MustCompile(`(?i)\b(src|href)\s*=\s*"([^"]*)"`)
+	// stylesheetAssetPattern is the address of a picture or a font in the
+	// stylesheet as served.
+	stylesheetAssetPattern = regexp.MustCompile(`^/static/(img/[a-z0-9-]+\.png|fonts/[a-z0-9-]+\.woff2)\?v=[0-9a-f]{12}$`)
+	errTestStoreFailure    = errors.New("connection refused")
 )
 
 // fakeStore is an in-memory Store for unit tests.
