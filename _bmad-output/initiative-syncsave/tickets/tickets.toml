@@ -88,4 +88,4 @@ title = "Application Android"
 description = "Une sauvegarde Eden ou RetroArch faite sur PC reprend sur une console Android, après le MVP."
 covers = ["E10", "CAP-10"]
 okrs = ["OKR-3", "OKR-5"]
-after = [{ epic = 2, needs = "le Cœur" }, { epic = 3, needs = "les adaptateurs Eden et RetroArch" }, { epic = 7, needs = "l'appairage" }]
+after = [{ epic = 3, needs = "les adaptateurs Eden et RetroArch (3.5)" }, { epic = 7, needs = "l'appairage (7.1)" }, { epic = 4, needs = "la page de téléchargement et la publication signée (4.7, 4.8), pour la 10.7 seulement" }]

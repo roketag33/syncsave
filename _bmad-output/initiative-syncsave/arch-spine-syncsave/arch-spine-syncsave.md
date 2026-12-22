@@ -155,14 +155,14 @@ Les flèches suivent le sens des dépendances. Une Interface ne parle jamais au 
 ### AD-02 — Go pour le Cœur, le Démon et le Service, sans cgo
 - **Binds :** E02, E03, E04, E05, E06, E07, E09 ; E10 pour la réutilisation du Cœur.
 - **Prevents :** deux langages pour le même moteur, ou un binaire ARM impossible à compiler en croisé.
-- **Rule :** Le Cœur, le Démon et le Service sont écrits en Go, dans un seul module Go. Chaque binaire se compile avec `CGO_ENABLED=0`. Les cibles du Démon sont `windows/amd64`, `linux/amd64`, `linux/arm64` et `linux/arm` (v7). Les interfaces utilisent TypeScript (bureau, Decky) et Kotlin (Android).
+- **Rule :** Le Cœur, le Démon et le Service sont écrits en Go, dans un seul module Go. Chaque binaire se compile avec `CGO_ENABLED=0`. Les cibles du Démon sont `windows/amd64`, `linux/amd64`, `linux/arm64` et `linux/arm` (v7). Les interfaces utilisent TypeScript (bureau, Decky) et Kotlin (Android). Exception bornée `[HYPOTHÈSE 2026-12-22]` : la bibliothèque Android (AAR) se lie par `gomobile bind`, qui exige cgo et le NDK. Elle ne change aucun autre binaire, qui reste en `CGO_ENABLED=0`. Le spike 10.1 confirme ou retire cette exception.
 - **Why :** Grout prouve Go sur 17 firmwares ; un langage commun au client et au Service partage les types du protocole ; sans cgo, la compilation croisée reste triviale. Rust gagnerait en empreinte et en intégration mobile, au prix d'un second écosystème pour un développeur seul. Le PRD (E02) dit « cœur Go » : la décision le confirme.
 - **Conséquences :** rcheevos (C) n'est pas lié ; le Cœur réimplémente en Go les règles de hachage dont le MVP a besoin (AD-08). SQLite passe par un pilote pur Go `[HYPOTHÈSE : modernc.org/sqlite ; spike E02 sur linux/arm v7, repli sur bbolt]`.
 
 ### AD-03 — Le Démon, seule autorité locale ; API locale
 - **Binds :** E02, E04, E05, E06 ; E10 si le Cœur est réutilisé.
 - **Prevents :** une interface qui écrit une sauvegarde, ou deux processus qui synchronisent le même dossier en même temps.
-- **Rule :** Sur un Appareil, seul le Démon lit et écrit les Sauvegardes et l'état local. Les interfaces et les accroches appellent l'API locale du Démon. L'API locale écoute en HTTP sur `127.0.0.1`, avec un jeton lu dans un fichier réservé à l'utilisateur. Chaque opération de l'API locale existe aussi en sous-commande de la ligne de commande `syncsave`. Le Démon refuse une seconde instance sur le même état local (verrou de fichier).
+- **Rule :** Sur un Appareil, seul le Démon lit et écrit les Sauvegardes et l'état local. Les interfaces et les accroches appellent l'API locale du Démon. L'API locale écoute en HTTP sur `127.0.0.1`, avec un jeton lu dans un fichier réservé à l'utilisateur. Chaque opération de l'API locale existe aussi en sous-commande de la ligne de commande `syncsave`. Le Démon refuse une seconde instance sur le même état local (verrou de fichier). Sur Android, le Démon n'est pas un processus séparé : l'application exécute ses opérations dans son propre processus par la façade gomobile, sans API locale en écoute. Le Cœur reste seul à lire, écrire et décider `[HYPOTHÈSE 2026-12-22]`.
 - **Why :** le plugin Decky (backend Python), les scripts des firmwares et l'application de bureau ont tous un client HTTP ; la ligne de commande sert les accroches sans démon permanent sur les consoles.
 
 ### AD-04 — Modèle de Version
@@ -228,6 +228,7 @@ sequenceDiagram
   - À la première liaison (INV-17), SI l'Appareil et le Service ont chacun une Version et que leurs identifiants diffèrent, ALORS le Démon ouvre un Conflit, même si la version locale semble neuve. SI les identifiants sont égaux (même contenu), ALORS la Liaison prend cette Version pour base, sans Conflit.
   - Le Démon ne propage jamais seul une suppression : des fichiers disparus localement ne sont jamais un changement local à envoyer. Seule une action du joueur crée une pierre tombale `[HYPOTHÈSE : pas de suppression automatique au MVP]`.
   - Une Sauvegarde absente localement n'a pas d'état propre parmi les sept du PRD `[DÉCISION DÉLÉGUÉE 2026-12-07 : alignement sur le PRD]`. SI une Tête existe et que le dossier de la Liaison existe encore, ALORS elle s'affiche « En retard » et la récupération la restaure. SI le dossier de la Liaison a disparu, ALORS elle s'affiche « Échec » et le Démon ne recrée pas le dossier (AD-08) `[HYPOTHÈSE : la raison affichée et son code sont fixés par E02]`.
+  - Sur Android, le Cœur écrit à travers un pilote SAF, avec le même coffre, le même voisin temporaire et le même échange. Il n'écrit que si la fermeture de l'émulateur est établie ; sinon il demande au joueur de le fermer. Aucune Version reçue n'est écrite en arrière-plan `[HYPOTHÈSE 2026-12-22]`.
 - **Why :** un chemin mal détecté ressemble à une suppression ; la propager effacerait la progression sur tous les Appareils.
 
 ### AD-08 — Identité canonique et Liaisons locales
@@ -436,7 +437,7 @@ sequenceDiagram
 - **Why :** des consoles restent des mois sans mise à jour.
 
 ### AD-24 — Distribution et mise à jour signées des clients
-- **Binds :** E04, E05, E06.
+- **Binds :** E04, E05, E06, E10.
 - **Prevents :** un binaire modifié en route, ou une distribution qui dépend du dépôt privé.
 - **Rule :**
   - Le Service publie les binaires des clients et leur manifeste signé en Ed25519, avec une clé distincte de celle du catalogue.
@@ -458,7 +459,7 @@ sequenceDiagram
 | **OQ-18 — Écriture de l'index imkvdb** | au MVP, le Démon n'écrit que dans un SaveDataId déjà présent ; il ne crée jamais d'entrée imkvdb. Si le jeu n'a pas de sauvegarde sur l'Appareil, le joueur lance le jeu une fois, puis la première liaison ouvre un Conflit (AD-07). Seconde disposition d'Eden : l'Adaptateur gère les deux, choisies par existence | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; spike E03 : lire l'écriture imkvdb de Lichii et d'Eden avant toute création |
 | **OQ-19 — Switch 2** | même famille `switch-save-fs` si la disposition est la même ; réglages `nx2` de Lichii à lire. Aucun travail avant qu'un émulateur gère la Switch 2. Les deux titres `04…` du fondateur servent de premier test | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; reporté à E03 |
 | **OQ-20 — API Decky** | le plugin appelle `prepare` à `RegisterForGameActionStart` et `finish` à `RegisterForAppLifetimeNotifications` ; le Démon tourne en service systemd utilisateur, hors Flatpak ; rattrapage au réveil par l'événement de reprise de Steam, s'il existe, sinon par le Démon au retour du réseau | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; reporté à E05 ; spike sur Steam Deck : sortie par le bouton Steam, événement de reprise |
-| **OQ-21 — Accès Android** | Kotlin pour SAF et DocumentsProvider ; le Cœur accède aux fichiers par une interface, pour accepter un pilote SAF ; gomobile ou réécriture partielle se décide au prototype | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; reporté à E10 ; spike : `ACTION_OPEN_DOCUMENT_TREE` sur Dolphin, Eden, RetroArch |
+| **OQ-21 — Accès Android** | Kotlin pour SAF et DocumentsProvider ; le Cœur accède aux fichiers par une interface, pour accepter un pilote SAF ; gomobile ou réécriture partielle se décide au prototype | tranché sur documentation le 2026-12-22 `[HYPOTHÈSE]` : gomobile et SAF seul ; preuve en CI par la story 10.1, sans console physique |
 | **OQ-22 — Licence hors ligne** | jeton signé vérifié hors ligne, 30 jours de validité, renouvelé en ligne ; à l'expiration, envoi automatique suspendu, récupération et export toujours permis (AD-15) | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; 30 jours (OQ-30) |
 | **OQ-23 — Compatibilité entre versions et forks** | synchro seulement entre Liaisons de même famille de format, ou de familles déclarées compatibles ; aucune conversion (AD-10) | retenu `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; spike E02 : une sauvegarde Eden v0.2.x relue par Lichii, puis par un fork de Ryujinx |
 

@@ -1,0 +1,21 @@
+name: android
+
+# Checks of the Android client (E10), apart from ci: Android emulators are
+# slow, and deploy.yml never waits for them. The jobs come with story 10.1.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pending:
+    name: Nothing to check yet
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "The Android jobs come with story 10.1."

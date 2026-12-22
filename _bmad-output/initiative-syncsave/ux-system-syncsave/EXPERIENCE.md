@@ -34,7 +34,7 @@ Contrat de comportement partagé par toutes les surfaces. Les jetons visuels viv
 | Bureau | ECR-10 à ECR-27 | installateur, puis icône de la zone de notification | première synchro, état, conflits, historique, appareils, réglages | E04 (E02, E03, E07, E08, E09) |
 | Decky (mode Jeu) | ECR-30 à ECR-35 | menu d'accès rapide (bouton « … ») et lancement d'un jeu | porte avant le jeu, état, conflits à la manette | E05 |
 | Console à firmware alternatif | ECR-40 à ECR-46 | application dans le menu Applications du firmware, accroches de lancement et d'extinction | appairage, porte avant le jeu, conflits, envoi à l'extinction | E06 |
-| Android (après le MVP) | ECR-50 et suivants, réservés | — | — | E10 |
+| Android (après le MVP) | ECR-50 à ECR-56 | icône de l'application, bouton « Jouer », notification de session | appairage, dossiers autorisés, porte avant le jeu, conflits, historique, réglages | E10 |
 
 ```mermaid
 flowchart LR
@@ -210,7 +210,7 @@ stateDiagram-v2
 | Bureau | ECR-18 | modale, deux cartes côte à côte, « Sur cet appareil » à gauche | clic ou flèches pour sélectionner ; bouton « Reprendre cette version » actif seulement après sélection ; Échap = Plus tard |
 | Decky | ECR-33 | modale plein écran, deux cartes côte à côte (1280 × 800) | gauche/droite pour le focus ; maintenir A = choisir ; B = Plus tard ; Y = détails |
 | Console | ECR-43 | une colonne, deux options empilées, détails sous l'option qui a le focus | haut/bas ; maintenir A = choisir ; B = Plus tard |
-| Android (E10) | ECR-5x | à définir dans le run `ux-epic` de E10 | |
+| Android (E10) | ECR-54 | règles d'ECR-43 ; disposition à fixer dans le run `ux-epic` de E10 | manette seule, ou doigt seul |
 
 ## Modèles de composants
 
@@ -545,6 +545,10 @@ ECR-40 Appairage (console)
 │ B : quitter            X : nouveau code│
 └────────────────────────────────────────┘
 ```
+
+### Android (E10)
+
+`[HYPOTHÈSE 2026-12-22]` ECR-50 Bienvenue et compte (règles d'ECR-10 et ECR-40, sans saisie de clé). ECR-51 Accueil et jeux (ECR-41). ECR-52 Émulateurs et dossiers : liste des émulateurs installés, sélecteur d'Android ouvert au bon endroit, refus expliqué d'un mauvais dossier. ECR-53 Porte avant le jeu (ECR-42), avec « Fermez {émulateur} » et un raccourci vers sa fiche Android. ECR-54 Conflit (ECR-43). ECR-55 Détail et historique (ECR-44). ECR-56 Réglages, licence et appareil. Tout se fait à la manette seule et au doigt seul.
 
 ## Parcours clés
 
