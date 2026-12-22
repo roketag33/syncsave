@@ -1,0 +1,127 @@
+name: watch
+
+# Checks the production once a day. A failed run is the alert: GitHub mails it
+# to the person who last changed the schedule (Settings > Notifications >
+# Actions, on by default for failed workflows).
+#   site   from GitHub, as a player sees it: roketlab is up, the page answers,
+#          the certificate is not about to expire
+#   stack  from the runner of roketlab, through the API of Portainer: the three
+#          containers are healthy; syncsave-backup turns unhealthy when its last
+#          successful copy is older than 26 h (AD-21)
+# Same settings as deploy.yml, whose header lists them. GitHub stops the
+# schedule of a public repository after 60 days without a commit: it warns by
+# mail first, and one click in the Actions tab starts it again.
+
+on:
+  schedule:
+    # 05:40 UTC: after the nightly copy of 03:30 in Paris, all year long.
+    - cron: "40 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # When roketlab is down, the job of its runner waits: the next run replaces it.
+  group: watch
+  cancel-in-progress: true
+
+jobs:
+  site:
+    name: The site answers
+    if: vars.SYNCSAVE_DEPLOY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SITE_URL: ${{ vars.SYNCSAVE_SERVICE_URL || 'https://syncsave.roketlab.duckdns.org' }}
+    steps:
+      - name: The page answers
+        run: |
+          set -euo pipefail
+          code=""
+          for try in 1 2 3; do
+            code="$(curl -sSL --max-redirs 3 --max-time 20 -o /dev/null -w '%{http_code}' "$SITE_URL/" || true)"
+            case "$code" in
+              200)
+                echo "$SITE_URL/ answers 200"
+                exit 0
+                ;;
+              403)
+                # CrowdSec may refuse the address of a GitHub runner: the
+                # server is up, and the stack job checks the Service itself.
+                echo "::notice::$SITE_URL/ answers 403: this runner is refused by CrowdSec, roketlab is up"
+                exit 0
+                ;;
+            esac
+            echo "try $try: $SITE_URL/ answered $code"
+            sleep 30
+          done
+          echo "::error::$SITE_URL/ does not answer (last code: $code)"
+          exit 1
+
+      - name: The certificate is not about to expire
+        run: |
+          set -euo pipefail
+          host="${SITE_URL#https://}"
+          host="${host%%/*}"
+          cert="$(openssl s_client -connect "$host:443" -servername "$host" </dev/null 2>/dev/null | openssl x509 || true)"
+          [ -n "$cert" ] || { echo "::error::cannot read the certificate of $host"; exit 1; }
+          openssl x509 -noout -enddate <<<"$cert"
+          # Traefik renews 30 days before the end: 14 days left means it failed.
+          if ! openssl x509 -noout -checkend $((14 * 86400)) <<<"$cert" >/dev/null; then
+            echo "::error::the certificate of $host ends in less than 14 days: Traefik no longer renews it"
+            exit 1
+          fi
+
+  stack:
+    name: The containers are healthy
+    if: vars.SYNCSAVE_DEPLOY == 'true'
+    runs-on: [self-hosted, linux, syncsave]
+    timeout-minutes: 10
+    env:
+      PORTAINER_URL: ${{ secrets.PORTAINER_URL }}
+      PORTAINER_ENDPOINT_ID: ${{ vars.PORTAINER_ENDPOINT_ID || secrets.PORTAINER_ENDPOINT_ID }}
+      PORTAINER_INSECURE_TLS: ${{ vars.PORTAINER_INSECURE_TLS }}
+      PORTAINER_API_KEY: ${{ secrets.PORTAINER_TOKEN }}
+    steps:
+      - name: Health of the three containers
+        run: |
+          set -euo pipefail
+          for tool in curl jq; do
+            command -v "$tool" >/dev/null || { echo "::error::$tool is missing on the runner"; exit 1; }
+          done
+          for name in PORTAINER_URL PORTAINER_ENDPOINT_ID PORTAINER_API_KEY; do
+            [ -n "${!name}" ] || { echo "::error::$name is not set"; exit 1; }
+          done
+          portainer_tls=()
+          if [ "$PORTAINER_INSECURE_TLS" = "true" ]; then portainer_tls=(--insecure); fi
+
+          failed=0
+          for container in syncsave-server syncsave-postgres syncsave-backup; do
+            if ! state="$(curl -fsS --max-time 30 "${portainer_tls[@]}" -H "X-API-Key: $PORTAINER_API_KEY" \
+              "$PORTAINER_URL/api/endpoints/$PORTAINER_ENDPOINT_ID/docker/containers/$container/json")"; then
+              echo "::error::$container: no such container, or Portainer does not answer"
+              failed=1
+              continue
+            fi
+            status="$(jq -r '.State.Status // "unknown"' <<<"$state")"
+            health="$(jq -r '.State.Health.Status // "none"' <<<"$state")"
+            # Docker keeps syncsave-backup "starting" for two hours after a
+            # deployment: its last probe already tells whether a copy is late.
+            probe="$(jq -r '(.State.Health.Log // []) | last | .ExitCode // "none"' <<<"$state")"
+            # The logs of a public repository are public: only the age of the
+            # last copy is shown, never the log of a container.
+            detail=""
+            if [ "$container" = syncsave-backup ]; then
+              detail="$(jq -r '(.State.Health.Log // []) | last | .Output // "" | split("\n") | join(" ")' <<<"$state")"
+            fi
+            case "$status/$health/$probe" in
+              running/healthy/*) echo "$container: healthy. $detail" ;;
+              running/starting/none) echo "::notice::$container just started: no probe ran yet" ;;
+              *)
+                echo "::error::$container: $status, $health. $detail"
+                failed=1
+                ;;
+            esac
+          done
+          exit "$failed"

@@ -228,6 +228,12 @@ docker run --rm -v syncsave-releases:/releases -v "$PWD/DIR:/src:ro" alpine \
 
 Si `rclone.conf` expire (jeton Google révoqué, mot de passe du compte changé), refais `rclone authorize "drive"` sur ton PC, remplace le fichier puis redémarre le conteneur : `docker restart syncsave-backup`.
 
+## Être prévenu d'une panne
+
+Chaque matin, `.github/workflows/watch.yml` contrôle que la page répond, que le certificat ne va pas expirer et que les trois conteneurs sont en bonne santé. Une copie nocturne en retard de plus de 26 h fait donc échouer ce contrôle. L'échec est l'alerte : GitHub l'envoie par e-mail à la personne qui a modifié l'horaire en dernier (**Settings > Notifications > Actions** de son compte). Pour contrôler tout de suite : **Actions > watch > Run workflow**, ou `gh workflow run watch`.
+
+GitHub suspend l'horaire d'un dépôt public resté 60 jours sans commit ; il prévient par e-mail, et un clic dans l'onglet **Actions** le relance.
+
 ## Exercice de restauration
 
 À faire une fois après la première copie, puis avant d'ouvrir l'option hébergée (AD-20) : on remet la dernière copie dans une base vide et on vérifie que chaque Version y retrouve son archive. Rien ne touche la base de production.
