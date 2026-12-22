@@ -29,6 +29,10 @@
 #                                 contact page and legal notice; empty shows
 #                                 "to be provided" (optional)
 #   SYNCSAVE_SIGNUP_LIMIT_PER_HOUR  waitlist signups per address and hour (default 20)
+#   SYNCSAVE_GOOGLE_CLIENT_ID     client id of the OAuth application at Google; empty
+#                                 hides Google Drive (optional)
+#   SYNCSAVE_GOOGLE_CLIENT_SECRET_PATH  file of its client secret on the host, e.g.
+#                                 /opt/syncsave/secrets/google-client-secret (optional)
 #   SYNCSAVE_BILLING_PROVIDER     paddle, polar or empty: nothing sold (optional)
 #   SYNCSAVE_BILLING_PRICE_LICENCE, SYNCSAVE_BILLING_PRICE_PREORDER,
 #   SYNCSAVE_BILLING_PRICE_HOSTING  product ids at the provider (optional)
@@ -113,6 +117,10 @@ services:
       SYNCSAVE_BLOB_DIR: /var/lib/syncsave/blobs
       SYNCSAVE_LICENCE_KEY_FILE: /run/secrets/licence_signing_key
       SYNCSAVE_STORAGE_KEY_FILE: /run/secrets/syncsave_storage_key
+      # Google Drive as a storage of the players (story 8.2): hidden while the
+      # client id or the secret is empty. The secret is a Docker secret.
+      SYNCSAVE_GOOGLE_CLIENT_ID: ${SYNCSAVE_GOOGLE_CLIENT_ID:-}
+      SYNCSAVE_GOOGLE_CLIENT_SECRET_FILE: /run/secrets/google_client_secret
       SYNCSAVE_BILLING_PROVIDER: ${SYNCSAVE_BILLING_PROVIDER:-}
       SYNCSAVE_BILLING_API_KEY_FILE: /run/secrets/billing_api_key
       SYNCSAVE_BILLING_WEBHOOK_SECRET_FILE: /run/secrets/billing_webhook_secret
@@ -138,6 +146,7 @@ services:
       - syncsave_storage_key
       - billing_api_key
       - billing_webhook_secret
+      - google_client_secret
     depends_on:
       syncsave-postgres:
         condition: service_healthy
@@ -272,6 +281,11 @@ secrets:
     file: ${SYNCSAVE_SECRETS_DIR:-/opt/syncsave/secrets}/billing-api-key
   billing_webhook_secret:
     file: ${SYNCSAVE_SECRETS_DIR:-/opt/syncsave/secrets}/billing-webhook-secret
+  # Client secret of the OAuth application at Google (story 8.2). Without a
+  # path, /dev/null: an empty secret, Google Drive hidden, and the stack
+  # still starts on a host that has no such file.
+  google_client_secret:
+    file: ${SYNCSAVE_GOOGLE_CLIENT_SECRET_PATH:-/dev/null}
   # Password of the restic repository: losing it loses every copy.
   restic_password:
     file: ${SYNCSAVE_SECRETS_DIR:-/opt/syncsave/secrets}/restic-password

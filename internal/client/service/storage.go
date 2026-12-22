@@ -54,6 +54,16 @@ func (c *Client) ReportStorageRefusal(ctx context.Context, digest string) error 
 	return nil
 }
 
+// StorageKinds returns the kinds of storage the Player can connect on this
+// Service (GET /v1/storage/kinds, story 8.2). An older Service answers 404.
+func (c *Client) StorageKinds(ctx context.Context) ([]string, error) {
+	ctx, cancel := c.metadata(ctx)
+	defer cancel()
+	var out protocol.StorageKindsResponse
+	err := c.do(ctx, http.MethodGet, "/v1/storage/kinds", nil, -1, "", &out)
+	return out.Kinds, err
+}
+
 // GetStorage returns the storage credential of the Player (GET
 // /v1/storage); a Player without storage gets a *ProblemError with the code
 // storage_not_connected.

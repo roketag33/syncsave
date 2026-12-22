@@ -39,6 +39,7 @@
   "decky.cause.invalid_device_token": "Este dispositivo ya no está vinculado a tu cuenta.",
   "decky.cause.sync_disabled": "La sincronización está en pausa para tu cuenta por ahora.",
   "decky.cause.storage_unavailable": "Tu almacenamiento no respondió. Se volverá a intentar.",
+  "decky.cause.storage_kind_unsupported": "Esta versión no conoce el almacenamiento de tu cuenta. Actualiza {product}. Tus partidas se quedan en este dispositivo.",
   "decky.cause.storage_auth_failed": "Tu almacenamiento rechazó la conexión. Vuelve a conectarlo en tu PC.",
   "decky.cause.storage_refused": "Tu almacenamiento rechazó la partida (lleno o de solo lectura).",
   "decky.cause.game_not_launched": "Inicia el juego una vez en el emulador para que cree su partida.",

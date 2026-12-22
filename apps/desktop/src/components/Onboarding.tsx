@@ -11,6 +11,7 @@ import type { ConflictEntry, ConflictsResult, LocalApi, SyncResult } from '../ap
 import type { components } from '../api/generated/schema';
 import { DaemonUnreachableError, type Transport } from '../api/transport';
 import { errorCode, type Outcome } from '../hooks/useDaemon';
+import { googleOffered, useGoogleDrive } from '../hooks/useGoogleDrive';
 import { languages, type Lang, type Translate } from '../i18n';
 import { emulatorNames, findEntry, laterRef } from '../model/conflicts';
 import { gameLabel, gameNames as namesOfGames, pills, type GameInfo } from '../model/games';
@@ -179,6 +180,7 @@ export function Onboarding({
     content = (
       <StorageStep
         api={api}
+        transport={transport}
         setup={setup}
         t={t}
         onUnreachable={onUnreachable}
@@ -489,12 +491,14 @@ export function WelcomeStep({
 /** ECR-11: where the saves are kept; only the storages the Daemon offers can be chosen. */
 export function StorageStep({
   api,
+  transport,
   setup,
   t,
   onChosen,
   onUnreachable,
 }: {
   api: LocalApi;
+  transport: Transport;
   setup: SetupState;
   t: Translate;
   onChosen: (setup: SetupState) => void;
@@ -524,11 +528,43 @@ export function StorageStep({
       if (mounted.current) setBusy(false);
     }
   };
+  // Google Drive shows only when the Service offers it (story 8.2,
+  // E08-REQ-47); it is connected in the browser, then the setup goes on.
+  const [google, setGoogle] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api.storageStatus().then(
+      (status) => {
+        if (live) setGoogle(googleOffered(status));
+      },
+      () => {
+        // Not known: the card stays hidden.
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  const drive = useGoogleDrive({
+    api,
+    transport,
+    onUnreachable,
+    onConnected: () => {
+      api.setup().then(
+        (next) => {
+          if (mounted.current) onChosen(next);
+        },
+        (err: unknown) => {
+          if (err instanceof DaemonUnreachableError) onUnreachable();
+          else if (mounted.current) setError(errorCode(err));
+        },
+      );
+    },
+  });
   // Assumption to confirm: until the connection screen of story 4.6 exists,
-  // "Your storage" stays inactive; Google Drive and Dropbox come later.
+  // "Your storage" stays inactive; Dropbox comes later (story 8.5).
   const inactive = [
     { id: 'own', label: 'desktop.setup.storage_own', note: 'desktop.setup.storage_own_note' },
-    { id: 'gdrive', label: 'desktop.setup.storage_gdrive', note: 'storage.later' },
     { id: 'dropbox', label: 'desktop.setup.storage_dropbox', note: 'storage.later' },
   ];
   return (
@@ -548,6 +584,24 @@ export function StorageStep({
             <span className="setup__secondary">{t('desktop.setup.storage_service_body')}</span>
           </button>
         </li>
+        {google ? (
+          <li>
+            <button
+              type="button"
+              className="setup__card"
+              data-testid="storage-gdrive"
+              aria-disabled={busy || drive.busy || undefined}
+              onClick={() => {
+                if (!busy && !drive.busy) void drive.start();
+              }}
+            >
+              <span className="setup__card-title">{t('desktop.setup.storage_gdrive')}</span>
+              <span className="setup__secondary">
+                {drive.waiting ? t('desktop.setup.storage_gdrive_again') : t('desktop.setup.storage_gdrive_body')}
+              </span>
+            </button>
+          </li>
+        ) : null}
         {inactive.map((card) => (
           <li key={card.id}>
             <button type="button" className="setup__card" disabled data-testid={`storage-${card.id}`}>
@@ -558,9 +612,9 @@ export function StorageStep({
         ))}
       </ul>
       <p className="setup__secondary" role="status">
-        {busy ? t('desktop.setup.storage_testing') : ''}
+        {busy ? t('desktop.setup.storage_testing') : drive.waiting ? t('desktop.setup.storage_gdrive_waiting') : ''}
       </p>
-      <ErrorLine code={error} t={t} />
+      <ErrorLine code={error ?? drive.error} t={t} />
     </section>
   );
 }

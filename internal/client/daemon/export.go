@@ -267,13 +267,19 @@ func (o *Ops) exportOfflineHead(ctx context.Context, st *state.State, id, folder
 	ctx, cancel := context.WithTimeout(ctx, o.cfg.FetchTimeout)
 	defer cancel()
 	if st.Storage.Error == CauseStorageAuthFailed {
+		if protocol.OAuthStorageKind(st.Storage.Kind) {
+			return accessExpiredError(st.PlayerID, id)
+		}
 		return playerBlobError(errStorageBlocked, id)
 	}
 	key, err := version.BlobKey(st.PlayerID, id)
 	if err != nil {
 		return opErr(CodeServiceError, "the Head %s cannot name an archive of this account", shortVersion(id))
 	}
-	rc, err := o.readPlayerBlob(ctx, st.Storage, key)
+	rc, err := o.readPlayerBlob(ctx, nil, st.Storage, key)
+	if errors.Is(err, errAccessExpired) {
+		return accessExpiredError(st.PlayerID, id)
+	}
 	if errors.Is(err, blob.ErrNotFound) {
 		return opErr(CodeStorageBlobMissing, "the archive of the Head %s is missing from the storage of the player; it may be kept at the Service, which cannot be reached now", shortVersion(id))
 	}

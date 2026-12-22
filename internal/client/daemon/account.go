@@ -677,6 +677,7 @@ func (o *Ops) Unpair(ctx context.Context) (UnpairResult, error) {
 		return UnpairResult{}, accountError(err, "remove this device")
 	}
 	forgetDevice(st)
+	o.forgetStorageLogin()
 	if err := o.save(st); err != nil {
 		return UnpairResult{}, err
 	}
@@ -699,13 +700,16 @@ func forgetDevice(st *state.State) {
 // review of story 8.1).
 const RemovedDeviceStorageNotice = "the removed device still knows the app password of your storage: revoke that app password in the security settings of your Nextcloud, then run syncsave storage reconnect --nextcloud <server> on this device (or --user <name> with a new app password on standard input); your other devices take the new one from the Service"
 
-// storageConnected reports whether the Player has a storage of their own:
+// storageConnected reports whether the Player has a storage with a password:
 // kept on this Device, or else known to the Service. A Service out of reach
 // says no.
+//
+// A storage reached by OAuth has no app password: the removed Device keeps a
+// short access token only, which ends within the hour (story 8.2).
 func (o *Ops) storageConnected(ctx context.Context, c *service.Client) bool {
 	if st, err := state.Load(o.cfg.StateDir); err == nil && st.Storage != nil {
-		return true
+		return !protocol.OAuthStorageKind(st.Storage.Kind)
 	}
-	_, err := c.GetStorage(ctx)
-	return err == nil
+	cred, err := c.GetStorage(ctx)
+	return err == nil && !protocol.OAuthStorageKind(cred.Kind)
 }

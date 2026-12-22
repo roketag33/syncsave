@@ -362,6 +362,12 @@ type StorageState struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
 	Error    string `json:"error,omitempty"`
+	// AccessToken is the last short access token of a storage reached by
+	// OAuth (story 8.2), protected like Password by the mode of the file; the
+	// end of its validity is not kept (INV-16). AccountLabel names the
+	// account for display.
+	AccessToken  string `json:"access_token,omitempty"`
+	AccountLabel string `json:"account_label,omitempty"`
 }
 
 // Outcomes of a check of the signed catalogue (CatalogCheck.Outcome).

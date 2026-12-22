@@ -100,11 +100,11 @@ func startStorageService(t *testing.T, logw io.Writer) *service {
 
 // newStorageDaemon is newDaemonClock with the client of the WebDAV test
 // server and a JSON log into logw.
-func newStorageDaemon(t *testing.T, appdata string, hc *http.Client, logw io.Writer) (*daemon.Ops, string, *fakeClock) {
+func newStorageDaemon(t *testing.T, appdata string, hc *http.Client, logw io.Writer, mods ...func(*daemon.Config)) (*daemon.Ops, string, *fakeClock) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "SyncSave")
 	clock := &fakeClock{}
-	ops, err := daemon.New(daemon.Config{
+	cfg := daemon.Config{
 		StateDir:          dir,
 		GOOS:              "windows",
 		Getenv:            synthtest.Env(appdata),
@@ -112,7 +112,11 @@ func newStorageDaemon(t *testing.T, appdata string, hc *http.Client, logw io.Wri
 		Processes:         func() (map[string]bool, error) { return map[string]bool{}, nil },
 		Logger:            slog.New(slog.NewJSONHandler(logw, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		StorageHTTPClient: hc,
-	})
+	}
+	for _, mod := range mods {
+		mod(&cfg)
+	}
+	ops, err := daemon.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}

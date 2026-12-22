@@ -224,6 +224,8 @@ export class FakeTransport implements Transport {
     this.setup = { ...this.setup, reports_consent: (body as { consent: boolean }).consent };
     return this.setup;
   };
+  /** Google Drive: the Daemon answers with the link to the web account space (story 8.2). */
+  onConnectStorage: (body: unknown) => Promise<unknown> = async () => ({ state: 'waiting_login', kind: 'google_drive', login_url: accountLinkUrl });
   onChooseStorage: (body: unknown) => Promise<unknown> = async () => {
     this.setup = { ...this.setup, storage_chosen: true, storage_needed: false };
     return this.setup;
@@ -412,6 +414,8 @@ export class FakeTransport implements Transport {
         return (await this.onPurchaseLink()) as T;
       case 'POST /v1/exports':
         return (await this.onExport(options.body)) as T;
+      case 'POST /v1/storage/connect':
+        return (await this.onConnectStorage(options.body)) as T;
       case 'GET /v1/storage':
         return (await this.onStorage()) as T;
       case 'POST /v1/update/check':

@@ -75,6 +75,7 @@ export const knownCauses = [
   'storage_unavailable',
   'storage_auth_failed',
   'storage_refused',
+  'storage_kind_unsupported',
   'game_not_launched',
 ] as const;
 

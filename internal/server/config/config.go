@@ -36,6 +36,11 @@ const (
 	// (E08-REQ-06, E08-REQ-07): standard base64 of 32 bytes, a Docker
 	// secret.
 	EnvStorageKeyFile = "SYNCSAVE_STORAGE_KEY_FILE"
+	// The OAuth application of the publisher at Google (story 8.2): without
+	// both, or without the storage key, Google Drive is hidden (E08-REQ-47).
+	// The secret comes from a file only, never from the environment.
+	EnvGoogleClientID         = "SYNCSAVE_GOOGLE_CLIENT_ID"
+	EnvGoogleClientSecretFile = "SYNCSAVE_GOOGLE_CLIENT_SECRET_FILE"
 	// Signed client binaries (story 4.1, AD-24).
 	EnvReleasesDir = "SYNCSAVE_RELEASES_DIR"
 	// Announcement of the download page (story 4.7): true, false or empty.
@@ -130,6 +135,10 @@ type Config struct {
 	// storage of the Players (GET and PUT /v1/storage answer 503). Load
 	// does not read the file: an unreadable key must not stop the Service.
 	StorageKeyFile string
+	// GoogleClientID and GoogleClientSecretFile are the OAuth application at
+	// Google; either empty hides Google Drive.
+	GoogleClientID         string
+	GoogleClientSecretFile string
 	// ReleasesDir is the folder of the signed client binaries, written by
 	// release-tool sign and mounted read-only (story 4.1). Optional: empty
 	// publishes nothing (404 release_not_found on /v1/releases).
@@ -265,6 +274,8 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 
 	cfg.LicenceKeyFile = strings.TrimSpace(getenv(EnvLicenceKeyFile))
 	cfg.StorageKeyFile = strings.TrimSpace(getenv(EnvStorageKeyFile))
+	cfg.GoogleClientID = strings.TrimSpace(getenv(EnvGoogleClientID))
+	cfg.GoogleClientSecretFile = strings.TrimSpace(getenv(EnvGoogleClientSecretFile))
 	if dir := strings.TrimSpace(getenv(EnvReleasesDir)); dir != "" {
 		if !filepath.IsAbs(dir) {
 			return Config{}, fmt.Errorf("%s must be an absolute path", EnvReleasesDir)

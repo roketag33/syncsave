@@ -27,15 +27,19 @@ const StorageErrorAuthFailed = "storage_auth_failed"
 // sealed form, which the caller seals and opens (INV-20).
 type StorageConnection struct {
 	PlayerID string
-	// Kind is protocol.StorageKindWebDAV, the only kind of this version.
+	// Kind is protocol.StorageKindWebDAV or protocol.StorageKindGoogleDrive.
 	Kind string
 	// URL is the base address of the storage, normalised by
 	// protocol.ValidateStorageURL.
 	URL      string
 	Username string
 	// PasswordSealed is the application password sealed with
-	// player_id|kind|url|username as additional data.
+	// player_id|kind|url|username as additional data; for an OAuth kind, the
+	// refresh token, sealed with credentials.OAuthStorageAAD.
 	PasswordSealed []byte
+	// AccountLabel names the account of an OAuth storage for display only
+	// (an email address); empty for WebDAV.
+	AccountLabel string
 	// ConnectedAt is the first connection and UpdatedAt the last change of
 	// the credential, by the Service clock (INV-16).
 	ConnectedAt time.Time
@@ -80,14 +84,14 @@ func (s *Store) PutStorageConnection(ctx context.Context, c StorageConnection) (
 			}
 		}
 		return tx.QueryRow(ctx, `
-			INSERT INTO storage_connections (player_id, kind, url, username, password_sealed, connected_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $6)
+			INSERT INTO storage_connections (player_id, kind, url, username, password_sealed, connected_at, updated_at, account_label)
+			VALUES ($1, $2, $3, $4, $5, $6, $6, NULLIF($7, ''))
 			ON CONFLICT (player_id) DO UPDATE
 			SET kind = EXCLUDED.kind, url = EXCLUDED.url, username = EXCLUDED.username,
 			    password_sealed = EXCLUDED.password_sealed, updated_at = EXCLUDED.updated_at,
-			    error_code = NULL, error_at = NULL
+			    error_code = NULL, error_at = NULL, account_label = EXCLUDED.account_label
 			RETURNING `+storageColumns,
-			c.PlayerID, c.Kind, c.URL, c.Username, c.PasswordSealed, now,
+			c.PlayerID, c.Kind, c.URL, c.Username, c.PasswordSealed, now, c.AccountLabel,
 		).Scan(out.fields()...)
 	})
 	var pe *pgconn.PgError
@@ -106,11 +110,11 @@ func (s *Store) PutStorageConnection(ctx context.Context, c StorageConnection) (
 // storageColumns are the columns of a StorageConnection, in the order of
 // its fields.
 const storageColumns = `player_id::text, kind, url, username, password_sealed, connected_at, updated_at,
-	COALESCE(error_code, ''), error_at`
+	COALESCE(error_code, ''), error_at, COALESCE(account_label, '')`
 
 func (c *StorageConnection) fields() []any {
 	return []any{&c.PlayerID, &c.Kind, &c.URL, &c.Username, &c.PasswordSealed, &c.ConnectedAt, &c.UpdatedAt,
-		&c.ErrorCode, &c.ErrorAt}
+		&c.ErrorCode, &c.ErrorAt, &c.AccountLabel}
 }
 
 func (c *StorageConnection) utc() {

@@ -1044,7 +1044,7 @@ func TestConfirmationSaysNoEmailToWaitFor(t *testing.T) {
 // E01-REQ-58: the privacy topics, in order, with a link to the contact page.
 func TestPrivacyPage(t *testing.T) {
 	ts := newTestServer(t)
-	topics := []string{"kept", "purpose", "basis", "where", "duration", "rights", "hosted", "reports", "payment", "cookie"}
+	topics := []string{"kept", "purpose", "basis", "where", "duration", "rights", "hosted", "reports", "drive", "payment", "cookie"}
 	for _, lang := range i18n.Languages {
 		rec := ts.get("/" + lang + "/privacy?c=test")
 		sections := infoSectionPattern.FindAllStringSubmatch(rec.Body.String(), -1)

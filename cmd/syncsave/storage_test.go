@@ -330,3 +330,37 @@ func TestStorageStatusAndReconnect(t *testing.T) {
 		t.Errorf("older daemon: exit %d, stderr %q", r.code, r.stderr)
 	}
 }
+
+// E08-REQ-62 (story 8.2): storage connect --google shows and opens the link
+// to the account space, asks for nothing, then tells the storage once it is
+// connected; it takes no other flag.
+func TestStorageConnectGoogle(t *testing.T) {
+	opened := noBrowser(t)
+	const link = "https://sync.example/account/open?t=acl_SYNTHETIC"
+	waiting := daemon.StorageStatus{State: daemon.StorageWaitingLogin, Kind: "google_drive", LoginURL: link}
+	f := &storageCLIExec{connect: waiting, statuses: []daemon.StorageStatus{waiting,
+		{State: daemon.StorageConnected, Kind: "google_drive", AccountLabel: "player@example.test"}}}
+	dv := newDevice(t)
+	r := dv.runDeps(deps{Executor: f, Clock: &instantClock{}}, "storage", "connect", "--google")
+	if r.code != 0 || !strings.Contains(r.stdout, link) || !strings.Contains(r.stdout, "Google Drive (player@example.test)") || strings.Contains(r.stdout, "Nextcloud") {
+		t.Errorf("exit code %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if len(*opened) != 1 || (*opened)[0] != link {
+		t.Errorf("opened %v", *opened)
+	}
+	if _, reqs := f.recorded(); reqs[0] != (daemon.StorageRequest{Kind: "google_drive"}) {
+		t.Errorf("request %v", reqs[0])
+	}
+	for _, args := range [][]string{
+		{"storage", "connect", "--google", "--nextcloud", "https://cloud.example.test"},
+		{"storage", "reconnect", "--google", "--user", "alice"},
+	} {
+		if r := dv.runDeps(deps{Executor: f}, args...); r.code != 2 {
+			t.Errorf("%q: exit code %d, want 2", args, r.code)
+		}
+	}
+	f = &storageCLIExec{statuses: []daemon.StorageStatus{{State: daemon.StorageError, Code: daemon.CodeStorageKindUnsupported}}}
+	if r := dv.runDeps(deps{Executor: f}, "storage", "status"); !strings.Contains(r.stdout, "update SyncSave") {
+		t.Errorf("status of an unknown storage:\n%s", r.stdout)
+	}
+}

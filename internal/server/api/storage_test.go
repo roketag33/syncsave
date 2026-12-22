@@ -53,15 +53,19 @@ func storagePassword(t *testing.T) string {
 // newStorageEnv is an env whose API keeps the storage of the Players,
 // sealed with sealer (nil: no key), and whose logs, at every level, go to
 // the returned buffer.
-func newStorageEnv(t *testing.T, maxBytes int64, sealer *credentials.Sealer) (*env, *lockedBuffer) {
+func newStorageEnv(t *testing.T, maxBytes int64, sealer *credentials.Sealer, mods ...func(*api.Options)) (*env, *lockedBuffer) {
 	t.Helper()
 	e := newEnv(t, maxBytes)
 	logs := &lockedBuffer{}
-	h, err := api.New(api.Options{
+	opts := api.Options{
 		Store: e.st, Blobs: e.blobs, MaxVersionBytes: maxBytes,
 		Logger:  slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		Storage: e.st, Sealer: sealer,
-	})
+	}
+	for _, mod := range mods {
+		mod(&opts)
+	}
+	h, err := api.New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
