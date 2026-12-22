@@ -143,9 +143,17 @@ Dropbox (8.5) :
 - **E08-REQ-69 — Contenu vérifié :** WHEN le client envoie un blob, il doit joindre son `content_hash` et traiter un refus de Dropbox comme un échec d'envoi.
 - **E08-REQ-70 — Élagage chez Dropbox :** WHEN le Service élague une Version rangée chez Dropbox, il doit supprimer le fichier de sa clé, sous les règles E08-REQ-27 à E08-REQ-30.
 
+Compte et stockage de la même personne (8.6) :
+
+- **E08-REQ-71 — Stockage d'un autre compte :** IF le stockage que le joueur connecte par l'espace compte web ne garde que les sauvegardes d'autres comptes SyncSave, THEN le Service doit refuser la connexion, avec sa cause, sans rien enregistrer, écrire, déplacer ni supprimer.
+- **E08-REQ-72 — Dossier du compte :** WHEN le Service connecte un stockage, il doit y laisser le dossier du compte, pour que le stockage soit reconnu avant la première sauvegarde.
+- **E08-REQ-73 — À qui est ce compte :** Le panneau Stockage doit nommer les Appareils du compte et ne commencer aucune connexion sans que le joueur confirme qu'ils sont à lui.
+- **E08-REQ-74 — Stockage déjà à ce compte :** WHEN le stockage garde déjà un dossier ou une sauvegarde du compte, le Service doit accepter sa connexion, même si un autre compte s'en sert aussi.
+- **E08-REQ-75 — Reprise du stockage :** WHEN un joueur ouvre son ancien compte par sa clé de licence ou par un de ses Appareils, le Service doit lui laisser reconnecter le stockage de ce compte.
+
 ## Story Coverage Matrix
 
-Ordre de construction : 8.1, 8.3, 8.4, puis 8.2 et 8.5 en seconde vague.
+Ordre de construction : 8.1, 8.3, 8.4, puis 8.2, 8.6 et 8.5 en seconde vague.
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
@@ -154,6 +162,7 @@ Ordre de construction : 8.1, 8.3, 8.4, puis 8.2 et 8.5 en seconde vague.
 | **8.4** | Le joueur connecte ou reconnecte son stockage depuis l'espace compte web, sans PC | E08-REQ-36 à E08-REQ-42 | INV-9, INV-13, INV-20 | — |
 | **8.2** | Seconde vague : le joueur connecte son Google Drive ; le Service, client OAuth, remet des jetons courts aux Appareils | E08-REQ-43, E08-REQ-45 à E08-REQ-64 | INV-3, INV-8, INV-9, INV-11, INV-13, INV-15, INV-16, INV-20 | OKR-3, OKR-5 |
 | **8.5** | Seconde vague : le joueur connecte son Dropbox, par le même chemin OAuth | E08-REQ-44, E08-REQ-65 à E08-REQ-70 | INV-3, INV-8, INV-9, INV-11, INV-13, INV-20 | OKR-3, OKR-5 |
+| **8.6** | Un stockage qui garde déjà les sauvegardes d'un autre compte n'est plus connecté par le web, même par un lien d'accès envoyé | E08-REQ-71 à E08-REQ-75 | INV-9, INV-13, INV-15, INV-20 | — |
 
 ## Done when
 

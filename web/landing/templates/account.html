@@ -114,6 +114,7 @@
     </div>
     {{- end}}
     <div class="notice" data-storage="owner">
+      <p>{{$.T "account.storage_owner_body"}}</p>
       <p><strong>{{$.T "account.storage_owner_title"}}</strong></p>
       {{- if .Devices}}
       <ul>
@@ -124,7 +125,6 @@
       {{- else}}
       <p>{{$.T "account.devices_none"}}</p>
       {{- end}}
-      <p>{{$.T "account.storage_owner_body"}}</p>
     </div>
     {{- if .LoginURL}}
     <div data-storage="login">
