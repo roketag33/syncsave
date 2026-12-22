@@ -1514,6 +1514,17 @@ export interface components {
              *     INV-9); absent when none was refused, or since one succeeded.
              */
             update_failure?: components["schemas"]["UpdateFailure"];
+            /**
+             * @description Version of this Daemon. Added by story 5.4: absent from an older
+             *     Daemon.
+             * @example 0.2.0
+             */
+            daemon_version?: string;
+            /**
+             * @description The download of an update in progress (story 5.4); absent when
+             *     there is none, and from an older Daemon.
+             */
+            update_progress?: components["schemas"]["UpdateProgress"];
         };
         /**
          * @description A game session of an emulator, from `prepare` to `finish` (OKR-3).
@@ -2251,9 +2262,10 @@ export interface components {
              *     verified and installed; it runs once the Daemon restarts.
              *     `refused`: `code` says why; the version in place is kept.
              *     `disabled`: nothing was asked of the Service (`code`).
-             *     `postponed`: a game runs on the console (story 6.4); nothing was
-             *     downloaded nor installed, `code` is `update_game_running`; the
-             *     Daemon tries again once no game runs.
+             *     `postponed`: a game runs on the console (story 6.4), or beside
+             *     the Daemon alone (story 5.4); nothing was installed, `code` is
+             *     `update_game_running`. The console tries again once no game runs;
+             *     elsewhere the player asks again.
              * @enum {string}
              */
             state: "up_to_date" | "available" | "installed" | "refused" | "disabled" | "postponed";
@@ -2282,6 +2294,20 @@ export interface components {
             code?: string;
             /** @description True once a version is installed. */
             restart_required: boolean;
+            /**
+             * @description Short address of the download page of the Service, for what the
+             *     Daemon does not install itself (the Decky plugin). Added by story
+             *     5.4: absent before enrolment and from an older Daemon.
+             */
+            download_url?: string;
+        };
+        /** @description The download of an update in progress (story 5.4). */
+        UpdateProgress: {
+            /** @description Version being downloaded. */
+            version: string;
+            received_bytes: number;
+            /** @description Size of the file in the signed manifest. */
+            size_bytes: number;
         };
         /**
          * @description The last refused update check or apply of this Daemon process

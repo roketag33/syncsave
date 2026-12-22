@@ -16,6 +16,10 @@
 // "Account space" (level 2, the single-use access link and its QR code).
 // A link shown is forgotten when its screen is left. Nothing here reads the
 // clock of the Deck (INV-16).
+//
+// Story 5.4: when a newer version is published, one row opens the update
+// screen (level 1): "Update" installs the new Daemon, and the address of the
+// download page serves for the plugin, which Decky alone replaces.
 import type {
   Backend,
   ConflictEntry,
@@ -44,6 +48,7 @@ import { buildPanel, type GameLine, type PanelView } from './panel';
 import { PairingFlow, pairDevice } from './pairing';
 import { qrModules } from './qr';
 import type { GlobalState, Tone } from './states';
+import { UpdateFlow } from './update';
 
 export type ScreenId =
   | { kind: 'all_games' }
@@ -51,7 +56,8 @@ export type ScreenId =
   | { kind: 'history'; line: GameLine }
   | { kind: 'device' }
   | { kind: 'purchase' }
-  | { kind: 'account_link' };
+  | { kind: 'account_link' }
+  | { kind: 'update' };
 
 /** The screens that show a link: the purchase page, the account space. */
 export type LinkKind = 'purchase' | 'account_link';
@@ -71,7 +77,9 @@ export type RowKind =
   | 'version'
   | 'recover'
   | 'buy'
-  | 'account_space';
+  | 'account_space'
+  | 'update'
+  | 'update_apply';
 
 export interface Row {
   id: string;
@@ -139,6 +147,10 @@ export interface ScreenView {
   trial?: string;
   /** The link of the purchase or account space screen, once received. */
   link?: LinkView;
+  /** The lines of the update screen (story 5.4). */
+  lines?: string[];
+  /** Why the last update failed (INV-9). */
+  failure?: string;
   focus: number;
   help: HelpItem[];
 }
@@ -163,6 +175,7 @@ export class PanelState {
   private readonly deps: PanelDeps;
   private readonly hold: Hold;
   readonly pairing: PairingFlow;
+  readonly update: UpdateFlow;
   private status: StatusResult | undefined;
   private conflicts: ConflictEntry[] = [];
   /** GET /v1/conflicts could not reach the Service: no Version can be chosen. */
@@ -197,6 +210,25 @@ export class PanelState {
       () => this.changed(),
       () => void this.load(),
     );
+    this.update = new UpdateFlow(
+      deps.backend,
+      deps.timers,
+      (mutate) => this.keepingFocus(mutate),
+      () => void this.load(),
+    );
+  }
+
+  /**
+   * Runs mutate, then puts the focus back on the row it was on: a row that
+   * appears above must not slide under the thumb of the player.
+   */
+  private keepingFocus(mutate: () => void): void {
+    const id = this.view().rows[this.focus]?.id;
+    mutate();
+    const rows = this.view().rows;
+    const at = rows.findIndex((r) => r.id === id);
+    this.focus = at >= 0 ? at : Math.max(0, Math.min(this.focus, rows.length - 1));
+    this.changed();
   }
 
   private get t(): Translate {
@@ -248,6 +280,7 @@ export class PanelState {
   /** The plugin unloads: polls and holds stop for good. */
   dispose(): void {
     this.pairing.dispose();
+    this.update.dispose();
     this.hold.cancel();
     this.forgetLink();
   }
@@ -265,7 +298,10 @@ export class PanelState {
   attach(onChange: () => void): void {
     this.listener = onChange;
     this.pairing.unpause();
-    void this.load();
+    void this.load().then(() => {
+      // Before an account, the Daemon has no Service to ask.
+      if (this.listener !== undefined && this.enrolled) void this.update.check();
+    });
   }
 
   detach(): void {
@@ -315,6 +351,8 @@ export class PanelState {
       if (panel) {
         rows.push({ id: 'sync', kind: 'sync', label: t(this.syncing ? 'state.syncing' : 'decky.panel.sync_now') });
         if (panel.toDecide) rows.push({ id: 'to_decide', kind: 'to_decide', label: panel.toDecide, icon: '⧉' });
+        const update = this.update.view(t);
+        if (update.row !== undefined) rows.push({ id: 'update', kind: 'update', label: update.row, cause: update.failure });
       }
       const recentFrom = rows.length;
       for (const line of panel?.recent ?? []) rows.push(gameRow(line));
@@ -390,6 +428,23 @@ export class PanelState {
       case 'purchase':
       case 'account_link':
         return { ...base, ...this.linkView(top.kind, t) };
+      case 'update': {
+        const update = this.update.view(t);
+        return {
+          ...base,
+          title: t('decky.update.title'),
+          lines: update.lines,
+          failure: update.failure,
+          rows: update.canApply
+            ? [{ id: 'update_apply', kind: 'update_apply', label: t(update.failure === undefined ? 'decky.update.apply' : 'decky.update.retry') }]
+            : [],
+          link: update.page ? { ...update.page, prompt: t('decky.update.page') } : undefined,
+          help: [
+            ...(update.canApply ? [{ button: 'A', label: t('decky.help.select') }] : []),
+            { button: 'B', label: t('decky.help.back') },
+          ],
+        };
+      }
     }
   }
 
@@ -567,6 +622,17 @@ export class PanelState {
         return;
       case 'account_space':
         this.open({ kind: 'account_link' });
+        return;
+      case 'update':
+        this.open({ kind: 'update' });
+        return;
+      case 'update_apply':
+        // Never under an operation of the panel that may write a save.
+        if (this.syncing || this.recovering || this.restoring || this.deciding) this.message('decky.global.syncing');
+        else {
+          this.messageText = undefined;
+          void this.update.apply();
+        }
         return;
       case 'version': {
         const line = this.history?.lines.find((l) => l.versionId === row.id);

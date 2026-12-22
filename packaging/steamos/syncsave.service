@@ -1,7 +1,8 @@
 # systemd user unit of the SyncSave Daemon on the Steam Deck (story 5.1,
 # E05-REQ-01 to E05-REQ-03). The Decky plugin copies it into
 # ~/.config/systemd/user and the binary into ~/.local/bin/syncsave, only
-# when no unit, no Daemon and no state lock is found; nothing here needs
+# when no unit, no Daemon and no state lock is found; since story 5.4 it
+# also replaces an older binary by its own. Nothing here needs
 # root, and SteamOS updates leave the home folder as it is.
 #
 # The Daemon keeps its state in ~/.local/state/syncsave. It stops itself

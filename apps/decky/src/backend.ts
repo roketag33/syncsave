@@ -93,6 +93,35 @@ export interface StatusResult {
   sessions?: StatusSession[] | null;
   offline?: boolean;
   licence?: LicenceStatus | null;
+  /** Story 5.4; absent from an older Daemon, and when nothing is downloaded. */
+  update_progress?: UpdateProgress | null;
+}
+
+/** UpdateProgress: the download of an update in progress (story 5.4). */
+export interface UpdateProgress {
+  version: string;
+  received_bytes: number;
+  size_bytes: number;
+}
+
+/**
+ * UpdateResult as the backend hands it (story 5.4): the fields of the local
+ * API that are texts, the version of the plugin, and what the backend saw.
+ */
+export interface UpdateResult {
+  /** Those of the contract, "unsupported" (a Daemon without the operation) or "rolled_back". */
+  state: string;
+  code?: string;
+  current_version?: string;
+  available_version?: string;
+  kind?: string;
+  /** The short address of the download page of the Service. */
+  download_url?: string;
+  plugin_version?: string;
+  /** "rolled_back": the Daemon of the plugin did not start when it was installed. */
+  setup?: string;
+  /** The new Daemon runs. */
+  restarted?: boolean;
 }
 
 /** ConflictVersions: a Version of a Conflict; a field the Device does not know is null. */
@@ -206,6 +235,10 @@ export interface Backend {
   purchaseLink(): Promise<Outcome<LinkResult>>;
   accountLink(): Promise<Outcome<LinkResult>>;
   recover(): Promise<Outcome<RecoverCounts>>;
+  // Story 5.4: a check installs nothing; an apply answers once the new
+  // Daemon runs, or once the previous one is back.
+  updateCheck(): Promise<Outcome<UpdateResult>>;
+  updateApply(): Promise<Outcome<UpdateResult>>;
 }
 
 type Callable = <Args extends unknown[], R>(route: string) => (...args: Args) => Promise<R>;
@@ -260,6 +293,8 @@ export function createBackend(callable: Callable, wallNow: () => number = () => 
   const purchaseLink = callable<[], unknown>('purchase_link');
   const accountLink = callable<[], unknown>('account_link');
   const recover = callable<[], unknown>('recover');
+  const updateCheck = callable<[], unknown>('update_check');
+  const updateApply = callable<[], unknown>('update_apply');
   return {
     linkShortcut: (gameId) => guarded(() => link(gameId)),
     prepare: (adapter, timeoutS) => guarded(() => prepare(adapter, timeoutS, Math.round(wallNow() + timeoutS * 1000))),
@@ -280,5 +315,7 @@ export function createBackend(callable: Callable, wallNow: () => number = () => 
     purchaseLink: () => guarded(() => purchaseLink()),
     accountLink: () => guarded(() => accountLink()),
     recover: () => guarded(() => recover()),
+    updateCheck: () => guarded(() => updateCheck()),
+    updateApply: () => guarded(() => updateApply()),
   };
 }

@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/roketag33/syncsave/internal/client/service"
@@ -34,9 +36,9 @@ const (
 	// UpdateDisabled: no request is made: no distribution key is embedded,
 	// or the Device is not enrolled.
 	UpdateDisabled = "disabled"
-	// UpdatePostponed: a game runs on the console (story 6.4, E06-REQ-71);
-	// nothing is downloaded nor installed, UpdateTick tries again once no
-	// game runs.
+	// UpdatePostponed: a game runs (story 6.4, E06-REQ-71; story 5.4 for
+	// the Daemon alone); nothing is installed. On the console, UpdateTick
+	// tries again once no game runs; elsewhere the player asks again.
 	UpdatePostponed = "postponed"
 )
 
@@ -63,8 +65,9 @@ const (
 	// manifest, or its binary is not built for arm64 (story 6.4); nothing is
 	// written.
 	CodeUpdateInvalidPackage = "update_invalid_package"
-	// CodeUpdateGameRunning: a game runs on the console; the update is
-	// postponed (story 6.4, E06-REQ-71).
+	// CodeUpdateGameRunning: a game runs on the console, or beside the
+	// Daemon alone (story 5.4); the update is postponed (story 6.4,
+	// E06-REQ-71).
 	CodeUpdateGameRunning = "update_game_running"
 )
 
@@ -108,6 +111,46 @@ type UpdateResult struct {
 	// runs once the Daemon restarts, which it does by itself; a desktop file
 	// runs once the application restarts.
 	RestartRequired bool `json:"restart_required"`
+	// DownloadURL is the short address of the download page of the Service
+	// this Device is linked to (story 5.4): the Decky plugin shows it, since
+	// Decky alone can replace the plugin. Empty before enrolment.
+	DownloadURL string `json:"download_url,omitempty"`
+}
+
+// UpdateProgress is the download in progress of an update (story 5.4).
+type UpdateProgress struct {
+	Version       string `json:"version"`
+	ReceivedBytes int64  `json:"received_bytes"`
+	SizeBytes     int64  `json:"size_bytes"`
+}
+
+// updateDownload counts the bytes of a download; Status reads it while the
+// download goes on, outside the lock of the operations.
+type updateDownload struct {
+	version  string
+	size     int64
+	received atomic.Int64
+}
+
+// countingReader adds the bytes read from r to n.
+type countingReader struct {
+	r io.Reader
+	n *atomic.Int64
+}
+
+func (c countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n.Add(int64(n))
+	return n, err
+}
+
+// updateProgress is the download in progress, nil when there is none.
+func (o *Ops) updateProgress() *UpdateProgress {
+	d := o.updateDownload.Load()
+	if d == nil {
+		return nil
+	}
+	return &UpdateProgress{Version: d.version, ReceivedBytes: min(d.received.Load(), d.size), SizeBytes: d.size}
 }
 
 // UpdateFailure is the last refused update check or apply of this process
@@ -203,8 +246,9 @@ func (o *Ops) postpone(res UpdateResult) UpdateResult {
 
 // updatePlan is a newer verified version to download.
 type updatePlan struct {
-	client *service.Client
-	file   releasesign.File
+	client  *service.Client
+	file    releasesign.File
+	version string
 }
 
 // UpdateCheck asks the Service for the signed manifest of the client
@@ -241,9 +285,12 @@ func (o *Ops) UpdateApply(ctx context.Context) (UpdateResult, error) {
 		return res, nil
 	}
 	// Story 6.4, E06-REQ-71: on the console, nothing is downloaded while a
-	// game runs.
+	// game runs. Story 5.4, E05-REQ-73: nor by the Daemon alone, the one of
+	// the Steam Deck, which would restart under the game. The desktop
+	// application keeps its own rule: its player is at the window.
 	muOS := res.Kind == releasesign.KindMuOS
-	if muOS && o.gameRunningNow() {
+	waitsForGame := muOS || res.Kind == releasesign.KindDaemon
+	if waitsForGame && o.gameRunningNow() {
 		res = o.postpone(res)
 		o.recordUpdate(res)
 		return res, nil
@@ -256,7 +303,7 @@ func (o *Ops) UpdateApply(ctx context.Context) (UpdateResult, error) {
 	}
 
 	o.mu.Lock()
-	if muOS && o.gameRunning() {
+	if waitsForGame && o.gameRunning() {
 		// A game started during the download: nothing is installed.
 		o.mu.Unlock()
 		_ = os.Remove(path)
@@ -315,6 +362,7 @@ func (o *Ops) checkUpdate(ctx context.Context) (UpdateResult, *updatePlan, error
 		res.State, res.Code = UpdateDisabled, CodeNotEnrolled
 		return res, nil, nil
 	}
+	res.DownloadURL = client.BaseURL() + "/download"
 	env, err := client.ReleaseManifest(ctx)
 	var pe *service.ProblemError
 	switch {
@@ -369,7 +417,7 @@ func (o *Ops) checkUpdate(ctx context.Context) (UpdateResult, *updatePlan, error
 		return res, nil, nil
 	}
 	res.State = UpdateAvailable
-	return res, &updatePlan{client: client, file: f}, nil
+	return res, &updatePlan{client: client, file: f, version: m.Version}, nil
 }
 
 // releaseClient returns, under the lock, an anonymous client of the Service
@@ -427,7 +475,10 @@ func (o *Ops) downloadUpdate(ctx context.Context, plan *updatePlan) (string, str
 		o.cfg.Logger.Warn("the downloaded update cannot be written", "code", CodeUpdateInstallFailed)
 		return "", CodeUpdateInstallFailed
 	}
-	verr := releasesign.Verify(body, plan.file, f)
+	progress := &updateDownload{version: plan.version, size: plan.file.Size}
+	o.updateDownload.Store(progress)
+	defer o.updateDownload.Store(nil)
+	verr := releasesign.Verify(countingReader{r: body, n: &progress.received}, plan.file, f)
 	serr := f.Sync()
 	cerr := f.Close()
 	if verr != nil {

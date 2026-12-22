@@ -614,7 +614,7 @@ jobs:
           echo "$listing"
           for f in SyncSave/plugin.json SyncSave/package.json SyncSave/main.py \
             SyncSave/py_modules/syncsave_decky/__init__.py SyncSave/py_modules/syncsave_decky/localapi.py \
-            SyncSave/py_modules/syncsave_decky/setup.py SyncSave/dist/index.js \
+            SyncSave/py_modules/syncsave_decky/setup.py SyncSave/py_modules/syncsave_decky/update.py SyncSave/dist/index.js \
             SyncSave/bin/syncsave SyncSave/bin/syncsave.service; do
             echo "$listing" | grep -qx "$f" || { echo "the zip lacks $f"; exit 1; }
           done
@@ -1120,6 +1120,16 @@ jobs:
             sleep 1
           done
           go test -count=1 -v -timeout 10m -tags updatetest -run TestDaemonAlone ./packaging/updatetest/
+
+      # Story 5.4, E05-REQ-71, E05-REQ-75, E05-REQ-76: the same versions, with
+      # the Python of the Decky plugin and the unit of the Steam Deck.
+      - name: update the Daemon of the Steam Deck
+        run: |
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          rm -rf ~/.local/state/syncsave ~/.local/bin/syncsave ~/.config/systemd/user/syncsave.service
+          systemctl --user daemon-reload
+          go test -count=1 -v -timeout 10m -tags updatetest -run TestSteamDeck ./packaging/updatetest/
 
       # E04-REQ-133. Mounted by FUSE as on the machine of a player, in a
       # session of its own.

@@ -16,7 +16,7 @@ _MODULES = os.path.join(_HERE, "py_modules")
 if _MODULES not in sys.path:
     sys.path.insert(0, _MODULES)
 
-from syncsave_decky import localapi, setup  # noqa: E402
+from syncsave_decky import localapi, setup, update  # noqa: E402
 
 try:  # Only inside Decky Loader; the tests import this module without it.
     import decky  # type: ignore[import-not-found]
@@ -51,7 +51,15 @@ async def _in_thread(fn, *args):
         return {"ok": False, "code": localapi.UNREACHABLE}
 
 
+# How long a Daemon to replace waits before the next look: a game runs, or a
+# save is on its way.
+RETRY_SECONDS = 60
+
+
 class Plugin:
+    # The last outcome of setup.ensure_daemon, told to the panel.
+    setup_outcome = ""
+
     async def _main(self):
         home, plugin_dir, log = _home(), _plugin_dir(), _logger()
 
@@ -59,11 +67,15 @@ class Plugin:
             try:
                 outcome = setup.ensure_daemon(home, plugin_dir, os.environ, log=log)
                 log.info("Daemon setup: %s", outcome)
+                self.setup_outcome = outcome
             except Exception as err:  # noqa: BLE001 - the plugin loads anyway
                 log.error("Daemon setup failed (%s)", type(err).__name__)
 
         try:
             await asyncio.get_running_loop().run_in_executor(None, run)
+            while self.setup_outcome == setup.POSTPONED:
+                await asyncio.sleep(RETRY_SECONDS)
+                await asyncio.get_running_loop().run_in_executor(None, run)
         except Exception as err:  # noqa: BLE001
             log.error("Daemon setup failed (%s)", type(err).__name__)
 
@@ -136,3 +148,16 @@ class Plugin:
 
     async def recover(self):
         return await _in_thread(localapi.recover, _home())
+
+    # Story 5.4. The Daemon verifies, downloads and installs; this backend
+    # only watches that the new one starts.
+
+    async def update_check(self):
+        return await _in_thread(update.check, _home(), _plugin_dir(), None, self.setup_outcome)
+
+    async def update_apply(self):
+        answer = await _in_thread(update.apply, _home(), None, _logger())
+        if answer.get("ok") and answer["result"].get("state") == "installed":
+            # What failed when the plugin was installed is settled.
+            self.setup_outcome = ""
+        return answer

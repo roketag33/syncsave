@@ -19,6 +19,7 @@ import type {
   StatusResult,
   SyncCounts,
   SyncResult,
+  UpdateResult,
 } from './backend';
 import type { Screen, Timers } from './controller';
 import jsQR from 'jsqr';
@@ -153,6 +154,17 @@ export class FakeBackend implements Backend {
   accountLinkAnswer: () => Answer<LinkResult> = () => ({ ok: true, result: { url: accountUrl, expires_at: '2026-12-11T12:15:00Z' } });
   recoverAnswer: () => Answer<RecoverCounts> = () => ({ ok: true, result: { written: 0, kept: 0, conflict: 0, failed: 0 } });
 
+  updateCheckAnswer: () => Answer<UpdateResult> = () => ({ ok: true, result: { state: 'up_to_date' } });
+  updateApplyAnswer: () => Answer<UpdateResult> = () => ({ ok: true, result: { state: 'up_to_date' } });
+
+  updateCheck() {
+    this.calls.push('updateCheck');
+    return answer(this.updateCheckAnswer());
+  }
+  updateApply() {
+    this.calls.push('updateApply');
+    return answer(this.updateApplyAnswer());
+  }
   status() {
     this.calls.push('status');
     return answer(this.statusAnswer());

@@ -2693,6 +2693,17 @@ components:
           description: |
             The last refused update of this Daemon process (story 4.1,
             INV-9); absent when none was refused, or since one succeeded.
+        daemon_version:
+          type: string
+          description: |
+            Version of this Daemon. Added by story 5.4: absent from an older
+            Daemon.
+          examples: ['0.2.0']
+        update_progress:
+          $ref: '#/components/schemas/UpdateProgress'
+          description: |
+            The download of an update in progress (story 5.4); absent when
+            there is none, and from an older Daemon.
     Session:
       type: object
       description: |
@@ -3714,9 +3725,10 @@ components:
             verified and installed; it runs once the Daemon restarts.
             `refused`: `code` says why; the version in place is kept.
             `disabled`: nothing was asked of the Service (`code`).
-            `postponed`: a game runs on the console (story 6.4); nothing was
-            downloaded nor installed, `code` is `update_game_running`; the
-            Daemon tries again once no game runs.
+            `postponed`: a game runs on the console (story 6.4), or beside
+            the Daemon alone (story 5.4); nothing was installed, `code` is
+            `update_game_running`. The console tries again once no game runs;
+            elsewhere the player asks again.
         current_version:
           type: string
           description: Version of this Daemon.
@@ -3746,6 +3758,27 @@ components:
         restart_required:
           type: boolean
           description: True once a version is installed.
+        download_url:
+          type: string
+          description: |
+            Short address of the download page of the Service, for what the
+            Daemon does not install itself (the Decky plugin). Added by story
+            5.4: absent before enrolment and from an older Daemon.
+    UpdateProgress:
+      type: object
+      description: The download of an update in progress (story 5.4).
+      required: [version, received_bytes, size_bytes]
+      properties:
+        version:
+          type: string
+          description: Version being downloaded.
+        received_bytes:
+          type: integer
+          minimum: 0
+        size_bytes:
+          type: integer
+          minimum: 1
+          description: Size of the file in the signed manifest.
     UpdateFailure:
       type: object
       description: |

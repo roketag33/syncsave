@@ -480,6 +480,8 @@ type Ops struct {
 	// under mu, is the last refused update check or apply (INV-9).
 	updateMu      sync.Mutex
 	updateFailure *UpdateFailure
+	// updateDownload is the download of an update in progress (story 5.4).
+	updateDownload atomic.Pointer[updateDownload]
 
 	// firmware is the firmware the last detection recognised (story 6.1),
 	// firmwareKnown false before the first one.

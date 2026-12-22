@@ -136,15 +136,29 @@ Licence et compte à la manette (ECR-27, ECR-06, OQ-3) :
 - **E05-REQ-68 — Essai restant :** WHILE la licence est en essai, l'écran « Appareil et compte » doit afficher les jours d'essai restants comptés par le Service.
 - **E05-REQ-69 — Espace compte :** WHEN le joueur demande l'espace compte, le plugin doit afficher le lien d'accès à usage unique remis par le Démon et son QR code.
 
+Mise à jour (AD-24 ; story 5.4, ajoutée le 2026-12-22) :
+
+- **E05-REQ-70 — Nouvelle version annoncée :** WHEN le joueur ouvre le panneau et qu'une version plus récente est publiée, le plugin doit afficher cette version et proposer la mise à jour.
+- **E05-REQ-71 — Mise à jour depuis le panneau :** WHEN le joueur choisit « Mettre à jour », le plugin doit faire installer la version par le Démon, en afficher l'avancement, puis afficher la nouvelle version une fois le Démon relancé.
+- **E05-REQ-72 — Sur demande seulement :** Le plugin ne doit installer la version publiée d'un Démon que sur un geste du joueur.
+- **E05-REQ-73 — Jamais pendant un jeu ni une écriture :** WHILE un jeu tourne ou qu'une sauvegarde s'écrit, ni le plugin ni le Démon ne doivent remplacer le Démon du Deck.
+- **E05-REQ-74 — Échec de mise à jour visible :** IF une mise à jour est refusée ou échoue, THEN le plugin doit en afficher la cause et garder la version en place (INV-9).
+- **E05-REQ-75 — Démon du plugin plus récent :** WHEN le plugin démarre avec un Démon plus récent que celui installé, le plugin doit remplacer le Démon installé d'un seul renommage, puis le relancer.
+- **E05-REQ-76 — Jamais vers une version plus ancienne :** Le plugin ne doit jamais remplacer un Démon plus récent, de même version, de version illisible ou d'une autre installation.
+- **E05-REQ-77 — Retour à l'ancien Démon :** IF le nouveau Démon ne démarre pas, THEN le plugin doit remettre l'ancien, le relancer et le dire dans le panneau.
+- **E05-REQ-78 — Plugin plus ancien que la version publiée :** WHEN la version publiée est plus récente que celle du plugin, le panneau doit le dire et afficher l'adresse courte de la page de téléchargement.
+- **E05-REQ-79 — Versions voisines :** IF le plugin et le Démon sont de versions différentes, THEN le plugin doit garder ses fonctions et dire simplement ce qui manque.
+
 ## Story Coverage Matrix
 
-Ordre de construction : 5.1, 5.2, 5.3 (une voie de code : Démon et paquet SteamOS, puis `apps/decky`).
+Ordre de construction : 5.1, 5.2, 5.3, 5.4 (une voie de code : Démon et paquet SteamOS, puis `apps/decky`).
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
 | **5.1** | Un jeu lancé en mode Jeu démarre sur la dernière version et l'envoie après la sortie ou au réveil : service systemd utilisateur, plugin installable, raccourci relié, porte, sortie, rattrapage, toasts | E05-REQ-01 à E05-REQ-32 | INV-3, INV-9, INV-13, INV-16, INV-18 | OKR-3, OKR-4 |
 | **5.2** | Le joueur appaire le Deck, tranche un conflit et restaure une version à la manette : panneau, appairage, modale de conflit, historique | E05-REQ-33 à E05-REQ-61 | INV-5, INV-7, INV-9, INV-13, INV-16, INV-18, INV-20 | OKR-5 |
 | **5.3** | Sans licence valable, le joueur voit pourquoi l'envoi s'arrête et récupère ses sauvegardes à la manette ; achat et espace compte par QR code | E05-REQ-62 à E05-REQ-69 | INV-13, INV-15, INV-16 | — |
+| **5.4** | Le joueur met SyncSave à jour depuis le panneau ; un plugin plus récent apporte son Démon ; l'adresse de téléchargement pour le plugin lui-même | E05-REQ-70 à E05-REQ-79 | INV-3, INV-9, INV-13, INV-16 | — |
 
 ## Done when
 
@@ -152,6 +166,7 @@ Ordre de construction : 5.1, 5.2, 5.3 (une voie de code : Démon et paquet Steam
 - Dans l'intégration continue, le fichier d'unité systemd du paquet SteamOS passe `systemd-analyze verify`, et la fausse arborescence `~/.steam` relie chaque raccourci de test à son Adaptateur ou à aucun.
 - Dans l'intégration continue, les tests de l'interface du plugin tranchent un Conflit par maintien de A ; B lance le jeu et laisse le Conflit ouvert (INV-5, INV-18) ; chaque texte existe en anglais, en français et en espagnol (INV-13).
 - Dans l'intégration continue, une licence d'essai terminé suspend l'envoi et laisse « Récupérer mes sauvegardes » écrire les Têtes sur le Deck simulé (INV-15).
+- Dans l'intégration continue, sous un vrai systemd utilisateur, le Démon installé par le plugin passe de la version N à la version N+1 depuis le backend du panneau, puis par un plugin plus récent, et l'ancien revient si le nouveau ne démarre pas.
 - Contrôle manuel différé, par le fondateur sur un Steam Deck physique : un raccourci non-Steam démarre sur la version du PC ; une sortie par le bouton Steam envoie la Version ; après une veille, l'envoi part au retour du Wi-Fi ; un conflit se tranche à la manette par maintien de A (PRD, Fait quand). Ce contrôle remplace le spike d'OQ-20 et fixe le choix entre la porte bloquante et le mode de repli.
 
 ## Boundaries
@@ -196,4 +211,5 @@ Ordre de construction : 5.1, 5.2, 5.3 (une voie de code : Démon et paquet Steam
 - Assumption: Le réveil se voit de deux façons : l'événement de reprise de Steam côté plugin (`RegisterForOnResumeFromSuspend` ou son équivalent), et côté Démon un écart entre horloge de démarrage et horloge monotone, qui ne compte pas la veille ; la nouvelle tentative de la file toutes les 30 s, construite en E02, couvre le retour du réseau. `[HYPOTHÈSE]`
 - Assumption: Une veille pendant la mesure du délai d'envoi rend la mesure « interrompue », comme un redémarrage (AD-16) ; elle sort du calcul d'OKR-4, qui vaut « réseau présent ». `[HYPOTHÈSE]`
 - Assumption: Distribution du plugin au MVP par installation manuelle dans Decky Loader (archive publiée avec les binaires des clients, AD-24) ; la boutique de Decky viendra plus tard. `[HYPOTHÈSE : AD-24 laissait ce choix à E05]`
+- Decision: 2026-12-22 — Story 5.4 ajoutée après deux revues de la 4.7 : rien ne mettait à jour le Démon du Deck, un joueur serait resté sur la première version. Le plugin lui-même reste mis à jour par Decky, à la main (AD-24).
 - Open question: Identité de l'éditeur dans le fichier `plugin.json` et dans une future fiche de la boutique Decky (OQ-31). (utilisateur, ne bloque pas la construction : champ marqué en attendant)

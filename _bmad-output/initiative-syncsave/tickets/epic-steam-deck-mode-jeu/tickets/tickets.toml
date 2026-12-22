@@ -51,3 +51,19 @@ hitl = false
 risk = "medium"
 refine = true
 notes = ["Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Story neuve : l'écran de licence (ECR-27) et le lien d'espace compte (ECR-06) à la manette attendent la cause de suspension (7.2), le lien d'achat (7.4) et le lien d'accès (7.3) ; séparés de 5.2 pour ne pas la retarder."]
+
+[[entry]]
+id = 4
+type = "story"
+title = "Le joueur met SyncSave à jour depuis le plugin du Steam Deck"
+description = "Quand une version plus récente est publiée, le panneau le dit et propose « Mettre à jour » : le Démon vérifie la signature, installe et redémarre. Un plugin plus récent installé par-dessus l'ancien remplace le Démon plus ancien, et l'ancien revient si le nouveau ne démarre pas. Pour le plugin lui-même, le panneau donne l'adresse courte de la page de téléchargement."
+verify = "Dans GitHub Actions : tests de l'interface et du backend Python du plugin, tests du Démon, et un essai de N vers N+1 sous un vrai systemd utilisateur avec le backend du plugin et un Service de test ; contrôle manuel différé par le fondateur sur un Steam Deck physique."
+covers = ["E05-REQ-70", "E05-REQ-71", "E05-REQ-72", "E05-REQ-73", "E05-REQ-74", "E05-REQ-75", "E05-REQ-76", "E05-REQ-77", "E05-REQ-78", "E05-REQ-79"]
+invariants = ["INV-3", "INV-9", "INV-13", "INV-16"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "contracts/distribution/manifest.md", "contracts/localapi/localapi-v1.yaml"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-03, AD-24)", "contract — contracts/distribution/manifest.md", "contract — contracts/localapi/localapi-v1.yaml", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#decky-e05"]
+after = [2, "4.7"]
+hitl = false
+risk = "high"
+refine = true
+notes = ["Decision: 2026-12-22 — Story neuve : deux revues de la 4.7 ont constaté que rien ne mettait à jour le Démon du Steam Deck."]
