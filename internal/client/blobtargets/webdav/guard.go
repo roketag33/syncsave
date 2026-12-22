@@ -9,17 +9,19 @@ import (
 	"net/http"
 	"slices"
 	"time"
+
+	"github.com/roketag33/syncsave/internal/client/blobtargets"
 )
 
 // CodeAddressForbidden: the address of the storage resolves to a loopback,
 // private or link-local address, which the Service refuses to reach
 // (E08-REQ-31).
-const CodeAddressForbidden = "storage_address_forbidden"
+const CodeAddressForbidden = blobtargets.CodeAddressForbidden
 
 // ErrAddressForbidden: the guarded client refused to connect because the
 // host of the storage resolves to an internal address. Its text holds
 // neither the host nor the address.
-var ErrAddressForbidden = errors.New("storage address resolves to an internal address")
+var ErrAddressForbidden = blobtargets.ErrAddressForbidden
 
 // Resolver resolves a host name; *net.Resolver implements it.
 type Resolver interface {
