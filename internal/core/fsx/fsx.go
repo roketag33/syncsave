@@ -351,7 +351,8 @@ func RecoverOn(fsys savefs.FS, dir string, patterns []string, target string) (Re
 		if len(olds) > 0 {
 			from, olds = olds[0], olds[1:]
 		} else if i := slices.IndexFunc(news, holdsTarget); i >= 0 {
-			from, news = news[i], slices.Delete(news, i, i+1)
+			from = news[i]
+			news = slices.Delete(news, i, i+1)
 		} else {
 			news, olds = nil, news
 			break

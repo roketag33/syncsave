@@ -3,12 +3,14 @@ package fsx
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/roketag33/syncsave/internal/core/savefs"
@@ -46,7 +48,8 @@ type memNode struct {
 	past []map[string]*memNode
 }
 
-var errPowerCut = errors.New("memfs: power cut")
+// errPowerCut is a disk failure: nothing goes on, nor is reported, after it.
+var errPowerCut = fmt.Errorf("memfs: power cut: %w", syscall.EIO)
 
 func newFolder() *memNode {
 	return &memNode{folder: true, kids: map[string]*memNode{}, past: []map[string]*memNode{{}}}
