@@ -46,6 +46,9 @@ jobs:
         run: |
           go vet ./...
           GOOS=windows go vet ./...
+          # Story 4.8: the update test only builds with its tag.
+          go vet -tags updatetest ./packaging/updatetest/
+          GOOS=windows go vet -tags updatetest ./packaging/updatetest/
 
       - name: go mod verify
         run: |
@@ -554,12 +557,19 @@ jobs:
       - name: npm version
         run: npm install -g npm@11.21.3
 
+      # Story 4.8, E04-REQ-127, E04-REQ-129: the Daemon of the plugin has the
+      # version of the packages and knows the address of the Service.
       - name: Daemon for linux/amd64
         env:
-          CGO_ENABLED: "0"
           GOOS: linux
           GOARCH: amd64
-        run: go build -o apps/decky/bin/syncsave ./cmd/syncsave
+          SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+        run: |
+          version="$(node packaging/version.mjs)"
+          echo "PKG_VERSION=$version" >> "$GITHUB_ENV"
+          export PKG_VERSION="$version"
+          GOOS='' GOARCH='' sh packaging/keys/ci-keys.sh
+          sh packaging/build-daemon.sh apps/decky/bin/syncsave
 
       - name: npm ci
         working-directory: apps/decky
@@ -592,9 +602,12 @@ jobs:
         run: sh packaging/steamos/test-unit.sh
 
       - name: plugin zip
+        env:
+          SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
         run: |
-          sh packaging/steamos/build-plugin.sh dist/syncsave-decky.zip
-          listing="$(unzip -Z1 dist/syncsave-decky.zip)"
+          zip="dist/SyncSave-$PKG_VERSION-decky.zip"
+          sh packaging/steamos/build-plugin.sh "$zip"
+          listing="$(unzip -Z1 "$zip")"
           echo "$listing"
           for f in SyncSave/plugin.json SyncSave/package.json SyncSave/main.py \
             SyncSave/py_modules/syncsave_decky/__init__.py SyncSave/py_modules/syncsave_decky/localapi.py \
@@ -602,13 +615,49 @@ jobs:
             SyncSave/bin/syncsave SyncSave/bin/syncsave.service; do
             echo "$listing" | grep -qx "$f" || { echo "the zip lacks $f"; exit 1; }
           done
-          unzip -p dist/syncsave-decky.zip SyncSave/bin/syncsave | head -c 4 | od -An -c | grep -q 'E   L   F' \
-            || { echo "bin/syncsave is not a Linux executable"; exit 1; }
+          unzip -q "$zip" -d "$RUNNER_TEMP/decky"
+          sh packaging/check-daemon.sh "$RUNNER_TEMP/decky/SyncSave/bin/syncsave"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: syncsave-decky
-          path: dist/syncsave-decky.zip
+          name: package-decky
+          path: dist/SyncSave-*-decky.zip
+          if-no-files-found: error
+
+  # Story 4.8: the muOS package players install (story 6.1), with the version
+  # of the packages and the address of the Service. The console, the package
+  # and its update are tested in the go job.
+  package-muos:
+    name: muOS package
+    runs-on: ubuntu-24.04
+    env:
+      SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: build the package
+        run: |
+          version="$(node packaging/version.mjs)"
+          export PKG_VERSION="$version"
+          sh packaging/keys/ci-keys.sh
+          GOOS=linux GOARCH=arm64 sh packaging/build-daemon.sh "$RUNNER_TEMP/syncsave-arm64"
+          # A fork has no SYNCSAVE_SERVICE_URL: its package names no real Service.
+          mkdir -p dist
+          go run ./packaging/cfw/muos/build -bin "$RUNNER_TEMP/syncsave-arm64" \
+            -server "${SERVICE_URL:-https://syncsave.test}" -version "$version" \
+            -out "dist/SyncSave-$version-arm64.muxzip"
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static
+          sh packaging/check-daemon.sh "$RUNNER_TEMP/syncsave-arm64" qemu-aarch64-static
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-muos
+          path: dist/*.muxzip
           if-no-files-found: error
 
   # Story 4.1, Linux packages: the AppImage of the application and its Daemon
@@ -622,119 +671,30 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # The setup creates the account on this Service (repository variable
+      # SYNCSAVE_SERVICE_URL, story 4.5): empty when the variable is not
+      # set, else one https:// address (packaging/service-url.sh).
+      SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
+      - uses: ./.github/actions/desktop-setup
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: apps/desktop/.node-version
-          cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
-
-      - name: npm version
-        run: npm install -g npm@11.21.3
-
-      # The packages of the desktop job, plus patchelf and libfuse2 for the
-      # AppImage tools that Tauri downloads.
-      - name: Tauri system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev build-essential patchelf libfuse2t64
-
-      # A key prefix of its own: this release cache and the debug cache of
-      # the desktop job never restore each other.
-      - name: Cache cargo
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            apps/desktop/src-tauri/target
-          key: cargo-release-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock', 'apps/desktop/src-tauri/rust-toolchain.toml') }}
-          restore-keys: cargo-release-${{ runner.os }}-
-
-      # The application and its Daemon carry the version of tauri.conf.json.
-      - name: package version
-        run: |
-          version="$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")"
-          if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$version"; then
-            echo "tauri.conf.json: version $version is not X.Y.Z"
-            exit 1
-          fi
-          echo "PKG_VERSION=$version" >> "$GITHUB_ENV"
-
-      # E04-REQ-35: a distribution key made for this run, outside the
-      # repository (release-tool refuses any path inside one). Its public
-      # entry replaces the empty list of packaging/keys/distribution.json in
-      # this checkout only, before anything is built.
-      - name: test distribution key
-        run: |
-          out="$(go run ./cmd/release-tool keygen --out "$RUNNER_TEMP/dist-test.pem")"
-          rm -f "$RUNNER_TEMP/dist-test.pem"
-          key_id="$(sed -n 's/^key_id: \([0-9a-f]\{16\}\)$/\1/p' <<<"$out")"
-          entry="$(grep -m 1 '^{' <<<"$out" || true)"
-          if [ -z "$key_id" ] || [ -z "$entry" ]; then
-            echo "release-tool keygen printed no key_id or no key entry"
-            exit 1
-          fi
-          printf '{\n  "format": "syncsave-release-keys-v1",\n  "keys": [\n    %s\n  ]\n}\n' "$entry" > packaging/keys/distribution.json
-          cat packaging/keys/distribution.json
-          echo "DIST_KEY_ID=$key_id" >> "$GITHUB_ENV"
+      # E04-REQ-125, E04-REQ-126.
+      - name: distribution keys
+        run: sh packaging/keys/ci-keys.sh
 
       # E04-REQ-24: the Daemon shipped inside the AppImage, where Tauri's
       # externalBin expects it (binaries/syncsave-<Rust target triple>).
+      # E04-REQ-35: check-daemon.sh compares its keys with the lists of the
+      # repository.
       - name: build the desktop Daemon
-        env:
-          CGO_ENABLED: "0"
-          GOOS: linux
-          GOARCH: amd64
-          # The setup creates the account on this Service (repository
-          # variable SYNCSAVE_SERVICE_URL, story 4.5): empty when the
-          # variable is not set, else one https:// address
-          # (packaging/service-url.sh).
-          SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
         run: |
-          mkdir -p apps/desktop/src-tauri/binaries
           sh packaging/service-url.sh --test
-          service_url="$(sh packaging/service-url.sh)"
-          go build -trimpath \
-            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop -X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION -X github.com/roketag33/syncsave/internal/buildinfo.ServiceURL=$service_url" \
-            -o apps/desktop/src-tauri/binaries/syncsave-x86_64-unknown-linux-gnu ./cmd/syncsave
-
-      # E04-REQ-35: the built Daemon prints the test distribution key, the
-      # catalogue keys of catalog/keys.json, and the licence keys of
-      # internal/core/licence/keys.json (story 7.2).
-      - name: embedded keys
-        run: |
-          out="$(apps/desktop/src-tauri/binaries/syncsave-x86_64-unknown-linux-gnu update keys | tr -d '\r')"
-          printf '%s\n' "$out"
-          distribution="$(sed -n 's/^distribution: //p' <<<"$out")"
-          catalogue="$(sed -n 's/^catalogue: //p' <<<"$out")"
-          catalogue="$(node -p "process.argv[1].split(' ').sort().join(' ')" "$catalogue")"
-          want_catalogue="$(node -p "require('./catalog/keys.json').keys.map((k) => k.key_id).sort().join(' ') || 'none'")"
-          if [ "$distribution" != "$DIST_KEY_ID" ]; then
-            echo "E04-REQ-35: distribution is '$distribution', expected the test key $DIST_KEY_ID"
-            exit 1
-          fi
-          if [ "$catalogue" != "$want_catalogue" ]; then
-            echo "E04-REQ-35: catalogue is '$catalogue', expected '$want_catalogue' from catalog/keys.json"
-            exit 1
-          fi
-          licence="$(sed -n 's/^licence: //p' <<<"$out")"
-          licence="$(node -p "process.argv[1].split(' ').sort().join(' ')" "$licence")"
-          want_licence="$(node -p "require('./internal/core/licence/keys.json').keys.map((k) => k.key_id).sort().join(' ') || 'none'")"
-          if [ "$licence" != "$want_licence" ]; then
-            echo "E04-REQ-35: licence is '$licence', expected '$want_licence' from internal/core/licence/keys.json"
-            exit 1
-          fi
-
-      - name: npm ci
-        working-directory: apps/desktop
-        run: npm ci
+          daemon=apps/desktop/src-tauri/binaries/syncsave-x86_64-unknown-linux-gnu
+          sh packaging/build-daemon.sh "$daemon" desktop
+          sh packaging/check-daemon.sh "$daemon"
 
       # E04-REQ-24: the release AppImage, with the packaging configuration
       # merged over tauri.conf.json (whose bundle stays inactive for the
@@ -757,8 +717,9 @@ jobs:
             echo "expected one AppImage, found ${#images[@]}"
             exit 1
           fi
-          image="$(realpath "${images[0]}")"
-          echo "AppImage: $image"
+          mkdir -p dist/release
+          image="$PWD/dist/release/SyncSave-$PKG_VERSION-x86_64.AppImage"
+          cp "${images[0]}" "$image"
           chmod +x "$image"
           work="$RUNNER_TEMP/appimage"
           rm -rf "$work"
@@ -770,32 +731,21 @@ jobs:
             find "$work/squashfs-root" -maxdepth 3 | head -n 60
             exit 1
           fi
-          version="$("$daemon" version)"
-          if [ "$version" != "syncsave/$PKG_VERSION (linux/amd64)" ]; then
-            echo "the Daemon of the AppImage says '$version'"
-            exit 1
-          fi
-          distribution="$("$daemon" update keys | sed -n 's/^distribution: //p')"
-          if [ "$distribution" != "$DIST_KEY_ID" ]; then
-            echo "the Daemon of the AppImage embeds '$distribution', expected $DIST_KEY_ID"
-            exit 1
-          fi
+          sh packaging/check-daemon.sh "$daemon"
 
       # E04-REQ-25: the Daemon alone (no Packaging), with its systemd user
       # unit and its install and uninstall scripts.
+      # Story 4.8: the bare binary is the file of the updates (kind daemon);
+      # the archive stays an artifact of the ci.
       - name: Daemon-only archive
-        env:
-          CGO_ENABLED: "0"
-          GOOS: linux
-          GOARCH: amd64
         run: |
           name="syncsave-$PKG_VERSION-linux-amd64"
           stage="$RUNNER_TEMP/stage"
           rm -rf "$stage"
-          mkdir -p "$stage/$name" dist
-          go build -trimpath \
-            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION" \
-            -o "$stage/$name/syncsave" ./cmd/syncsave
+          mkdir -p "$stage/$name"
+          sh packaging/build-daemon.sh "$stage/$name/syncsave"
+          sh packaging/check-daemon.sh "$stage/$name/syncsave"
+          cp "$stage/$name/syncsave" "dist/release/$name"
           install -m 0644 packaging/linux/syncsave.service "$stage/$name/syncsave.service"
           install -m 0755 packaging/linux/install-daemon.sh "$stage/$name/install-daemon.sh"
           install -m 0755 packaging/linux/uninstall-daemon.sh "$stage/$name/uninstall-daemon.sh"
@@ -811,10 +761,15 @@ jobs:
       - name: upload the Linux packages
         uses: actions/upload-artifact@v7
         with:
-          name: linux-packages
-          path: |
-            apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
-            dist/syncsave-*-linux-amd64.tar.gz
+          name: package-linux
+          path: dist/release/*
+          if-no-files-found: error
+
+      - name: upload the archive of the Daemon alone
+        uses: actions/upload-artifact@v7
+        with:
+          name: daemon-linux-archive
+          path: dist/syncsave-*-linux-amd64.tar.gz
           if-no-files-found: error
 
   # Story 4.1, Windows installer: the per-user NSIS installer of the
@@ -829,105 +784,30 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # As in package-linux.
+      SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: apps/desktop/.node-version
-          cache: npm
-          cache-dependency-path: apps/desktop/package-lock.json
-
-      - name: npm version
-        run: npm install -g npm@11.21.3
-
-      - name: Cache cargo
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            apps/desktop/src-tauri/target
-          key: cargo-release-${{ runner.os }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.toml', 'apps/desktop/src-tauri/Cargo.lock', 'apps/desktop/src-tauri/rust-toolchain.toml') }}
-          restore-keys: cargo-release-${{ runner.os }}-
+      - uses: ./.github/actions/desktop-setup
 
       # E04-REQ-28, E04-REQ-29, E04-REQ-35 on Windows.
       - name: go test (release tool, distribution keys)
         run: go test -count=1 ./cmd/release-tool/... ./packaging/...
 
-      - name: package version
-        run: |
-          version="$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")"
-          if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$version"; then
-            echo "tauri.conf.json: version $version is not X.Y.Z"
-            exit 1
-          fi
-          echo "PKG_VERSION=$version" >> "$GITHUB_ENV"
-
-      # E04-REQ-35: as in package-linux, a key made for this run, its
-      # private half deleted at once.
-      - name: test distribution key
-        run: |
-          out="$(go run ./cmd/release-tool keygen --out "$RUNNER_TEMP/dist-test.pem" | tr -d '\r')"
-          rm -f "$RUNNER_TEMP/dist-test.pem"
-          key_id="$(sed -n 's/^key_id: \([0-9a-f]\{16\}\)$/\1/p' <<<"$out")"
-          entry="$(grep -m 1 '^{' <<<"$out" || true)"
-          if [ -z "$key_id" ] || [ -z "$entry" ]; then
-            echo "release-tool keygen printed no key_id or no key entry"
-            exit 1
-          fi
-          printf '{\n  "format": "syncsave-release-keys-v1",\n  "keys": [\n    %s\n  ]\n}\n' "$entry" > packaging/keys/distribution.json
-          cat packaging/keys/distribution.json
-          echo "DIST_KEY_ID=$key_id" >> "$GITHUB_ENV"
+      # E04-REQ-125, E04-REQ-126.
+      - name: distribution keys
+        run: sh packaging/keys/ci-keys.sh
 
       # E04-REQ-23: the Daemon shipped in the installer, where Tauri's
       # externalBin expects it; installed as syncsave.exe next to the app.
+      # E04-REQ-35: check-daemon.sh compares its keys with the repository.
       - name: build the desktop Daemon
-        env:
-          CGO_ENABLED: "0"
-          GOOS: windows
-          GOARCH: amd64
-          # As in package-linux (story 4.5).
-          SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
         run: |
-          mkdir -p apps/desktop/src-tauri/binaries
-          service_url="$(sh packaging/service-url.sh)"
-          go build -trimpath \
-            -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Packaging=desktop -X github.com/roketag33/syncsave/internal/buildinfo.Version=$PKG_VERSION -X github.com/roketag33/syncsave/internal/buildinfo.ServiceURL=$service_url" \
-            -o apps/desktop/src-tauri/binaries/syncsave-x86_64-pc-windows-msvc.exe ./cmd/syncsave
-
-      # E04-REQ-35: as in package-linux.
-      - name: embedded keys
-        run: |
-          out="$(apps/desktop/src-tauri/binaries/syncsave-x86_64-pc-windows-msvc.exe update keys | tr -d '\r')"
-          printf '%s\n' "$out"
-          distribution="$(sed -n 's/^distribution: //p' <<<"$out")"
-          catalogue="$(sed -n 's/^catalogue: //p' <<<"$out")"
-          catalogue="$(node -p "process.argv[1].split(' ').sort().join(' ')" "$catalogue")"
-          want_catalogue="$(node -p "require('./catalog/keys.json').keys.map((k) => k.key_id).sort().join(' ') || 'none'")"
-          if [ "$distribution" != "$DIST_KEY_ID" ]; then
-            echo "E04-REQ-35: distribution is '$distribution', expected the test key $DIST_KEY_ID"
-            exit 1
-          fi
-          if [ "$catalogue" != "$want_catalogue" ]; then
-            echo "E04-REQ-35: catalogue is '$catalogue', expected '$want_catalogue' from catalog/keys.json"
-            exit 1
-          fi
-          licence="$(sed -n 's/^licence: //p' <<<"$out")"
-          licence="$(node -p "process.argv[1].split(' ').sort().join(' ')" "$licence")"
-          want_licence="$(node -p "require('./internal/core/licence/keys.json').keys.map((k) => k.key_id).sort().join(' ') || 'none'")"
-          if [ "$licence" != "$want_licence" ]; then
-            echo "E04-REQ-35: licence is '$licence', expected '$want_licence' from internal/core/licence/keys.json"
-            exit 1
-          fi
-
-      - name: npm ci
-        working-directory: apps/desktop
-        run: npm ci
+          daemon=apps/desktop/src-tauri/binaries/syncsave-x86_64-pc-windows-msvc.exe
+          sh packaging/build-daemon.sh "$daemon" desktop
+          sh packaging/check-daemon.sh "$daemon"
 
       # E04-REQ-23: the release NSIS installer, per user, with the packaging
       # configuration merged over tauri.conf.json.
@@ -943,8 +823,17 @@ jobs:
           if ($found.Count -ne 1) {
             throw "expected one NSIS installer in $dir, found $($found.Count)"
           }
-          Write-Host "installer: $($found[0].FullName)"
-          Add-Content -LiteralPath $env:GITHUB_ENV -Value "SYNCSAVE_INSTALLER=$($found[0].FullName)"
+          # Story 4.8: the file players download, with its version in its name
+          # (E04-REQ-131) and in its properties (E04-REQ-127).
+          $version = $found[0].VersionInfo.ProductVersion
+          if ("$version".Trim() -ne $env:PKG_VERSION) {
+            throw "the installer says version '$version', expected $env:PKG_VERSION"
+          }
+          New-Item -ItemType Directory -Force -Path 'dist/release' | Out-Null
+          $installer = Join-Path (Resolve-Path 'dist/release').Path "SyncSave-$env:PKG_VERSION-x64-setup.exe"
+          Copy-Item -LiteralPath $found[0].FullName -Destination $installer
+          Write-Host "installer: $installer"
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "SYNCSAVE_INSTALLER=$installer"
 
       # E04-REQ-37: without a certificate, nothing is signed nor written, and
       # the job goes on with the unsigned installer.
@@ -1007,21 +896,6 @@ jobs:
             try { Remove-Item -LiteralPath "Cert:\CurrentUser\My\$thumbprint" -ErrorAction Stop } catch { }
           }
 
-      # E04-REQ-37: when the repository gives a code-signing certificate
-      # (secrets SYNCSAVE_SIGN_PFX_BASE64 and SYNCSAVE_SIGN_PFX_PASSWORD), a
-      # signed copy is uploaded too; without them, nothing happens.
-      - name: sign with the repository certificate, if any
-        shell: pwsh
-        env:
-          SYNCSAVE_SIGN_PFX_BASE64: ${{ secrets.SYNCSAVE_SIGN_PFX_BASE64 }}
-          SYNCSAVE_SIGN_PFX_PASSWORD: ${{ secrets.SYNCSAVE_SIGN_PFX_PASSWORD }}
-        run: |
-          $signed = Join-Path 'dist/windows-signed' (Split-Path -Leaf $env:SYNCSAVE_INSTALLER)
-          pwsh -NoProfile -File packaging/windows/sign-installer.ps1 -Installer $env:SYNCSAVE_INSTALLER -Output $signed
-          if ($LASTEXITCODE -ne 0) {
-            throw "sign-installer.ps1 failed (exit $LASTEXITCODE)"
-          }
-
       # E04-REQ-23, E04-REQ-26, E04-REQ-27: silent install for the user, Run
       # entry, then silent uninstall that stops the Daemon and keeps its
       # state folder and a save folder.
@@ -1033,11 +907,229 @@ jobs:
             throw "test-install.ps1 failed (exit $LASTEXITCODE)"
           }
 
+      # E04-REQ-37: when the repository gives a code-signing certificate
+      # (secrets SYNCSAVE_SIGN_PFX_BASE64 and SYNCSAVE_SIGN_PFX_PASSWORD), the
+      # signed copy takes the place of the installer, under the same name:
+      # only one file is published. Without them, nothing happens.
+      - name: sign with the repository certificate, if any
+        shell: pwsh
+        env:
+          SYNCSAVE_SIGN_PFX_BASE64: ${{ secrets.SYNCSAVE_SIGN_PFX_BASE64 }}
+          SYNCSAVE_SIGN_PFX_PASSWORD: ${{ secrets.SYNCSAVE_SIGN_PFX_PASSWORD }}
+        run: |
+          $signed = Join-Path 'dist/windows-signed' (Split-Path -Leaf $env:SYNCSAVE_INSTALLER)
+          pwsh -NoProfile -File packaging/windows/sign-installer.ps1 -Installer $env:SYNCSAVE_INSTALLER -Output $signed
+          if ($LASTEXITCODE -ne 0) {
+            throw "sign-installer.ps1 failed (exit $LASTEXITCODE)"
+          }
+          if (Test-Path -LiteralPath $signed) {
+            Move-Item -LiteralPath $signed -Destination $env:SYNCSAVE_INSTALLER -Force
+          }
+
       - name: upload the Windows installer
         uses: actions/upload-artifact@v7
         with:
-          name: windows-installer
-          path: |
-            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
-            dist/windows-signed/*-setup.exe
+          name: package-windows
+          path: dist/release/*
+          if-no-files-found: error
+
+  # Story 4.8, E04-REQ-132 to E04-REQ-135: a real update from N to N+1, then
+  # a forged one. The updater of the first version can never be corrected
+  # from afar once players have it. Both versions are built like the packages
+  # above, only the version and the distribution key differ: the ci never has
+  # the key of production, so it cannot sign for the published packages. The
+  # private test key signs one release, then is deleted.
+  update-linux:
+    name: Update test (AppImage, Daemon alone)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        shell: bash
+    env:
+      SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+      APPIMAGE_EXTRACT_AND_RUN: "1"
+      NO_STRIP: "true"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/desktop-setup
+
+      - name: Cache embedded Postgres binaries
+        uses: actions/cache@v6
+        with:
+          path: ~/.embedded-postgres-go
+          key: embedded-postgres-${{ runner.os }}-19.0.0
+
+      - name: build N and N+1
+        run: |
+          set -euo pipefail
+          sh packaging/keys/ci-keys.sh --test-key "$RUNNER_TEMP/update-test.pem"
+          current="$PKG_VERSION"
+          next="$(node packaging/version.mjs --next)"
+          bundles=apps/desktop/src-tauri/target/release/bundle/appimage
+          build() {
+            export PKG_VERSION="$1"
+            local out="$RUNNER_TEMP/$2"
+            mkdir -p "$out"
+            sh packaging/build-daemon.sh apps/desktop/src-tauri/binaries/syncsave-x86_64-unknown-linux-gnu desktop
+            sh packaging/build-daemon.sh "$out/syncsave-$1-linux-amd64"
+            rm -rf "$bundles"
+            (cd apps/desktop && npx tauri build --config "$GITHUB_WORKSPACE/packaging/linux/tauri.linux.json" \
+              --config "{\"version\":\"$1\"}" --bundles appimage)
+            cp "$bundles"/*.AppImage "$out/SyncSave-$1-x86_64.AppImage"
+          }
+          build "$current" current
+          build "$next" next
+          stage="$RUNNER_TEMP/stage/syncsave"
+          mkdir -p "$stage"
+          install -m 0755 "$RUNNER_TEMP/current/syncsave-$current-linux-amd64" "$stage/syncsave"
+          install -m 0644 packaging/linux/syncsave.service "$stage/"
+          install -m 0755 packaging/linux/install-daemon.sh packaging/linux/uninstall-daemon.sh "$stage/"
+          tar -C "$RUNNER_TEMP/stage" -czf "$RUNNER_TEMP/daemon.tar.gz" syncsave
+          go run ./cmd/release-tool sign --key "$RUNNER_TEMP/update-test.pem" --version "$next" \
+            --file "daemon:linux-amd64:$RUNNER_TEMP/next/syncsave-$next-linux-amd64" \
+            --file "desktop:linux-amd64:$RUNNER_TEMP/next/SyncSave-$next-x86_64.AppImage" \
+            --out "$RUNNER_TEMP/update-release"
+          rm -f "$RUNNER_TEMP/update-test.pem"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/syncsave-server" ./cmd/syncsave-server
+          {
+            echo "UPDATE_CURRENT_VERSION=$current"
+            echo "UPDATE_NEXT_VERSION=$next"
+            echo "UPDATE_RELEASE_DIR=$RUNNER_TEMP/update-release"
+            echo "UPDATE_SERVER_BIN=$RUNNER_TEMP/syncsave-server"
+            echo "UPDATE_DAEMON_ARCHIVE=$RUNNER_TEMP/daemon.tar.gz"
+            echo "UPDATE_APPIMAGE=$RUNNER_TEMP/current/SyncSave-$current-x86_64.AppImage"
+          } >> "$GITHUB_ENV"
+
+      # E04-REQ-134. The systemd manager of the user of the runner.
+      - name: update the Daemon alone
+        run: |
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          for _ in $(seq 1 30); do
+            systemctl --user show-environment > /dev/null 2>&1 && break
+            sleep 1
+          done
+          go test -count=1 -v -timeout 10m -tags updatetest -run TestDaemonAlone ./packaging/updatetest/
+
+      # E04-REQ-133. Mounted by FUSE as on the machine of a player, in a
+      # session of its own.
+      - name: update the AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: ""
+        run: |
+          unset APPIMAGE_EXTRACT_AND_RUN
+          go test -c -o "$RUNNER_TEMP/updatetest" -tags updatetest ./packaging/updatetest/
+          xvfb-run -a dbus-run-session -- "$RUNNER_TEMP/updatetest" -test.v -test.timeout 10m -test.run TestAppImage
+
+  update-windows:
+    name: Update test (NSIS)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/desktop-setup
+
+      - name: Cache embedded Postgres binaries
+        uses: actions/cache@v6
+        with:
+          path: ~/.embedded-postgres-go
+          key: embedded-postgres-${{ runner.os }}-19.0.0
+
+      - name: build N and N+1
+        run: |
+          set -euo pipefail
+          temp="$(cygpath -m "$RUNNER_TEMP")"
+          workspace="$(cygpath -m "$GITHUB_WORKSPACE")"
+          sh packaging/keys/ci-keys.sh --test-key "$temp/update-test.pem"
+          current="$PKG_VERSION"
+          next="$(node packaging/version.mjs --next)"
+          bundles=apps/desktop/src-tauri/target/release/bundle/nsis
+          build() {
+            export PKG_VERSION="$1"
+            mkdir -p "$temp/$2"
+            sh packaging/build-daemon.sh apps/desktop/src-tauri/binaries/syncsave-x86_64-pc-windows-msvc.exe desktop
+            rm -rf "$bundles"
+            (cd apps/desktop && npx tauri build --config "$workspace/packaging/windows/tauri.windows.json" \
+              --config "{\"version\":\"$1\"}" --bundles nsis)
+            cp "$bundles"/*-setup.exe "$temp/$2/SyncSave-$1-x64-setup.exe"
+          }
+          build "$current" current
+          build "$next" next
+          go run ./cmd/release-tool sign --key "$temp/update-test.pem" --version "$next" \
+            --file "desktop:windows-amd64:$temp/next/SyncSave-$next-x64-setup.exe" \
+            --out "$temp/update-release"
+          rm -f "$temp/update-test.pem"
+          CGO_ENABLED=0 go build -o "$temp/syncsave-server.exe" ./cmd/syncsave-server
+          {
+            echo "UPDATE_CURRENT_VERSION=$current"
+            echo "UPDATE_NEXT_VERSION=$next"
+            echo "UPDATE_RELEASE_DIR=$temp/update-release"
+            echo "UPDATE_SERVER_BIN=$temp/syncsave-server.exe"
+            echo "UPDATE_INSTALLER=$temp/current/SyncSave-$current-x64-setup.exe"
+          } >> "$GITHUB_ENV"
+
+      # E04-REQ-132.
+      - name: update the installed application
+        run: go test -count=1 -v -timeout 12m -tags updatetest -run TestNSIS ./packaging/updatetest/
+
+  # Story 4.8: the five files players install, checked together, kept as one
+  # artifact. release.yml publishes this artifact as it is, from the green ci
+  # of main (E04-REQ-130, E04-REQ-140); nothing is built again.
+  release-files:
+    name: Files of a release
+    needs: [decky, package-muos, package-linux, package-windows]
+    runs-on: ubuntu-24.04
+    env:
+      SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: release
+          merge-multiple: true
+
+      - name: qemu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static
+
+      - name: the five files, one version
+        run: |
+          version="$(node packaging/version.mjs)"
+          PKG_VERSION="$version" sh packaging/release-files.sh release
+
+      # E04-REQ-128: the check refuses a package of another version, under a
+      # name of the right one, and a missing file.
+      - name: the check refuses a wrong file
+        run: |
+          version="$(node packaging/version.mjs)"
+          next="$(node packaging/version.mjs --next)"
+          refused() {
+            if PKG_VERSION="$1" sh packaging/release-files.sh "$RUNNER_TEMP/wrong" > wrong.log 2>&1; then
+              echo "accepted: $2"; exit 1
+            fi
+            grep '^::error::' wrong.log | sed 's/^::error::/refused as expected: /'
+          }
+          fresh() { rm -rf "$RUNNER_TEMP/wrong"; cp -r release "$RUNNER_TEMP/wrong"; rm "$RUNNER_TEMP/wrong/files.txt"; }
+          fresh
+          refused "$next" "files named after another version"
+          for f in "$RUNNER_TEMP/wrong"/*; do mv "$f" "${f/$version/$next}"; done
+          refused "$next" "packages of another version under new names"
+          fresh
+          rm "$RUNNER_TEMP/wrong"/*.muxzip
+          refused "$version" "a release without its muOS package"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: release/*
           if-no-files-found: error
