@@ -8,7 +8,9 @@
 package fsx
 
 import (
+	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -21,6 +23,7 @@ import (
 
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/scope"
 	"github.com/roketag33/syncsave/internal/core/version"
 )
@@ -40,6 +43,16 @@ var (
 	// unsent (INV-3); detection gives the target of a link it follows
 	// (follow-up review of story 3.4).
 	ErrLinked = errors.New("fsx: the save folder is a link")
+	// ErrDeniedInside: the save folder of a driver that is not Native holds
+	// a file of the deny list of the Core. Swapping the folder would mean
+	// copying that file, and the Core never opens one through such a driver
+	// (INV-2, story 10.1).
+	ErrDeniedInside = errors.New("fsx: the save folder holds a file that is never opened")
+	// ErrNoParent: the save folder is the root of its driver, so the write
+	// has no room for a sibling.
+	ErrNoParent = errors.New("fsx: the save folder has no parent folder to write in")
+	// ErrNotWritten: what the driver holds is not what the Core sent.
+	ErrNotWritten = errors.New("fsx: the files read back are not the version written")
 )
 
 // Prefixes of the sibling folders of a swap. They do not match a title
@@ -57,6 +70,9 @@ var testHookBeforeMoveAside func()
 
 // Params describes one write.
 type Params struct {
+	// FS holds Dir; nil means the file system. ArchivePath and VaultDir are
+	// always on the file system.
+	FS savefs.FS
 	// Dir is the save folder; it must exist.
 	Dir string
 	// ArchivePath is the archive of the Version to write.
@@ -100,21 +116,25 @@ type Result struct {
 // renamed back.
 func Apply(p Params) (Result, error) {
 	var res Result
-	rec, err := Recover(p.Dir, p.Patterns, p.TargetID)
+	fsys := savefs.Or(p.FS)
+	if !fsys.Native() && filepath.Dir(filepath.Clean(p.Dir)) == filepath.Clean(p.Dir) {
+		return res, ErrNoParent
+	}
+	rec, err := RecoverOn(fsys, p.Dir, p.Patterns, p.TargetID)
 	res.Recovered = rec
 	if err != nil {
 		return res, err
 	}
-	if info, err := os.Stat(p.Dir); err != nil || !info.IsDir() {
+	if info, err := fsys.Stat(p.Dir); err != nil || !info.IsDir() {
 		return res, ErrAbsent
 	}
-	if linked(p.Dir) {
+	if linked(fsys, p.Dir) {
 		return res, ErrLinked
 	}
 	if err := checkRunning(p.IsRunning); err != nil {
 		return res, err
 	}
-	local, localID, err := current(p.Dir, p.Patterns)
+	local, localID, err := current(fsys, p.Dir, p.Patterns)
 	if err != nil {
 		return res, err
 	}
@@ -125,8 +145,12 @@ func Apply(p Params) (Result, error) {
 		return res, ErrLocalChanged
 	}
 
+	if !fsys.Native() && local.Excluded() > 0 {
+		return res, ErrDeniedInside
+	}
+
 	if len(local.Files) > 0 {
-		vaulted, err := vault(p.VaultDir, p.Dir, local, localID)
+		vaulted, err := vault(fsys, p.VaultDir, p.Dir, local, localID)
 		if err != nil {
 			return res, err
 		}
@@ -141,21 +165,28 @@ func Apply(p Params) (Result, error) {
 	ok := false
 	defer func() {
 		if !ok {
-			_ = os.RemoveAll(newDir)
+			_ = fsys.RemoveAll(newDir)
 		}
 	}()
-	if err := extract(p.ArchivePath, p.TargetID, p.MaxSize, newDir); err != nil {
+	if err := extract(fsys, p.ArchivePath, p.TargetID, p.MaxSize, newDir); err != nil {
 		return res, err
 	}
-	if err := carryOver(p.Dir, newDir, p.Patterns); err != nil {
+	if err := carryOver(fsys, p.Dir, newDir, p.Patterns); err != nil {
 		return res, err
+	}
+	if !fsys.Native() {
+		if _, written, err := current(fsys, newDir, p.Patterns); err != nil {
+			return res, err
+		} else if written != p.TargetID {
+			return res, ErrNotWritten
+		}
 	}
 
 	// Second check, as close to the swap as possible.
 	if err := checkRunning(p.IsRunning); err != nil {
 		return res, err
 	}
-	if _, again, err := current(p.Dir, p.Patterns); err != nil {
+	if _, again, err := current(fsys, p.Dir, p.Patterns); err != nil {
 		return res, err
 	} else if again != localID {
 		return res, ErrLocalChanged
@@ -168,14 +199,14 @@ func Apply(p Params) (Result, error) {
 	if testHookBeforeMoveAside != nil {
 		testHookBeforeMoveAside()
 	}
-	if err := os.Rename(p.Dir, oldDir); err != nil {
+	if err := fsys.Rename(p.Dir, oldDir); err != nil {
 		return res, fmt.Errorf("fsx: move the save folder aside: %w", err)
 	}
 	// A write between the second check and the rename moved aside with the
 	// folder: measure it there, and put the folder back if it changed
 	// (INV-3).
-	if _, moved, err := current(oldDir, p.Patterns); err != nil || moved != localID {
-		if back := os.Rename(oldDir, p.Dir); back != nil {
+	if _, moved, err := current(fsys, oldDir, p.Patterns); err != nil || moved != localID {
+		if back := fsys.Rename(oldDir, p.Dir); back != nil {
 			return res, fmt.Errorf("%w (and the folder could not be put back: %v; Recover restores it)", ErrLocalChanged, back)
 		}
 		if err != nil {
@@ -183,17 +214,24 @@ func Apply(p Params) (Result, error) {
 		}
 		return res, ErrLocalChanged
 	}
-	if err := os.Rename(newDir, p.Dir); err != nil {
-		if back := os.Rename(oldDir, p.Dir); back != nil {
+	if err := fsys.Rename(newDir, p.Dir); err != nil {
+		if back := fsys.Rename(oldDir, p.Dir); back != nil {
 			return res, fmt.Errorf("fsx: put the new folder in place: %w (and the old one back: %v; Recover restores it)", err, back)
 		}
 		return res, fmt.Errorf("fsx: put the new folder in place: %w", err)
 	}
 	ok = true
 	res.Written = true
+	if !fsys.Native() {
+		// The old folder also holds the files outside the scope, which are not
+		// in the vault: it stays aside until the new one is seen in place.
+		if _, placed, err := current(fsys, p.Dir, p.Patterns); err != nil || placed != p.TargetID {
+			return res, nil
+		}
+	}
 	// The old folder is in the vault; a failure to remove it is cleaned up
 	// by the next Recover.
-	_ = os.RemoveAll(oldDir)
+	_ = fsys.RemoveAll(oldDir)
 	return res, nil
 }
 
@@ -223,12 +261,17 @@ type Recovered struct {
 //
 // patterns are the save patterns of the Adapter of dir.
 func Recover(dir string, patterns []string, target string) (Recovered, error) {
+	return RecoverOn(savefs.Host{}, dir, patterns, target)
+}
+
+// RecoverOn is Recover for a save folder of fsys.
+func RecoverOn(fsys savefs.FS, dir string, patterns []string, target string) (Recovered, error) {
 	var rec Recovered
 	parent, base := filepath.Split(filepath.Clean(dir))
 	if parent == "" {
 		parent = "."
 	}
-	entries, err := os.ReadDir(parent)
+	entries, err := fsys.ReadDir(parent)
 	if errors.Is(err, fs.ErrNotExist) {
 		return rec, nil
 	}
@@ -240,7 +283,7 @@ func Recover(dir string, patterns []string, target string) (Recovered, error) {
 		name := e.Name()
 		switch {
 		case isSibling(name, newPrefix, base):
-			if err := os.RemoveAll(filepath.Join(parent, name)); err != nil {
+			if err := fsys.RemoveAll(filepath.Join(parent, name)); err != nil {
 				return rec, err
 			}
 		case isSibling(name, oldPrefix, base):
@@ -250,12 +293,12 @@ func Recover(dir string, patterns []string, target string) (Recovered, error) {
 	if len(olds) == 0 {
 		return rec, nil
 	}
-	_, err = os.Lstat(dir)
+	_, err = fsys.Lstat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		// Only one swap runs at a time: there is one old folder at most; any
 		// other one becomes an orphan below.
-		if err := os.Rename(olds[0], dir); err != nil {
+		if err := fsys.Rename(olds[0], dir); err != nil {
 			return rec, fmt.Errorf("fsx: restore the save folder: %w", err)
 		}
 		rec.Restored = true
@@ -263,9 +306,9 @@ func Recover(dir string, patterns []string, target string) (Recovered, error) {
 	case err != nil:
 		return rec, err
 	case target != "":
-		if _, id, err := current(dir, patterns); err == nil && id == target {
+		if _, id, err := current(fsys, dir, patterns); err == nil && id == target {
 			for _, o := range olds {
-				if err := os.RemoveAll(o); err != nil {
+				if err := fsys.RemoveAll(o); err != nil {
 					return rec, err
 				}
 			}
@@ -277,7 +320,7 @@ func Recover(dir string, patterns []string, target string) (Recovered, error) {
 		if err != nil {
 			return rec, err
 		}
-		if err := os.Rename(o, orphan); err != nil {
+		if err := fsys.Rename(o, orphan); err != nil {
 			return rec, fmt.Errorf("fsx: keep an old save folder aside: %w", err)
 		}
 		rec.Orphans = append(rec.Orphans, filepath.Base(orphan))
@@ -289,7 +332,12 @@ func Recover(dir string, patterns []string, target string) (Recovered, error) {
 // parent that an interrupted Apply left a new or an old sibling for. A
 // missing parent has none.
 func Leftovers(parent string) ([]string, error) {
-	entries, err := os.ReadDir(parent)
+	return LeftoversOn(savefs.Host{}, parent)
+}
+
+// LeftoversOn is Leftovers for a folder of fsys.
+func LeftoversOn(fsys savefs.FS, parent string) ([]string, error) {
+	entries, err := fsys.ReadDir(parent)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -340,15 +388,15 @@ func isHex(s string) bool {
 // linked reports whether p is a symbolic link or, under Windows, a
 // junction: since Go 1.23 a junction is ModeIrregular, and only os.Readlink
 // tells it from another reparse point (a cloud placeholder is not a link).
-func linked(p string) bool {
-	fi, err := os.Lstat(p)
+func linked(fsys savefs.FS, p string) bool {
+	fi, err := fsys.Lstat(p)
 	switch {
 	case err != nil:
 		return false
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return true
 	case fi.Mode()&fs.ModeIrregular != 0:
-		_, err := os.Readlink(p)
+		_, err := fsys.Readlink(p)
 		return err == nil
 	}
 	return false
@@ -369,8 +417,8 @@ func checkRunning(isRunning func() (bool, error)) error {
 }
 
 // current returns the manifest of the folder and its id ("" when empty).
-func current(dir string, patterns []string) (version.Manifest, string, error) {
-	m, err := version.Build(dir, patterns)
+func current(fsys savefs.FS, dir string, patterns []string) (version.Manifest, string, error) {
+	m, err := version.BuildOn(fsys, dir, patterns)
 	if err != nil {
 		return version.Manifest{}, "", err
 	}
@@ -387,7 +435,7 @@ func current(dir string, patterns []string) (version.Manifest, string, error) {
 // vault writes the archive of the local Version to vaultDir/<64 hex>.tar.zst
 // through a temporary file and a rename (INV-7). An archive already there
 // is kept: its name is its content.
-func vault(vaultDir, dir string, m version.Manifest, id string) (string, error) {
+func vault(fsys savefs.FS, vaultDir, dir string, m version.Manifest, id string) (string, error) {
 	if err := os.MkdirAll(vaultDir, 0o700); err != nil {
 		return "", fmt.Errorf("fsx: create the vault: %w", err)
 	}
@@ -395,7 +443,7 @@ func vault(vaultDir, dir string, m version.Manifest, id string) (string, error) 
 	if _, err := os.Stat(path); err == nil {
 		return path, nil
 	}
-	if err := WriteArchiveFile(path, dir, m); err != nil {
+	if err := writeArchiveFile(fsys, path, dir, m); err != nil {
 		if errors.Is(err, version.ErrChanged) {
 			return "", ErrLocalChanged
 		}
@@ -407,6 +455,12 @@ func vault(vaultDir, dir string, m version.Manifest, id string) (string, error) 
 // WriteArchiveFile writes the archive of the Version m of dir to path
 // through a temporary sibling, synced, then renamed.
 func WriteArchiveFile(path, dir string, m version.Manifest) error {
+	return writeArchiveFile(savefs.Host{}, path, dir, m)
+}
+
+// writeArchiveFile is WriteArchiveFile for a folder dir of fsys; path is on
+// the file system.
+func writeArchiveFile(fsys savefs.FS, path, dir string, m version.Manifest) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*.tar.zst")
 	if err != nil {
 		return err
@@ -419,7 +473,7 @@ func WriteArchiveFile(path, dir string, m version.Manifest) error {
 			_ = os.Remove(name)
 		}
 	}()
-	if err := version.WriteArchive(tmp, dir, m); err != nil {
+	if err := version.WriteArchiveOn(fsys, tmp, dir, m); err != nil {
 		return err
 	}
 	if err := tmp.Sync(); err != nil {
@@ -428,28 +482,28 @@ func WriteArchiveFile(path, dir string, m version.Manifest) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(name, path); err != nil {
+	if err := fsys.Rename(name, path); err != nil {
 		return err
 	}
 	ok = true
 	return nil
 }
 
-func extract(archivePath, id string, maxSize int64, dst string) error {
+func extract(fsys savefs.FS, archivePath, id string, maxSize int64, dst string) error {
 	f, err := os.Open(archivePath)
 	if err != nil {
 		return fmt.Errorf("fsx: open the archive: %w", err)
 	}
 	defer f.Close()
-	_, err = version.Extract(f, id, maxSize, dst)
+	_, err = version.ExtractOn(fsys, f, id, maxSize, dst)
 	return err
 }
 
 // carryOver copies into dst the folders of src and the files of src that
 // are outside the scope: they are not part of a Version and stay as they
 // are (E02-REQ-27).
-func carryOver(src, dst string, patterns []string) error {
-	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+func carryOver(fsys savefs.FS, src, dst string, patterns []string) error {
+	return savefs.WalkDir(fsys, src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -464,45 +518,49 @@ func carryOver(src, dst string, patterns []string) error {
 		name := norm.NFC.String(filepath.ToSlash(rel))
 		switch {
 		case d.IsDir():
-			if info, err := os.Lstat(target); err == nil && !info.IsDir() {
+			if info, err := fsys.Lstat(target); err == nil && !info.IsDir() {
 				return fmt.Errorf("fsx: %q is a folder here and a file in the version", name)
 			}
-			return os.MkdirAll(target, 0o755)
+			return fsys.MkdirAll(target, 0o755)
 		case d.Type().IsRegular() && scope.Included(patterns, name):
 			return nil // in scope: the Version brings it
 		}
-		if _, err := os.Lstat(target); err == nil {
+		if _, err := fsys.Lstat(target); err == nil {
 			return fmt.Errorf("fsx: %q is outside the scope here and in the version", name)
 		}
 		if d.Type()&fs.ModeSymlink != 0 {
-			link, err := os.Readlink(p)
+			link, err := fsys.Readlink(p)
 			if err != nil {
 				return err
 			}
-			return os.Symlink(link, target)
+			return fsys.Symlink(link, target)
 		}
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("fsx: %q is neither a file, a folder nor a link", name)
 		}
-		return copyFile(p, target)
+		if !fsys.Native() && scope.Denied(name) {
+			return ErrDeniedInside
+		}
+		return copyFile(fsys, p, target)
 	})
 }
 
-func copyFile(src, dst string) error {
-	in, err := os.Open(src)
+func copyFile(fsys savefs.FS, src, dst string) error {
+	info, err := fsys.Lstat(src)
+	if err != nil {
+		return err
+	}
+	in, err := fsys.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
-	info, err := in.Stat()
+	out, err := fsys.Create(dst, info.Mode().Perm())
 	if err != nil {
 		return err
 	}
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(out, in); err != nil {
+	sent := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(out, sent), in); err != nil {
 		_ = out.Close()
 		return err
 	}
@@ -510,7 +568,24 @@ func copyFile(src, dst string) error {
 		_ = out.Close()
 		return err
 	}
-	return out.Close()
+	if err := out.Close(); err != nil || fsys.Native() {
+		return err
+	}
+	// The vault does not hold this file: read the copy again before the
+	// original goes away.
+	back, err := fsys.Open(dst)
+	if err != nil {
+		return err
+	}
+	defer back.Close()
+	held := sha256.New()
+	if _, err := io.Copy(held, back); err != nil {
+		return err
+	}
+	if !bytes.Equal(sent.Sum(nil), held.Sum(nil)) {
+		return ErrNotWritten
+	}
+	return nil
 }
 
 // siblingName returns parent/<prefix>-<random hex>, a name not in use.

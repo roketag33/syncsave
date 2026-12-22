@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/roketag33/syncsave/internal/core/savefs"
 )
 
 // symlinkOrSkip makes link a symbolic link to target, or skips the test
@@ -53,7 +55,7 @@ func TestApplyRefusesALinkedSaveFolder(t *testing.T) {
 			} else {
 				junctionOrSkip(t, target, link)
 			}
-			if !linked(link) {
+			if !linked(savefs.Host{}, link) {
 				t.Fatalf("%s is not seen as a link", kind)
 			}
 			archive, id := archiveOf(t, map[string]string{"file1.sav": "received"})
@@ -62,7 +64,7 @@ func TestApplyRefusesALinkedSaveFolder(t *testing.T) {
 			if !errors.Is(err, ErrLinked) || res.Written || res.Vaulted != "" {
 				t.Fatalf("Apply = %+v, %v; want ErrLinked", res, err)
 			}
-			if !linked(link) {
+			if !linked(savefs.Host{}, link) {
 				t.Error("the link was replaced")
 			}
 			if got := readAll(t, target); len(got) != 1 || got["file1.sav"] != "local, never sent" {

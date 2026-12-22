@@ -18,7 +18,6 @@ import (
 	"io"
 	"io/fs"
 	"math"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -29,6 +28,7 @@ import (
 	"github.com/klauspost/compress/zstd"
 	"golang.org/x/text/unicode/norm"
 
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/scope"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
@@ -113,9 +113,14 @@ func (m Manifest) SizeBytes() int64 {
 // are counted (Excluded), never opened; a denied folder that cannot be
 // read is skipped.
 func Build(dir string, patterns []string) (Manifest, error) {
+	return BuildOn(savefs.Host{}, dir, patterns)
+}
+
+// BuildOn is Build for a save folder of fsys.
+func BuildOn(fsys savefs.FS, dir string, patterns []string) (Manifest, error) {
 	m := Manifest{Format: Format, Files: []File{}}
 	seen := map[string]bool{}
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, walkErr error) error {
+	err := savefs.WalkDir(fsys, dir, func(p string, d fs.DirEntry, walkErr error) error {
 		if p == dir {
 			return walkErr
 		}
@@ -152,7 +157,7 @@ func Build(dir string, patterns []string) (Manifest, error) {
 			return fmt.Errorf("%w: two files are named %q once normalised", ErrInvalidPath, name)
 		}
 		seen[name] = true
-		sum, size, err := hashFile(p)
+		sum, size, err := hashFile(fsys, p)
 		if err != nil {
 			return err
 		}
@@ -170,8 +175,8 @@ func Build(dir string, patterns []string) (Manifest, error) {
 	return m, nil
 }
 
-func hashFile(p string) (string, int64, error) {
-	f, err := os.Open(p)
+func hashFile(fsys savefs.FS, p string) (string, int64, error) {
+	f, err := fsys.Open(p)
 	if err != nil {
 		return "", 0, err
 	}
@@ -375,6 +380,11 @@ func checkHeader(hdr *tar.Header, name string, size int64) error {
 // mode 0644, mtime 0 and uid/gid 0. It hashes each file again while copying
 // and fails with ErrChanged if a file no longer matches the manifest.
 func WriteArchive(w io.Writer, dir string, m Manifest) error {
+	return WriteArchiveOn(savefs.Host{}, w, dir, m)
+}
+
+// WriteArchiveOn is WriteArchive for a save folder of fsys.
+func WriteArchiveOn(fsys savefs.FS, w io.Writer, dir string, m Manifest) error {
 	canonical, err := m.Canonical()
 	if err != nil {
 		return err
@@ -388,7 +398,7 @@ func WriteArchive(w io.Writer, dir string, m Manifest) error {
 		return err
 	}
 	tw := tar.NewWriter(zw)
-	if err := writeArchive(tw, dir, canonical, files); err != nil {
+	if err := writeArchive(fsys, tw, dir, canonical, files); err != nil {
 		_ = zw.Close()
 		return err
 	}
@@ -399,7 +409,7 @@ func WriteArchive(w io.Writer, dir string, m Manifest) error {
 	return zw.Close()
 }
 
-func writeArchive(tw *tar.Writer, dir string, canonical []byte, files []File) error {
+func writeArchive(fsys savefs.FS, tw *tar.Writer, dir string, canonical []byte, files []File) error {
 	if err := tw.WriteHeader(memberHeader(ManifestName, int64(len(canonical)))); err != nil {
 		return err
 	}
@@ -407,19 +417,19 @@ func writeArchive(tw *tar.Writer, dir string, canonical []byte, files []File) er
 		return err
 	}
 	for _, f := range files {
-		if err := archiveFile(tw, dir, f); err != nil {
+		if err := archiveFile(fsys, tw, dir, f); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func archiveFile(tw *tar.Writer, dir string, f File) error {
+func archiveFile(fsys savefs.FS, tw *tar.Writer, dir string, f File) error {
 	src := f.src
 	if src == "" {
 		src = filepath.FromSlash(f.Path)
 	}
-	fh, err := os.Open(filepath.Join(dir, src))
+	fh, err := fsys.Open(filepath.Join(dir, src))
 	if err != nil {
 		return err
 	}
@@ -473,7 +483,14 @@ func VerifyArchive(r io.Reader, id string, maxSize int64) (Info, error) {
 // On any error dst is removed: it holds the whole Version or nothing. The
 // files are synced to disk before Extract returns.
 func Extract(r io.Reader, id string, maxSize int64, dst string) (Info, error) {
-	if err := os.Mkdir(dst, 0o755); err != nil {
+	return ExtractOn(savefs.Host{}, r, id, maxSize, dst)
+}
+
+// ExtractOn is Extract for a folder of fsys. When fsys is not Native, the
+// caller still has to read the folder again: only the bytes sent are checked
+// here.
+func ExtractOn(fsys savefs.FS, r io.Reader, id string, maxSize int64, dst string) (Info, error) {
+	if err := fsys.Mkdir(dst, 0o755); err != nil {
 		return Info{}, err
 	}
 	info, err := verify(r, id, maxSize, func(f File) (io.WriteCloser, error) {
@@ -482,17 +499,17 @@ func Extract(r io.Reader, id string, maxSize int64, dst string) (Info, error) {
 			return nil, fmt.Errorf("%w: %q leaves the folder", ErrInvalidPath, f.Path)
 		}
 		target := filepath.Join(dst, local)
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		if err := fsys.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return nil, err
 		}
-		fh, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		fh, err := fsys.Create(target, 0o644)
 		if err != nil {
 			return nil, err
 		}
 		return syncedFile{fh}, nil
 	})
 	if err != nil {
-		_ = os.RemoveAll(dst)
+		_ = fsys.RemoveAll(dst)
 		return Info{}, err
 	}
 	return info, nil
@@ -511,7 +528,7 @@ func Walk(r io.Reader, id string, maxSize int64, open func(File) (io.WriteCloser
 }
 
 // syncedFile flushes the file to disk before closing it.
-type syncedFile struct{ f *os.File }
+type syncedFile struct{ f savefs.File }
 
 func (s syncedFile) Write(p []byte) (int, error) { return s.f.Write(p) }
 
