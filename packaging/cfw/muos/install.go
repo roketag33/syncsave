@@ -5,13 +5,15 @@ package muos
 // The Daemon of the console downloads the .muxzip named by the signed
 // manifest, checks its size and its SHA-256 (package releasesign), then
 // calls Install. Install checks the content of the package before it writes
-// anything, then replaces the files of the application folder by a
+// anything (a later package may hold more files, or fewer: see
+// readPackage), then replaces the files of the application folder by a
 // transaction of renames that a power cut at any instant leaves with the
 // old version or the new one, whole:
 //
 //  1. Recover finishes or undoes an earlier transaction;
-//  2. every entry of the package but syncsave.conf (written only when it
-//     is absent: the player may have edited it) goes to <dest>.new, synced;
+//  2. every known entry of the package but syncsave.conf (written only when
+//     it is absent: the player may have edited it) goes to <dest>.new,
+//     synced;
 //  3. the binary in place is copied to syncsave.old (a temporary file,
 //     synced, then renamed), unless it is the new binary already: the
 //     shell scripts put it back if the binary ever goes missing or empty;
@@ -22,7 +24,7 @@ package muos
 //
 // Recover, run by the Daemon at start and before each installation,
 // finishes the renames when the journal is there and removes the .new
-// files left otherwise. Nothing outside the files of the package is ever
+// files left otherwise. Nothing outside the files this binary knows is ever
 // written: neither the state folder (state.json, the vault, the queue),
 // nor run/, nor syncsave.conf once it exists, nor any save folder (INV-3).
 
@@ -64,13 +66,24 @@ const (
 	initRel = "../../init/syncsave-init.sh"
 )
 
-// maxEntryBytes bounds one entry of a package once inflated.
-const maxEntryBytes = 256 << 20
+// Bounds of a package, unknown entries included.
+const (
+	// maxEntryBytes bounds one entry of a package once inflated.
+	maxEntryBytes = 256 << 20
+	// maxEntries bounds the entries of a package.
+	maxEntries = 256
+)
+
+// required are the entries without which the new version cannot start, or
+// cannot be checked: the binary and VERSION. Any other entry may be absent
+// from a later package.
+var required = []string{AppDir + "/" + binaryName, AppDir + "/" + versionName}
 
 // ErrInvalidPackage is the cause of every refusal of the content of a
-// package: an entry missing, unexpected, repeated or too large, a VERSION
-// other than the version of the manifest, or a binary that is not an ELF
-// executable for arm64. Nothing is written then.
+// package: a required entry missing, an entry repeated, malformed or too
+// large, too many entries, a VERSION other than the version of the manifest,
+// or a binary that is not an ELF executable for arm64. Nothing is written
+// then.
 var ErrInvalidPackage = errors.New("muos: invalid package")
 
 func invalid(format string, args ...any) error {
@@ -147,30 +160,53 @@ func CheckBinary(data []byte) error {
 	return nil
 }
 
-// readPackage reads and checks the package at pkg: exactly the entries of
-// Files, each once and regular, a VERSION equal to version and a binary for
-// arm64. It returns the content of each entry by name.
+// validEntryName reports whether name is a clean relative path with slashes:
+// no "..", no leading nor trailing slash, no backslash.
+func validEntryName(name string) bool {
+	return fs.ValidPath(name) && name != "." && !strings.ContainsRune(name, 0x5C)
+}
+
+// readPackage reads and checks the package at pkg, and returns the content
+// of each entry this binary knows (those of Files) by name.
+//
+// A console updates by itself and has no other way: the rules must let in
+// the packages of versions made after this binary. Only the required entries
+// must be there; a known entry that is absent is left out of the result, and
+// Install keeps the file in place. An unknown entry is ignored: it is never
+// inflated nor written, the new version brings what it needs from its own
+// binary. Every entry, unknown ones included, appears once, is a regular
+// file under a clean relative name and announces maxEntryBytes at most;
+// there are maxEntries at most. VERSION equals version and the binary is
+// built for arm64.
 func readPackage(pkg, version string) (map[string][]byte, error) {
 	zr, err := zip.OpenReader(pkg)
 	if err != nil {
 		return nil, invalid("not a zip archive")
 	}
 	defer zr.Close()
-	want := map[string]bool{}
-	for _, e := range entries() {
-		want[e.name] = true
+	if len(zr.File) > maxEntries {
+		return nil, invalid("%d entries, at most %d", len(zr.File), maxEntries)
 	}
+	known := map[string]bool{}
+	for _, e := range entries() {
+		known[e.name] = true
+	}
+	seen := map[string]bool{}
 	got := map[string][]byte{}
 	for _, f := range zr.File {
 		switch {
-		case !want[f.Name]:
-			return nil, invalid("unexpected entry %q", f.Name)
-		case got[f.Name] != nil:
+		case !validEntryName(f.Name):
+			return nil, invalid("entry %q has an invalid name", f.Name)
+		case seen[f.Name]:
 			return nil, invalid("entry %q is repeated", f.Name)
 		case !f.Mode().IsRegular():
 			return nil, invalid("entry %q is not a regular file", f.Name)
 		case f.UncompressedSize64 > maxEntryBytes:
 			return nil, invalid("entry %q is too large", f.Name)
+		}
+		seen[f.Name] = true
+		if !known[f.Name] {
+			continue
 		}
 		data, err := inflate(f)
 		if err != nil {
@@ -178,7 +214,7 @@ func readPackage(pkg, version string) (map[string][]byte, error) {
 		}
 		got[f.Name] = data
 	}
-	for name := range want {
+	for _, name := range required {
 		if got[name] == nil {
 			return nil, invalid("entry %q is missing", name)
 		}
@@ -217,7 +253,8 @@ func inflate(f *zip.File) ([]byte, error) {
 // the verified package at pkg, of the given version (the version of the
 // signed manifest). The content is checked before anything is written
 // (ErrInvalidPackage). A failure or a cut at any step leaves, once Recover
-// has run, every file of the package old or every file new.
+// has run, every file of the package old or every file new; a file the
+// package does not hold is left as it is.
 func Install(appDir, pkg, version string) error {
 	if err := Recover(appDir); err != nil {
 		return err
@@ -227,10 +264,14 @@ func Install(appDir, pkg, version string) error {
 		return err
 	}
 
-	// The entries to write, the binary last.
+	// The entries to write, the binary last. A known entry that the package
+	// does not hold keeps the file in place.
 	var plan []entry
 	var bin *entry
 	for _, e := range entries() {
+		if _, ok := content[e.name]; !ok {
+			continue
+		}
 		switch {
 		case e.rel == initRel:
 			if fi, err := os.Stat(filepath.Dir(dest(appDir, e.rel))); err != nil || !fi.IsDir() {

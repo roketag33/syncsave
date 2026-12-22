@@ -138,6 +138,25 @@ deferred:
   - `[false]` `[reject]` La page pourrait montrer un manifeste non signé — `Published` passe par `releasesign.Check` avant toute lecture ; `TestDownloadWithoutAVersion` couvre signature fausse, clé inconnue et aucune clé.
   - `[false]` `[reject]` L'ajout d'une clé au dépôt casserait un test — les tests injectent leurs clés, et `TestDownloadPage` compare à la liste du dépôt quelle que soit sa longueur.
 
+### 2026-12-22 — Revue de suivi indépendante (branche `review-4.7`)
+- Faite sans sous-agent, chaque point de vue joué dans la même session ; avis formé avant de lire la passe ci-dessus. La règle du paquet muOS, demandée avec cette revue, est corrigée dans la même branche.
+- verdicts: 13 findings — high 4, medium 4, low 4, false 1, maybe-false 0
+- findings:
+  - `[high]` `[patch]` Une console installée refuse tout paquet dont la liste de fichiers change — `readPackage` n'exige plus que `syncsave` et `VERSION` ; entrée connue absente : fichier en place gardé ; entrée inconnue : ignorée, jamais écrite, mais bornée. Tests `TestInstallTakesAPackageOfTheFuture`, `TestInstallCutOnAPackageOfTheFuture`, `TestUnknownEntriesAreBounded`, `TestMuOSUpdateTakesAPackageOfTheFuture`. Ferme le premier report ci-dessus.
+  - `[high]` `[patch]` Une console dont le pilote Wi-Fi rend `operstate` à `unknown` ne chercherait jamais de mise à jour — `UpdateTick` attend `netstate.WifiUp`, qui n'acceptait que `up` ; `unknown` compte maintenant comme levé.
+  - `[high]` `[defer]` Rotation ou perte de la clé : l'enveloppe porte une seule signature et la liste publiée une seule clé — un appareil qui saute la version de transition est bloqué, et une clé perdue bloque tous les appareils. Remonté de `medium` à `high`. Une clé publique de secours, gardée hors ligne, doit entrer dans `distribution.json` avant la première publication : décision de l'utilisateur.
+  - `[high]` `[defer]` Le Démon du Steam Deck ne se met à jour que par un terminal, et réinstaller le plugin garde l'ancien binaire — confirme le report ci-dessus ; hors de la story.
+  - `[medium]` `[defer]` Un binaire muOS signé qui se lance puis s'arrête en erreur n'a pas de retour arrière : `syncsave.old` ne sert que si le binaire manque, est vide ou si `exec` échoue. À traiter dans les scripts de `packaging/cfw/muos` ; en attendant, essayer chaque paquet sur une vraie console avant de le publier.
+  - `[medium]` `[patch]` Le nom des entrées `syncsave` et `VERSION` du paquet muOS est figé lui aussi — règle écrite au contrat (« Noms figés ») : un nouveau dossier de muOS demandera un nouveau genre.
+  - `[medium]` `[defer]` Après un raccrochage de l'application, un « Vérifier » attend la fin du téléchargement en cours (`updateMu`), jusqu'à 30 minutes — effet du `WithoutCancel` de la 4.7, préférable à une mise à jour impossible ; dire « mise à jour en cours » demande un nouvel état public.
+  - `[medium]` `[defer]` Une mise à jour muOS reportée sans fin (liste des processus illisible, émulateur resté ouvert) ne se voit que dans le journal — un report n'est pas un refus, par contrat.
+  - `[low]` `[patch]` La page ne disait ni où trouver Decky Loader, ni que le navigateur peut retenir l'installateur — textes complétés dans les trois langues.
+  - `[low]` `[defer]` « C'est la première version » restera affiché après la première version — texte à retirer à la main (E04-REQ-115), comme celui de SmartScreen.
+  - `[low]` `[defer]` L'AppImage peut demander FUSE sur certaines distributions, et un double-clic n'y dit rien — à vérifier par l'essai manuel sous Linux avant d'écrire une étape.
+  - `[low]` `[reject]` Une coupure entre les deux renommages de `ReplaceExecutable` laisse `<exe>.old` sans `<exe>` — fenêtre de quelques microsecondes, antérieure à la story ; sous Linux, un seul renommage l'éviterait.
+  - `[false]` `[reject]` Le champ JSON inconnu refusé bloquerait les Démons en place — un nouveau format se sert à côté, la route et le format actuels restent, et un nouveau genre passe déjà par le lecteur tolérant.
+- Sans constat : lecteur de manifeste (forme des genres et cibles, doublons, bornes, ordre des contrôles), comparaison des versions, échappement et liens de la page, `noindex`, variable stricte, tailles lisibles, structure des titres et intitulés de liens.
+
 ## Design Notes
 
 - `Manifest.Validate` juge la forme seulement (lecteur) ; `ValidateKnown` y ajoute les genres et cibles connus, et `Canonical`, donc `Sign`, passe par lui. Un seul endroit décide de chaque règle.

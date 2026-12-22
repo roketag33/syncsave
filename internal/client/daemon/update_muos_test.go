@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -311,8 +312,8 @@ func zipEntries(t *testing.T, files []muos.File) []byte {
 }
 
 // E06-REQ-69: a signed package without the binary, with another VERSION,
-// with an unexpected entry or with a binary that is not for arm64 is
-// refused (update_invalid_package); no file is written.
+// with a malformed entry or with a binary that is not for arm64 is refused
+// (update_invalid_package); no file is written.
 func TestMuOSUpdateRefusesAnIncompletePackage(t *testing.T) {
 	good, err := muos.Files(muos.Options{Binary: arm64ELF("daemon 0.3.0"), Version: "0.3.0", ServerURL: "https://saves.example.net"})
 	if err != nil {
@@ -339,8 +340,8 @@ func TestMuOSUpdateRefusesAnIncompletePackage(t *testing.T) {
 			}
 			return files
 		}),
-		"unexpected entry": edit(func(files []muos.File) []muos.File {
-			return append(files, muos.File{Name: muos.AppDir + "/state/state.json", Mode: 0o644, Data: []byte("{}")})
+		"entry climbing up": edit(func(files []muos.File) []muos.File {
+			return append(files, muos.File{Name: muos.AppDir + "/../state.json", Mode: 0o644, Data: []byte("{}")})
 		}),
 		"binary for x86-64": edit(func(files []muos.File) []muos.File {
 			for i := range files {
@@ -365,6 +366,37 @@ func TestMuOSUpdateRefusesAnIncompletePackage(t *testing.T) {
 		if f.restarts.Load() != 0 {
 			t.Errorf("%s: restarted", name)
 		}
+	}
+}
+
+// The Daemon of a console installs the package of a later version whose list
+// of files changed: one file less, which stays in place, and one more, which
+// is never written.
+func TestMuOSUpdateTakesAPackageOfTheFuture(t *testing.T) {
+	const gone, added = muos.AppDir + "/hooks/halt-wrapper.sh", muos.AppDir + "/hooks/other-wrapper.sh"
+	files, err := muos.Files(muos.Options{Binary: arm64ELF("daemon 0.3.0"), Version: "0.3.0", ServerURL: "https://saves.example.net"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = slices.DeleteFunc(files, func(f muos.File) bool { return f.Name == gone })
+	files = append(files, muos.File{Name: added, Mode: 0o755, Data: []byte("#!/bin/sh")})
+	f := newMuOSFixture(t)
+	f.publish(muosRelease(t, "0.3.0", zipEntries(t, files)))
+	before := f.card()
+
+	f.want(f.apply(), daemon.UpdateInstalled, "", "0.3.0")
+	after := f.card()
+	if before[gone] == "" || after[gone] != before[gone] {
+		t.Error("the file the package does not hold was not left in place")
+	}
+	if _, ok := after[added]; ok {
+		t.Error("an unknown entry was written")
+	}
+	if after[muos.AppDir+"/syncsave"] != string(arm64ELF("daemon 0.3.0")) {
+		t.Error("the binary is not the new one")
+	}
+	if n := f.restarts.Load(); n != 1 {
+		t.Errorf("%d restarts, want 1", n)
 	}
 }
 

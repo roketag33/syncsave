@@ -35,4 +35,14 @@ func TestWifiUpIn(t *testing.T) {
 	if WifiUpIn(root) {
 		t.Fatal("Wi-Fi up with wlp1s0 dormant")
 	}
+	// A driver that does not report its link: a console with such a driver
+	// must still look for its updates.
+	write("eth0", "unknown\n")
+	if WifiUpIn(root) {
+		t.Fatal("Wi-Fi up with a wired link of unknown state")
+	}
+	write("wlan0", "unknown\n")
+	if !WifiUpIn(root) {
+		t.Fatal("Wi-Fi down with wlan0 of unknown state")
+	}
 }
