@@ -5,12 +5,22 @@ description: >-
   update test are built like the ones players install. Sets PKG_VERSION, the
   single version of every package.
 
+inputs:
+  compiled-cache:
+    description: >-
+      "true" takes over what earlier runs compiled (Go, Rust). "false" for a
+      package players install: any job on main can write a cache, the ones of
+      the runner of roketlab too, and a compiled object is not checked by
+      anything. The other caches are checked by npm and apt.
+    required: true
+
 runs:
   using: composite
   steps:
     - uses: actions/setup-go@v7
       with:
         go-version-file: go.mod
+        cache: ${{ inputs.compiled-cache }}
 
     - uses: actions/setup-node@v7
       with:
@@ -62,6 +72,7 @@ runs:
     # A key prefix of its own: this release cache and the debug cache of the
     # desktop job never restore each other.
     - name: Cache cargo
+      if: inputs.compiled-cache == 'true'
       uses: actions/cache@v6
       with:
         path: |
