@@ -1090,13 +1090,10 @@ jobs:
           install -m 0755 packaging/linux/install-daemon.sh packaging/linux/uninstall-daemon.sh "$stage/"
           tar -C "$RUNNER_TEMP/stage" -czf "$RUNNER_TEMP/daemon.tar.gz" syncsave
           # The manifest names every kind a real one names: the client must
-          # read it whole. The kind decky comes with story 4.7.
+          # read it whole.
           echo muos > "$RUNNER_TEMP/SyncSave-$next-arm64.muxzip"
           echo decky > "$RUNNER_TEMP/SyncSave-$next-decky.zip"
-          others=(--file "muos:linux-arm64:$RUNNER_TEMP/SyncSave-$next-arm64.muxzip")
-          if grep -q '"decky"' internal/core/releasesign/releasesign.go; then
-            others+=(--file "decky:linux-amd64:$RUNNER_TEMP/SyncSave-$next-decky.zip")
-          fi
+          others=(--file "muos:linux-arm64:$RUNNER_TEMP/SyncSave-$next-arm64.muxzip" --file "decky:linux-amd64:$RUNNER_TEMP/SyncSave-$next-decky.zip")
           go run ./cmd/release-tool sign --key "$RUNNER_TEMP/update-test.pem" --version "$next" "${others[@]}" \
             --file "daemon:linux-amd64:$RUNNER_TEMP/next/syncsave-$next-linux-amd64" \
             --file "desktop:linux-amd64:$RUNNER_TEMP/next/SyncSave-$next-x86_64.AppImage" \
@@ -1178,10 +1175,7 @@ jobs:
           # As in update-linux: every kind a real manifest names.
           echo muos > "$temp/SyncSave-$next-arm64.muxzip"
           echo decky > "$temp/SyncSave-$next-decky.zip"
-          others=(--file "muos:linux-arm64:$temp/SyncSave-$next-arm64.muxzip")
-          if grep -q '"decky"' internal/core/releasesign/releasesign.go; then
-            others+=(--file "decky:linux-amd64:$temp/SyncSave-$next-decky.zip")
-          fi
+          others=(--file "muos:linux-arm64:$temp/SyncSave-$next-arm64.muxzip" --file "decky:linux-amd64:$temp/SyncSave-$next-decky.zip")
           go run ./cmd/release-tool sign --key "$temp/update-test.pem" --version "$next" "${others[@]}" \
             --file "desktop:windows-amd64:$temp/next/SyncSave-$next-x64-setup.exe" \
             --out "$temp/update-release"

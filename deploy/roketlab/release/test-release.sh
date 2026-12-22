@@ -59,12 +59,7 @@ release() { # DIR VERSION SEED
   add "$1" "SyncSave-$2-x86_64.AppImage" "$3" appimage "desktop linux-amd64"
   add "$1" "syncsave-$2-linux-amd64" "$3" daemon "daemon linux-amd64"
   add "$1" "SyncSave-$2-arm64.muxzip" "$3" muos "muos linux-arm64"
-  # The kind decky comes with story 4.7.
-  if grep -q '"decky"' internal/core/releasesign/releasesign.go; then
-    add "$1" "SyncSave-$2-decky.zip" "$3" decky "decky linux-amd64"
-  else
-    echo "::warning::release-tool does not know the kind decky yet (story 4.7): tested without it"
-  fi
+  add "$1" "SyncSave-$2-decky.zip" "$3" decky "decky linux-amd64"
 }
 release "$work/files-9" 0.9.0 a
 release "$work/files-10" 0.10.0 a
