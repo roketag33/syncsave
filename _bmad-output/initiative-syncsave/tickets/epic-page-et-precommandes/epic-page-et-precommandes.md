@@ -109,12 +109,18 @@ Exigences ajoutées le 2026-12-07 pour reporter les [décisions déléguées](..
 - **E01-REQ-57 — Confirmation sans e-mail :** WHEN l'inscription réussit, la confirmation doit dire qu'aucun e-mail de confirmation n'est à attendre (ECR-05).
 - **E01-REQ-58 — Confidentialité :** La page Confidentialité doit donner chaque rubrique de la section Confidentialité d'EXPERIENCE.md, dont la base légale, la durée et la suppression sur demande (OQ-15).
 - **E01-REQ-59 — Mentions légales :** WHILE l'identité de l'éditeur, son contact ou l'hébergeur manque, la page Mentions légales doit afficher à sa place un emplacement marqué « à fournir » (OQ-31).
-- **E01-REQ-60 — Typographie :** La page doit utiliser seulement les tailles de texte display, title, body et meta de DESIGN.md.
+- **E01-REQ-60 — Typographie :** Les pages du site doivent utiliser seulement les tailles de texte de la section Site de DESIGN.md.
 - **E01-REQ-61 — Champs à 16 px :** Les champs de saisie de la page doivent afficher leur texte à 16 px au moins.
 - **E01-REQ-62 — Vouvoiement :** Chaque texte français présenté au visiteur doit vouvoyer le visiteur (UXQ-1).
 - **E01-REQ-63 — Tutoiement :** Chaque texte espagnol présenté au visiteur doit tutoyer le visiteur, sans « vosotros » (UXQ-1).
 - **E01-REQ-64 — Choix de la formule :** WHEN un visiteur choisit « Précommander », la page doit lui faire choisir une des deux formules avant le paiement (ECR-04).
 - **E01-REQ-65 — Résumé de précommande :** Avant le paiement, la page doit afficher la formule, son prix, la livraison prévue et le remboursement possible jusqu'à la livraison (ECR-04).
+- **E01-REQ-66 — Le voyage :** WHEN un visiteur choisit un des trois appareils du haut de page, la page doit y montrer la même partie, à la même heure de jeu.
+- **E01-REQ-67 — Geste sans script :** Le choix de l'appareil doit marcher sans JavaScript, au toucher, à la souris et au clavier.
+- **E01-REQ-68 — Images et polices du Service :** Les pages du site doivent charger leurs images et leurs polices depuis le Service seulement.
+- **E01-REQ-69 — Dessins d'une même version :** WHEN une nouvelle version du site change une image ou une police, son adresse doit changer.
+- **E01-REQ-70 — Mouvement :** WHERE le système du visiteur demande moins de mouvement, la page ne doit rien animer.
+- **E01-REQ-71 — Contraste :** Chaque texte du site doit garder un contraste d'au moins 4,5:1 avec son fond.
 
 ## Story Coverage Matrix
 
@@ -124,6 +130,7 @@ Exigences ajoutées le 2026-12-07 pour reporter les [décisions déléguées](..
 | **S4** | La page reflète les décisions du 2026-12-07 : compatibilité sans émulateur Switch, deux formules affichées, stockage, inscription protégée et prouvée, confidentialité, typographie, registre (construite avant S3 et S2) | E01-REQ-33 à E01-REQ-63 | INV-1, INV-2, INV-13 | OKR-1 |
 | **S3** | La page tourne sur roketlab et le fondateur lit les compteurs d'inscrits (construite avant S2) | E01-REQ-25, E01-REQ-27 à E01-REQ-30 | INV-10, INV-12 | OKR-1 |
 | **S2** | Un visiteur précommande une des deux formules sur le domaine réel, et le fondateur lit le compteur de précommandes | E01-REQ-18 à E01-REQ-24, E01-REQ-26, E01-REQ-64, E01-REQ-65 | INV-13 | OKR-2 |
+| **S5** | Le site devient « le voyage » : un monde en pixel art, du soir au matin, sur toutes les pages | E01-REQ-60, E01-REQ-66 à E01-REQ-71 | INV-1, INV-2, INV-5, INV-13 | OKR-1 |
 
 ## Done when
 
@@ -173,5 +180,6 @@ Exigences ajoutées le 2026-12-07 pour reporter les [décisions déléguées](..
 - Decision: 2026-12-07 — La story 2 attend la story 4 : elle ajoute le bouton « Précommander » et la configuration des prix (E01-REQ-18) sur la section Prix et les textes que la story 4 écrit.
 - Decision: 2026-12-07 — La story 3 attend la story 4 : en production, la limite par adresse IP (E01-REQ-54) doit compter l'adresse du visiteur transmise par Traefik, que la story 3 configure ; les compteurs de la story 3 lisent la table d'inscriptions que la story 4 étend (preuve du consentement).
 - Decision: 2026-12-07 — Les stories 4 (E01) et 2.1 (E02, construite en parallèle) partagent le binaire du Service et ses migrations numérotées, sans dépendance entre elles, comme la décision déjà prise pour 1.2, 1.3 et 2.1 à 2.3 (epic E02) : la seconde fusionnée prend le numéro de migration libre suivant.
+- Decision: 2026-12-22 — Nouvelle story 5, « Le site devient « le voyage » » : l'utilisateur a refusé l'aspect de la page (« Ta page est nul »), choisi la première de deux directions, puis demandé des dessins qui ne fassent pas « un peu ia » ; il a validé la version en pixel art (« Oui »). E01-REQ-60 suit maintenant la section Site de DESIGN.md ; E01-REQ-66 à E01-REQ-71 ajoutées. Le contenu de la page ne change pas, sauf les textes du geste, le libellé du champ e-mail et la ponctuation de la liste « jamais ».
 - Open question: OQ-31 — identité de l'éditeur pour les mentions légales (nom ou raison sociale, contact, coordonnées de l'hébergeur) ; pas d'ouverture publique sans elle. La story 4 pose les emplacements marqués (E01-REQ-59). (utilisateur)
 - Open question: Relecture du texte de confidentialité avant l'ouverture publique : il suit OQ-15, mais ce n'est pas un avis juridique. (utilisateur)

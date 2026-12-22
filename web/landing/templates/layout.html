@@ -11,6 +11,9 @@
 <meta name="robots" content="noindex">
 {{- end}}
 <link rel="icon" type="image/png" href="/static/img/icon.png">
+{{- range .FontURLs}}
+<link rel="preload" href="{{.}}" as="font" type="font/woff2" crossorigin>
+{{- end}}
 <link rel="stylesheet" href="{{.StylesheetURL}}">
 </head>
 <body{{if .Variant}} class="home"{{end}}>

@@ -95,6 +95,9 @@ type server struct {
 	secureCookie    bool
 	pages           map[string]*template.Template
 	stylesheetURL   string
+	// fontURLs are the addresses of preloadedFonts, as the stylesheet gives
+	// them.
+	fontURLs []string
 	// preorderScriptURL is the script of the summary of ECR-04, with a hash
 	// of its content.
 	preorderScriptURL string
@@ -225,6 +228,9 @@ func New(opts Options) (http.Handler, error) {
 // stylesheetFile is the stylesheet of every page.
 const stylesheetFile = "styles.css"
 
+// preloadedFonts are the fonts of the first screen of every page.
+var preloadedFonts = []string{"fonts/jersey-15.woff2", "fonts/alegreya-sans-500.woff2"}
+
 // cssURLPattern finds what the stylesheet loads: its pictures and fonts.
 var cssURLPattern = regexp.MustCompile(`url\(([^)]*)\)`)
 
@@ -271,6 +277,13 @@ func (s *server) registerStatic(mux *http.ServeMux) error {
 		return err
 	}
 	s.stylesheetURL = addressOf(stylesheetFile, stylesheet)
+	for _, name := range preloadedFonts {
+		address, err := versioned(name)
+		if err != nil {
+			return err
+		}
+		s.fontURLs = append(s.fontURLs, address)
+	}
 	if s.preorderScriptURL, err = versioned("preorder.js"); err != nil {
 		return err
 	}

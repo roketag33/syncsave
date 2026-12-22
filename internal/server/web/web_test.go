@@ -722,6 +722,16 @@ func TestVersionedStylesheet(t *testing.T) {
 func TestStaticAssets(t *testing.T) {
 	ts := newTestServer(t)
 	page := ts.get("/en").Body.String()
+	css := ts.get("/static/styles.css").Body.String()
+	fonts := regexp.MustCompile(`<link rel="preload" href="([^"]+)" as="font"`).FindAllStringSubmatch(page, -1)
+	if len(fonts) != len(preloadedFonts) {
+		t.Errorf("%d fonts loaded with the page, want %d", len(fonts), len(preloadedFonts))
+	}
+	for _, m := range fonts {
+		if !strings.Contains(css, "url("+m[1]+")") {
+			t.Errorf("%s is loaded with the page under an address that the stylesheet does not use", m[1])
+		}
+	}
 	m := regexp.MustCompile(`<link rel="stylesheet" href="(/static/styles\.css\?v=[0-9a-f]{12})">`).FindStringSubmatch(page)
 	if m == nil {
 		t.Fatal("stylesheet link with a content hash missing")

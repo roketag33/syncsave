@@ -464,7 +464,7 @@ func TestStorageTexts(t *testing.T) {
 	}
 	faq := visible(section(t, body, "faq"))
 	for _, want := range []string{
-		"Où sont mes sauvegardes ?", "Nextcloud", "WebDAV", "Google Drive et Dropbox viendront plus tard",
+		"Où sont mes sauvegardes\u00a0?", "Nextcloud", "WebDAV", "Google Drive et Dropbox viendront plus tard",
 		"la synchro passe par notre service", "l'export marche toujours",
 	} {
 		if !strings.Contains(faq, want) {
@@ -1041,7 +1041,7 @@ func TestConfirmationSaysNoEmailToWaitFor(t *testing.T) {
 			t.Errorf("%s: confirmation text missing", lang)
 		}
 	}
-	const fr = "Nous vous écrirons au lancement. Aucun e-mail de confirmation à attendre : votre inscription est enregistrée."
+	const fr = "Nous vous écrirons au lancement. Aucun e-mail de confirmation à attendre\u00a0: votre inscription est enregistrée."
 	if got := ts.cat.T("fr", "confirmation.next"); got != fr {
 		t.Errorf("fr confirmation.next = %q, want %q", got, fr)
 	}
@@ -1113,9 +1113,9 @@ func TestLegalNotice(t *testing.T) {
 	}
 	fr := text(empty.get("/fr/legal"))
 	for _, want := range []string{
-		"À fournir : nom ou raison sociale de l'éditeur",
-		"À fournir : adresse de contact de l'éditeur",
-		"À fournir : coordonnées de l'hébergeur",
+		"À fournir\u00a0: nom ou raison sociale de l'éditeur",
+		"À fournir\u00a0: adresse de contact de l'éditeur",
+		"À fournir\u00a0: coordonnées de l'hébergeur",
 	} {
 		if !strings.Contains(fr, want) {
 			t.Errorf("fr legal page lacks %q", want)

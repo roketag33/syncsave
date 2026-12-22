@@ -31,6 +31,14 @@
   font-display: swap;
 }
 
+/* While the pixel face loads: letters of the same width, so that no line
+   moves when it comes. */
+@font-face {
+  font-family: "Pixel stand-in";
+  src: local("Arial"), local("Liberation Sans"), local("Roboto");
+  size-adjust: 90%;
+}
+
 :root {
   --p: 3px;
   --u: 4px;
@@ -56,7 +64,7 @@
 
   /* The pixel face is drawn on 27 pixels to the em: these sizes give each of
      its pixels a whole number of CSS pixels. */
-  --font-pixel: "Jersey 15", "Courier New", monospace;
+  --font-pixel: "Jersey 15", "Pixel stand-in", sans-serif;
   --font-text: "Alegreya Sans", system-ui, "Segoe UI", Cantarell, "Noto Sans", sans-serif;
   --text-display: 54px;
   --text-display-long: 54px;

@@ -1,9 +1,9 @@
 ---
 name: "SyncSave (nom de travail)"
 description: "Synchro de sauvegardes de jeux émulés : calme, factuelle, lisible à la manette et sur petit écran. Sombre par défaut. Identité de marque en attente du nom définitif (OQ-2)."
-version: 1.2.0
+version: 1.3.0
 status: draft
-updated: 2026-12-07
+updated: 2026-12-22
 colors:
   surface-base: '#111318'
   surface-raised: '#1A1D23'
@@ -33,6 +33,34 @@ colors:
   status-ok-light: '#1F7A4D'
   status-attention-light: '#8A5A00'
   status-error-light: '#B42318'
+site-colors:
+  night: '#0B1A28'
+  deep: '#08131D'
+  board: '#0E2130'
+  slot: '#142C3C'
+  rim: '#4C7F86'
+  line: '#274552'
+  snow: '#FFF6DA'
+  mist: '#B7C6C4'
+  ink: '#1A0D12'
+  ember: '#F0532D'
+  save: '#FFCF4D'
+  error: '#FFA695'
+  missing: '#F2B84B'
+site-typography:
+  pixel-family:
+    fontFamily: '"Jersey 15" (servie par le Service), dessinée sur 27 pixels par cadratin'
+  text-family:
+    fontFamily: '"Alegreya Sans", 500 et 800 (servie par le Service)'
+  display: { fontSize: '54, 81, 108 ou 135px selon la largeur' }
+  display-long: { fontSize: '54, 81 ou 108px, pour le titre A, deux fois plus long' }
+  brand: { fontSize: '40.5 ou 54px' }
+  title: { fontSize: 54px }
+  heading: { fontSize: 27px }
+  lead: { fontSize: '22 ou 24px' }
+  body: { fontSize: 19px }
+  meta: { fontSize: 17px }
+  input: { fontSize: 19px }
 typography:
   ui-family:
     fontFamily: 'system-ui, "Segoe UI", Cantarell, "Noto Sans", sans-serif'
@@ -164,21 +192,23 @@ components:
 
 # DESIGN.md — système visuel (initiative SyncSave)
 
-Ce contrat fixe les jetons visuels partagés par toutes les surfaces : page de présentation (E01), application de bureau (E04), plugin Decky (E05), client des consoles à firmware alternatif (E06), puis Android (E10). Le comportement, les écrans et les textes vivent dans [EXPERIENCE.md](EXPERIENCE.md). En cas de conflit avec une maquette, ces deux contrats l'emportent.
+Ce contrat fixe les jetons visuels partagés par les applications : bureau (E04), plugin Decky (E05), client des consoles à firmware alternatif (E06), puis Android (E10). Le site (E01) a ses propres jetons, dans la section [Site](#site-e01--le-voyage). Le comportement, les écrans et les textes vivent dans [EXPERIENCE.md](EXPERIENCE.md). En cas de conflit avec une maquette, ces deux contrats l'emportent.
 
 > Rédigé sans l'utilisateur. Toute la palette et la typographie sont des propositions fonctionnelles `[HYPOTHÈSE : palette neutre, sans marque, en attendant le nom définitif (OQ-2) ; l'accent sera remplacé par la couleur de la marque]`. Les rapports de contraste ci-dessous ont été calculés (formule WCAG 2.x).
 >
 > Version 1.2.0 : aucun jeton n'a changé. Ce contrat reste la référence typographique ; le code s'y aligne `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Ajouts : la règle des options à venir (composants) et celle des champs de saisie de la page (typographie).
+>
+> Version 1.3.0 : le site reçoit son propre style, « le voyage », choisi par l'utilisateur le 2026-12-22. Les applications gardent les jetons de la 1.2.0.
 
 ## Brand & Style
 
-Un outil de confiance, pas un jeu. L'interface se fait oublier : elle dit en un coup d'œil « votre partie est là » et ne se montre vraiment que lorsqu'une décision revient au joueur (un conflit). Ton visuel calme, sombre, technique sans être austère, proche des menus de console que le joueur connaît déjà. Pas de mascotte, pas de gamification, pas d'illustrations de consoles ni de marques tierces `[HYPOTHÈSE : aucune marque Nintendo ni visuel de console, mesure du risque R-8 du brief reprise par E01]`.
+Pour les applications : un outil de confiance, pas un jeu. L'interface se fait oublier : elle dit en un coup d'œil « votre partie est là » et ne se montre vraiment que lorsqu'une décision revient au joueur (un conflit). Ton visuel calme, sombre, technique sans être austère, proche des menus de console que le joueur connaît déjà. Pas de mascotte, pas de gamification, pas d'illustrations de consoles ni de marques tierces `[HYPOTHÈSE : aucune marque Nintendo ni visuel de console, mesure du risque R-8 du brief reprise par E01]`.
 
 Le nom n'apparaît que là où il est inévitable (titre de fenêtre, page, boutique). Partout ailleurs, l'interface parle de « vos sauvegardes », jamais du produit. Le logo reste un simple mot-symbole provisoire tant que le nom n'est pas tranché.
 
 ## Colors
 
-Sombre par défaut sur toutes les surfaces : le mode Jeu du Steam Deck et les firmwares sont sombres, et le joueur y passe la plupart du temps. L'application de bureau suit le thème du système et dispose donc de variantes claires (`-light`). La page de présentation reste sombre `[HYPOTHÈSE]`.
+Sombre par défaut sur toutes les surfaces : le mode Jeu du Steam Deck et les firmwares sont sombres, et le joueur y passe la plupart du temps. L'application de bureau suit le thème du système et dispose donc de variantes claires (`-light`). Le site a ses propres couleurs ([Site](#site-e01--le-voyage)).
 
 | Rôle | Jeton | Usage | Interdit pour |
 |---|---|---|---|
@@ -203,9 +233,9 @@ Sombre par défaut sur toutes les surfaces : le mode Jeu du Steam Deck et les fi
 
 ## Typography
 
-**Référence.** Ces jetons font foi pour toutes les surfaces. Quand le code s'en écarte, c'est le code qui s'aligne `[DÉCISION DÉLÉGUÉE 2026-12-07]` : par exemple, la page de la story 1.1 pose un corps de 16 px et des métadonnées de 14 px, là où ce contrat fixe `{typography.body.fontSize}` et `{typography.meta.fontSize}`.
+**Référence.** Ces jetons font foi pour toutes les applications ; ceux du site sont dans sa section. Quand le code s'en écarte, c'est le code qui s'aligne `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
 
-- **Bureau et page :** police du système (`{typography.ui-family}`), corps `{typography.body.fontSize}`, titres `{typography.title.fontSize}`, grands titres de la page `{typography.display.fontSize}`. Les tailles suivent le facteur d'échelle du système. Seule exception : les champs de saisie de la page (e-mail d'ECR-02) gardent au moins 16 px, sinon les navigateurs mobiles agrandissent la page au toucher du champ `[HYPOTHÈSE : règle de lisibilité ajoutée par l'UX, à garder dans l'alignement du code]`.
+- **Bureau :** police du système (`{typography.ui-family}`), corps `{typography.body.fontSize}`, titres `{typography.title.fontSize}`. Les tailles suivent le facteur d'échelle du système.
 - **Decky :** police et composants de Steam hérités ; aucun texte sous 16 px (`{typography.deck-body}`).
 - **Consoles portables :** police embarquée couvrant le Latin étendu (é, è, ç, ñ, ¿, ¡), corps `{typography.handheld-body.fontSize}`, titres `{typography.handheld-title.fontSize}` sur une base 640 × 480 ; mise à l'échelle proportionnelle au-delà `[HYPOTHÈSE : Noto Sans en sous-ensemble, quelques centaines de Ko]`.
 - **Code d'appairage :** `{typography.code}`, chasse fixe, espacement large, groupes de 4 caractères.
@@ -237,6 +267,35 @@ Pas d'ombres portées pour la hiérarchie : on sépare par le ton (`surface-base
 - **Code d'appairage** (`pairing-code`) : code en `{typography.code}` sur `{colors.surface-sunken}`.
 - **Écran de console** (`handheld-screen`) : fond noir, texte `{typography.handheld-body}`, barre d'aide des boutons en bas.
 - **Option à venir** (par exemple Google Drive et Dropbox dans ECR-11 au MVP) : carte visible mais non sélectionnable, sans anneau de focus, nom et mention « Plus tard » en `{colors.ink-secondary}` (7,7:1). Jamais `{colors.ink-disabled}` pour un texte à lire : 3,5:1 sur `{colors.surface-raised}`, sous le seuil de 4,5:1.
+
+## Site (E01) : « le voyage »
+
+Direction choisie par l'utilisateur le 2026-12-22, après trois maquettes : une même partie voyage du PC au Steam Deck puis à la console, du coucher du soleil au matin. Elle s'applique à toutes les pages du Service (accueil, téléchargement, précommande, achat, compte, textes légaux), jamais aux applications.
+
+**Une seule audace.** Le haut de l'accueil porte l'image et le geste : choisir un appareil y fait venir le personnage, à la même heure de jeu. Le reste est calme et reprend le même monde : écran de sauvegardes, trois scènes du soir au matin, étagère, objets refusés, lever du soleil. Chaque dessin répond à la phrase qu'il accompagne ; aucun ne sert à remplir.
+
+**Dessin.** Pixel art tiré d'un programme du dépôt (`web/landing/art/draw.py`) : palettes fixes, tramage ordonné, ni flou ni dégradé lisse. Un pixel de dessin vaut toujours un nombre entier de pixels CSS (`--p` : 3, 4, 5 ou 6 selon la largeur), un pixel de cadre ou de bouton en vaut 4 (`--u`). Les appareils sont génériques : ni nom, ni logo, ni couleurs d'une marque de console (E01-REQ-16) ; les quatre boutons de la petite console sont d'une seule teinte.
+
+**Une couleur, un sens.**
+
+| Jeton | Sens |
+|---|---|
+| `{site-colors.ember}` | une action, et le joueur (la cape du personnage) |
+| `{site-colors.save}` | la sauvegarde, et elle seule |
+| `{site-colors.snow}`, `{site-colors.mist}` | texte, texte secondaire |
+| `{site-colors.night}`, `{site-colors.deep}` | ciel du haut de l'accueil, fond de toutes les pages |
+| `{site-colors.board}`, `{site-colors.slot}`, `{site-colors.rim}` | panneaux, cartes dans un panneau, leur bord |
+| `{site-colors.error}` | erreur, toujours avec un signe et une phrase ; jamais pour un conflit |
+
+**Contraste calculé :** `snow` sur `night` 16,3:1, sur `board` 15,2:1 ; `mist` sur `deep` 10,6:1, sur `slot` 8,2:1 ; `ink` sur `ember` 5,4:1 ; `save` sur `board` 11,2:1 ; `error` sur `night` 9,3:1 ; `rim` sur `board` 3,7:1. Un test du Service refuse une couleur qui descend sous ces seuils (4,5:1 pour un texte, 3:1 pour un bord).
+
+**Texte.** Titres, boutons et noms en police pixel, dans des tailles multiples de sa grille de 27 (jusqu'à la moitié) ; tout ce qui se lit en `{site-typography.text-family}`, jamais sous 17 px. Le titre de l'accueil prend la taille du pixel du dessin. Aucune étoile vive derrière un texte.
+
+**Composants.** Un cadre a des coins en deux marches. Un bouton a une lèvre qu'il perd quand on appuie. Deux versions en conflit ont le même cadre, sans choix fait d'avance (INV-5) ; les deux formules aussi (E01-REQ-42).
+
+**Mouvement.** Il répond à un geste, puis s'arrête : 1,1 s pour le trajet. Rien ne bouge seul. Sans mouvement si le système le demande.
+
+**Technique.** Aucun script, aucun style en ligne, rien d'un tiers : images et polices viennent du Service, avec une empreinte dans leur adresse. Trois étiquettes HTML par appareil et trois boutons radio suffisent au geste, au clavier comme au toucher.
 
 ## Do's and Don'ts
 
