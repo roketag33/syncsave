@@ -130,9 +130,9 @@ func tamper(token string) string {
 	return token[:i] + string(c) + token[i+1:]
 }
 
-// Must not change: a Daemon that holds no trusted licence key (the
-// binaries until E04 embed none) synchronises as before this story and
-// never asks for a licence token, even from a Service that signs them.
+// Must not change: a Daemon that holds no trusted licence key synchronises
+// as before this story and never asks for a licence token, even from a
+// Service that signs them.
 func TestUncheckedWithoutKeysNoLicenceCall(t *testing.T) {
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -162,21 +162,41 @@ func TestUncheckedWithoutKeysNoLicenceCall(t *testing.T) {
 	if ls := f.status().Licence; ls.Checked || ls.UploadSuspended || ls.Cause != "" || ls.ExpiresAt != nil {
 		t.Errorf("licence status %+v", ls)
 	}
+}
 
-	// The default configuration trusts the embedded keys: none today.
-	if keys, err := licence.EmbeddedKeys(); err != nil || keys.Len() != 0 {
-		t.Skipf("the binaries embed licence keys now (%v): the default checks the licence", err)
+// The default configuration trusts the keys embedded in the binary: with at
+// least one, the Daemon checks the licence and asks for a token; one signed
+// by a key the binary does not trust is never held, and the Service then
+// decides on the uploads. The test holds whatever keys.json lists.
+func TestDefaultTrustsTheEmbeddedLicenceKeys(t *testing.T) {
+	keys, err := licence.EmbeddedKeys()
+	if err != nil {
+		t.Fatal(err)
 	}
-	g := newFixture(t)
-	synthtest.EdenAndLichii(t, g.appdata)
-	g.enroll(svc)
-	g.scan()
-	g.sync()
-	if n := svc.LicenceCalls(); n != 0 {
-		t.Errorf("%d calls to GET /v1/licence with the default keys", n)
+	checks := keys.Len() > 0
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if g.status().Licence.Checked {
-		t.Errorf("the default configuration checks the licence")
+	svc := servicetest.New(t)
+	svc.SetLicenceKey(priv)
+	f := newFixture(t)
+	synthtest.EdenAndLichii(t, f.appdata)
+	f.enroll(svc)
+	f.scan()
+	f.sync()
+	if ls := f.status().Licence; ls.Checked != checks || ls.UploadSuspended || ls.Cause != "" {
+		t.Errorf("licence status with %d embedded keys: %+v", keys.Len(), ls)
+	}
+	if n := svc.LicenceCalls(); (n > 0) != checks {
+		t.Errorf("%d calls to GET /v1/licence with %d embedded keys", n, keys.Len())
+	}
+	if st := f.state(); st.LicenceToken != "" {
+		t.Error("the Daemon holds a token signed by a key it does not trust")
+	}
+	v := f.play("eden", synthtest.TitleA, "new progress")
+	if it := f.sync()["eden/"+synthtest.TitleA]; !sent(it) || it.VersionID != v {
+		t.Errorf("sync with the embedded keys: %+v", it)
 	}
 }
 
@@ -508,6 +528,9 @@ func TestSuspendedResolveStillWorks(t *testing.T) {
 // is active again, the queue goes and the cause is gone.
 func TestServiceLicenceRefusalKeepsEntry(t *testing.T) {
 	f, svc := synced(t)
+	// No trusted key, whatever the binary embeds.
+	f.licenceKeys = licence.NewKeySet()
+	f.reopen()
 	h0, _ := svc.Head(keyA())
 	if it := f.sync()["eden/"+synthtest.TitleA]; it.State != daemon.StateUpToDate {
 		t.Fatalf("test setup: %+v", it)

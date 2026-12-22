@@ -1,6 +1,6 @@
 # Notes de reprise — SyncSave
 
-À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-13, sur le second PC de l'utilisateur. Le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4. Le 2026-12-08 : stories 2.2 et 2.3, puis affinage de E03 à E08. Du 2026-12-08 au 2026-12-11 : toutes les stories prêtes de E03 à E08 construites, chacune avec sa revue rapide, puis une revue de suivi indépendante, et fusionnées CI verte. Ne restent que les stories que seul l'utilisateur peut débloquer (section 4).
+À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-22, sur le second PC de l'utilisateur. Le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4. Le 2026-12-08 : stories 2.2 et 2.3, puis affinage de E03 à E08. Du 2026-12-08 au 2026-12-11 : toutes les stories prêtes de E03 à E08 construites, chacune avec sa revue rapide, puis une revue de suivi indépendante, et fusionnées CI verte. Ne restent que les stories que seul l'utilisateur peut débloquer (section 4).
 
 ## 1. Où on en est
 
@@ -38,7 +38,7 @@ Les hypothèses prises à la place de l'utilisateur sont marquées `[HYPOTHÈSE 
 
 **Les écarts entre documents de la veille sont réglés** (7 états de sauvegarde, exception d'INV-16, double confirmation abandonnée). En cas d'écart nouveau, le PRD fait foi.
 
-Le dépôt GitHub est **privé** : `roketag33/syncsave`, branche `main`. Il n'y a pas d'autre branche : les branches de travail des sous-agents sont fusionnées puis supprimées.
+Le dépôt GitHub est **public** depuis le 2026-12-13 (section 4) : `roketag33/syncsave`, branche `main`. Il n'y a pas d'autre branche : les branches de travail des sous-agents sont fusionnées puis supprimées.
 
 ## 2. Remettre en route sur un nouveau PC
 
@@ -103,8 +103,8 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 **Bloquent des stories :**
 - **OQ-4, le domaine** : tranché le 2026-12-12, `https://syncsave.roketlab.duckdns.org` ; variable de dépôt `SYNCSAVE_SERVICE_URL` créée. **Mis en place le 2026-12-13** par l'agent, via Portainer : secrets générés sur roketlab dans `/opt/syncsave/secrets`, stack Portainer `syncsave` (id 140, environnement 3), runner `syncsave-deploy-1` ajouté à la stack `github-runners` (sans socket Docker), workflows des forks soumis à approbation. Le site répond en HTTPS. Clé d'API Portainer `github-actions-syncsave-deploy` créée par lui, secret `PORTAINER_TOKEN` et `SYNCSAVE_DEPLOY=true` posés ; premier déploiement automatique réussi (3d598ea).
 - **Porte 1** : marchand tranché le 2026-12-12, **Polar** (Paddle en secours), vente sous sa micro-entreprise. Reste à lui : ouvrir le compte Polar (bac à sable puis production), poser ses clés en secrets Docker, et la recherche de marques pour le nom définitif. La 1.2 se construit en mode test.
-- **OQ-5 et OQ-6, la copie hors machine** : tranché le 2026-12-12, son Google Drive par rclone, chiffré par restic. Autorisé le 2026-12-13 (scope `drive.file`) ; dépôt restic créé dans son Drive. À surveiller : le `client_id` Google partagé de rclone est en cours de retrait ; s'il cesse de marcher, il devra créer son propre client OAuth Google (README de roketlab, hypothèses).
-- **Applications OAuth Google Drive et Dropbox** (comptes développeur à son nom). Bloque la story 8.2.
+- **OQ-5 et OQ-6, la copie hors machine** : tranché le 2026-12-12, son Google Drive par rclone, chiffré par restic. Autorisé le 2026-12-13 (scope `drive.file`) ; dépôt restic créé dans son Drive. Avant le 2027-04-01, il devra créer son propre client OAuth Google : celui que rclone partage reste en service mais sera fortement bridé à cette date (README de roketlab, hypothèses).
+- **Applications OAuth Google Drive et Dropbox** (comptes développeur à son nom). Ne bloquent que les essais réels de la story 8.2 (seconde vague, OQ-9) : elle s'affine et se construit sans elles, avec de faux serveurs.
 
 **Dépôt public depuis le 2026-12-13**, à la demande de l'utilisateur, pour que GitHub Actions ne soit plus facturé (la CI était bloquée par la facturation du dépôt privé). Aucun secret n'était dans l'historique. Ne jamais y commiter de secret ni de donnée personnelle ; les images GHCR restent privées.
 
@@ -139,7 +139,7 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 
 Fait du 2026-12-07 au 2026-12-11 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées ; stories 1.1, 1.4, 2.1 à 2.3 ; affinage de E03 à E08 ; construction de toutes les stories prêtes de E03 à E08, chacune avec revue rapide, revue de suivi indépendante en effort medium, et CI verte. `uv run _bmad/method/scripts/tickets.py next` ne propose plus rien à construire. Il reste :
 
-1. **Mise en place sur roketlab faite le 2026-12-13** (déploiement automatique compris) ; reste le Verify des stories 1.3, 2.4 et 1.2 sur le vrai serveur ; la story 8.2 dès qu'il a créé les applications OAuth (section 4). Puis découper E09 (option hébergée, seulement si la page montre une demande, OQ-9) et E10 (Android, juste après le MVP) avec Sofia.
+1. **Mise en place sur roketlab faite le 2026-12-13** (déploiement automatique compris) ; reste le Verify des stories 1.3, 2.4 et 1.2 sur le vrai serveur ; la story 8.2, seconde vague, constructible sans ses applications OAuth (section 4). Puis découper E09 (option hébergée, seulement si la page montre une demande, OQ-9) et E10 (Android, juste après le MVP) avec Sofia.
 2. **Les Verify manuels jamais lancés**, sur une machine qui a Docker et peut exécuter les binaires, puis sur le vrai matériel (section 4) :
    - la pile `deploy/roketlab/compose.dev.yaml` (page, migrations 0001 à 0013, volume des blobs en écriture pour l'utilisateur nonroot) ;
    - sur le PC du fondateur : installer l'application de bureau, faire la mise en route, synchroniser Eden et Lichii, provoquer un Conflit et le trancher ; le spike OQ-23 sur les 25 fichiers réels ;
