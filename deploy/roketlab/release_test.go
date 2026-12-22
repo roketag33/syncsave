@@ -3,6 +3,7 @@ package roketlab
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -33,6 +34,13 @@ func TestNoStackKnowsSigningKeys(t *testing.T) {
 	}
 }
 
+type workflowStep struct {
+	Uses string            `yaml:"uses"`
+	Run  string            `yaml:"run"`
+	If   string            `yaml:"if"`
+	Env  map[string]string `yaml:"env"`
+}
+
 type workflow struct {
 	On          map[string]any    `yaml:"on"`
 	Permissions map[string]string `yaml:"permissions"`
@@ -51,12 +59,7 @@ type workflow struct {
 			Group  string `yaml:"group"`
 			Cancel bool   `yaml:"cancel-in-progress"`
 		} `yaml:"concurrency"`
-		Steps []struct {
-			Uses string            `yaml:"uses"`
-			Run  string            `yaml:"run"`
-			If   string            `yaml:"if"`
-			Env  map[string]string `yaml:"env"`
-		} `yaml:"steps"`
+		Steps []workflowStep `yaml:"steps"`
 	} `yaml:"jobs"`
 }
 
@@ -105,8 +108,16 @@ func TestReleaseWorkflow(t *testing.T) {
 		if !ok {
 			t.Fatalf("no job %s", name)
 		}
-		if i > 0 && job.Needs != chain[i-1] {
-			t.Errorf("job %s needs %v, want %s", name, job.Needs, chain[i-1])
+		var want any
+		switch {
+		case name == "sign":
+			// The digests of the job check, beside the refusals of published.
+			want = []any{"check", "published"}
+		case i > 0:
+			want = chain[i-1]
+		}
+		if !reflect.DeepEqual(job.Needs, want) {
+			t.Errorf("job %s needs %v, want %v", name, job.Needs, want)
 		}
 		// always() or failure() would run a job after a refusal.
 		if job.If != "" {
@@ -156,6 +167,16 @@ func TestReleaseWorkflow(t *testing.T) {
 	if keySteps != 1 {
 		t.Errorf("%d steps read the key, want 1", keySteps)
 	}
+	// Nothing a job of roketlab could have replaced reaches the key: the
+	// step before the signature checks the digests given by the job check.
+	sign := w.Jobs["sign"].Steps
+	at := slices.IndexFunc(sign, func(s workflowStep) bool { return strings.Contains(s.Run, "release-sign.sh") })
+	if at < 1 || !strings.Contains(sign[at-1].Run, "sha256sum --check --strict") ||
+		!strings.Contains(sign[at-1].Env["TOOL"], "needs.check.outputs.tool") ||
+		!strings.Contains(sign[at-1].Env["LIST"], "needs.check.outputs.list") {
+		t.Error("the job sign does not check the digests of the job check just before the signature")
+	}
+
 	first := false
 	for _, step := range w.Jobs["check"].Steps {
 		first = first || strings.Contains(step.Run, "release-ci-run.sh")

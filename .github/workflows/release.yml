@@ -1,4 +1,6 @@
 name: release
+# Read in the request of approval.
+run-name: release ${{ inputs.version }}
 
 # Publishes a version of the clients (story 4.8): Actions > release > Run
 # workflow, on main, with the version of the desktop application. Never
@@ -50,6 +52,9 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      tool: ${{ steps.tools.outputs.tool }}
+      list: ${{ steps.tools.outputs.list }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,11 +105,16 @@ jobs:
           cache: false
 
       # The tool of the next jobs, with the public keys of this commit.
+      # Their digests go by the outputs of this job, see the job sign.
       - name: Build release-tool
+        id: tools
         run: |
+          set -euo pipefail
           mkdir tools
           CGO_ENABLED=0 go build -trimpath -o tools/release-tool ./cmd/release-tool
           cp files/files.txt tools/
+          echo "tool=$(sha256sum tools/release-tool | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "list=$(sha256sum tools/files.txt | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -149,9 +159,14 @@ jobs:
   # E04-REQ-144, E04-REQ-151: the environment "release" holds the secret
   # DISTRIBUTION_SIGNING_KEY and opens after an approval, for main only. The
   # key is given to one step, whose script removes its file at once.
+  #
+  # A job that ran on roketlab could have replaced the artifacts of this run:
+  # what is signed, and the tool that sees the key, must have the digests the
+  # job check gave. Whoever holds roketlab can then neither sign nor read the
+  # key (AD-24).
   sign:
     name: Sign
-    needs: published
+    needs: [check, published]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
@@ -172,9 +187,16 @@ jobs:
           name: tools
           path: tools
 
+      # files.txt holds the digest of each file, checked by release-sign.sh.
       # Artifacts lose the right to be run.
-      - name: Tool
-        run: chmod 0755 tools/release-tool
+      - name: Digests given by the job check
+        env:
+          TOOL: ${{ needs.check.outputs.tool }}
+          LIST: ${{ needs.check.outputs.list }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$TOOL" tools/release-tool "$LIST" files/files.txt | sha256sum --check --strict
+          chmod 0755 tools/release-tool
 
       - name: Sign, then check with the keys of the repository
         env:
