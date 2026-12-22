@@ -21,7 +21,8 @@ step() { echo "test-release: ok: $*"; }
 fail() { echo "test-release: FAIL: $*" >&2; exit 1; }
 
 # Everything the scripts say is searched for the private keys at the end.
-exec > >(tee "$work/output.log") 2>&1
+# An expected refusal makes no error annotation in the run.
+exec > >(tee "$work/output.log" | sed -u 's/^::error::/refused: /') 2>&1
 
 mkdir "$work/src" "$work/keys"
 git -C "$root" archive HEAD | tar -x -C "$work/src"
