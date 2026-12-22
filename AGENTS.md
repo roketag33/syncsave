@@ -27,6 +27,8 @@ Dans `_bmad-output/initiative-syncsave/` :
 - décisions d'architecture (AD-01 à AD-24) et contrats : `arch-spine-syncsave/arch-spine-syncsave.md` ; placer le nouveau code aux emplacements de sa section Monorepo ;
 - UX : `ux-system-syncsave/EXPERIENCE.md` et `ux-system-syncsave/DESIGN.md`.
 
+Android (spike 10.1) : façade Go `mobile/`, pilote SAF et essais `apps/android/`, vérifiés par `.github/workflows/android.yml` (`gh workflow run android --ref BRANCHE`), à part de la CI.
+
 Contrats d'API et de format : `contracts/` ; déploiement roketlab (Compose, Dockerfile, `.env.example`) : `deploy/roketlab/`.
 
 ## Lancer et vérifier
