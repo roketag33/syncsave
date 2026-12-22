@@ -564,6 +564,10 @@ func describe(f *File) map[string]any {
 
 func (s *Server) list(w http.ResponseWriter, r *http.Request, acc Account) {
 	q := r.URL.Query().Get("q")
+	if q == "'me' in owners and trashed = false" {
+		s.answerPage(w, r, func(f *File) bool { return f.account == acc.ID && !f.Trashed && !s.lag }, func(f *File) bool { return f.account == acc.ID })
+		return
+	}
 	rest, ok := strings.CutPrefix(q, "name = '")
 	name, rest, ok2 := strings.Cut(rest, "'")
 	folder := rest == " and mimeType = '"+folderMIME+"' and trashed = false"
@@ -571,14 +575,22 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, acc Account) {
 		apiError(w, http.StatusBadRequest, "invalid")
 		return
 	}
+	s.answerPage(w, r, func(f *File) bool {
+		return f.account == acc.ID && f.Name == name && !f.Trashed && (!folder || f.MIME == folderMIME) && !s.lag
+	}, func(f *File) bool { return f.account == acc.ID && f.Name == name && !folder })
+}
+
+// answerPage answers the page r asks for of the files match accepts, and of
+// the ghosts (SetStale) ghost accepts. s.mu is held.
+func (s *Server) answerPage(w http.ResponseWriter, r *http.Request, match, ghost func(*File) bool) {
 	var ids []string
 	for id, f := range s.files {
-		if f.account == acc.ID && f.Name == name && !f.Trashed && (!folder || f.MIME == folderMIME) && !s.lag {
+		if match(f) {
 			ids = append(ids, id)
 		}
 	}
 	for id, f := range s.ghosts {
-		if f.account == acc.ID && f.Name == name && !folder {
+		if ghost(f) {
 			ids = append(ids, id)
 		}
 	}

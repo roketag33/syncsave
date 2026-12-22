@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/client/blobtargets"
 	"github.com/roketag33/syncsave/internal/client/blobtargets/webdav"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/credentials"
@@ -229,6 +230,29 @@ func (as *accountStorage) loginURL(id string) string {
 	return ""
 }
 
+// Messages of story 8.6: a storage that already serves another account, and
+// a form sent without the confirmation of the account.
+const (
+	storageUsedKey = "account.storage_used_by_other"
+	ownAccountKey  = "account.storage_own_required"
+)
+
+// ownAccountField is the box "this account and these devices are mine" of
+// the forms that connect a storage. A session opened by the access link of
+// someone else is in their account (story 8.6): the page names its Devices,
+// and nothing starts without the box.
+const ownAccountField = "own_account"
+
+// ownAccount reports whether the box of the form is ticked; it renders the
+// refusal otherwise.
+func (s *server) ownAccount(w http.ResponseWriter, r *http.Request, lang string, sess *session, form storageForm) bool {
+	if r.PostForm.Get(ownAccountField) != "" {
+		return true
+	}
+	s.refuseStorage(w, r, lang, sess, storageCause{ownAccountKey, http.StatusConflict}, form)
+	return false
+}
+
 // storageCause is the message and the status of a refused storage form.
 type storageCause struct {
 	key    string
@@ -244,6 +268,7 @@ var storageCauses = map[string]storageCause{
 	webdav.CodeTestFailed:           {"account.storage_test_failed", http.StatusUnprocessableEntity},
 	protocol.CodeStorageURLInsecure: {"account.storage_not_https", http.StatusUnprocessableEntity},
 	protocol.CodeStorageURLInvalid:  {"account.storage_url_invalid", http.StatusUnprocessableEntity},
+	blobtargets.CodeOtherAccount:    {storageUsedKey, http.StatusConflict},
 	webdav.CodeAddressForbidden:     {"account.storage_address_forbidden", http.StatusUnprocessableEntity},
 }
 
@@ -304,6 +329,9 @@ type storagePanel struct {
 	// GoogleURL is the consent page of a connection waiting for the approval
 	// of the player.
 	GoogleURL string
+	// Devices are the names of the Devices of the account, those removed
+	// left out: they get the storage connected here (story 8.6).
+	Devices []string
 }
 
 // Connected reports whether a storage is kept, connected or in error: the
@@ -357,11 +385,15 @@ func extendWriteDeadline(w http.ResponseWriter) {
 func (s *server) handleStorageWebDAV(w http.ResponseWriter, r *http.Request, lang string, sess *session) {
 	f := r.PostForm
 	form := storageForm{URL: f.Get("url"), Username: f.Get("username")}
+	if s.storageReady() != nil && !s.ownAccount(w, r, lang, sess, form) {
+		return
+	}
 	s.connectStorage(w, r, lang, sess, f.Get("url"), f.Get("username"), f.Get("password"), f.Get("confirm_other") != "", form, nil)
 }
 
 // connectStorage tests the storage, then seals and keeps its credential
-// (E08-REQ-37, E08-REQ-39 to E08-REQ-41). A refusal renders the dashboard
+// (E08-REQ-37, E08-REQ-39 to E08-REQ-41). A storage that already serves
+// another account is refused before anything is written there (E08-REQ-71). A refusal renders the dashboard
 // with its cause, and records nothing. Another address or user name than
 // the storage kept is refused while archives of the Player are kept in it
 // (storage_change_unsupported), and needs the confirmation box otherwise.
@@ -420,10 +452,15 @@ func (s *server) connectStorage(w http.ResponseWriter, r *http.Request, lang str
 	defer cancel()
 	target, err := webdav.New(webdav.Config{URL: storageURL, Username: username, Password: password, HTTPClient: as.hc})
 	if err == nil {
+		// Before anything is written there.
+		err = target.CheckAccount(ctx, player)
+	}
+	if err == nil {
 		err = target.Test(ctx, player)
 	}
 	if err != nil {
-		failed = true
+		// The credential of a storage that serves another account is right.
+		failed = !errors.Is(err, blobtargets.ErrOtherAccount)
 		code := webdav.Code(err)
 		// The code alone: the error of a transport may name the host.
 		s.log.LogAttrs(r.Context(), slog.LevelInfo, "storage test failed",
@@ -473,6 +510,9 @@ func (s *server) handleStorageNextcloud(w http.ResponseWriter, r *http.Request, 
 	as := s.storageReady()
 	if as == nil {
 		s.refuseStorage(w, r, lang, sess, storageCause{"account.storage_unavailable_here", http.StatusServiceUnavailable}, form)
+		return
+	}
+	if !s.ownAccount(w, r, lang, sess, form) {
 		return
 	}
 	settle, ok := s.admitStorage(w, r, as)

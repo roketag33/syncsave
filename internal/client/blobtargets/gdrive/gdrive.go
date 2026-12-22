@@ -291,13 +291,26 @@ func oldest(files []file) *file {
 // incomplete search is a temporary failure, never an absence.
 func (s *Store) search(ctx context.Context, op, q string) ([]file, error) {
 	var out []file
+	err := s.searchPages(ctx, op, q, fileFields, 100, func(files []file) bool {
+		out = append(out, files...)
+		return false
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// searchPages gives each page of the files that match q to each, until it
+// returns true. An incomplete search is a temporary failure, as in search.
+func (s *Store) searchPages(ctx context.Context, op, q, fields string, size int, each func([]file) (done bool)) error {
 	page := ""
 	for range maxPages {
 		v := url.Values{
 			"q":        {q},
 			"spaces":   {"drive"},
-			"pageSize": {"100"},
-			"fields":   {"nextPageToken,incompleteSearch,files(" + fileFields + ")"},
+			"pageSize": {strconv.Itoa(size)},
+			"fields":   {"nextPageToken,incompleteSearch,files(" + fields + ")"},
 		}
 		if page != "" {
 			v.Set("pageToken", page)
@@ -308,18 +321,17 @@ func (s *Store) search(ctx context.Context, op, q string) ([]file, error) {
 			Files            []file `json:"files"`
 		}
 		if err := s.getJSON(ctx, op, s.api+"/files?"+v.Encode(), &ans); err != nil {
-			return nil, err
+			return err
 		}
 		if ans.IncompleteSearch {
-			return nil, fmt.Errorf("gdrive %s: incomplete search: %w", op, blobtargets.ErrUnavailable)
+			return fmt.Errorf("gdrive %s: incomplete search: %w", op, blobtargets.ErrUnavailable)
 		}
-		out = append(out, ans.Files...)
-		if ans.NextPageToken == "" {
-			return out, nil
+		if each(ans.Files) || ans.NextPageToken == "" {
+			return nil
 		}
 		page = ans.NextPageToken
 	}
-	return nil, fmt.Errorf("gdrive %s: endless search: %w", op, blobtargets.ErrUnavailable)
+	return fmt.Errorf("gdrive %s: endless search: %w", op, blobtargets.ErrUnavailable)
 }
 
 // filesOf lists the files that hold key, those in the trash left out: a
@@ -413,25 +425,58 @@ func (s *Store) folderID(ctx context.Context) (string, error) {
 	if id != "" {
 		return id, nil
 	}
-	found, err := s.search(ctx, "folder", "name = '"+FolderName+"' and mimeType = '"+folderMIME+"' and trashed = false")
+	id, err := s.ensureFolder(ctx, FolderName, nil)
+	if err != nil {
+		return "", err
+	}
+	s.setFolder(id)
+	return id, nil
+}
+
+// ensureFolder is the folder named name, created in parents when there is
+// none anywhere.
+func (s *Store) ensureFolder(ctx context.Context, name string, parents []string) (string, error) {
+	found, err := s.search(ctx, "folder", "name = '"+name+"' and mimeType = '"+folderMIME+"' and trashed = false")
 	if err != nil {
 		return "", err
 	}
 	if ref := oldest(found); ref != nil && ref.ID != "" {
-		id = ref.ID
-	} else {
-		body, _ := json.Marshal(map[string]string{"name": FolderName, "mimeType": folderMIME})
-		var made file
-		if err := s.doJSON(ctx, "folder", http.MethodPost, s.api+"/files?fields=id", body, &made); err != nil {
-			return "", err
-		}
-		if made.ID == "" {
-			return "", errors.New("gdrive folder: the answer names no folder")
-		}
-		id = made.ID
+		return ref.ID, nil
 	}
-	s.setFolder(id)
-	return id, nil
+	body, _ := json.Marshal(struct {
+		Name     string   `json:"name"`
+		MIMEType string   `json:"mimeType"`
+		Parents  []string `json:"parents,omitempty"`
+	}{name, folderMIME, parents})
+	var made file
+	if err := s.doJSON(ctx, "folder", http.MethodPost, s.api+"/files?fields=id", body, &made); err != nil {
+		return "", err
+	}
+	if made.ID == "" {
+		return "", errors.New("gdrive folder: the answer names no folder")
+	}
+	return made.ID, nil
+}
+
+// CheckAccount returns blobtargets.ErrOtherAccount when this Google Drive
+// keeps files of other SyncSave accounts and none of the Player (story
+// 8.6). The scope drive.file shows the files of SyncSave only. Those that
+// someone else shares with the player do not count: anyone could share one.
+// It writes nothing.
+func (s *Store) CheckAccount(ctx context.Context, playerID string) error {
+	check := blobtargets.AccountCheck{PlayerID: playerID}
+	err := s.searchPages(ctx, "accounts", "'me' in owners and trashed = false", "id,name", 1000, func(files []file) bool {
+		for _, f := range files {
+			if check.See(blobtargets.AccountOf(f.Name)) {
+				return true
+			}
+		}
+		return false
+	})
+	if err != nil {
+		return err
+	}
+	return check.Err()
 }
 
 func (s *Store) setFolder(id string) {
@@ -639,7 +684,15 @@ func (s *Store) Test(ctx context.Context, playerID string) error {
 		return fmt.Errorf("gdrive test: %w", blobtargets.ErrTestFailed)
 	}
 	done = true
-	return s.Delete(ctx, probe)
+	if err := s.Delete(ctx, probe); err != nil {
+		return err
+	}
+	root, err := s.folderID(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = s.ensureFolder(ctx, blobtargets.AccountFolder(playerID), []string{root})
+	return err
 }
 
 // getJSON reads a JSON answer.

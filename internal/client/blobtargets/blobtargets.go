@@ -22,8 +22,14 @@ type Store interface {
 	// whose content the caller should check before trusting it (another
 	// device, or anyone with access to the storage, wrote it).
 	Upload(ctx context.Context, key string, r io.Reader) (size int64, existed bool, err error)
+	// CheckAccount returns ErrOtherAccount when the storage holds archives or
+	// a folder of other SyncSave accounts and nothing of the Player (story
+	// 8.6). It only reads; a storage it cannot list gives an error, never an
+	// approval.
+	CheckAccount(ctx context.Context, playerID string) error
 	// Test writes a small random file for the Player by the path of every
-	// archive, reads it back, compares it and deletes it. A refused
+	// archive, reads it back, compares it and deletes it; the folder of the
+	// Player stays (AccountFolder). A refused
 	// credential gives ErrUnauthorized, a storage out of reach
 	// ErrUnavailable, a refused request ErrRefused, a different content
 	// ErrTestFailed.
@@ -50,6 +56,9 @@ const (
 	// loopback, private or link-local address, which the Service refuses to
 	// reach (E08-REQ-31).
 	CodeAddressForbidden = "storage_address_forbidden"
+	// CodeOtherAccount: the storage already keeps the saves of another
+	// SyncSave account (story 8.6).
+	CodeOtherAccount = "storage_other_account"
 )
 
 // Errors of the storage. Their text holds neither an address, a user name
@@ -68,6 +77,9 @@ var (
 	// ErrAddressForbidden: the guarded client refused to connect because the
 	// host of the storage resolves to an internal address.
 	ErrAddressForbidden = errors.New("storage address resolves to an internal address")
+	// ErrOtherAccount: the storage keeps the saves of other SyncSave accounts
+	// and nothing of this one.
+	ErrOtherAccount = errors.New("storage keeps the saves of another account")
 )
 
 // Code maps an error of a storage client to its stable code: "" for nil.
@@ -78,6 +90,8 @@ func Code(err error) string {
 	case errors.Is(err, ErrAddressForbidden):
 		// First: a refused address is also wrapped in ErrUnavailable.
 		return CodeAddressForbidden
+	case errors.Is(err, ErrOtherAccount):
+		return CodeOtherAccount
 	case errors.Is(err, ErrUnauthorized):
 		return CodeAuthFailed
 	case errors.Is(err, ErrUnavailable):

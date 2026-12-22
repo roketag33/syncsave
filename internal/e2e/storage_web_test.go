@@ -236,10 +236,12 @@ func (w *webStorage) board(b *browser, lang string) string {
 }
 
 // post posts a form of the Storage panel of lang with the anti-forgery
-// field of the dashboard, and returns the answer as it is.
+// field of the dashboard and the box "this account is mine" (story 8.6), and
+// returns the answer as it is.
 func (w *webStorage) post(b *browser, lang, path string, form url.Values) (int, string, string) {
 	w.t.Helper()
 	form.Set("csrf", b.csrf(w.board(b, lang)))
+	form.Set("own_account", "yes")
 	status, h, page := b.do(http.MethodPost, "/"+lang+"/account/storage"+path, form)
 	w.pages = append(w.pages, page)
 	return status, h.Get("Location"), page

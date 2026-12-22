@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"regexp"
 	"strconv"
 	"strings"
@@ -519,6 +520,7 @@ type davMultistatus struct {
 }
 
 type davResponse struct {
+	Href      string        `xml:"DAV: href"`
 	Propstats []davPropstat `xml:"DAV: propstat"`
 }
 
@@ -569,6 +571,48 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 		return nil
 	}
 	return statusError("delete", resp.StatusCode)
+}
+
+// CheckAccount returns blobtargets.ErrOtherAccount when syncsave/ holds
+// folders of other accounts and none of the Player (story 8.6): a PROPFIND
+// of its direct children. A missing syncsave/ is a new storage. It writes
+// nothing.
+func (s *Store) CheckAccount(ctx context.Context, playerID string) error {
+	const op = "accounts"
+	resp, err := s.send(ctx, op, "PROPFIND", blobtargets.AccountsRoot+"/", strings.NewReader(propfindBody), int64(len(propfindBody)), map[string]string{
+		"Depth":        "1",
+		"Content-Type": "application/xml; charset=utf-8",
+	})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusMultiStatus:
+	case http.StatusNotFound:
+		drain(resp)
+		return nil
+	default:
+		drain(resp)
+		return statusError(op, resp.StatusCode)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes+1))
+	if err != nil {
+		return unavailable(op, err)
+	}
+	var ms davMultistatus
+	if len(raw) > maxAnswerBytes || xml.Unmarshal(raw, &ms) != nil {
+		return fmt.Errorf("webdav %s: invalid answer: %w", op, ErrTestFailed)
+	}
+	check := blobtargets.AccountCheck{PlayerID: playerID}
+	for _, r := range ms.Responses {
+		u, err := url.Parse(strings.TrimSpace(r.Href))
+		if err != nil {
+			return fmt.Errorf("webdav %s: invalid answer: %w", op, ErrTestFailed)
+		}
+		check.See(blobtargets.AccountOf(blobtargets.AccountsRoot + "/" + path.Base(u.Path)))
+	}
+	return check.Err()
 }
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)

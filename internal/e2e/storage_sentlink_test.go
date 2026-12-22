@@ -13,7 +13,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -134,7 +133,7 @@ func TestE2ESentLinkNextcloud(t *testing.T) {
 	wd.LoginFlow(wd.User, wd.Password)
 
 	victim := w.open("en")
-	if status, _, page := w.post(victim, "en", "/nextcloud", url.Values{"server_url": {wd.Origin}, "own_account": {"yes"}}); status != http.StatusSeeOther {
+	if status, _, page := w.post(victim, "en", "/nextcloud", url.Values{"server_url": {wd.Origin}}); status != http.StatusSeeOther {
 		t.Fatalf("start: %d\n%s", status, page)
 	}
 	wd.ApproveLogin()
@@ -153,14 +152,12 @@ func TestE2ESentLinkNextcloud(t *testing.T) {
 	}
 }
 
-var storageErrorRe = regexp.MustCompile(`data-storage="error"`)
-
 // checkSentLinkRefused checks the answer to the victim: a refusal with its
 // cause.
 func checkSentLinkRefused(t *testing.T, w *webStorage, status int, page string) {
 	t.Helper()
 	w.pages = append(w.pages, page)
-	if status != http.StatusConflict || !storageErrorRe.MatchString(page) {
+	if status != http.StatusConflict || !strings.Contains(page, w.text("en", "account.storage_used_by_other")) {
 		t.Errorf("the connection by the link of someone else: %d, want 409 with its cause", status)
 	}
 }

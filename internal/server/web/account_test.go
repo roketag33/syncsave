@@ -153,12 +153,17 @@ func (e *accountEnv) open(lang string) *http.Cookie {
 	return sess
 }
 
-// form posts form with the anti-forgery token of the session.
+// form posts form with the anti-forgery token of the session and, unless
+// form says otherwise, the box "this account is mine" of the storage forms
+// ticked (story 8.6; ignored by the other forms).
 func (e *accountEnv) form(target string, sess *http.Cookie, form url.Values) *httptest.ResponseRecorder {
 	if form == nil {
 		form = url.Values{}
 	}
 	form.Set("csrf", sessionCSRF(sess.Value))
+	if !form.Has(ownAccountField) {
+		form.Set(ownAccountField, "yes")
+	}
 	return e.post(target, form, sess)
 }
 
