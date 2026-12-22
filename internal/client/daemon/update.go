@@ -58,10 +58,10 @@ const (
 	// CodeUpdateInstallFailed: the verified file could not be kept or
 	// installed; the version in place is kept.
 	CodeUpdateInstallFailed = "update_install_failed"
-	// CodeUpdateInvalidPackage: the verified muOS package does not hold
-	// exactly the files of a package, its VERSION is not the version of
-	// the manifest, or its binary is not built for arm64 (story 6.4);
-	// nothing is written.
+	// CodeUpdateInvalidPackage: the verified muOS package lacks its binary
+	// or its VERSION, breaks a bound, its VERSION is not the version of the
+	// manifest, or its binary is not built for arm64 (story 6.4); nothing is
+	// written.
 	CodeUpdateInvalidPackage = "update_invalid_package"
 	// CodeUpdateGameRunning: a game runs on the console; the update is
 	// postponed (story 6.4, E06-REQ-71).
