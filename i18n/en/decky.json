@@ -39,6 +39,7 @@
   "decky.cause.invalid_device_token": "This device is no longer linked to your account.",
   "decky.cause.sync_disabled": "Syncing is paused for your account for now.",
   "decky.cause.storage_unavailable": "Your storage didn't answer. It will be tried again.",
+  "decky.cause.storage_kind_unsupported": "This version doesn't know the storage of your account. Update {product}. Your saves stay on this device.",
   "decky.cause.storage_auth_failed": "Your storage refused the connection. Reconnect it on your PC.",
   "decky.cause.storage_refused": "Your storage refused the save (full or read-only).",
   "decky.cause.game_not_launched": "Launch the game once in the emulator so that it creates its save.",

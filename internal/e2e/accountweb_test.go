@@ -262,10 +262,16 @@ func (b *browser) open(ops *daemon.Ops, lang string) string {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	if !strings.HasPrefix(link.URL, b.svc.url+"/account/open?t=") {
-		b.t.Fatalf("link = %q", link.URL)
+	return b.follow(link.URL, lang)
+}
+
+// follow opens the access link at address in lang and confirms it.
+func (b *browser) follow(address, lang string) string {
+	b.t.Helper()
+	if !strings.HasPrefix(address, b.svc.url+"/account/open?t=") {
+		b.t.Fatalf("link = %q", address)
 	}
-	status, h, _ := b.do(http.MethodGet, link.URL, nil)
+	status, h, _ := b.do(http.MethodGet, address, nil)
 	if status != http.StatusFound || !strings.HasPrefix(h.Get("Location"), "/en/account/open?t=") {
 		b.t.Fatalf("redirect of the link: %d %q", status, h.Get("Location"))
 	}
@@ -274,7 +280,7 @@ func (b *browser) open(ops *daemon.Ops, lang string) string {
 	if status != http.StatusOK {
 		b.t.Fatalf("confirmation in %s: %d", lang, status)
 	}
-	token := strings.TrimPrefix(link.URL, b.svc.url+"/account/open?t=")
+	token := strings.TrimPrefix(address, b.svc.url+"/account/open?t=")
 	status, h, _ = b.do(http.MethodPost, "/"+lang+"/account/open", url.Values{"csrf": {b.csrf(page)}, "t": {token}})
 	if status != http.StatusSeeOther || h.Get("Location") != "/"+lang+"/account" {
 		b.t.Fatalf("open in %s: %d %q", lang, status, h.Get("Location"))

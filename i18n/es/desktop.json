@@ -53,6 +53,8 @@
   "desktop.cause.format_family_incompatible": "Estos emuladores guardan las partidas de forma distinta, así que no pueden compartirlas.",
   "desktop.cause.shrink_unconfirmed": "Esta partida es mucho más pequeña que antes. Espera tu confirmación para subirse.",
   "desktop.cause.storage_error": "El servicio de sincronización no responde bien en este momento.",
+  "desktop.cause.storage_auth_failed": "Tu almacenamiento ha rechazado la conexión. Vuelve a conectarlo desde tu espacio de cuenta.",
+  "desktop.cause.storage_kind_unsupported": "Esta versión no conoce el almacenamiento de tu cuenta. Actualiza {product}. Tus partidas se quedan en este dispositivo.",
   "desktop.cause.non_portable_path": "Un nombre dentro de esta partida no se puede compartir con otros dispositivos.",
   "desktop.cause.unknown_adapter": "Este emulador ya no es compatible.",
   "desktop.cause.invalid_path": "La ubicación de este emulador ya no es válida.",

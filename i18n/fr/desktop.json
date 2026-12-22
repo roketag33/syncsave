@@ -53,6 +53,8 @@
   "desktop.cause.format_family_incompatible": "Ces émulateurs n'enregistrent pas leurs sauvegardes de la même façon : ils ne peuvent pas les partager.",
   "desktop.cause.shrink_unconfirmed": "Cette sauvegarde est beaucoup plus petite qu'avant. Elle attend votre accord pour être envoyée.",
   "desktop.cause.storage_error": "Le service de synchro ne répond pas correctement pour l'instant.",
+  "desktop.cause.storage_auth_failed": "Votre stockage a refusé la connexion. Reconnectez-le depuis votre espace compte.",
+  "desktop.cause.storage_kind_unsupported": "Cette version ne connaît pas le stockage de votre compte. Mettez {product} à jour. Vos sauvegardes restent sur cet appareil.",
   "desktop.cause.non_portable_path": "Un nom dans cette sauvegarde ne peut pas être partagé avec d'autres appareils.",
   "desktop.cause.unknown_adapter": "Cet émulateur n'est plus pris en charge.",
   "desktop.cause.invalid_path": "L'emplacement de cet émulateur n'est plus valide.",

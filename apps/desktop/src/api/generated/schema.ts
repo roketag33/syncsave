@@ -764,7 +764,9 @@ export interface paths {
          *     Since story 8.3, a Head kept in the storage of the Player is read
          *     there (E08-REQ-33). A Head that cannot be read does not stop the
          *     export: it is listed in `missing` with a stable code
-         *     (`storage_blob_missing`, `storage_unavailable`,
+         *     (`storage_blob_missing`, `storage_access_expired` since story 8.2: the
+         *     access to Google Drive ended while the Service does not answer, the
+         *     message names the folder and the file, `storage_unavailable`,
          *     `storage_auth_failed`…) and the others are written; the answer is
          *     still 200 and the export is partial (E08-REQ-35, INV-9). When the
          *     Service cannot be reached and this Device keeps the credential of
@@ -1424,6 +1426,9 @@ export interface components {
          *     reconnection) and `storage_blob_invalid` (the storage holds, under
          *     the key of the Version, a file that is not its archive; nothing is
          *     committed and the Version stays queued).
+         *     Since story 8.2, with `failed`: `storage_kind_unsupported` (the
+         *     account keeps its saves in a kind of storage this version does not
+         *     know: update SyncSave; nothing was sent and the Version stays queued).
          *     Since story 8.4, with `failed`: `storage_changed` (the storage of the
          *     Player was replaced again while the Daemon took the new one; the
          *     Version stays queued and the next sync reads the credential again).

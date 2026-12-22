@@ -53,6 +53,8 @@
   "desktop.cause.format_family_incompatible": "These emulators store their saves differently, so they can't share them.",
   "desktop.cause.shrink_unconfirmed": "This save is much smaller than before. It waits for your OK before it's uploaded.",
   "desktop.cause.storage_error": "The sync service isn't answering properly right now.",
+  "desktop.cause.storage_auth_failed": "Your storage refused the connection. Reconnect it from your account space.",
+  "desktop.cause.storage_kind_unsupported": "This version doesn't know the storage of your account. Update {product}. Your saves stay on this device.",
   "desktop.cause.non_portable_path": "A name inside this save can't be shared with other devices.",
   "desktop.cause.unknown_adapter": "This emulator is no longer supported.",
   "desktop.cause.invalid_path": "This emulator's location is no longer valid.",
