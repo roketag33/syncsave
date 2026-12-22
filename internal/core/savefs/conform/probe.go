@@ -19,7 +19,7 @@ import (
 type Event struct {
 	// N counts the events of a Probe from 1.
 	N     int
-	Op    string // create, write, sync, close, mkdir, rename, remove
+	Op    string // create, write, sync, close, mkdir, rename, remove, syncdir
 	Name  string
 	Phase string // before, half, after
 }
@@ -237,6 +237,11 @@ func (p *Probe) Readlink(name string) (string, error) { return p.inner.Readlink(
 
 // Symlink implements savefs.FS.
 func (p *Probe) Symlink(target, name string) error { return p.inner.Symlink(target, name) }
+
+// SyncDir implements savefs.FS.
+func (p *Probe) SyncDir(name string) error {
+	return p.do("syncdir", name, func() error { return p.inner.SyncDir(name) })
+}
 
 // EvalSymlinks implements savefs.FS.
 func (p *Probe) EvalSymlinks(name string) (string, error) { return p.inner.EvalSymlinks(name) }

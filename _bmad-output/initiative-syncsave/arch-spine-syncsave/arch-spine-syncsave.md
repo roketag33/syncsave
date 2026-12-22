@@ -222,6 +222,7 @@ sequenceDiagram
 - **Rule :**
   - Le Démon copie la Version locale dans le coffre local avant toute écriture d'une Version reçue (INV-7).
   - Le Démon écrit dans un fichier ou un dossier temporaire voisin, puis renomme ; pour un dossier, il échange l'ancien et le nouveau par renommage.
+  - Contre une coupure de courant, l'écriture suit un ordre de points de durabilité : le coffre et son dossier ; puis le voisin temporaire, ses dossiers et le dossier qui le contient ; puis ce dernier après chacun des deux renommages ; alors seulement l'ancien contenu est supprimé et l'état local enregistre la Version écrite. Un système de fichiers qui ne sait pas vider un dossier sur le disque n'empêche pas l'écriture ; un disque en erreur l'arrête sans rien supprimer (`internal/core/fsx/fsx.go`).
   - Le Démon n'écrit jamais pendant que le processus de l'émulateur déclaré par l'Adaptateur tourne, sauf si l'Adaptateur déclare l'écriture sûre (spike, OQ-17).
   - Le Démon attend qu'une Sauvegarde soit stable (durée déclarée par l'Adaptateur) avant de l'envoyer.
   - Le Démon refuse d'envoyer une Version vide, ou plus petite que la moitié de sa base, sans confirmation du joueur `[HYPOTHÈSE : seuil de 50 %, réglable par Adaptateur]`.

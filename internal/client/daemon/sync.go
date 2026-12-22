@@ -1158,6 +1158,13 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 			// review of story 3.4).
 			b.PendingWrite = nil
 			w.fail(CauseWriteError, "the save folder is a link this emulator does not follow; the link and its target are unchanged")
+		case errors.Is(err, fsx.ErrNotDurable):
+			// A power cut may still bring the old content back: the base does
+			// not move, or that content would pass for a change made on the
+			// Version received. The next run recovers and measures again.
+			o.recordVault(b, res.Vaulted)
+			b.PendingWrite = nil
+			w.fail(CauseWriteError, "the received save is in place but the disk did not confirm it; the previous one is kept beside it")
 		case errors.Is(err, fsx.ErrNotFileVersion):
 			b.PendingWrite = nil
 			w.fail(CauseWriteError, "the received save is not a save of one file; the save file is unchanged")

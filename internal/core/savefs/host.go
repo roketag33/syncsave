@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // Host is the file system of the device.
@@ -79,6 +80,21 @@ func (Host) Readlink(name string) (string, error) { return os.Readlink(name) }
 
 // Symlink implements FS.
 func (Host) Symlink(target, name string) error { return os.Symlink(target, name) }
+
+// SyncDir implements FS. Windows has no flush of a folder: NTFS keeps its
+// entries consistent through its journal, and nothing is done here.
+func (Host) SyncDir(name string) error {
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	d, err := os.Open(name)
+	if err != nil {
+		return err
+	}
+	err = d.Sync()
+	_ = d.Close()
+	return err
+}
 
 // EvalSymlinks implements FS.
 func (Host) EvalSymlinks(name string) (string, error) { return filepath.EvalSymlinks(name) }

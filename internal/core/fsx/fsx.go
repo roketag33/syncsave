@@ -5,6 +5,22 @@
 // over, and the two folders are swapped by renaming. Recover undoes what a
 // crash in the middle leaves behind, and never removes a folder that may
 // hold the only copy of a save.
+//
+// A power cut keeps only what was flushed to the disk, so the order is:
+//
+//  1. the vault: its archive, then its folder, before the save is touched;
+//  2. the new sibling: its files, its folders, then the folder that holds
+//     it, before any rename;
+//  3. the folder that holds the save, after the rename that moves the old
+//     content aside, then after the one that puts the new content in place;
+//  4. only then is the old content removed, and does Apply report the write.
+//
+// Before the new content is in place, a disk that fails (savefs.DiskFailure)
+// stops the write and the old content stays, or goes back, in place. After,
+// both contents are kept and the write is reported as ErrNotDurable. A file
+// system that does not flush folders (Windows, some memory cards and network
+// mounts, the providers of Android) is written all the same: the order then
+// rests on that system alone.
 package fsx
 
 import (
@@ -16,6 +32,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,7 +45,8 @@ import (
 	"github.com/roketag33/syncsave/internal/core/version"
 )
 
-// Errors of Apply. Nothing was written when Apply returns one of them.
+// Errors of Apply. Nothing was written when Apply returns one of them,
+// ErrNotDurable excepted.
 var (
 	// ErrEmulatorRunning: the emulator of the folder runs, or the list of
 	// processes cannot be read (E02-REQ-26).
@@ -53,6 +71,10 @@ var (
 	ErrNoParent = errors.New("fsx: the save folder has no parent folder to write in")
 	// ErrNotWritten: what the driver holds is not what the Core sent.
 	ErrNotWritten = errors.New("fsx: the files read back are not the version written")
+	// ErrNotDurable: the new content is in place, but the disk failed to
+	// confirm it. The old content is still beside it, for Recover: a power cut
+	// may leave either one, so the caller must not record the write.
+	ErrNotDurable = errors.New("fsx: the disk did not confirm the write")
 )
 
 // Prefixes of the sibling folders of a swap. They do not match a title
@@ -67,6 +89,10 @@ const (
 // testHookBeforeMoveAside runs between the last check of the folder and the
 // rename that moves it aside; tests use it to change the folder there.
 var testHookBeforeMoveAside func()
+
+// stateFS holds the vault and the archives, which are always on the file
+// system; tests replace it to cut the power there too.
+var stateFS savefs.FS = savefs.Host{}
 
 // Params describes one write.
 type Params struct {
@@ -157,7 +183,7 @@ func Apply(p Params) (Result, error) {
 		res.Vaulted = vaulted
 	}
 
-	parent, base := filepath.Split(filepath.Clean(p.Dir))
+	parent, base := filepath.Dir(filepath.Clean(p.Dir)), filepath.Base(p.Dir)
 	newDir, err := siblingName(parent, newPrefix+base)
 	if err != nil {
 		return res, err
@@ -181,6 +207,12 @@ func Apply(p Params) (Result, error) {
 			return res, ErrNotWritten
 		}
 	}
+	if err := syncTree(fsys, newDir); err != nil {
+		return res, err
+	}
+	if err := syncDir(fsys, parent); err != nil {
+		return res, err
+	}
 
 	// Second check, as close to the swap as possible.
 	if err := checkRunning(p.IsRunning); err != nil {
@@ -202,11 +234,17 @@ func Apply(p Params) (Result, error) {
 	if err := fsys.Rename(p.Dir, oldDir); err != nil {
 		return res, fmt.Errorf("fsx: move the save folder aside: %w", err)
 	}
+	if err := syncDir(fsys, parent); err != nil {
+		if back := putBack(fsys, oldDir, p.Dir); back != nil {
+			return res, fmt.Errorf("%w (and the folder could not be put back: %v; Recover restores it)", err, back)
+		}
+		return res, err
+	}
 	// A write between the second check and the rename moved aside with the
 	// folder: measure it there, and put the folder back if it changed
 	// (INV-3).
 	if _, moved, err := current(fsys, oldDir, p.Patterns); err != nil || moved != localID {
-		if back := fsys.Rename(oldDir, p.Dir); back != nil {
+		if back := putBack(fsys, oldDir, p.Dir); back != nil {
 			return res, fmt.Errorf("%w (and the folder could not be put back: %v; Recover restores it)", ErrLocalChanged, back)
 		}
 		if err != nil {
@@ -215,13 +253,16 @@ func Apply(p Params) (Result, error) {
 		return res, ErrLocalChanged
 	}
 	if err := fsys.Rename(newDir, p.Dir); err != nil {
-		if back := fsys.Rename(oldDir, p.Dir); back != nil {
+		if back := putBack(fsys, oldDir, p.Dir); back != nil {
 			return res, fmt.Errorf("fsx: put the new folder in place: %w (and the old one back: %v; Recover restores it)", err, back)
 		}
 		return res, fmt.Errorf("fsx: put the new folder in place: %w", err)
 	}
 	ok = true
 	res.Written = true
+	if err := syncDir(fsys, parent); err != nil {
+		return res, fmt.Errorf("%w: %w", ErrNotDurable, err)
+	}
 	if !fsys.Native() {
 		// The old folder also holds the files outside the scope, which are not
 		// in the vault: it stays aside until the new one is seen in place.
@@ -248,11 +289,14 @@ type Recovered struct {
 // Recover cleans the siblings of dir that a crash during Apply left, and
 // never removes a folder that may hold the only copy of a save:
 //
-//   - new folders are removed: unfinished or not swapped in, they only hold
-//     the Version of an archive of the state folder and copies of files of
-//     dir;
 //   - when dir is absent, the swap did not happen: the old folder, moved
-//     aside, is renamed back in place;
+//     aside, is renamed back in place. Without an old folder (a memory card
+//     that lost its entry in a power cut), the new one may hold the only copy
+//     of the files outside the scope: it is put in place when it holds
+//     target, and kept as an orphan otherwise;
+//   - other new folders are removed, once dir is in place: unfinished or not
+//     swapped in, they only hold the Version of an archive of the state
+//     folder and copies of files of dir;
 //   - when dir is present, the swap happened: an old folder is removed only
 //     when dir holds target, the Version the swap brought (the old content
 //     is then in the vault and its files outside the scope were carried
@@ -278,41 +322,59 @@ func RecoverOn(fsys savefs.FS, dir string, patterns []string, target string) (Re
 	if err != nil {
 		return rec, err
 	}
-	var olds []string
+	var news, olds []string
 	for _, e := range entries {
 		name := e.Name()
 		switch {
 		case isSibling(name, newPrefix, base):
-			if err := fsys.RemoveAll(filepath.Join(parent, name)); err != nil {
-				return rec, err
-			}
+			news = append(news, filepath.Join(parent, name))
 		case isSibling(name, oldPrefix, base):
 			olds = append(olds, filepath.Join(parent, name))
 		}
 	}
-	if len(olds) == 0 {
+	if len(news) == 0 && len(olds) == 0 {
 		return rec, nil
+	}
+	holdsTarget := func(d string) bool {
+		if target == "" {
+			return false
+		}
+		_, id, err := current(fsys, d, patterns)
+		return err == nil && id == target
 	}
 	_, err = fsys.Lstat(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		// Only one swap runs at a time: there is one old folder at most; any
 		// other one becomes an orphan below.
-		if err := fsys.Rename(olds[0], dir); err != nil {
+		from := ""
+		if len(olds) > 0 {
+			from, olds = olds[0], olds[1:]
+		} else if i := slices.IndexFunc(news, holdsTarget); i >= 0 {
+			from, news = news[i], slices.Delete(news, i, i+1)
+		} else {
+			news, olds = nil, news
+			break
+		}
+		if err := fsys.Rename(from, dir); err != nil {
 			return rec, fmt.Errorf("fsx: restore the save folder: %w", err)
 		}
 		rec.Restored = true
-		olds = olds[1:]
+		if err := syncDir(fsys, parent); err != nil {
+			return rec, err
+		}
 	case err != nil:
 		return rec, err
-	case target != "":
-		if _, id, err := current(fsys, dir, patterns); err == nil && id == target {
-			for _, o := range olds {
-				if err := fsys.RemoveAll(o); err != nil {
-					return rec, err
-				}
-			}
-			return rec, nil
+	case len(olds) > 0 && holdsTarget(dir):
+		// The swap may not be on the disk yet when Apply stopped after it.
+		if err := syncDir(fsys, parent); err != nil {
+			return rec, err
+		}
+		news, olds = append(news, olds...), nil
+	}
+	for _, n := range news {
+		if err := fsys.RemoveAll(n); err != nil {
+			return rec, err
 		}
 	}
 	for _, o := range olds {
@@ -432,16 +494,65 @@ func current(fsys savefs.FS, dir string, patterns []string) (version.Manifest, s
 	return m, id, nil
 }
 
+// syncDir flushes the entries of dir. Only a disk that fails is an error: a
+// file system that does not flush folders must not stop a write.
+func syncDir(fsys savefs.FS, dir string) error {
+	if err := fsys.SyncDir(dir); savefs.DiskFailure(err) {
+		return fmt.Errorf("fsx: flush a folder to the disk: %w", err)
+	}
+	return nil
+}
+
+// syncTree flushes the entries of every folder of dir, once each; the files
+// were flushed when they were written.
+func syncTree(fsys savefs.FS, dir string) error {
+	return savefs.WalkDir(fsys, dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		return syncDir(fsys, p)
+	})
+}
+
+// putBack renames what was moved aside back in place. The flush is best
+// effort: until it reaches the disk, Recover does the same rename.
+func putBack(fsys savefs.FS, aside, place string) error {
+	if err := fsys.Rename(aside, place); err != nil {
+		return err
+	}
+	_ = syncDir(fsys, filepath.Dir(place))
+	return nil
+}
+
+// makeDirs creates dir and the missing folders above it, and flushes the
+// folder that holds each one created.
+func makeDirs(fsys savefs.FS, dir string) error {
+	if info, err := fsys.Stat(dir); err == nil && info.IsDir() {
+		return nil
+	}
+	parent := filepath.Dir(dir)
+	if parent != dir {
+		if err := makeDirs(fsys, parent); err != nil {
+			return err
+		}
+	}
+	if err := fsys.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return syncDir(fsys, parent)
+}
+
 // vault writes the archive of the local Version to vaultDir/<64 hex>.tar.zst
-// through a temporary file and a rename (INV-7). An archive already there
-// is kept: its name is its content.
+// through a temporary file and a rename (INV-7), and returns once it is on
+// the disk. An archive already there is kept when it is whole: it is about
+// to be the only copy of the local Version.
 func vault(fsys savefs.FS, vaultDir, dir string, m version.Manifest, id string) (string, error) {
-	if err := os.MkdirAll(vaultDir, 0o700); err != nil {
+	if err := makeDirs(stateFS, vaultDir); err != nil {
 		return "", fmt.Errorf("fsx: create the vault: %w", err)
 	}
 	path := filepath.Join(vaultDir, strings.TrimPrefix(id, "sha256:")+".tar.zst")
-	if _, err := os.Stat(path); err == nil {
-		return path, nil
+	if wholeArchive(path, id) {
+		return path, syncDir(stateFS, vaultDir)
 	}
 	if err := writeArchiveFile(fsys, path, dir, m); err != nil {
 		if errors.Is(err, version.ErrChanged) {
@@ -452,25 +563,41 @@ func vault(fsys savefs.FS, vaultDir, dir string, m version.Manifest, id string) 
 	return path, nil
 }
 
+// wholeArchive reports whether path holds the archive of the Version id.
+func wholeArchive(path, id string) bool {
+	f, err := stateFS.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	_, err = version.VerifyArchive(f, id, math.MaxInt64)
+	return err == nil
+}
+
 // WriteArchiveFile writes the archive of the Version m of dir to path
-// through a temporary sibling, synced, then renamed.
+// through a temporary sibling, synced, then renamed; the folder of path is
+// synced last.
 func WriteArchiveFile(path, dir string, m version.Manifest) error {
 	return writeArchiveFile(savefs.Host{}, path, dir, m)
 }
 
-// writeArchiveFile is WriteArchiveFile for a folder dir of fsys; path is on
-// the file system.
+// writeArchiveFile is WriteArchiveFile for a folder dir of fsys; path is in
+// stateFS.
 func writeArchiveFile(fsys savefs.FS, path, dir string, m version.Manifest) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*.tar.zst")
+	name, err := siblingName(filepath.Dir(path), ".tmp")
 	if err != nil {
 		return err
 	}
-	name := tmp.Name()
+	name += ".tar.zst"
+	tmp, err := stateFS.Create(name, 0o600)
+	if err != nil {
+		return err
+	}
 	ok := false
 	defer func() {
 		if !ok {
 			_ = tmp.Close()
-			_ = os.Remove(name)
+			_ = stateFS.Remove(name)
 		}
 	}()
 	if err := version.WriteArchiveOn(fsys, tmp, dir, m); err != nil {
@@ -482,11 +609,11 @@ func writeArchiveFile(fsys savefs.FS, path, dir string, m version.Manifest) erro
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(name, path); err != nil {
+	if err := stateFS.Rename(name, path); err != nil {
 		return err
 	}
 	ok = true
-	return nil
+	return syncDir(stateFS, filepath.Dir(path))
 }
 
 func extract(fsys savefs.FS, archivePath, id string, maxSize int64, dst string) error {
