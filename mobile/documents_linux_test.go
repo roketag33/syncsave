@@ -8,7 +8,10 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/detect"
 	"github.com/roketag33/syncsave/internal/core/savefs/conform"
+	"github.com/roketag33/syncsave/internal/synthtest"
 )
 
 // fakeDocuments serves a folder as the Kotlin driver does: descriptors, and
@@ -86,6 +89,37 @@ func TestDocumentsConform(t *testing.T) {
 	for _, kind := range []string{conform.KindFolder, conform.KindFile} {
 		if err := errors.Join(conform.Crash(target, kind), conform.Random(target, kind, 1, 100)); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+// Detection finds in an authorised folder the saves it finds on the file
+// system, under the same keys (AD-08).
+func TestDetectInDocuments(t *testing.T) {
+	appdata := t.TempDir()
+	synthtest.EdenAndLichii(t, appdata)
+	catalog, err := adapters.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := detect.Detect(catalog, detect.Env{OS: "linux", ManualRoots: map[string]string{"eden": filepath.Join(appdata, "eden")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err := detect.Detect(catalog, detect.Env{OS: "android", FS: FS(fakeDocuments{root: filepath.Join(appdata, "eden")}), ManualRoots: map[string]string{"eden": "/"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(host.Emulators) != 1 || len(docs.Emulators) != 1 || len(host.Emulators[0].Saves) == 0 {
+		t.Fatalf("found %+v and %+v", host, docs)
+	}
+	want, got := host.Emulators[0].Saves, docs.Emulators[0].Saves
+	if len(want) != len(got) {
+		t.Fatalf("%d saves, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if want[i].Key != got[i].Key || want[i].ProfileID != got[i].ProfileID {
+			t.Errorf("save %d = %+v, want %+v", i, got[i], want[i])
 		}
 	}
 }

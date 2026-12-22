@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -29,6 +28,7 @@ import (
 
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/romhash"
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/scope"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
@@ -46,6 +46,10 @@ const (
 
 // Env is what detection reads from the device. Tests inject it.
 type Env struct {
+	// FS holds the roots and everything under them; nil means the file
+	// system. On Android each authorised folder is one (story 10.1): its root
+	// is then given in ManualRoots.
+	FS savefs.FS
 	// OS is a GOOS value: it selects the root templates.
 	OS string
 	// Firmware is the id of the firmware of the device (Firmware), "" for
@@ -164,8 +168,13 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 	if env.Logger == nil {
 		env.Logger = slog.New(slog.DiscardHandler)
 	}
+	env.FS = savefs.Or(env.FS)
 	if env.HashROM == nil {
 		env.HashROM = romhash.File
+		if !env.FS.Native() {
+			// romhash reads the file system: no ROM is within its reach here.
+			env.HashROM = func(string, string) (string, error) { return "", fs.ErrNotExist }
+		}
 	}
 	var res Result
 	// The Adapters of RetroArch share their root: it is read once.
@@ -182,24 +191,24 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 		case adapters.StrategyRetroArchROM:
 			emu, err = scanRetroArch(c, a, fr, env, roots)
 		case adapters.StrategyRyujinxIMKVDB:
-			emu = scanIndex(a, fr.root, fr.end, fr.method, env.Logger)
+			emu = scanIndex(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		case adapters.StrategyTitleFolder:
-			emu, err = scanTitleFolder(a, fr.root, fr.end, fr.method, env.Logger)
+			emu, err = scanTitleFolder(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		case adapters.StrategyMemoryCardFile:
-			emu, err = scanCardFiles(a, fr.root, fr.end, fr.method, env.Logger)
+			emu, err = scanCardFiles(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		case adapters.StrategyDolphinGCI:
-			emu, err = scanGCI(a, fr.root, fr.end, fr.method, env.Logger)
+			emu, err = scanGCI(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		case adapters.StrategyPortFolder:
-			emu, err = scanPortFolder(a, fr.root, fr.end, fr.method, env.Logger)
+			emu, err = scanPortFolder(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		default:
-			emu, err = scanLayouts(a, fr.root, fr.end, fr.method, env.Logger)
+			emu, err = scanLayouts(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		}
 		if err != nil {
 			return Result{}, fmt.Errorf("detect %s: %w", a.ID, err)
 		}
 		res.Emulators = append(res.Emulators, emu)
 	}
-	isolatePortSaves(res.Emulators, env.Logger)
+	isolatePortSaves(env.FS, res.Emulators, env.Logger)
 	return res, nil
 }
 
@@ -222,6 +231,7 @@ func Firmware(c *adapters.Catalog, env Env) string {
 	if env.Getenv == nil {
 		return ""
 	}
+	env.FS = savefs.Or(env.FS)
 	for _, f := range c.Firmwares {
 		if f.OS != env.OS {
 			continue
@@ -231,7 +241,7 @@ func Firmware(c *adapters.Catalog, env Env) string {
 			if !ok {
 				continue
 			}
-			if _, err := os.Stat(filepath.Clean(filepath.FromSlash(expanded))); err == nil {
+			if _, err := env.FS.Stat(filepath.Clean(filepath.FromSlash(expanded))); err == nil {
 				return f.ID
 			}
 		}
@@ -244,7 +254,7 @@ func Firmware(c *adapters.Catalog, env Env) string {
 // first existing root of its OS.
 func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 	if manual := env.ManualRoots[a.ID]; manual != "" {
-		if isDir(manual) {
+		if isDir(env.FS, manual) {
 			root := filepath.Clean(manual)
 			return foundRoot{root: root, end: filepath.ToSlash(filepath.Base(root)), method: MethodManual, layout: a.SaveLayout}, true
 		}
@@ -257,7 +267,7 @@ func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 			continue
 		}
 		root := filepath.Clean(filepath.FromSlash(expanded))
-		if !isDir(root) {
+		if !isDir(env.FS, root) {
 			continue
 		}
 		var content []string
@@ -275,7 +285,7 @@ func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 			continue
 		}
 		root := filepath.Clean(filepath.FromSlash(expanded))
-		if isDir(root) {
+		if isDir(env.FS, root) {
 			_, end, _ := strings.Cut(tpl, "}/")
 			return foundRoot{root: root, end: end, method: MethodAuto, layout: a.SaveLayout}, true
 		}
@@ -283,8 +293,8 @@ func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 	return foundRoot{}, false
 }
 
-func isDir(p string) bool {
-	fi, err := os.Stat(p)
+func isDir(fsys savefs.FS, p string) bool {
+	fi, err := fsys.Stat(p)
 	return err == nil && fi.IsDir()
 }
 
@@ -294,12 +304,12 @@ func isDir(p string) bool {
 // game of a profile found in both, the save folder of the second layout, as
 // Eden uses it; the parents of both. Each folder is read where it exists;
 // none is created (AD-08).
-func scanLayouts(a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
-	emu, err := scanEmulator(a, a.SaveLayout, sameProfile, root, rootEnd, method, log)
+func scanLayouts(fsys savefs.FS, a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
+	emu, err := scanEmulator(fsys, a, a.SaveLayout, sameProfile, root, rootEnd, method, log)
 	if err != nil || a.AltSaveLayout == "" {
 		return emu, err
 	}
-	alt, err := scanEmulator(a, a.AltSaveLayout, rawProfile, root, rootEnd, method, log)
+	alt, err := scanEmulator(fsys, a, a.AltSaveLayout, rawProfile, root, rootEnd, method, log)
 	if err != nil {
 		return Emulator{}, err
 	}
@@ -371,7 +381,7 @@ func sortSaves(saves []Save) {
 // it: it is neither a profile, nor a save folder, nor a folder that holds
 // save folders (INV-2). The skips are logged once, with the Adapter and
 // their number, never a path.
-func scanEmulator(a *adapters.Adapter, layout string, canon func(string) string, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
+func scanEmulator(fsys savefs.FS, a *adapters.Adapter, layout string, canon func(string) string, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
 	emu := Emulator{Adapter: a, Root: root, Method: method}
 	segments := strings.Split(layout, "/")
 	profiles := map[string]bool{}
@@ -425,7 +435,7 @@ func scanEmulator(a *adapters.Adapter, layout string, canon func(string) string,
 		}
 		switch seg {
 		case adapters.ProfileSegment, adapters.TitleSegment:
-			names, err := subdirs(dir)
+			names, err := subdirs(fsys, dir)
 			if err != nil {
 				return err
 			}
@@ -451,7 +461,7 @@ func scanEmulator(a *adapters.Adapter, layout string, canon func(string) string,
 			return nil
 		default:
 			next := filepath.Join(dir, seg)
-			if !isDir(next) {
+			if !isDir(fsys, next) {
 				return nil
 			}
 			sub := path.Join(rel, seg)
@@ -474,8 +484,8 @@ func scanEmulator(a *adapters.Adapter, layout string, canon func(string) string,
 
 // subdirs lists the real sub-folders of dir, sorted. Symbolic links are
 // skipped. A missing folder has no sub-folder.
-func subdirs(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+func subdirs(fsys savefs.FS, dir string) ([]string, error) {
+	entries, err := fsys.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil

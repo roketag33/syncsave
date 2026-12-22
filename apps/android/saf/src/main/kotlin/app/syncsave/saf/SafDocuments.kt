@@ -73,7 +73,7 @@ class SafDocuments(context: Context, private val tree: Uri) : Documents {
         try {
             open(id, "w")
         } catch (e: Exception) {
-            runCatching { delete(id) }
+            runCatching { erase(id) }
             throw e
         }
     }
@@ -118,7 +118,7 @@ class SafDocuments(context: Context, private val tree: Uri) : Documents {
     override fun delete(path: String): Unit = guarded {
         val id = seen[path] ?: entry(path).id
         if (id == rootId) throw Failed("the authorised folder is never deleted")
-        delete(id)
+        erase(id)
         forget(seen, path)
         forget(own, path)
     }
@@ -137,13 +137,13 @@ class SafDocuments(context: Context, private val tree: Uri) : Documents {
         if (before.any { it.id == id }) throw Failed("the provider returned an existing document")
         val given = single(id).name
         if (given != name) {
-            delete(id)
+            erase(id)
             throw Failed("the provider chose another name")
         }
         return id
     }
 
-    private fun delete(id: String) {
+    private fun erase(id: String) {
         if (!DocumentsContract.deleteDocument(wrapped(), documentUri(id))) {
             throw Failed("the provider did not delete the document")
         }

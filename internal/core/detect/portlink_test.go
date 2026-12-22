@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+
+	"github.com/roketag33/syncsave/internal/core/savefs"
 )
 
 // Follow-up review of story 3.4: the save folder of a port linked elsewhere
@@ -43,7 +45,7 @@ func junctionOrSkip(t *testing.T, target, link string) {
 // stillLinked reports whether p is still a symbolic link or a junction.
 func stillLinked(p string) bool {
 	fi, err := os.Lstat(p)
-	return err == nil && isLink(p, fi)
+	return err == nil && isLink(savefs.Host{}, p, fi)
 }
 
 // sohLinux is the Linux root of Ship of Harkinian under home.
