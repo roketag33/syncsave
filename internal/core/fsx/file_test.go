@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/version"
 )
 
@@ -61,7 +62,7 @@ func (f fileFixture) params(archive, target string, expect *string) FileParams {
 
 func (f fileFixture) id(t *testing.T) string {
 	t.Helper()
-	_, id, err := currentFile(f.dir, saveName, version.FileName)
+	_, id, err := currentFile(savefs.Host{}, f.dir, saveName, version.FileName)
 	if err != nil {
 		t.Fatal(err)
 	}

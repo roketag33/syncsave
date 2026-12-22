@@ -5,7 +5,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path"
 	"path/filepath"
 	"sort"
@@ -13,6 +12,7 @@ import (
 
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/imkvdb"
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/scope"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
@@ -35,7 +35,7 @@ const (
 // means no save yet; an index that cannot be used gives no profile, no Save
 // and no Parent, and its failure (E03-REQ-25). No folder is created
 // (AD-08).
-func scanIndex(a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) Emulator {
+func scanIndex(fsys savefs.FS, a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) Emulator {
 	emu := Emulator{Adapter: a, Root: root, Method: method}
 	denied := 0
 	defer func() {
@@ -47,7 +47,7 @@ func scanIndex(a *adapters.Adapter, root, rootEnd string, method Method, log *sl
 		denied++
 		return emu
 	}
-	data, err := readIndex(filepath.Join(root, filepath.FromSlash(imkvdb.IndexPath)))
+	data, err := readIndex(fsys, filepath.Join(root, filepath.FromSlash(imkvdb.IndexPath)))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return emu
@@ -92,13 +92,13 @@ func scanIndex(a *adapters.Adapter, root, rootEnd string, method Method, log *sl
 			continue
 		}
 		dir := filepath.Join(root, filepath.FromSlash(rel))
-		if parent := filepath.Dir(dir); isDir(parent) {
+		if parent := filepath.Dir(dir); isDir(fsys, parent) {
 			// The folder that holds the save folder: package fsx leaves there
 			// what a write interrupted by a crash left, the save folder then
 			// possibly absent.
 			parents = append(parents, Parent{ProfileID: profile, TitleID: title, Name: filepath.Base(dir), Dir: parent})
 		}
-		if !isDir(dir) {
+		if !isDir(fsys, dir) {
 			continue
 		}
 		saves = append(saves, Save{
@@ -124,13 +124,8 @@ func scanIndex(a *adapters.Adapter, root, rootEnd string, method Method, log *sl
 
 // readIndex reads the index at p, read only, up to imkvdb.MaxIndexBytes:
 // a larger file is an error.
-func readIndex(p string) ([]byte, error) {
-	f, err := os.Open(p)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
+func readIndex(fsys savefs.FS, p string) ([]byte, error) {
+	info, err := fsys.Stat(p)
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +135,11 @@ func readIndex(p string) ([]byte, error) {
 	if info.Size() > imkvdb.MaxIndexBytes {
 		return nil, errors.New("the save index is too large")
 	}
+	f, err := fsys.Open(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, imkvdb.MaxIndexBytes+1))
 	if err != nil {
 		return nil, err

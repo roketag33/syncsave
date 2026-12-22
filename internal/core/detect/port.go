@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/scope"
 )
 
@@ -37,8 +38,8 @@ import (
 // then drops a target that holds, or lies in, the folders of another
 // emulator (isolatePortSaves). The links inside the save folder are never
 // followed: version.Build skips them.
-func scanPortFolder(a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
-	emu, err := scanEmulator(a, a.SaveLayout, sameProfile, root, rootEnd, method, log)
+func scanPortFolder(fsys savefs.FS, a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
+	emu, err := scanEmulator(fsys, a, a.SaveLayout, sameProfile, root, rootEnd, method, log)
 	if err != nil {
 		return Emulator{}, err
 	}
@@ -47,7 +48,7 @@ func scanPortFolder(a *adapters.Adapter, root, rootEnd string, method Method, lo
 		p := &emu.Parents[i]
 		p.ProfileID, p.TitleID = adapters.DeviceProfile, title
 		folder := filepath.Join(p.Dir, p.Name)
-		if target, linked, err := followLink(folder); linked && err == nil && unsafeLinkTarget(folder, target) == "" {
+		if target, linked, err := followLink(fsys, folder); linked && err == nil && unsafeLinkTarget(fsys, folder, target) == "" {
 			p.Dir, p.Name = filepath.Dir(target), filepath.Base(target)
 		}
 	}
@@ -58,9 +59,9 @@ func scanPortFolder(a *adapters.Adapter, root, rootEnd string, method Method, lo
 		if s.Key.Validate() != nil {
 			continue
 		}
-		target, linked, err := followLink(s.Dir)
+		target, linked, err := followLink(fsys, s.Dir)
 		if linked {
-			switch why := unsafeLinkTarget(s.Dir, target); {
+			switch why := unsafeLinkTarget(fsys, s.Dir, target); {
 			case err != nil:
 				unsafe++
 				continue
@@ -106,12 +107,12 @@ var errLinkLoop = errors.New("detect: the links of the save folder loop")
 // Windows, a junction: since Go 1.23 a junction is ModeIrregular, neither a
 // folder nor a link, and only os.Readlink tells it from another reparse
 // point (a cloud placeholder is not a link).
-func isLink(p string, fi fs.FileInfo) bool {
+func isLink(fsys savefs.FS, p string, fi fs.FileInfo) bool {
 	switch {
 	case fi.Mode()&fs.ModeSymlink != 0:
 		return true
 	case fi.Mode()&fs.ModeIrregular != 0:
-		_, err := os.Readlink(p)
+		_, err := fsys.Readlink(p)
 		return err == nil
 	}
 	return false
@@ -124,27 +125,27 @@ func isLink(p string, fi fs.FileInfo) bool {
 // folder is absent (a write interrupted while the target was moved aside),
 // the path the last link names, so that the Daemon puts the folder back
 // there. An error means a loop or a link that cannot be read.
-func followLink(p string) (string, bool, error) {
-	fi, err := os.Lstat(p)
-	if err != nil || !isLink(p, fi) {
+func followLink(fsys savefs.FS, p string) (string, bool, error) {
+	fi, err := fsys.Lstat(p)
+	if err != nil || !isLink(fsys, p, fi) {
 		return "", false, nil
 	}
 	cur := p
 	for hops := 0; ; hops++ {
-		fi, err := os.Lstat(cur)
+		fi, err := fsys.Lstat(cur)
 		if errors.Is(err, fs.ErrNotExist) {
-			return filepath.Join(realPath(filepath.Dir(cur)), filepath.Base(cur)), true, nil
+			return filepath.Join(realPath(fsys, filepath.Dir(cur)), filepath.Base(cur)), true, nil
 		}
 		if err != nil {
 			return "", true, err
 		}
-		if !isLink(cur, fi) {
-			return realPath(cur), true, nil
+		if !isLink(fsys, cur, fi) {
+			return realPath(fsys, cur), true, nil
 		}
 		if hops == maxLinkHops {
 			return "", true, errLinkLoop
 		}
-		t, err := os.Readlink(cur)
+		t, err := fsys.Readlink(cur)
 		if err != nil {
 			return "", true, err
 		}
@@ -161,8 +162,8 @@ func followLink(p string) (string, bool, error) {
 
 // realPath returns p with its links resolved when it can, else absolute
 // and clean.
-func realPath(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
+func realPath(fsys savefs.FS, p string) string {
+	if r, err := fsys.EvalSymlinks(p); err == nil {
 		return r
 	}
 	if abs, err := filepath.Abs(p); err == nil {
@@ -198,12 +199,12 @@ const (
 // the ROMs of the player (INV-1, INV-2).
 // [HYPOTHÈSE : a folder named roms, whatever its case, is a ROM folder
 // (EmuDeck: Emulation/roms); a save folder is never under one.]
-func unsafeLinkTarget(folder, target string) string {
+func unsafeLinkTarget(fsys savefs.FS, folder, target string) string {
 	slash := filepath.ToSlash(target)
 	switch {
 	case filepath.Dir(target) == target:
 		return reasonRoot
-	case within(realPath(filepath.Dir(folder)), target):
+	case within(realPath(fsys, filepath.Dir(folder)), target):
 		return reasonHolds
 	case scope.Denied(slash):
 		return reasonDenied
@@ -224,7 +225,7 @@ func unsafeLinkTarget(folder, target string) string {
 // port's (two links to one target included). Every emulator is judged
 // against what detection found, before any Save is dropped. The Parent of a
 // dropped Save is the link again, as found.
-func isolatePortSaves(emus []Emulator, log *slog.Logger) {
+func isolatePortSaves(fsys savefs.FS, emus []Emulator, log *slog.Logger) {
 	drop := map[int]map[int]bool{}
 	for i := range emus {
 		e := &emus[i]
@@ -234,7 +235,7 @@ func isolatePortSaves(emus []Emulator, log *slog.Logger) {
 		}
 		folder := filepath.Join(e.Root, filepath.FromSlash(a.SaveLayout))
 		for k, s := range e.Saves {
-			if s.Dir != folder && overlapsOthers(emus, i, s.Dir) {
+			if s.Dir != folder && overlapsOthers(fsys, emus, i, s.Dir) {
 				if drop[i] == nil {
 					drop[i] = map[int]bool{}
 				}
@@ -267,7 +268,7 @@ func isolatePortSaves(emus []Emulator, log *slog.Logger) {
 // overlapsOthers reports whether dir, the real save folder of the port of
 // emus[self], holds a folder of another emulator, or lies in a save folder
 // of another emulator.
-func overlapsOthers(emus []Emulator, self int, dir string) bool {
+func overlapsOthers(fsys savefs.FS, emus []Emulator, self int, dir string) bool {
 	for j, o := range emus {
 		if j == self {
 			continue
@@ -278,12 +279,12 @@ func overlapsOthers(emus []Emulator, self int, dir string) bool {
 		}
 		for _, s := range o.Saves {
 			folders = append(folders, s.Dir)
-			if s.File == "" && within(dir, realPath(s.Dir)) {
+			if s.File == "" && within(dir, realPath(fsys, s.Dir)) {
 				return true
 			}
 		}
 		for _, f := range folders {
-			if f != "" && within(realPath(f), dir) {
+			if f != "" && within(realPath(fsys, f), dir) {
 				return true
 			}
 		}

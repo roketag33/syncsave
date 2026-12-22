@@ -97,3 +97,4 @@ Verify: Dans GitHub Actions, sur les API 30, 33 et 36, l'application relie les j
 - Assumption: L'application déclare dans son manifeste les paquets qu'elle veut voir ; un émulateur de jeu ajouté par le catalogue distant et inconnu du manifeste reste accessible par un choix « Autre dossier », sans être détecté seul. `[HYPOTHÈSE]`
 - Assumption: Un dossier RetroArch réglé ailleurs par le joueur est accepté s'il a la disposition attendue. `[HYPOTHÈSE]`
 - Risque élevé : relier un dossier au mauvais jeu ferait écrire une sauvegarde étrangère à la story suivante. Contrôle en plus : comparer les clés obtenues sur tout le jeu de cas de l'epic E03, pas seulement sur l'exemple nominal.
+- Spike 10.1 : ouvrir le sélecteur par l'adresse de la racine du fournisseur ; exiger un dossier au-dessus de la sauvegarde ; detect.Env.FS et ManualRoots servent déjà un dossier autorisé.

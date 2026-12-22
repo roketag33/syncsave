@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/scope"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
@@ -55,8 +55,8 @@ func warnDenied(log *slog.Logger, a *adapters.Adapter, denied int) {
 // folder; every Save and Parent takes the profile adapters.DeviceProfile. A
 // folder whose id is not a valid id of the protocol is left out. No folder
 // is created (AD-08).
-func scanTitleFolder(a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
-	emu, err := scanEmulator(a, a.SaveLayout, sameProfile, root, rootEnd, method, log)
+func scanTitleFolder(fsys savefs.FS, a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
+	emu, err := scanEmulator(fsys, a, a.SaveLayout, sameProfile, root, rootEnd, method, log)
 	if err != nil {
 		return Emulator{}, err
 	}
@@ -85,7 +85,7 @@ func scanTitleFolder(a *adapters.Adapter, root, rootEnd string, method Method, l
 // pattern of a game id of the protocol, off the deny list. Each one is a
 // Save of one file, named after its file as it is: a card holds the saves of
 // several Games, it is written whole (AD-10). No file is created.
-func scanCardFiles(a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
+func scanCardFiles(fsys savefs.FS, a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
 	emu := Emulator{Adapter: a, Root: root, Method: method, Profiles: []string{adapters.DeviceProfile}}
 	denied := 0
 	defer func() { warnDenied(log, a, denied) }()
@@ -95,10 +95,10 @@ func scanCardFiles(a *adapters.Adapter, root, rootEnd string, method Method, log
 		return emu, nil
 	}
 	dir := filepath.Join(root, filepath.FromSlash(rel))
-	if !isDir(dir) {
+	if !isDir(fsys, dir) {
 		return emu, nil
 	}
-	names, err := regularFiles(dir)
+	names, err := regularFiles(fsys, dir)
 	if err != nil {
 		return Emulator{}, err
 	}
@@ -129,7 +129,7 @@ func scanCardFiles(a *adapters.Adapter, root, rootEnd string, method Method, log
 // Game of its game and maker codes. Two files of one Game are both kept:
 // the Daemon holds them. Every card folder read is in FileDirs. No folder
 // is created.
-func scanGCI(a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
+func scanGCI(fsys savefs.FS, a *adapters.Adapter, root, rootEnd string, method Method, log *slog.Logger) (Emulator, error) {
 	emu := Emulator{Adapter: a, Root: root, Method: method, Profiles: []string{adapters.DeviceProfile}}
 	denied := 0
 	defer func() { warnDenied(log, a, denied) }()
@@ -139,10 +139,10 @@ func scanGCI(a *adapters.Adapter, root, rootEnd string, method Method, log *slog
 		return emu, nil
 	}
 	dir := filepath.Join(root, filepath.FromSlash(rel))
-	if !isDir(dir) {
+	if !isDir(fsys, dir) {
 		return emu, nil
 	}
-	regions, err := folders(dir)
+	regions, err := folders(fsys, dir)
 	if err != nil {
 		return Emulator{}, err
 	}
@@ -153,7 +153,7 @@ func scanGCI(a *adapters.Adapter, root, rootEnd string, method Method, log *slog
 		}
 		for _, card := range gciCards {
 			cardDir := filepath.Join(dir, region, card)
-			if !isDir(cardDir) {
+			if !isDir(fsys, cardDir) {
 				continue
 			}
 			cardRel := path.Join(rootEnd, rel, region, card)
@@ -161,7 +161,7 @@ func scanGCI(a *adapters.Adapter, root, rootEnd string, method Method, log *slog
 				denied++
 				continue
 			}
-			names, err := regularFiles(cardDir)
+			names, err := regularFiles(fsys, cardDir)
 			if err != nil {
 				return Emulator{}, err
 			}
@@ -190,8 +190,8 @@ func scanGCI(a *adapters.Adapter, root, rootEnd string, method Method, log *slog
 
 // regularFiles lists the regular, not hidden files of dir, sorted; a link
 // is not one. A missing folder holds none.
-func regularFiles(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+func regularFiles(fsys savefs.FS, dir string) ([]string, error) {
+	entries, err := fsys.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
@@ -210,8 +210,8 @@ func regularFiles(dir string) ([]string, error) {
 
 // folders lists the not hidden sub-folders of dir, a link to a folder
 // included, sorted. A missing folder holds none.
-func folders(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+func folders(fsys savefs.FS, dir string) ([]string, error) {
+	entries, err := fsys.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
@@ -224,7 +224,7 @@ func folders(dir string) ([]string, error) {
 		if strings.HasPrefix(name, ".") {
 			continue
 		}
-		if e.IsDir() || (e.Type()&fs.ModeSymlink != 0 && isDir(filepath.Join(dir, name))) {
+		if e.IsDir() || (e.Type()&fs.ModeSymlink != 0 && isDir(fsys, filepath.Join(dir, name))) {
 			out = append(out, name)
 		}
 	}

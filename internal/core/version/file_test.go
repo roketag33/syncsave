@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/roketag33/syncsave/internal/core/savefs"
 )
 
 // Synthetic contents of .srm files (story 3.5): raw, RetroArch RZIP
@@ -113,7 +115,7 @@ func TestHashSameFileRefusesAReplacedFile(t *testing.T) {
 	}
 	// The identity of the file seen is read now (Windows reads it lazily).
 	os.SameFile(seen, seen)
-	if _, size, err := hashSameFile(p, seen); err != nil || size != int64(len(rawSRM)) {
+	if _, size, err := hashSameFile(savefs.Host{}, p, seen); err != nil || size != int64(len(rawSRM)) {
 		t.Fatalf("same file: %d, %v", size, err)
 	}
 	other := filepath.Join(dir, "other.srm")
@@ -123,7 +125,7 @@ func TestHashSameFileRefusesAReplacedFile(t *testing.T) {
 	if err := os.Rename(other, p); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := hashSameFile(p, seen); !errors.Is(err, ErrInvalidPath) {
+	if _, _, err := hashSameFile(savefs.Host{}, p, seen); !errors.Is(err, ErrInvalidPath) {
 		t.Errorf("replaced file: %v, want ErrInvalidPath", err)
 	}
 }

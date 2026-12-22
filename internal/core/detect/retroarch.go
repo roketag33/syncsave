@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/romhash"
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/scope"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
@@ -59,6 +59,7 @@ var errSealed = errors.New("detect: ROM in an archive that is not read")
 // retroRoot is what detection reads once in a root of RetroArch, for all
 // its Adapters.
 type retroRoot struct {
+	fsys savefs.FS
 	// root is the root folder; goos the system of the device; getenv
 	// expands "~/".
 	root   string
@@ -294,10 +295,11 @@ func pinnable(c *adapters.Catalog, id string) bool {
 // per core that cannot be read is skipped and logged without its path.
 func readRetroRoot(root, rootEnd, layout string, content []string, env Env) (*retroRoot, error) {
 	r := &retroRoot{
+		fsys:     env.FS,
 		root:     root,
 		goos:     env.OS,
 		getenv:   env.Getenv,
-		cfg:      readConfig(root),
+		cfg:      readConfig(env.FS, root),
 		saves:    filepath.Join(root, filepath.FromSlash(layout)),
 		savesRel: path.Join(rootEnd, layout),
 		folders:  map[string][]string{},
@@ -308,12 +310,12 @@ func readRetroRoot(root, rootEnd, layout string, content []string, env Env) (*re
 		// folder; the deny list judges its name.
 		r.saves, r.savesRel = d, filepath.ToSlash(filepath.Base(d))
 	}
-	if scope.Denied(r.savesRel) || !isDir(r.saves) {
+	if scope.Denied(r.savesRel) || !isDir(env.FS, r.saves) {
 		return r, nil
 	}
-	entries, err := os.ReadDir(r.saves)
+	entries, err := env.FS.ReadDir(r.saves)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			return r, nil
 		}
 		return nil, err
@@ -331,13 +333,13 @@ func readRetroRoot(root, rootEnd, layout string, content []string, env Env) (*re
 			if r.saveFile(name) {
 				r.flat = append(r.flat, name)
 			}
-		case e.IsDir() || (e.Type()&fs.ModeSymlink != 0 && isDir(filepath.Join(r.saves, name))):
+		case e.IsDir() || (e.Type()&fs.ModeSymlink != 0 && isDir(env.FS, filepath.Join(r.saves, name))):
 			// A folder per core; a link to a folder is followed.
 			if scope.Denied(path.Join(r.savesRel, name)) {
 				r.denied++
 				continue
 			}
-			files, err := saveFiles(filepath.Join(r.saves, name))
+			files, err := saveFiles(env.FS, filepath.Join(r.saves, name))
 			if err != nil {
 				unreadable++
 				continue
@@ -360,7 +362,7 @@ func readRetroRoot(root, rootEnd, layout string, content []string, env Env) (*re
 		r.content = append(r.content, d)
 	}
 	for _, d := range content {
-		if isDir(d) && !slices.Contains(r.content, d) {
+		if isDir(env.FS, d) && !slices.Contains(r.content, d) {
 			r.content = append(r.content, d)
 		}
 	}
@@ -381,10 +383,10 @@ func (r *retroRoot) saveFile(name string) bool {
 }
 
 // saveFiles lists the regular save files of a folder, sorted.
-func saveFiles(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+func saveFiles(fsys savefs.FS, dir string) ([]string, error) {
+	entries, err := fsys.ReadDir(dir)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil, nil
 		}
 		return nil, err
@@ -402,9 +404,9 @@ func saveFiles(dir string) ([]string, error) {
 // readConfig reads the keys of root/retroarch.cfg that detection uses; an
 // absent or unreadable file gives none. A key set twice keeps its last
 // value, as RetroArch does.
-func readConfig(root string) map[string]string {
+func readConfig(fsys savefs.FS, root string) map[string]string {
 	cfg := map[string]string{}
-	f, err := os.Open(filepath.Join(root, "retroarch.cfg"))
+	f, err := fsys.Open(filepath.Join(root, "retroarch.cfg"))
 	if err != nil {
 		return cfg
 	}
@@ -446,7 +448,7 @@ func (r *retroRoot) configDir(key string) string {
 		return ""
 	}
 	d := r.expand(v)
-	if d == "" || !isDir(d) {
+	if d == "" || !isDir(r.fsys, d) {
 		return ""
 	}
 	return d
@@ -491,7 +493,7 @@ func (r *retroRoot) expand(v string) string {
 // portable reports whether the root is a portable RetroArch of Windows,
 // which keeps its executable in its root.
 func (r *retroRoot) portable() bool {
-	return r.goos == "windows" && isRegular(filepath.Join(r.root, "retroarch.exe"))
+	return r.goos == "windows" && isRegular(r.fsys, filepath.Join(r.root, "retroarch.exe"))
 }
 
 // readPlaylists reads the JSON playlists of RetroArch: *.lpl in
@@ -523,7 +525,7 @@ func (r *retroRoot) readPlaylists(env Env) {
 
 // readPlaylistDir reads the *.lpl of dir and returns how many it skipped.
 func (r *retroRoot) readPlaylistDir(dir string) int {
-	entries, err := os.ReadDir(dir)
+	entries, err := r.fsys.ReadDir(dir)
 	if err != nil {
 		return 0
 	}
@@ -532,7 +534,7 @@ func (r *retroRoot) readPlaylistDir(dir string) int {
 		if !e.Type().IsRegular() || !strings.EqualFold(filepath.Ext(e.Name()), ".lpl") {
 			continue
 		}
-		raw, err := readBounded(filepath.Join(dir, e.Name()), maxPlaylistBytes)
+		raw, err := readBounded(r.fsys, filepath.Join(dir, e.Name()), maxPlaylistBytes)
 		if err != nil {
 			skipped++
 			continue
@@ -569,8 +571,8 @@ func (r *retroRoot) readPlaylistDir(dir string) int {
 var errTooLarge = errors.New("detect: file too large")
 
 // readBounded reads a file of max bytes at most.
-func readBounded(p string, max int64) ([]byte, error) {
-	f, err := os.Open(p)
+func readBounded(fsys savefs.FS, p string, max int64) ([]byte, error) {
+	f, err := fsys.Open(p)
 	if err != nil {
 		return nil, err
 	}
@@ -739,7 +741,7 @@ func (r *retroRoot) romCandidates(base string, exts []string) []romRef {
 		}
 	}
 	for _, e := range r.entries[base] {
-		if e.file == "" || !isRegular(e.file) {
+		if e.file == "" || !isRegular(r.fsys, e.file) {
 			continue
 		}
 		switch {
@@ -766,7 +768,7 @@ func (r *retroRoot) romCandidates(base string, exts []string) []romRef {
 	if !r.indexed {
 		r.index = map[string][]string{}
 		for _, d := range r.content {
-			for base, paths := range indexContent(d) {
+			for base, paths := range indexContent(r.fsys, d) {
 				r.index[base] = append(r.index[base], paths...)
 			}
 		}
@@ -787,7 +789,7 @@ func (r *retroRoot) romCandidates(base string, exts []string) []romRef {
 // their paths, sorted, three levels of folders deep and 20000 entries read
 // at most. Links are not followed; folders of the deny list (keys,
 // firmware) are not entered.
-func indexContent(dir string) map[string][]string {
+func indexContent(fsys savefs.FS, dir string) map[string][]string {
 	index := map[string][]string{}
 	type level struct {
 		dir, rel string
@@ -798,7 +800,7 @@ func indexContent(dir string) map[string][]string {
 	for len(queue) > 0 && read < contentMaxEntries {
 		cur := queue[0]
 		queue = queue[1:]
-		entries, err := os.ReadDir(cur.dir)
+		entries, err := fsys.ReadDir(cur.dir)
 		if err != nil {
 			continue
 		}
@@ -827,8 +829,8 @@ func indexContent(dir string) map[string][]string {
 	return index
 }
 
-func isRegular(p string) bool {
-	info, err := os.Stat(p)
+func isRegular(fsys savefs.FS, p string) bool {
+	info, err := fsys.Stat(p)
 	return err == nil && info.Mode().IsRegular()
 }
 

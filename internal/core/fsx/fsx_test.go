@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/version"
 )
 
@@ -49,7 +50,7 @@ func readAll(t *testing.T, dir string) map[string]string {
 
 func idOf(t *testing.T, dir string, patterns []string) string {
 	t.Helper()
-	_, id, err := current(dir, patterns)
+	_, id, err := current(savefs.Host{}, dir, patterns)
 	if err != nil {
 		t.Fatal(err)
 	}

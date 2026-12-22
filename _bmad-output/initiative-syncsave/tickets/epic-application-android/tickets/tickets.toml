@@ -59,7 +59,7 @@ after = [4]
 hitl = false
 risk = "high"
 refine = true
-notes = ["À affiner après le spike : la preuve qu'un émulateur est fermé dépend de son critère 11.", "Contrôle manuel différé : reprise d'une vraie partie sur une vraie console."]
+notes = ["À affiner après le spike : la preuve qu'un émulateur est fermé dépend de son critère 11.", "Contrôle manuel différé : reprise d'une vraie partie sur une vraie console.", "Spike 10.1 : lire FLAG_STOPPED une seule fois, avant tout accès SAF, car une lecture l'efface ; borner l'attente du réseau, pas une écriture commencée ; RetroArch d'avant octobre 2025 ne sait pas renommer."]
 
 [[entry]]
 id = 5
