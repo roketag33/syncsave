@@ -126,6 +126,9 @@ type Store struct {
 
 	mu     sync.Mutex
 	folder string // id of the folder SyncSave, "" until known
+	// written are the files this Store wrote, by key: a search of Google may
+	// not list a file just made.
+	written map[string]string
 }
 
 var _ blobtargets.Store = (*Store)(nil)
@@ -135,7 +138,7 @@ func New(cfg Config) (*Store, error) {
 	if cfg.Token == nil {
 		return nil, errors.New("gdrive: a token source is required")
 	}
-	s := &Store{token: cfg.Token, hc: cfg.HTTPClient, sleep: cfg.Sleep, chunkSize: cfg.ChunkSize,
+	s := &Store{written: map[string]string{}, token: cfg.Token, hc: cfg.HTTPClient, sleep: cfg.Sleep, chunkSize: cfg.ChunkSize,
 		api: strings.TrimRight(cfg.Endpoints.APIURL, "/"), upload: strings.TrimRight(cfg.Endpoints.UploadURL, "/")}
 	if s.api == "" {
 		s.api = DefaultAPIURL
@@ -290,13 +293,67 @@ func (s *Store) filesOf(ctx context.Context, op, key string) ([]file, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
+	mine := s.written[key]
+	s.mu.Unlock()
 	files := all[:0]
 	for _, f := range all {
 		if f.Name == key && f.ID != "" {
 			files = append(files, f)
 		}
+		if f.ID == mine {
+			mine = ""
+		}
+	}
+	if mine == "" {
+		return files, nil
+	}
+	f, err := s.fileOf(ctx, op, mine)
+	if err != nil {
+		return nil, err
+	}
+	if f != nil && f.Name == key {
+		files = append(files, *f)
 	}
 	return files, nil
+}
+
+// fileOf reads the file id, nil when it is gone or in the trash.
+func (s *Store) fileOf(ctx context.Context, op, id string) (*file, error) {
+	resp, err := s.do(ctx, op, http.MethodGet, s.fileURL(id)+"?"+url.Values{"fields": {fileFields + ",trashed"}}.Encode(), nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		drain(resp)
+		return nil, nil
+	default:
+		return nil, failure(op, resp)
+	}
+	var f struct {
+		file
+		Trashed bool `json:"trashed"`
+	}
+	if err := decode(op, resp, &f); err != nil {
+		return nil, err
+	}
+	if f.Trashed {
+		return nil, nil
+	}
+	return &f.file, nil
+}
+
+// remember records the file this Store wrote under key; "" forgets it.
+func (s *Store) remember(key, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if id == "" {
+		delete(s.written, key)
+		return
+	}
+	s.written[key] = id
 }
 
 // folderID is the folder SyncSave, created when it is missing. A folder
@@ -398,6 +455,9 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 			errs = append(errs, err)
 		}
 	}
+	if len(errs) == 0 {
+		s.remember(key, "")
+	}
 	return errors.Join(errs...)
 }
 
@@ -457,6 +517,7 @@ func (s *Store) Upload(ctx context.Context, key string, r io.Reader) (size int64
 	if err != nil {
 		return 0, false, err
 	}
+	s.remember(key, mine.ID)
 	files, err = s.filesOf(ctx, "put", key)
 	if err != nil {
 		// The file is whole and verified, but this Store cannot tell whether
@@ -477,6 +538,7 @@ func (s *Store) Upload(ctx context.Context, key string, r io.Reader) (size int64
 	}
 	// Best effort: a double that stays is pruned with its key.
 	_ = s.cleanupFile(ctx, mine.ID)
+	s.remember(key, ref.ID)
 	return size, true, nil
 }
 

@@ -103,6 +103,7 @@ type Server struct {
 	incomplete    bool
 	expireOnChunk int
 	apiDown       bool
+	lag           bool
 }
 
 type failure struct {
@@ -323,6 +324,14 @@ func (s *Server) SetIncomplete(v bool) {
 	s.incomplete = v
 }
 
+// SetLag makes every search miss the files, as Google may for a file just
+// made.
+func (s *Server) SetLag(v bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lag = v
+}
+
 // SetAPIDown closes the connection of every request to the Drive API.
 func (s *Server) SetAPIDown(v bool) {
 	s.mu.Lock()
@@ -479,6 +488,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Length", strconv.Itoa(len(f.Content)))
 		_, _ = w.Write(f.Content)
+	case isFile && r.Method == http.MethodGet:
+		f := s.files[id]
+		if f == nil || f.account != acc.ID {
+			apiError(w, http.StatusNotFound, "notFound")
+			return
+		}
+		out := describe(f)
+		out["trashed"] = f.Trashed
+		writeJSON(w, http.StatusOK, out)
 	case isFile && r.Method == http.MethodDelete:
 		f := s.files[id]
 		if f == nil || f.account != acc.ID {
@@ -526,7 +544,7 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, acc Account) {
 	}
 	var ids []string
 	for id, f := range s.files {
-		if f.account == acc.ID && f.Name == name && !f.Trashed && (!folder || f.MIME == folderMIME) {
+		if f.account == acc.ID && f.Name == name && !f.Trashed && (!folder || f.MIME == folderMIME) && !s.lag {
 			ids = append(ids, id)
 		}
 	}

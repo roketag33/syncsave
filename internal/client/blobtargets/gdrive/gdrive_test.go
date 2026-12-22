@@ -409,6 +409,31 @@ func TestAccountAndTest(t *testing.T) {
 	}
 }
 
+// A search of Google may not list a file just made: the Store that wrote it
+// still finds it, and deletes it.
+func TestSearchLags(t *testing.T) {
+	ctx := context.Background()
+	g := gdrivetest.New(t)
+	s, _ := newStore(t, g, 0)
+	g.SetLag(true)
+	if err := s.Test(ctx, player); err != nil {
+		t.Errorf("Test while the searches lag: %v", err)
+	}
+	if n := len(g.Files()); n != 0 {
+		t.Errorf("%d files left, want 0", n)
+	}
+	if _, err := s.Put(ctx, key, strings.NewReader("archive")); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.Stat(ctx, key); err != nil || n != int64(len("archive")) {
+		t.Errorf("Stat = %d, %v", n, err)
+	}
+	g.Trash(key)
+	if _, err := s.Stat(ctx, key); !errors.Is(err, blob.ErrNotFound) {
+		t.Errorf("Stat of a file in the trash = %v, want ErrNotFound", err)
+	}
+}
+
 // The token and the archive never follow a session to another address, and
 // an error says nothing of it.
 func TestSessionElsewhereRefused(t *testing.T) {

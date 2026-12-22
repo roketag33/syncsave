@@ -677,6 +677,7 @@ func (o *Ops) Unpair(ctx context.Context) (UnpairResult, error) {
 		return UnpairResult{}, accountError(err, "remove this device")
 	}
 	forgetDevice(st)
+	o.forgetStorageLogin()
 	if err := o.save(st); err != nil {
 		return UnpairResult{}, err
 	}
