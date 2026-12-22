@@ -150,6 +150,7 @@ var privacySections = []infoSection{
 	{TitleKey: "privacy.rights_title", BodyKeys: []string{"privacy.rights_body"}, LinkPath: "/contact", LinkKey: "privacy.rights_link"},
 	{TitleKey: "privacy.hosted_title", BodyKeys: []string{"privacy.hosted_body"}},
 	{TitleKey: "privacy.reports_title", BodyKeys: []string{"privacy.reports_body"}},
+	{TitleKey: "privacy.drive_title", BodyKeys: []string{"privacy.drive_read", "privacy.drive_kept", "privacy.drive_deleted", "privacy.drive_withdraw"}},
 	{TitleKey: "privacy.payment_title", BodyKeys: []string{"privacy.payment_body"}},
 	{TitleKey: "privacy.cookie_title", BodyKeys: []string{"privacy.cookie_body"}},
 }

@@ -140,6 +140,10 @@ type accountPage struct {
 	StorageErrorKey  string
 	StorageNoticeKey string
 	storageForm      *storageForm
+
+	// OAuthReturn is the page that leads from Google to the step of the
+	// session, or nil (story 8.2).
+	OAuthReturn *oauthReturn
 }
 
 // accountDevice is a Device as the account page lists it.

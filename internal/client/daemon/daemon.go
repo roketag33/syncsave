@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/roketag33/syncsave/internal/buildinfo"
+	"github.com/roketag33/syncsave/internal/client/blobtargets/gdrive"
 	"github.com/roketag33/syncsave/internal/client/procs"
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
@@ -347,6 +348,9 @@ type Config struct {
 	// Login Flow (story 8.1); nil means the default client of the WebDAV
 	// package. Tests give the client of their test server.
 	StorageHTTPClient *http.Client
+	// GoogleDrive replaces the addresses of the Google Drive API, for tests
+	// only: nothing the Service answers changes them.
+	GoogleDrive gdrive.Endpoints
 
 	// Fields of story 4.1 (update.go).
 
@@ -450,6 +454,9 @@ type Ops struct {
 	// storageLogin is the Nextcloud login in progress (story 8.1), in
 	// memory only, as join.
 	storageLogin *storageLogin
+	// accessToken is the last access token of an OAuth storage, with the end
+	// of its validity (story 8.2), in memory only.
+	accessToken *accessToken
 	// storageRefusedAt is the monotonic time the storage of the Player last
 	// refused a write by itself (storage_refused: a full quota, a read-only
 	// folder), in memory only: until storageRefusedRetry has passed, the

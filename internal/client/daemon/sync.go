@@ -699,7 +699,7 @@ func (o *Ops) noServiceConflict(st *state.State, ws []*work, key protocol.SaveKe
 func causeOf(pe *service.ProblemError) string {
 	code := pe.Problem.Code
 	switch {
-	case pe.Status >= 500 && code != protocol.CodeSyncDisabled && code != protocol.CodeTooManyUploads:
+	case pe.Status >= 500 && code != protocol.CodeSyncDisabled && code != protocol.CodeTooManyUploads && code != protocol.CodeStorageUnavailable:
 		return CauseStorageError
 	case code == "":
 		return "http_" + strconv.Itoa(pe.Status)
@@ -1364,7 +1364,7 @@ func (o *Ops) send(ctx context.Context, c *service.Client, st *state.State, e st
 	}
 	if err == nil {
 		if blob != nil {
-			o.recheckPlayerBlob(ctx, st, e, f)
+			o.recheckPlayerBlob(ctx, c, st, e, f)
 		}
 		return sentOK, "", resp, protocol.Problem{}
 	}
@@ -1373,7 +1373,7 @@ func (o *Ops) send(ctx context.Context, c *service.Client, st *state.State, e st
 		if blob != nil {
 			// The Version is kept in a Conflict: its archive must be there
 			// as well.
-			o.recheckPlayerBlob(ctx, st, e, f)
+			o.recheckPlayerBlob(ctx, c, st, e, f)
 		}
 		return sentConflict, "", protocol.CommitResponse{}, pe.Problem
 	}
@@ -2032,6 +2032,9 @@ var transientCauses = map[string]bool{
 	// The storage changed again while the Daemon took the new one (story
 	// 8.4): the next sync reads the credential again.
 	protocol.CodeStorageChanged: true,
+	// A kind of storage this version does not know (story 8.2): the next
+	// sync asks again, once SyncSave is updated or the storage replaced.
+	CodeStorageKindUnsupported: true,
 }
 
 // retryable reports whether a Binding waits for a synchronisation that may

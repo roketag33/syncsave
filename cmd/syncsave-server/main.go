@@ -85,6 +85,9 @@ Configuration (environment):
   SYNCSAVE_STORAGE_KEY_FILE  file holding the key that seals the storage credentials of
                           the Players (standard base64 of 32 bytes); empty or invalid
                           disables the storage of the Players (optional)
+  SYNCSAVE_GOOGLE_CLIENT_ID, SYNCSAVE_GOOGLE_CLIENT_SECRET_FILE
+                          OAuth application at Google and path of its secret; without both,
+                          or without the storage key, Google Drive is hidden (optional)
   SYNCSAVE_BILLING_PROVIDER  payment provider: paddle, polar or empty (no purchase)
   SYNCSAVE_BILLING_API_KEY_FILE, SYNCSAVE_BILLING_WEBHOOK_SECRET_FILE
                           paths of the Docker secrets of the provider; unreadable: no purchase
@@ -265,6 +268,9 @@ func serve(logOut io.Writer) int {
 	// The key of the storage credentials is optional (story 8.1): without
 	// it, /v1/storage and the Storage panel of the account space answer 503.
 	sealer := storageSealer(cfg.StorageKeyFile, log)
+	// Google Drive is optional too (story 8.2): hidden without its OAuth
+	// application or without the storage key.
+	google := googleStorage(cfg, sealer, os.ReadFile, log)
 	// The amounts of the page and of the preorders (E01-REQ-18): those of
 	// the configuration, the decided ones otherwise.
 	pricing := pagePricing(cfg.Prices)
@@ -287,7 +293,7 @@ func serve(logOut io.Writer) int {
 			MaxVersionBytes: cfg.MaxVersionBytes,
 			// The Storage panel (story 8.4) reaches the storage of a player by
 			// the guarded client: no internal address, no redirect.
-			Storage: &web.AccountStorage{Store: st, Sealer: sealer},
+			Storage: &web.AccountStorage{Store: st, Sealer: sealer, Google: google},
 		},
 	})
 	if err != nil {
@@ -312,6 +318,7 @@ func serve(logOut io.Writer) int {
 		LicenceKey:      licenceKey,
 		Storage:         st,
 		Sealer:          sealer,
+		Google:          google,
 		Purchases:       purchases,
 		Releases:        releaseStore,
 		AccountWeb:      st,
@@ -367,7 +374,7 @@ func serve(logOut io.Writer) int {
 		pruned := make(chan struct{})
 		var player *api.PlayerStorage
 		if sealer != nil {
-			player = &api.PlayerStorage{Store: st, Sealer: sealer}
+			player = &api.PlayerStorage{Store: st, Sealer: sealer, Google: google}
 		}
 		go func() {
 			defer close(pruned)

@@ -10,13 +10,13 @@ import type { LocalApi } from '../api/client';
 import type { components } from '../api/generated/schema';
 import { DaemonUnreachableError, type AutostartState, type Transport } from '../api/transport';
 import { errorCode } from '../hooks/useDaemon';
+import { googleDrive, googleOffered, useGoogleDrive, type StorageStatus } from '../hooks/useGoogleDrive';
 import { languages, type Lang, type Translate } from '../i18n';
 import { updateCauseKey } from '../model/problems';
 import { LicenceKeyForm } from './LicenceKeyForm';
 import { languageNames, type SetupState } from './Onboarding';
 
 type LicenceStatus = components['schemas']['LicenceStatus'];
-type StorageStatus = components['schemas']['StorageStatus'];
 type UpdateResult = components['schemas']['UpdateResult'];
 
 /** Licence states with a text of account.json. */
@@ -175,7 +175,8 @@ export function SettingsView({
     }
   };
 
-  // The storage, read only.
+  // The storage: its state, and Google Drive connected in the browser when
+  // the Service offers it (story 8.2).
   const [storage, setStorage] = useState<StorageStatus | null>(null);
   const [storageRead, setStorageRead] = useState(false);
   useEffect(() => {
@@ -196,6 +197,12 @@ export function SettingsView({
       live = false;
     };
   }, [api, onUnreachable]);
+  const drive = useGoogleDrive({ api, transport, onConnected: setStorage, onUnreachable });
+  // Offered to connect a first storage, or to reconnect a Google Drive whose
+  // access was withdrawn.
+  const driveAction =
+    googleOffered(storage) &&
+    (storage?.state === 'not_connected' || (storage?.state === 'error' && storage.code === 'storage_auth_failed' && storage.kind !== 'webdav'));
 
   // About: the version of the application and its updates (story 4.1).
   const [version, setVersion] = useState<string | null>(null);
@@ -345,11 +352,39 @@ export function SettingsView({
       <section className="settings__section" aria-labelledby="settings-storage" data-testid="settings-storage">
         <h3 id="settings-storage">{t('desktop.settings.section_storage')}</h3>
         {storageRead ? (
-          <p data-testid="settings-storage-state">{t(storageStateKey(storage?.state ?? null))}</p>
+          <p data-testid="settings-storage-state">
+            {storage?.state === 'connected' && storage.kind === googleDrive
+              ? t('desktop.settings.storage_gdrive_connected')
+              : t(storageStateKey(storage?.state ?? null))}
+          </p>
         ) : (
           <p role="status">{t('desktop.games.loading')}</p>
         )}
         {storage?.state === 'connected' && storage.url ? <p className="setup__secondary">{storage.url}</p> : null}
+        {storage?.kind === googleDrive && storage.account_label ? <p className="setup__secondary">{storage.account_label}</p> : null}
+        {driveAction ? (
+          <button
+            type="button"
+            className="button button--secondary"
+            aria-disabled={drive.busy || undefined}
+            onClick={() => {
+              if (!drive.busy) void drive.start();
+            }}
+            data-testid="settings-connect-gdrive"
+          >
+            {drive.waiting
+              ? t('desktop.setup.storage_gdrive_again')
+              : storage?.state === 'error'
+                ? t('desktop.settings.storage_gdrive_reconnect')
+                : t('desktop.settings.storage_gdrive_connect')}
+          </button>
+        ) : null}
+        {drive.waiting ? <p role="status">{t('desktop.setup.storage_gdrive_waiting')}</p> : null}
+        {drive.error !== null ? (
+          <p className="setup__error" role="alert" data-testid="settings-gdrive-error">
+            {t('desktop.settings.storage_gdrive_error')}
+          </p>
+        ) : null}
       </section>
 
       <section className="settings__section" aria-labelledby="settings-about" data-testid="settings-about">

@@ -70,6 +70,10 @@ services:
       # Key that seals the storage credentials of the players (story 8.1),
       # read from a Docker secret, never from the image nor the environment.
       SYNCSAVE_STORAGE_KEY_FILE: /run/secrets/syncsave_storage_key
+      # Google Drive as a storage of the players (story 8.2): hidden while the
+      # client id or the secret is empty. The secret is a Docker secret.
+      SYNCSAVE_GOOGLE_CLIENT_ID: ${SYNCSAVE_GOOGLE_CLIENT_ID:-}
+      SYNCSAVE_GOOGLE_CLIENT_SECRET_FILE: /run/secrets/google_client_secret
       # Payment provider (story 7.4): paddle, polar or empty (nothing sold,
       # everything else works). Its API key and webhook secret are Docker
       # secrets; an empty or unreadable one turns the purchase off.
@@ -96,6 +100,7 @@ services:
       - syncsave_storage_key
       - billing_api_key
       - billing_webhook_secret
+      - google_client_secret
     depends_on:
       postgres:
         condition: service_healthy
@@ -143,3 +148,7 @@ secrets:
     file: ${SYNCSAVE_BILLING_API_KEY_PATH:-./billing-secret.none.txt}
   billing_webhook_secret:
     file: ${SYNCSAVE_BILLING_WEBHOOK_SECRET_PATH:-./billing-secret.none.txt}
+  # Client secret of the OAuth application at Google (story 8.2); the default
+  # is an empty file: Google Drive hidden.
+  google_client_secret:
+    file: ${SYNCSAVE_GOOGLE_CLIENT_SECRET_PATH:-./billing-secret.none.txt}

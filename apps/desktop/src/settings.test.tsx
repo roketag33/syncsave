@@ -39,6 +39,36 @@ describe('Settings tab (ECR-26)', () => {
     expect(await screen.findByTestId('settings-version')).toHaveTextContent(fr('desktop.settings.version', { version: '0.1.0' }));
   });
 
+  // E08-REQ-47, E08-REQ-62: shown only when the Service offers it; the
+  // browser opens, then the state follows without any input here.
+  it('connects Google Drive from the settings', async () => {
+    const fake = new FakeTransport();
+    fake.onStorage = async () => ({ state: 'not_connected', offered_kinds: ['webdav', 'google_drive'] });
+    const user = await openSettings(fake);
+    await user.click(await screen.findByTestId('settings-connect-gdrive'));
+    await waitFor(() => expect(fake.opened).toEqual([accountLinkUrl]));
+    fake.onStorage = async () => ({ state: 'connected', kind: 'google_drive', account_label: 'player@example.test' });
+    await waitFor(
+      () => expect(screen.getByTestId('settings-storage-state')).toHaveTextContent(fr('desktop.settings.storage_gdrive_connected')),
+      { timeout: 5000 },
+    );
+    expect(screen.getByTestId('settings-storage')).toHaveTextContent('player@example.test');
+    expect(screen.queryByTestId('settings-connect-gdrive')).toBeNull();
+  }, 10_000);
+
+  it('hides Google Drive when the Service does not offer it, and offers to reconnect a withdrawn access', async () => {
+    const fake = new FakeTransport();
+    fake.onStorage = async () => ({ state: 'not_connected', offered_kinds: ['webdav'] });
+    await openSettings(fake);
+    expect(await screen.findByTestId('settings-storage-state')).toHaveTextContent(fr('desktop.settings.storage_not_connected'));
+    expect(screen.queryByTestId('settings-connect-gdrive')).toBeNull();
+    cleanup();
+    const other = new FakeTransport();
+    other.onStorage = async () => ({ state: 'error', code: 'storage_auth_failed', kind: 'google_drive', offered_kinds: ['google_drive'] });
+    await openSettings(other);
+    expect(await screen.findByTestId('settings-connect-gdrive')).toHaveTextContent(fr('desktop.settings.storage_gdrive_reconnect'));
+  });
+
   it('changes every text to French then Spanish, without a restart (E04-REQ-87)', async () => {
     const fake = new FakeTransport();
     const user = await openSettings(fake, 'en');

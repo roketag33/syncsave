@@ -15,6 +15,20 @@
     <input type="hidden" name="t" value="{{.Confirm}}">
     <button class="button button-primary" type="submit">{{$.T "account.open_action"}}</button>
   </form>
+  {{- else if .OAuthReturn}}
+  <h1 id="page-title">{{$.T "account.storage_google_return_title"}}</h1>
+  <p>{{$.T "account.storage_google_return_body"}}</p>
+  <form method="post" action="{{$.Link "/account/storage/google/finish"}}" data-account="oauth-return">
+    <input type="hidden" name="state" value="{{.OAuthReturn.State}}">
+    {{- if .OAuthReturn.Denied}}
+    <input type="hidden" name="error" value="access_denied">
+    {{- else if .OAuthReturn.Failed}}
+    <input type="hidden" name="error" value="failed">
+    {{- else}}
+    <input type="hidden" name="code" value="{{.OAuthReturn.Code}}">
+    {{- end}}
+    <button class="button button-primary" type="submit">{{$.T "account.storage_google_return_action"}}</button>
+  </form>
   {{- else if .Session}}
   <h1 id="page-title">{{$.T "account.title"}}</h1>
   {{- if .DoneKey}}
@@ -79,6 +93,12 @@
     {{- else}}
     <p data-storage="state">{{$.T "account.storage_state_disconnected"}}</p>
     {{- end}}
+    {{- if .Google}}
+    <p data-storage="google">{{$.T "account.storage_google_line"}}</p>
+    {{- if .AccountLabel}}
+    <p data-storage="google-account">{{$.T "account.storage_google_account_line" "account" .AccountLabel}}</p>
+    {{- end}}
+    {{- end}}
     {{- if .URL}}
     <p data-storage="url" class="share-link">{{$.T "account.storage_url_line" "url" .URL}}</p>
     <p data-storage="username">{{$.T "account.storage_username_line" "username" .Username}}</p>
@@ -109,9 +129,29 @@
         <button class="button button-secondary" type="submit">{{$.T "account.storage_login_cancel"}}</button>
       </form>
     </div>
+    {{- else if .GoogleURL}}
+    <div data-storage="google-login">
+      <p>{{$.T "account.storage_google_login_body"}}</p>
+      <p><a href="{{.GoogleURL}}" rel="noopener noreferrer">{{$.T "account.storage_google_login_open"}}</a></p>
+      <form method="post" action="{{$.Link "/account/storage/google/cancel"}}">
+        <input type="hidden" name="csrf" value="{{$.Account.CSRF}}">
+        <button class="button button-secondary" type="submit">{{$.T "account.storage_login_cancel"}}</button>
+      </form>
+    </div>
     {{- else}}
-    {{- if .Connected}}
+    {{- if and .Connected (not .Google)}}
     <p class="note">{{$.T "account.storage_reconnect_body"}}</p>
+    {{- end}}
+    {{- if .GoogleOffered}}
+    <h3>{{$.T "account.storage_google_title"}}</h3>
+    <p>{{$.T "account.storage_google_body"}} <a href="{{$.Link "/privacy"}}">{{$.T "account.storage_google_privacy"}}</a></p>
+    <form method="post" action="{{$.Link "/account/storage/google"}}" data-storage="google-start">
+      <input type="hidden" name="csrf" value="{{$.Account.CSRF}}">
+      {{- if .Connected}}
+      <label><input type="checkbox" name="confirm_other" value="yes"> {{$.T "account.storage_confirm_label"}}</label>
+      {{- end}}
+      <button class="button button-primary" type="submit">{{if .Google}}{{$.T "account.storage_google_reconnect"}}{{else}}{{$.T "account.storage_google_action"}}{{end}}</button>
+    </form>
     {{- end}}
     <h3>{{$.T "account.storage_nextcloud_title"}}</h3>
     <p>{{$.T "account.storage_nextcloud_body"}}</p>
@@ -137,7 +177,6 @@
     </form>
     {{- end}}
     <ul class="card-grid device-list" data-storage="later">
-      <li aria-disabled="true"><p><strong>{{$.T "desktop.setup.storage_gdrive"}}</strong> · {{$.T "storage.later"}}</p></li>
       <li aria-disabled="true"><p><strong>{{$.T "desktop.setup.storage_dropbox"}}</strong> · {{$.T "storage.later"}}</p></li>
     </ul>
     <p class="note">{{$.T "account.storage_password_note"}}</p>

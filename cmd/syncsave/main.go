@@ -119,8 +119,9 @@ Usage:
   syncsave export --out DIR                     write the last Version of every save of the account into DIR
   syncsave storage connect --url URL --user N   keep the saves in your WebDAV storage (app password on stdin)
   syncsave storage connect --nextcloud URL      connect your Nextcloud by approving SyncSave in a browser
+  syncsave storage connect --google             connect your Google Drive from your account space, in a browser
   syncsave storage status                       state of the storage of the account
-  syncsave storage reconnect [--url URL --user N | --nextcloud URL]
+  syncsave storage reconnect [--url URL --user N | --nextcloud URL | --google]
                                                 test the storage again, or give a new app password on stdin
   syncsave setup [status]                       state of the setup of the desktop application
   syncsave setup consent on|off                 agree to the anonymous reports, or withdraw (off by default)

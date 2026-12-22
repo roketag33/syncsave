@@ -39,6 +39,7 @@ import (
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/blob"
 	"github.com/roketag33/syncsave/internal/server/credentials"
+	"github.com/roketag33/syncsave/internal/server/storageoauth"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
 )
@@ -120,6 +121,11 @@ type Options struct {
 	// /v1/storage answer 503 storage_encryption_unavailable; the rest of
 	// /v1 is unaffected.
 	Sealer *credentials.Sealer
+	// Google is the OAuth client of the Service at Google (story 8.2). Nil:
+	// Google Drive is not among the kinds of GET /v1/storage/kinds
+	// (E08-REQ-47), and a Player who already keeps their archives there gets
+	// 503 storage_unavailable.
+	Google *storageoauth.Google
 
 	// Purchases records the purchase references of the Devices (story
 	// 7.4). Nil (no payment provider configured): POST /v1/purchases
@@ -178,6 +184,7 @@ var routes = []Route{
 	{http.MethodGet, "/v1/storage"},
 	{http.MethodPut, "/v1/storage"},
 	{http.MethodPost, "/v1/storage/refusal"},
+	{http.MethodGet, "/v1/storage/kinds"},
 	{http.MethodPost, "/v1/purchases"},
 	{http.MethodGet, "/v1/releases/manifest"},
 	{http.MethodGet, "/v1/releases/files/{name}"},
@@ -230,6 +237,7 @@ type server struct {
 	// storage keeps the storages of the Players and sealer seals their
 	// passwords; either nil disables GET and PUT /v1/storage.
 	storage StorageStore
+	google  *storageoauth.Google
 	sealer  *credentials.Sealer
 	// purchases records the purchase references; nil without a payment
 	// provider.
@@ -272,6 +280,7 @@ func New(opts Options) (http.Handler, error) {
 		// The key is copied: the caller may wipe its own slice.
 		licenceKey: slices.Clone(opts.LicenceKey),
 		storage:    opts.Storage,
+		google:     opts.Google,
 		sealer:     opts.Sealer,
 		purchases:  opts.Purchases,
 		releases:   opts.Releases,
@@ -321,6 +330,7 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodGet, "/v1/storage"}:                             s.handleGetStorage,
 		{http.MethodPut, "/v1/storage"}:                             s.handlePutStorage,
 		{http.MethodPost, "/v1/storage/refusal"}:                    s.handleStorageRefusal,
+		{http.MethodGet, "/v1/storage/kinds"}:                       s.handleStorageKinds,
 		{http.MethodPost, "/v1/purchases"}:                          s.handlePurchase,
 		{http.MethodGet, "/v1/releases/manifest"}:                   s.handleReleaseManifest,
 		{http.MethodGet, "/v1/releases/files/{name}"}:               s.handleReleaseFile,

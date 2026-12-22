@@ -96,3 +96,12 @@ func ValidStorageUsername(name string) bool {
 func StorageAAD(playerID, kind, url, username string) []byte {
 	return []byte(playerID + "|" + kind + "|" + url + "|" + username)
 }
+
+// OAuthStorageAAD is the additional data that binds a sealed refresh token
+// to its Player, to the kind of its storage and to the account it opens
+// (story 8.2). Its prefix sets it apart from StorageAAD: the code that opens
+// passwords to give them to the Devices, an older image of the Service
+// included, never opens a refresh token (E08-REQ-45).
+func OAuthStorageAAD(playerID, kind, accountID string) []byte {
+	return []byte("oauth-refresh-token|" + playerID + "|" + kind + "|" + accountID)
+}

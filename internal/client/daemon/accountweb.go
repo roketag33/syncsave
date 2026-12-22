@@ -73,6 +73,12 @@ func (o *Ops) AccountLink(ctx context.Context) (AccountLink, error) {
 	if err != nil {
 		return AccountLink{}, err
 	}
+	return o.accountLink(ctx, c, st)
+}
+
+// accountLink is AccountLink with the state and the client at hand. Call it
+// with o.mu held.
+func (o *Ops) accountLink(ctx context.Context, c *service.Client, st *state.State) (AccountLink, error) {
 	resp, err := c.AccountLink(ctx)
 	if err != nil {
 		return AccountLink{}, serviceError(err, "give an access link to the account space")

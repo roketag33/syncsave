@@ -12,6 +12,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/blobtargets/webdav"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/server/credentials"
+	"github.com/roketag33/syncsave/internal/server/storageoauth"
 	"github.com/roketag33/syncsave/internal/server/store"
 )
 
@@ -47,6 +48,9 @@ type AccountStorage struct {
 	// Attempts counts the failed connection tests per client address; nil:
 	// the panel keeps its own, MaxWrongAttemptsPerHour on Now.
 	Attempts *AttemptLimiter
+	// Google is the OAuth client of the Service at Google (story 8.2); nil:
+	// Google Drive is not shown (E08-REQ-47).
+	Google *storageoauth.Google
 	// Now is the clock of the Login Flow; nil means time.Now.
 	Now func() time.Time
 
@@ -80,8 +84,12 @@ type accountStorage struct {
 	hc       *http.Client
 	attempts *AttemptLimiter
 	now      func() time.Time
+	google   *storageoauth.Google
 
 	mu sync.Mutex
+	// flows are the connections to Google Drive waiting for their approval,
+	// by the id of the web session that started them (storage_google.go).
+	flows map[string]*googleFlow
 	// logins are the Login Flows waiting for their approval, by the id of
 	// the web session that started them; in memory only, never past
 	// storageLoginTTL (follow-up review of story 8.4).
@@ -110,7 +118,7 @@ func newAccountStorage(a *AccountStorage) *accountStorage {
 		return nil
 	}
 	as := &accountStorage{st: a.Store, sealer: a.Sealer, hc: a.HTTPClient, attempts: a.Attempts, now: a.Now,
-		logins: map[string]*storageLogin{}, afterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) }}
+		google: a.Google, flows: map[string]*googleFlow{}, logins: map[string]*storageLogin{}, afterFunc: func(d time.Duration, f func()) { time.AfterFunc(d, f) }}
 	if as.now == nil {
 		as.now = time.Now
 	}
@@ -152,10 +160,12 @@ func (as *accountStorage) takeLogin(id string) *storageLogin {
 }
 
 // forgetLogin removes the Login Flow of the session and the credential it
-// may keep: on "Cancel", and when the session is closed.
+// may keep, and its connection to Google Drive: on "Cancel", and when the
+// session is closed.
 func (as *accountStorage) forgetLogin(id string) {
 	as.mu.Lock()
 	defer as.mu.Unlock()
+	delete(as.flows, id)
 	if l := as.logins[id]; l != nil {
 		l.cred = nil
 		delete(as.logins, id)
@@ -285,6 +295,15 @@ type storagePanel struct {
 	// LoginURL is the address of a Login Flow waiting for the approval of
 	// the player; never its poll token.
 	LoginURL string
+	// Google: the storage kept is a Google Drive, whose account AccountLabel
+	// names; URL and Username are then empty.
+	Google       bool
+	AccountLabel string
+	// GoogleOffered: Google Drive can be connected here (E08-REQ-47).
+	GoogleOffered bool
+	// GoogleURL is the consent page of a connection waiting for the approval
+	// of the player.
+	GoogleURL string
 }
 
 // Connected reports whether a storage is kept, connected or in error: the
@@ -296,6 +315,7 @@ func (s *server) registerStorage(mux *http.ServeMux) {
 	mux.HandleFunc("POST /{lang}/account/storage/nextcloud", s.withSession(s.handleStorageNextcloud))
 	mux.HandleFunc("POST /{lang}/account/storage/nextcloud/continue", s.withSession(s.handleStorageContinue))
 	mux.HandleFunc("POST /{lang}/account/storage/nextcloud/cancel", s.withSession(s.handleStorageCancel))
+	s.registerStorageGoogle(mux)
 }
 
 // storageReady returns the Storage panel when it can keep a credential: a
@@ -387,7 +407,7 @@ func (s *server) connectStorage(w http.ResponseWriter, r *http.Request, lang str
 			return
 		}
 		if archives {
-			refuse(storageCause{"account.storage_change_unsupported", http.StatusConflict})
+			refuse(changeUnsupported(kept.Kind))
 			return
 		}
 		if !confirm {
@@ -434,6 +454,15 @@ func (s *server) connectStorage(w http.ResponseWriter, r *http.Request, lang str
 		return
 	}
 	done(w, lang, "storage_connected")
+}
+
+// changeUnsupported is the refusal of another storage while archives are
+// kept in the current one, whose kind is kept.
+func changeUnsupported(kept string) storageCause {
+	if kept == protocol.StorageKindGoogleDrive {
+		return storageCause{googleOtherKey, http.StatusConflict}
+	}
+	return storageCause{"account.storage_change_unsupported", http.StatusConflict}
 }
 
 // handleStorageNextcloud starts a Nextcloud Login Flow v2 on the server the
@@ -573,7 +602,7 @@ func (s *server) storagePanelOf(r *http.Request, sess *session, page *accountPag
 		return nil, nil
 	}
 	p := &storagePanel{State: storageDisconnected, ErrorKey: page.StorageErrorKey, NoticeKey: page.StorageNoticeKey,
-		LoginURL: as.loginURL(sess.Device.ID)}
+		LoginURL: as.loginURL(sess.Device.ID), GoogleURL: as.googleURL(sess.Device.ID), GoogleOffered: s.googleReady() != nil}
 	kept, err := as.st.StorageConnection(r.Context(), sess.Device.PlayerID)
 	switch {
 	case errors.Is(err, store.ErrStorageNotConnected):
@@ -583,6 +612,11 @@ func (s *server) storagePanelOf(r *http.Request, sess *session, page *accountPag
 		p.State, p.URL, p.Username = storageConnected, kept.URL, kept.Username
 		if kept.ErrorCode != "" {
 			p.State = storageInError
+		}
+		if kept.Kind == protocol.StorageKindGoogleDrive {
+			p.Google, p.AccountLabel = true, kept.AccountLabel
+			p.URL, p.Username = "", ""
+			break
 		}
 		p.FormURL, p.FormUsername = kept.URL, kept.Username
 	}
