@@ -930,8 +930,8 @@ export interface paths {
          *     state is `installed` (`restart_required` true), the Daemon answers,
          *     then stops cleanly; its service manager, or the application, starts
          *     the new version. A caller that hangs up does not cancel the
-         *     update, whose download may take 30 minutes: `GET /v1/status` then
-         *     tells its outcome. A manifest of an older version is refused
+         *     update, whose download may take 30 minutes: a refusal is
+         *     then in `update_failure` of `GET /v1/status`. A manifest of an older version is refused
          *     (`update_downgrade`, E04-REQ-33); one of the version in place is
          *     `up_to_date` and installs nothing. The body may be empty or `{}`.
          */

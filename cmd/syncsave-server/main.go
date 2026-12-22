@@ -273,23 +273,16 @@ func serve(logOut io.Writer) int {
 	// the configuration, the decided ones otherwise.
 	pricing := pagePricing(cfg.Prices)
 	// The signed client binaries are optional (story 4.1): without a folder,
-	// /v1/releases answers 404 and the download page says that no version is
-	// available. A nil *releases.Dir never goes into an interface. The links
-	// of the page go through /v1, which answers 503 without a BlobStore: the
-	// page then offers nothing either (story 4.7).
+	// /v1/releases answers 404. A nil *releases.Dir never goes into the
+	// interface.
 	var releaseStore api.ReleaseStore
-	download := &web.Download{Public: cfg.DownloadPublic}
 	if cfg.ReleasesDir != "" {
-		dir := releases.New(cfg.ReleasesDir)
-		releaseStore = dir
-		if blobs != nil {
-			keys, err := releasesign.EmbeddedKeys()
-			if err != nil {
-				log.Error("invalid distribution keys", "error", err.Error())
-				return 1
-			}
-			download.Releases, download.Keys = dir, keys
-		}
+		releaseStore = releases.New(cfg.ReleasesDir)
+	}
+	download, err := downloadPage(cfg)
+	if err != nil {
+		log.Error("invalid distribution keys", "error", err.Error())
+		return 1
 	}
 	page, err := web.New(web.Options{
 		Store:              st,
@@ -418,6 +411,23 @@ func serve(logOut io.Writer) int {
 		}
 	}
 	return 0
+}
+
+// downloadPage configures the download page (story 4.7), which trusts the
+// distribution keys embedded in this binary. It offers a version only when
+// its links work: they go through /v1, which serves the releases folder and
+// answers 503 without a blob folder.
+func downloadPage(cfg config.Config) (*web.Download, error) {
+	d := &web.Download{Public: cfg.DownloadPublic}
+	if cfg.ReleasesDir == "" || cfg.BlobDir == "" {
+		return d, nil
+	}
+	keys, err := releasesign.EmbeddedKeys()
+	if err != nil {
+		return nil, err
+	}
+	d.Releases, d.Keys = releases.New(cfg.ReleasesDir), keys
+	return d, nil
 }
 
 // storageSealer returns the sealer of the storage credentials of the
