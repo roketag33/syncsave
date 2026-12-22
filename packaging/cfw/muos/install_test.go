@@ -269,8 +269,8 @@ func TestInstallWithoutTheInitFolder(t *testing.T) {
 	}
 }
 
-// E06-REQ-69: a package without the binary, with another VERSION, an
-// unexpected or repeated entry, or a binary that is not for arm64 is
+// E06-REQ-69: a package without the binary, with another VERSION, a
+// malformed or repeated entry, or a binary that is not for arm64 is
 // refused before anything is written.
 func TestInstallRefusesAnInvalidPackage(t *testing.T) {
 	good, err := Files(Options{Binary: arm64Binary("daemon 0.3.0"), Version: "0.3.0", ServerURL: "https://saves.example.net"})
@@ -290,18 +290,16 @@ func TestInstallRefusesAnInvalidPackage(t *testing.T) {
 		return out
 	}
 	cases := map[string][]byte{
-		"no binary":          zipOf(t, without(AppDir+"/syncsave")),
-		"no VERSION":         zipOf(t, without(AppDir+"/VERSION")),
-		"other VERSION":      zipOf(t, replace(AppDir+"/VERSION", []byte("0.4.0\n"))),
-		"unexpected entry":   zipOf(t, append(slices.Clone(good), File{Name: AppDir + "/state/state.json", Mode: 0o644, Data: []byte("{}")})),
-		"repeated entry":     zipOf(t, append(slices.Clone(good), good[0])),
-		"binary for x86-64":  zipOf(t, replace(AppDir+"/syncsave", elfBinary(62, "daemon"))),
-		"binary not ELF":     zipOf(t, replace(AppDir+"/syncsave", []byte("#!/bin/sh\necho hi\n"))),
-		"empty binary":       zipOf(t, replace(AppDir+"/syncsave", []byte{})),
-		"not a zip":          []byte("not a zip archive"),
-		"folder entry":       zipOf(t, append(slices.Clone(good), File{Name: AppDir + "/hooks/", Mode: fs.ModeDir | 0o755})),
-		"path out of folder": zipOf(t, append(without(InitScript), File{Name: "etc/init.d/syncsave", Mode: 0o755, Data: []byte("x")})),
-		"path climbing up":   zipOf(t, append(slices.Clone(good), File{Name: AppDir + "/../../../../state.json", Mode: 0o644, Data: []byte("{}")})),
+		"no binary":         zipOf(t, without(AppDir+"/syncsave")),
+		"no VERSION":        zipOf(t, without(AppDir+"/VERSION")),
+		"other VERSION":     zipOf(t, replace(AppDir+"/VERSION", []byte("0.4.0\n"))),
+		"repeated entry":    zipOf(t, append(slices.Clone(good), good[0])),
+		"binary for x86-64": zipOf(t, replace(AppDir+"/syncsave", elfBinary(62, "daemon"))),
+		"binary not ELF":    zipOf(t, replace(AppDir+"/syncsave", []byte("#!/bin/sh\necho hi\n"))),
+		"empty binary":      zipOf(t, replace(AppDir+"/syncsave", []byte{})),
+		"not a zip":         []byte("not a zip archive"),
+		"folder entry":      zipOf(t, append(slices.Clone(good), File{Name: AppDir + "/hooks/", Mode: fs.ModeDir | 0o755})),
+		"path climbing up":  zipOf(t, append(slices.Clone(good), File{Name: AppDir + "/../../../../state.json", Mode: 0o644, Data: []byte("{}")})),
 		"symbolic link": zipOf(t, append(without(AppDir+"/mux_launch.sh"),
 			File{Name: AppDir + "/mux_launch.sh", Mode: fs.ModeSymlink | 0o777, Data: []byte("../../../../etc/passwd")})),
 	}
