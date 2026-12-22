@@ -34,7 +34,7 @@ Un joueur avec un seul compte Nextcloud synchronise son PC et son Steam Deck san
 
 | ID | Measure | Baseline | Passable | Good | Excellent | How Measured | Owning Stories |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| OKR-3 | sessions sans intervention | — | 95 % | 99 % | 99,9 % | rapports anonymes consentis (INV-19) ; ici, part des envois repris seuls après une panne du stockage (E08-REQ-22) | 8.1 ; 8.2 en seconde vague |
+| OKR-3 | sessions sans intervention | — | 95 % | 99 % | 99,9 % | rapports anonymes consentis (INV-19) ; ici, part des envois repris seuls après une panne du stockage (E08-REQ-22) | 8.1 ; 8.2 et 8.5 en seconde vague |
 | OKR-5 | installation → première synchro, médiane | — | 10 min | 5 min | 3 min | durée monotone mesurée par le client ; la mesure appartient à E04 (ECR-15) ; ici, aucune saisie de stockage sur un Appareil appairé (E08-REQ-09) | 8.1 ; mesure de bout en bout : E04 |
 
 ## Invariants
@@ -107,24 +107,53 @@ Stockage dans l'espace compte web (ECR-06, AD-13) :
 - **E08-REQ-41 — Autre serveur :** IF une reconnexion vise une autre adresse que le stockage connecté, THEN le Service doit demander une confirmation explicite et dire que les Versions déjà envoyées restent dans l'ancien stockage. `[HYPOTHÈSE]`
 - **E08-REQ-42 — Trois langues :** Le panneau Stockage de l'espace compte et chaque cause d'échec du stockage doivent exister en anglais, en français et en espagnol.
 
-Seconde vague, hors MVP `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-9]` :
+Seconde vague, hors MVP `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-9 ; ouverte le 2026-12-22]`.
 
-- **E08-REQ-43 — Google Drive :** WHEN le joueur connecte Google Drive, le Service doit obtenir par OAuth un jeton de rafraîchissement de portée `drive.file` et le garder chiffré. `[HYPOTHÈSE : portée d'AD-13]`
-- **E08-REQ-44 — Dropbox :** WHEN le joueur connecte Dropbox, le Service doit obtenir par OAuth un jeton de rafraîchissement limité au dossier de l'application et le garder chiffré. `[HYPOTHÈSE : portée d'AD-13]`
+Chemin OAuth et Google Drive (8.2) :
+
+- **E08-REQ-43 — Google Drive :** WHEN le joueur connecte Google Drive, le Service doit obtenir par OAuth un jeton de rafraîchissement de portée `drive.file` et le garder chiffré.
 - **E08-REQ-45 — Jeton court :** WHEN un Appareil relié demande l'accès à un stockage OAuth, le Service doit lui remettre un jeton d'accès court, jamais le jeton de rafraîchissement.
-- **E08-REQ-46 — Conformité OAuth :** Chaque client Google Drive et Dropbox doit passer la suite de conformité commune de `BlobStore` contre un faux serveur de l'API du fournisseur.
+- **E08-REQ-46 — Conformité Google Drive :** Le client Google Drive doit passer la suite de conformité commune de `BlobStore` contre un faux serveur de l'API Google Drive v3.
 - **E08-REQ-47 — Fournisseurs masqués :** WHILE aucune application OAuth n'est configurée pour un fournisseur, le Service doit masquer ce fournisseur et garder WebDAV.
+- **E08-REQ-48 — Retour lié à la session :** IF un retour OAuth porte un `state` inconnu, déjà servi, émis pour une autre session web ou vieux de plus de 20 minutes, THEN le Service doit le refuser sans rien enregistrer.
+- **E08-REQ-49 — Code avec PKCE :** Le Service doit demander l'autorisation par code, avec un défi PKCE `S256` neuf à chaque demande.
+- **E08-REQ-50 — Accord incomplet :** IF le joueur refuse l'accord, ou si la réponse n'a pas la portée demandée ou le jeton de rafraîchissement, THEN l'espace compte doit afficher la cause sans rien enregistrer.
+- **E08-REQ-51 — Test avant enregistrement :** WHEN l'autorisation est obtenue, le Service doit écrire, relire et supprimer un fichier d'essai avant de garder la connexion.
+- **E08-REQ-52 — Accès retiré :** IF le fournisseur répond `invalid_grant` à un rafraîchissement, THEN le Service doit mettre le stockage en erreur jusqu'à une reconnexion.
+- **E08-REQ-53 — Fournisseur en panne :** IF le serveur de jetons ne répond pas ou répond une erreur passagère, THEN le Service doit rendre un code stable temporaire sans mettre le stockage en erreur.
+- **E08-REQ-54 (OKR-3) — Jeton renouvelé seul :** WHEN le jeton d'accès est refusé ou expire dans moins de 5 minutes, le Démon doit en demander un autre au Service sans action du joueur.
+- **E08-REQ-55 — Contenu vérifié :** IF la taille ou l'empreinte SHA-256 rendue par Google Drive diffère de celle envoyée, THEN le client doit supprimer ce fichier et rendre un échec.
+- **E08-REQ-56 — Doublons :** IF plusieurs fichiers de Google Drive portent la même clé, THEN le client doit lire le plus ancien selon Google, départagé par le plus petit identifiant.
+- **E08-REQ-57 — Doublons élagués :** WHEN le Service élague une Version rangée dans Google Drive, il doit supprimer chaque fichier qui porte sa clé, sous les règles E08-REQ-27 à E08-REQ-30.
+- **E08-REQ-58 — Limite de débit :** IF le fournisseur répond une limite de débit ou une erreur 5xx, THEN le client doit réessayer après une attente croissante, puis rendre un échec temporaire.
+- **E08-REQ-59 — Autre compte :** IF une reconnexion approuve un autre compte du fournisseur, THEN le Service doit appliquer les règles d'un autre stockage (E08-REQ-41).
+- **E08-REQ-60 — Export sans jeton :** IF le Service ne répond pas et que le jeton d'accès n'est plus valable, THEN l'export doit nommer les Sauvegardes manquantes et le dossier où le joueur les trouve.
+- **E08-REQ-61 — Stockage inconnu :** IF le Service annonce un genre de stockage que le Démon ne connaît pas, THEN le Démon doit garder la Version locale et signaler un code stable qui demande une mise à jour.
+- **E08-REQ-62 (OKR-5) — Depuis le bureau :** WHEN le joueur choisit un fournisseur OAuth dans l'application de bureau, elle doit ouvrir l'espace compte web, puis afficher le stockage une fois connecté.
+- **E08-REQ-63 — Jetons tenus secrets :** Le Service et le Démon ne doivent écrire aucun jeton, code d'autorisation ni secret client dans un journal, une réponse d'erreur ou un rapport.
+- **E08-REQ-64 — Données expliquées :** La page de confidentialité doit dire en anglais, français et espagnol ce que SyncSave lit, garde et supprime dans le stockage OAuth du joueur.
+
+Dropbox (8.5) :
+
+- **E08-REQ-44 — Dropbox :** WHEN le joueur connecte Dropbox, le Service doit obtenir par OAuth un jeton de rafraîchissement limité au dossier de l'application et le garder chiffré.
+- **E08-REQ-65 — Règles OAuth de Dropbox :** Le Service et le Démon doivent appliquer à Dropbox les exigences E08-REQ-45, E08-REQ-47 à E08-REQ-54 et E08-REQ-58 à E08-REQ-64.
+- **E08-REQ-66 — Conformité Dropbox :** Le client Dropbox doit passer la suite de conformité commune de `BlobStore` contre un faux serveur de l'API Dropbox v2.
+- **E08-REQ-67 — Écriture sans écraser :** IF Dropbox répond qu'un fichier existe déjà sous la clé, THEN le client doit laisser ce fichier en place et rendre sa taille.
+- **E08-REQ-68 — Gros blob :** IF un blob dépasse 150 Mio, THEN le client doit l'envoyer par une session de téléversement, sans fichier visible avant la fin de la session.
+- **E08-REQ-69 — Contenu vérifié :** WHEN le client envoie un blob, il doit joindre son `content_hash` et traiter un refus de Dropbox comme un échec d'envoi.
+- **E08-REQ-70 — Élagage chez Dropbox :** WHEN le Service élague une Version rangée chez Dropbox, il doit supprimer le fichier de sa clé, sous les règles E08-REQ-27 à E08-REQ-30.
 
 ## Story Coverage Matrix
 
-Ordre de construction : 8.1, 8.3, 8.4, puis 8.2 en seconde vague, après le MVP.
+Ordre de construction : 8.1, 8.3, 8.4, puis 8.2 et 8.5 en seconde vague.
 
 | Story | Chunky Vertical Slice | Requirements Covered | Binding Invariants | OKRs Moved |
 | --- | --- | --- | --- | --- |
 | **8.1** | Le joueur connecte son Nextcloud une fois ; ses Appareils appairés le reprennent sans saisie, écrivent les blobs chez lui, et le Service ne garde que les métadonnées | E08-REQ-01 à E08-REQ-26 | INV-3, INV-4, INV-9, INV-11, INV-20 | OKR-3, OKR-5 |
 | **8.3** | SyncSave élague l'historique dans le stockage du joueur sans toucher aux Versions gardées, et l'export marche même sans roketlab | E08-REQ-27 à E08-REQ-35 | INV-8, INV-9, INV-15, INV-16 | — |
 | **8.4** | Le joueur connecte ou reconnecte son stockage depuis l'espace compte web, sans PC | E08-REQ-36 à E08-REQ-42 | INV-9, INV-13, INV-20 | — |
-| **8.2** | Seconde vague, hors MVP : Google Drive et Dropbox, le Service client OAuth | E08-REQ-43 à E08-REQ-47 | INV-8, INV-9, INV-11 | OKR-3, OKR-5 |
+| **8.2** | Seconde vague : le joueur connecte son Google Drive ; le Service, client OAuth, remet des jetons courts aux Appareils | E08-REQ-43, E08-REQ-45 à E08-REQ-64 | INV-3, INV-8, INV-9, INV-11, INV-13, INV-15, INV-16, INV-20 | OKR-3, OKR-5 |
+| **8.5** | Seconde vague : le joueur connecte son Dropbox, par le même chemin OAuth | E08-REQ-44, E08-REQ-65 à E08-REQ-70 | INV-3, INV-8, INV-9, INV-11, INV-13, INV-20 | OKR-3, OKR-5 |
 
 ## Done when
 
@@ -133,12 +162,13 @@ Ordre de construction : 8.1, 8.3, 8.4, puis 8.2 en seconde vague, après le MVP.
 - Dans l'intégration continue, horloge du Service simulée : l'élagage ne supprime du stockage du joueur aucune des 10 dernières Versions ni aucune Version de moins de 30 jours (INV-8) `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-14]`.
 - Dans l'intégration continue, Service arrêté : l'export écrit la dernière Tête connue de chaque Sauvegarde, lue dans le stockage du joueur `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-25]`.
 - Dans l'intégration continue, le client WebDAV passe la suite de conformité de `BlobStore` contre le serveur WebDAV de test, puis contre un conteneur Nextcloud (INV-11).
+- Seconde vague, dans l'intégration continue, faux serveurs OAuth, Google Drive v3 et Dropbox v2 : chaque client passe la suite de conformité de `BlobStore`, et une sauvegarde passe d'un Démon simulé à l'autre sans navigateur sur le second (8.2, 8.5).
 - Contrôle humain différé, sans bloquer la construction : l'utilisateur, avec un compte Nextcloud réel et son Steam Deck, refait le premier point de bout en bout.
 
 ## Boundaries
 
 - Non-goal : rclone sur les clients (AD-13).
-- Non-goal : Google Drive et Dropbox au MVP ; seconde vague, avec leurs examens d'application (story 8.2) `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-9]`.
+- Non-goal : Google Drive et Dropbox au MVP ; seconde vague, avec leurs examens d'application (stories 8.2 et 8.5) `[DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-9]`.
 - Non-goal : déplacer des blobs d'un stockage à un autre (du volume du Service vers le stockage du joueur, ou d'un serveur WebDAV à un autre) au MVP ; les Versions restent là où elles ont été écrites (E08-REQ-25, E08-REQ-41).
 - Non-goal : endpoint WebDAV compatible RetroArch (PRD, plus tard).
 - Non-goal : écritures conditionnelles ou verrous chez le fournisseur ; la concurrence se règle au Service (AD-13).
@@ -168,6 +198,8 @@ Ordre de construction : 8.1, 8.3, 8.4, puis 8.2 en seconde vague, après le MVP.
 - Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Pas de `prd-epic` : le PRD (E08, INV-8 précision v1.6, Périmètre), le registre (OQ-9, OQ-14, OQ-25), AD-04, AD-06, AD-12, AD-13 et l'UX (ECR-06, ECR-11, Stockage en erreur, PARC-09) fixent le fonctionnement et les cas d'échec ; les trous restants sont des `[HYPOTHÈSE]` listées ici. Recommandations non bloquantes, en chat neuf : Winston (`arch-epic` E08) pour la colonne d'emplacement des Versions, les routes `/v1/storage`, le chiffrement de l'identifiant et le paquet du client WebDAV partagé par le Démon et le Service ; Sally (`ux-epic` E08) pour le panneau Stockage d'ECR-06 et les textes des causes d'échec. Sans eux, les builders fixent les charges utiles dans `contracts/` et suivent ECR-06, ECR-11 et DESIGN.md.
 - Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Redécoupage pour une V1 prête sans l'utilisateur. La 8.1 garde son id et son titre ; elle devient la synchro de bout en bout par WebDAV et n'attend plus que la 7.1 (compte et appairage) et la 2.3, déjà construite, au lieu de « 7.3 » et « 4.1 » : la connexion se fait par l'API locale et une sous-commande, l'écran ECR-11 du bureau la consomme (touch point E04), et le Démon Linux est déjà compilé par l'intégration continue. Deux ids neufs : la 8.3 (élagage chez le joueur et export sans roketlab, un domaine d'échec à part : la suppression chez le joueur ; après 8.1 et 7.2, propriétaire de l'export) et la 8.4 (panneau Stockage de l'espace compte, après 8.1 et 7.3, pour une console sans PC). La 8.2 garde son id et reste en seconde vague. Ordre : 8.1, 8.3, 8.4, 8.2.
 - Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Les stories 8.1, 8.3 et 8.4 gardent `hitl: false` et aucun `plan_checkpoint`, pour se construire sans l'utilisateur ; l'ancien geste humain de la 8.1 (serveur Nextcloud de test et Steam Deck) devient un serveur WebDAV de test dans les tests Go et un conteneur Nextcloud dans l'intégration continue, plus un contrôle humain différé dans le Verify et dans `Done when`. La 8.2 garde `hitl: true` et `refined: false` : seconde vague, à ne pas construire avant la fin du MVP.
+- Decision: 2026-12-22 [DÉCISION DÉLÉGUÉE] — Seconde vague ouverte et affinée, à la demande de l'utilisateur d'avancer sur plusieurs chantiers à la fois ; la réserve « à ne pas construire avant la fin du MVP » est levée. La 8.2 est coupée : elle garde son id et prend le chemin OAuth et Google Drive (la voie la plus risquée : aucun nom unique chez Google) ; la 8.5, neuve, prend Dropbox. Les deux passent à `refined: true` et `hitl: false` : la création des applications OAuth et l'essai réel sont un contrôle humain différé, et un fournisseur sans application reste masqué (E08-REQ-47). E08-REQ-46 ne vise plus que Google Drive ; E08-REQ-66 la reprend pour Dropbox. Portées confirmées sur la documentation publique : `drive.file`, dossier d'application Dropbox.
+- Assumption: En stockage OAuth, l'export sans roketlab ne marche que tant que le jeton d'accès court est valable ; ensuite SyncSave nomme les Sauvegardes manquantes et le dossier du joueur où elles se trouvent (E08-REQ-60). Limite à la promesse d'OQ-25. `[HYPOTHÈSE]`
 - Assumption: Le Service exécute l'élagage chez le joueur avec l'identifiant qu'il garde, sur le même passage horaire que l'élagage hébergé (`internal/server/api/prune.go`) et le même délai d'un jour (`BlobGrace`), parce qu'il tourne même quand aucun Appareil n'est en ligne. L'autre voie, un élagage par le Démon, est écartée. `[HYPOTHÈSE]`
 - Assumption: Le client WebDAV vit dans `internal/client/blobtargets/webdav`, comme le dit le Monorepo, et respecte l'interface `blob.Store` ; le Service le réutilise pour le test de connexion sur le web et pour l'élagage. Si l'import d'un paquet `internal/client` par le Service gêne, le builder le déplace dans un paquet neutre et le note. `[HYPOTHÈSE]`
 - Assumption: Le serveur WebDAV de test des tests Go est `golang.org/x/net/webdav`, sous-dépôt officiel de Go, ajouté au `go.mod` pour les tests ; le job Nextcloud de l'intégration continue utilise l'image officielle `nextcloud` épinglée par empreinte, derrière une étiquette de compilation, pour que `go test ./...` reste sans Docker. `[HYPOTHÈSE]`
@@ -176,4 +208,4 @@ Ordre de construction : 8.1, 8.3, 8.4, puis 8.2 en seconde vague, après le MVP.
 - Assumption: Sans stockage connecté, un compte reste en mode hébergé comme l'a construit E02 (fondateur et tests) ; qui peut utiliser le mode hébergé relève de E09. Une fois le stockage connecté, `PUT /v1/blobs` est refusé pour ce Joueur avec un code stable. `[HYPOTHÈSE]`
 - Assumption: Le mot de passe d'application se lit sur l'entrée standard de la sous-commande, jamais en argument, pour ne pas paraître dans la liste des processus. `[HYPOTHÈSE]`
 - Open question: L'utilisateur a-t-il un compte Nextcloud réel pour le contrôle humain différé, et sur quel serveur ? (utilisateur, ne bloque pas la construction ; le contrôle attend sa réponse)
-- Open question: Seconde vague (8.2) : création des applications OAuth Google et Dropbox au nom de l'éditeur, vérification Google, examen Dropbox, et identité de l'éditeur (OQ-31). (utilisateur, ne bloque pas le MVP)
+- Open question: Seconde vague (8.2, 8.5) : création des applications OAuth Google et Dropbox au nom de l'éditeur, vérification Google, examen Dropbox, et identité de l'éditeur (OQ-31). (utilisateur, ne bloque ni le MVP ni la construction ; marche à suivre dans les Notes des deux stories)

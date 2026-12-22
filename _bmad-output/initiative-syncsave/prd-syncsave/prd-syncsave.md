@@ -163,7 +163,7 @@ Chaque epic hérite de ces règles. Elles passent ou échouent. Les nombres qui 
 - **INV-11 — Stockage portable :** Le service SyncSave doit accéder au stockage des sauvegardes uniquement par une interface portable. [DÉCISION DÉLÉGUÉE 2026-12-07 : interface `BlobStore` (AD-12) ; pilote fichiers au MVP, sans MinIO ; pilote S3, vers Garage, possible plus tard (OQ-29)]
 - **INV-12 — Ressources bornées :** Chaque conteneur de la pile SyncSave doit déclarer une limite de processeur et une limite de mémoire.
 - **INV-13 — Trois langues :** Chaque texte présenté au joueur doit exister en anglais, en français et en espagnol.
-- **INV-14 — Aucun chemin à saisir :** SI un émulateur du catalogue est installé à son emplacement par défaut, ALORS le client doit le trouver sans chemin saisi.
+- **INV-14 — Aucun chemin à saisir :** SI un émulateur du catalogue est installé à son emplacement par défaut, ALORS le client doit le trouver sans chemin saisi. Sur Android, le système impose que le joueur désigne le dossier ; SyncSave ouvre le sélecteur au bon endroit et ne fait rien taper `[HYPOTHÈSE 2026-12-22]`.
 - **INV-15 — Licence jamais otage :** SI la licence ne peut pas être vérifiée ou a expiré, ALORS le client doit laisser le joueur récupérer ses sauvegardes. [HYPOTHÈSE]
   - *Précision v1.6 (UX, EC-7) :* « a expiré » couvre l'essai terminé, la licence remboursée et l'option hébergée expirée. « Ne peut pas être vérifiée » couvre un appareil resté hors ligne au-delà de la validité hors ligne de 30 jours (OQ-22, OQ-30). Dans ces cas, le client suspend l'envoi automatique. Le client garde la récupération, la restauration de l'historique et l'export. [HYPOTHÈSE : architecture AD-15, UX ECR-27 ; états dans [Noms partagés](#noms-partagés-et-coutures)]
 - **INV-16 — Aucune horloge d'appareil :** SyncSave ne doit fonder aucune décision, aucun ordre de présentation et aucune mesure sur l'horloge d'un appareil. [HYPOTHÈSE : étend INV-6 aux affichages et aux mesures (architecture AD-16 ; UX EC-5 ; écart 2 de l'architecture). Les heures présentées comme sûres sont celles de réception par le service ; les durées sont mesurées en horloge monotone. La date de l'appareil peut rester affichée comme simple information, signalée si l'horloge est douteuse (UX, CONF-3, CONF-4)]
@@ -484,7 +484,7 @@ Saved for this epic:
 - **Dépend de :** E02 (interface de stockage), E07 (compte, espace compte web). Tranchés le 2026-12-07 : réponse de l'architecture à OQ-16 retenue (AD-13) ; dépendance au service acceptée (OQ-25).
 
 Saved for this epic:
-- Seconde vague : vérification Google des applications ; examen Dropbox à partir de 50 utilisateurs (recherche, §6).
+- Seconde vague (stories 8.2 et 8.5) : `drive.file` ne demande que la vérification de la marque chez Google ; Dropbox demande le statut de production dans les deux semaines après le 50e utilisateur. En stockage OAuth, l'export sans roketlab dépend d'un jeton d'accès encore valable.
 - rclone pèse 29 à 33 Mo : trop lourd pour les consoles (recherche, §6).
 - Connexion d'un compte sur une console sans navigateur (brief, QT-7).
 - Élagage de l'historique dans le stockage du joueur : SyncSave le prend en charge, sans toucher aux 10 dernières versions (INV-8, précision v1.6 ; architecture AD-13).
