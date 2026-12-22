@@ -683,6 +683,11 @@ func (o *Ops) putPlayerBlob(ctx context.Context, c *service.Client, st *state.St
 		return nil, sendKeepError, CauseStorageRefused
 	}
 	if err := o.readyStorage(ctx, c, st); err != nil {
+		var pe *service.ProblemError
+		if errors.As(err, &pe) {
+			// The Service answers, and tells why it gives nothing.
+			return nil, sendKeepError, causeOf(pe)
+		}
 		if errors.Is(err, errStorageCredential) {
 			// The Service does not answer: the commit would not go either.
 			return nil, sendOffline, ""

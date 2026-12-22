@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -407,3 +408,42 @@ func TestAccountAndTest(t *testing.T) {
 		t.Error("Test accepted an invalid player id")
 	}
 }
+
+// The token and the archive never follow a session to another address, and
+// an error says nothing of it.
+func TestSessionElsewhereRefused(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/upload"):
+			w.Header().Set("Location", "https://evil.example/upload?upload_id=x")
+		case r.Method == http.MethodPost:
+			_, _ = io.WriteString(w, `{"id":"folder"}`)
+		default:
+			_, _ = io.WriteString(w, `{"files":[]}`)
+		}
+	}))
+	defer srv.Close()
+	var hosts []string
+	hc := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		hosts = append(hosts, r.URL.Host)
+		return http.DefaultTransport.RoundTrip(r)
+	})}
+	s, err := gdrive.New(gdrive.Config{Token: gdrive.StaticToken("ya29.x"), HTTPClient: hc,
+		Endpoints: gdrive.Endpoints{APIURL: srv.URL, UploadURL: srv.URL + "/upload"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Put(context.Background(), key, strings.NewReader("x")); err == nil || strings.Contains(err.Error(), "evil") {
+		t.Errorf("Put to a session elsewhere = %v, want an error without the address", err)
+	}
+	for _, h := range hosts {
+		if !strings.HasPrefix(srv.URL, "http://"+h) {
+			t.Errorf("a request went to %s", h)
+		}
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

@@ -419,5 +419,29 @@ func TestE2EGoogleStateOfDevice(t *testing.T) {
 	if sto == nil || sto.Password != "" || !bytes.Contains(raw, []byte(sto.AccessToken)) || bytes.Contains(raw, []byte("expires")) {
 		t.Error("state.json does not hold the short token alone, without a date")
 	}
+
+	// Restarted while the provider fails: the token kept still serves.
+	e.g.FailTokens(http.StatusServiceUnavailable, "")
+	ops, _, _ := newStorageDaemon(t, e.a.appdata, e.g.Client(), e.log, func(c *daemon.Config) {
+		c.StateDir = e.a.stateDir
+		c.GoogleDrive = gdrive.Endpoints{APIURL: e.g.APIURL(), UploadURL: e.g.UploadURL()}
+	})
+	restarted := &device{ops: ops, appdata: e.a.appdata, profile: e.a.profile, stateDir: e.a.stateDir, token: e.a.token}
+	if it, id := e.changeOn(t, restarted, "after a restart"); it.State != daemon.StateUpToDate || len(e.g.Named(e.key(t, id))) != 1 {
+		t.Errorf("sync after a restart while the provider fails: %+v", it)
+	}
+	// Refused as well: the Version waits.
+	e.g.ExpireAccessTokens()
+	it, id := e.changeOn(t, restarted, "after a restart, the token refused")
+	if q := queue(t, restarted); it.State != daemon.StateFailed || it.Cause != daemon.CauseStorageUnavailable || len(q) != 1 || q[0].VersionID != id {
+		t.Errorf("sync with a refused token while the provider fails: %+v, queue %+v", it, q)
+	}
+	e.g.FailTokens(0, "")
+	if _, err := ops.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if q := queue(t, restarted); len(q) != 0 || e.serviceHead(t) != id {
+		t.Errorf("once the provider answers: queue %+v", q)
+	}
 	e.checkNoLeak(t)
 }
