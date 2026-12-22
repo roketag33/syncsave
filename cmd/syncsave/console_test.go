@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/buildinfo"
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/client/localapi"
 )
@@ -81,6 +82,16 @@ func TestHandheldStateAndServerFromTheConfiguration(t *testing.T) {
 	bare := newHandheld(t, "")
 	if r := bare.run("linux", deps{Executor: &accountExec{}}, "account", "join"); r.code != 2 || !strings.Contains(r.stderr, "--server is required") {
 		t.Errorf("without syncsave.conf: exit code %d, %q", r.code, r.stderr)
+	}
+
+	// Story 4.8, E04-REQ-129: a published Daemon knows its Service.
+	old := buildinfo.ServiceURL
+	buildinfo.ServiceURL = "https://sync.example.test"
+	defer func() { buildinfo.ServiceURL = old }()
+	built := &accountExec{}
+	bare.run("linux", deps{Executor: built}, "account", "start")
+	if calls := built.recorded(); len(calls) != 1 || !strings.HasPrefix(calls[0], "account https://sync.example.test ") {
+		t.Errorf("account start without --server: %q", calls)
 	}
 }
 

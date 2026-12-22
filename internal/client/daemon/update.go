@@ -286,9 +286,10 @@ func (o *Ops) UpdateApply(ctx context.Context) (UpdateResult, error) {
 	// Only a Daemon that replaced its own executable restarts: systemd
 	// (Restart=always) or its supervisor runs the new binary. A desktop
 	// update changes the application around it: the NSIS installer stops
-	// this Daemon itself and relaunches the application (/R), and a replaced
-	// AppImage runs at the next launch of the application; restarting now
-	// would only relaunch the old Daemon of the AppImage still mounted. The
+	// this Daemon itself and relaunches the application (/R), and the
+	// application restarts by itself once its AppImage was replaced
+	// (apps/desktop/src-tauri/src/appimage.rs); restarting now would only
+	// relaunch the old Daemon of the AppImage still mounted. The
 	// Daemon of a muOS package has no supervisor: it runs the installed
 	// binary itself once it stopped (story 6.4).
 	if res.Kind == releasesign.KindDaemon || muOS {

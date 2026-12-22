@@ -24,6 +24,7 @@ if [ "${1:-}" = "--test" ]; then
 	for ok in "" "https://sync.example.test" "https://sync.example.test:8443/base"; do
 		check "$ok" || { echo "refused: '$ok'" >&2; exit 1; }
 	done
+	# shellcheck disable=SC2016 # the dollar sign is the character refused
 	for bad in "http://sync.example.test" "https://" "sync.example.test" "https://a b" "https://a\"" "https://a' -X x=y" 'https://$(id)' "ftp://x"; do
 		if check "$bad"; then echo "accepted: '$bad'" >&2; exit 1; fi
 	done

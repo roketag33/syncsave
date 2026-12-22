@@ -1,0 +1,325 @@
+name: release
+# Read in the request of approval.
+run-name: release ${{ inputs.version }}
+
+# Publishes a version of the clients (story 4.8): Actions > release > Run
+# workflow, on main, with the version of the desktop application. Never
+# started by anything else.
+#
+# 1. check      the head of main has a green ci and this version; its packages
+#               are taken over from the artifact release-files, never rebuilt
+# 2. published  the version may follow the one already published
+# 3. sign       waits for the approval of the environment "release", the only
+#               place of the private distribution key; every refusal that can
+#               be decided is decided before
+# 4. image      the signed files go into an image, public files only
+# 5. place      a throwaway container on roketlab, without a network nor a
+#               key, puts them in the volume the Service serves read-only
+# 6. public     the version is downloaded and checked as players get it
+# 7. tag        vX.Y.Z on the commit of the packages
+#
+# A run that failed after the signature can be started again: the same files
+# are recognised (E04-REQ-150). Runbook: deploy/roketlab/README.md.
+#
+# This repository is public, and this workflow leads to the machines of the
+# players: the actions are pinned by commit, each job has the least rights,
+# and an input only reaches a shell through the environment.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish, X.Y.Z (the one of tauri.conf.json)
+        required: true
+        type: string
+
+permissions: {}
+
+# One publication at a time. The job on roketlab also shares the group of
+# deploy.yml: never during a deployment of the stack.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  check:
+    name: Take over the packages of the green ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tool: ${{ steps.tools.outputs.tool }}
+      list: ${{ steps.tools.outputs.list }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # E04-REQ-141, E04-REQ-142.
+      - name: The head of main, a green ci, this version
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APP_VERSION="$(node packaging/version.mjs)"
+          export APP_VERSION
+          .github/scripts/release-ci-run.sh
+
+      # E04-REQ-125, E04-REQ-144: a package that embeds no published key
+      # could never be updated, and no client would trust its manifest.
+      - name: The repository lists a distribution key
+        run: |
+          if [ "$(jq '.keys | length' packaging/keys/distribution.json)" -eq 0 ]; then
+            echo "::error::packaging/keys/distribution.json lists no key: see the runbook"
+            exit 1
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: files
+          run-id: ${{ steps.ci.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      # The packages again, with the version and the keys of this checkout.
+      - name: The five files, their version, their keys
+        env:
+          SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+        run: |
+          set -euo pipefail
+          [ -n "$SERVICE_URL" ] || { echo "::error::SYNCSAVE_SERVICE_URL is not set"; exit 1; }
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static
+          mv files/files.txt files-of-the-ci.txt
+          PKG_VERSION="$VERSION" sh packaging/release-files.sh files
+          cmp files/files.txt files-of-the-ci.txt
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The tool of the next jobs, with the public keys of this commit.
+      # Their digests go by the outputs of this job, see the job sign.
+      - name: Build release-tool
+        id: tools
+        run: |
+          set -euo pipefail
+          mkdir tools
+          CGO_ENABLED=0 go build -trimpath -o tools/release-tool ./cmd/release-tool
+          cp files/files.txt tools/
+          echo "tool=$(sha256sum tools/release-tool | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "list=$(sha256sum tools/files.txt | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-files
+          path: files/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tools
+          path: tools/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # From roketlab, which reaches the site by its public name: CrowdSec may
+  # refuse the addresses of the machines of GitHub.
+  published:
+    name: Compare with the published version
+    needs: check
+    runs-on: [self-hosted, linux, syncsave]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: tools
+
+      # E04-REQ-143, E04-REQ-150.
+      - name: A newer version, or the same files
+        env:
+          SITE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+          CHECK_RESOLVE: ${{ vars.SYNCSAVE_CHECK_RESOLVE }}
+        run: .github/scripts/release-published.sh tools/files.txt
+
+  # E04-REQ-144, E04-REQ-151: the environment "release" holds the secret
+  # DISTRIBUTION_SIGNING_KEY and opens after an approval, for main only. The
+  # key is given to one step, whose script removes its file at once.
+  #
+  # A job that ran on roketlab could have replaced the artifacts of this run:
+  # what is signed, and the tool that sees the key, must have the digests the
+  # job check gave. Whoever holds roketlab can then neither sign nor read the
+  # key (AD-24).
+  sign:
+    name: Sign
+    needs: [check, published]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checked-files
+          path: files
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: tools
+
+      # files.txt holds the digest of each file, checked by release-sign.sh.
+      # Artifacts lose the right to be run.
+      - name: Digests given by the job check
+        env:
+          TOOL: ${{ needs.check.outputs.tool }}
+          LIST: ${{ needs.check.outputs.list }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$TOOL" tools/release-tool "$LIST" files/files.txt | sha256sum --check --strict
+          chmod 0755 tools/release-tool
+
+      - name: Sign, then check with the keys of the repository
+        env:
+          DISTRIBUTION_SIGNING_KEY: ${{ secrets.DISTRIBUTION_SIGNING_KEY }}
+          RELEASE_TOOL: tools/release-tool
+        run: .github/scripts/release-sign.sh files signed
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-release
+          path: signed/*
+          if-no-files-found: error
+          retention-days: 7
+
+  image:
+    name: Deliver the signed files
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.push.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-release
+          path: signed
+
+      - name: Build
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          docker build -f deploy/roketlab/release/Dockerfile --build-context signed=signed \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            -t "ghcr.io/roketag33/syncsave-release:$VERSION" .
+
+      - name: Push
+        id: push
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_USER: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          image="ghcr.io/roketag33/syncsave-release"
+          .github/scripts/push-image.sh "$image:$VERSION"
+          # The container runs this very image, whatever becomes of the tag.
+          digest="$(docker image inspect "$image:$VERSION" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep -m 1 -F "$image@sha256:")"
+          echo "image=$digest" >> "$GITHUB_OUTPUT"
+
+  place:
+    name: Publish on roketlab
+    needs: image
+    runs-on: [self-hosted, linux, syncsave]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    concurrency:
+      group: deploy-syncsave
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run the container of the release
+        env:
+          IMAGE: ${{ needs.image.outputs.image }}
+          PORTAINER_URL: ${{ secrets.PORTAINER_URL }}
+          PORTAINER_API_KEY: ${{ secrets.PORTAINER_TOKEN }}
+          PORTAINER_ENDPOINT_ID: ${{ vars.PORTAINER_ENDPOINT_ID || secrets.PORTAINER_ENDPOINT_ID }}
+          PORTAINER_INSECURE_TLS: ${{ vars.PORTAINER_INSECURE_TLS }}
+        run: .github/scripts/portainer-run.sh "$IMAGE"
+
+  # E04-REQ-147, E04-REQ-149: from roketlab, as the job published.
+  public:
+    name: Check the published version
+    needs: place
+    runs-on: [self-hosted, linux, syncsave]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: tools
+
+      - name: Signature, sizes and SHA-256 through HTTPS
+        env:
+          SITE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+          CHECK_RESOLVE: ${{ vars.SYNCSAVE_CHECK_RESOLVE }}
+          RELEASE_TOOL: tools/release-tool
+        run: |
+          chmod 0755 tools/release-tool
+          .github/scripts/release-public-check.sh tools/files.txt
+
+  tag:
+    name: Tag the commit
+    needs: public
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: vX.Y.Z
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-tag.sh

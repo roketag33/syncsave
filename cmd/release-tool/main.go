@@ -1,7 +1,8 @@
 // Command release-tool makes and checks the signed manifest of the client
-// binaries (AD-24, story 4.1). It runs on the workstation of the founder,
-// where the private distribution key lives. The folder that sign writes is
-// mounted read-only on the Service (SYNCSAVE_RELEASES_DIR), which serves it
+// binaries (AD-24, story 4.1). sign runs in the job of release.yml that
+// receives the private distribution key, a secret of the protected GitHub
+// environment "release" (story 4.8). The folder that sign writes goes to the
+// volume of the Service (SYNCSAVE_RELEASES_DIR), which serves it
 // without a token under /v1/releases; the Daemon checks the signature, then
 // the size and the SHA-256 of a binary, before it installs anything.
 //
@@ -201,7 +202,7 @@ func keygen(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail("%v", err)
 	}
-	fmt.Fprintf(stdout, "Private key written to %s. Keep it off every repository, off roketlab and off the CI.\n", *out)
+	fmt.Fprintf(stdout, "Private key written to %s. Keep it off every repository and off roketlab.\n", *out)
 	fmt.Fprintf(stdout, "key_id: %s\npublic_key: %s\n", releasesign.KeyID(pub), base64.StdEncoding.EncodeToString(pub))
 	fmt.Fprintln(stdout, "Entry to add to the keys list of packaging/keys/distribution.json:")
 	fmt.Fprintf(stdout, "%s\n", entry)
