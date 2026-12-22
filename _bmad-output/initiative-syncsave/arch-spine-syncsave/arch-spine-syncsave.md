@@ -295,7 +295,7 @@ sequenceDiagram
   - **Blobs** : le Démon écrit le blob directement dans le stockage du joueur, sous une clé dérivée de l'identifiant de Version, avant la validation (AD-06). Un blob est immuable : deux écritures de la même clé portent le même contenu.
   - **Refus d'une écriture concurrente** : le Service refuse d'avancer la Tête par la validation conditionnelle d'AD-06. Aucun verrou ni écriture conditionnelle n'est demandé au fournisseur.
   - **Fournisseurs du MVP : WebDAV seulement, donc Nextcloud** `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-9]`. Google Drive et Dropbox viennent dans une seconde vague de E08.
-  - **Connexion au stockage** : le joueur connecte son stockage une fois, sur la page web de son compte ou dans l'application de bureau. Pour WebDAV, il donne l'URL et un mot de passe d'application. En seconde vague, le Service sera le client OAuth (Google Drive, portée `drive.file` ; Dropbox, dossier d'application) `[HYPOTHÈSE : portées à confirmer par E08]`.
+  - **Connexion au stockage** : le joueur connecte son stockage une fois, sur la page web de son compte ou dans l'application de bureau. Pour WebDAV, il donne l'URL et un mot de passe d'application. En seconde vague, le Service est le client OAuth (Google Drive, portée `drive.file` ; Dropbox, dossier d'application), par code avec PKCE, depuis l'espace compte web seulement ; portées confirmées par le spike du 2026-12-22 (E08). Google Drive n'a pas de nom unique : le client tolère les doublons d'une même clé et lit toujours le même.
   - **Accès d'une console** : le Service garde l'identifiant WebDAV, puis les jetons de rafraîchissement de la seconde vague, chiffrés au repos. Un Appareil appairé demande au Service l'identifiant WebDAV, ou un jeton d'accès court (Google, Dropbox). Une console n'a jamais besoin d'un navigateur.
   - Le Démon parle à chaque fournisseur par un client HTTP Go minimal, sans rclone.
 - **Why :** les blobs immuables n'ont pas besoin de concurrence ; seule la Tête en a besoin, et le Service la tient déjà. Les écritures conditionnelles diffèrent d'un fournisseur à l'autre, et certains serveurs WebDAV ne les gèrent pas. WebDAV seul réduit E08, l'epic au plus gros risque d'intégration.
@@ -706,7 +706,6 @@ Seul `i18n/` existe (story 1.1) ; les autres chemins sont prévus.
 | Adaptateur Switch 2 (OQ-19) | E03 | un émulateur gère la Switch 2 |
 | Hachage des systèmes à disque (CHD, BIN/CUE) | E03 | un système à disque entre dans le catalogue |
 | Élagage des blobs dans le stockage du joueur | E08 | ouverture de E08 |
-| Google Drive et Dropbox : portées OAuth et durée des jetons d'accès | E08, seconde vague (OQ-9) | E08 ouvre sa seconde vague ; spike |
 | Format de clé de licence ; intégration de Paddle (principal) et Polar (secours) | E01, E07 | porte 1 : accords des deux marchands, comptes ouverts par l'utilisateur |
 | Durée de la session web (OQ-26 tranchée : clé de licence et Code d'appairage, AD-14) | E07 | ouverture de E07 |
 | Relais d'e-mail de l'annonce du lancement | E01, au lancement | annonce du lancement ; service tiers à confirmer au regard d'INV-10 |

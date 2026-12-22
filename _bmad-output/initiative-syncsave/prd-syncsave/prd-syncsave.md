@@ -484,7 +484,7 @@ Saved for this epic:
 - **Dépend de :** E02 (interface de stockage), E07 (compte, espace compte web). Tranchés le 2026-12-07 : réponse de l'architecture à OQ-16 retenue (AD-13) ; dépendance au service acceptée (OQ-25).
 
 Saved for this epic:
-- Seconde vague : vérification Google des applications ; examen Dropbox à partir de 50 utilisateurs (recherche, §6).
+- Seconde vague (stories 8.2 et 8.5) : `drive.file` ne demande que la vérification de la marque chez Google ; Dropbox demande le statut de production dans les deux semaines après le 50e utilisateur. En stockage OAuth, l'export sans roketlab dépend d'un jeton d'accès encore valable.
 - rclone pèse 29 à 33 Mo : trop lourd pour les consoles (recherche, §6).
 - Connexion d'un compte sur une console sans navigateur (brief, QT-7).
 - Élagage de l'historique dans le stockage du joueur : SyncSave le prend en charge, sans toucher aux 10 dernières versions (INV-8, précision v1.6 ; architecture AD-13).
