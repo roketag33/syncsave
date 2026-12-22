@@ -181,7 +181,9 @@ func (o *Ops) closedGroups(st *state.State, closed []string) []closedGroup {
 // verifies it against its id; it returns "" when the archive is there,
 // else the cause the Binding keeps: fetch_unavailable (the Service has no
 // such archive), fetch_invalid (the archive received does not match its
-// id: nothing is kept) or fetch_failed (unreachable or a 5xx: tried again).
+// id: nothing is kept), storage_kind_unsupported (the archive is in a kind
+// of storage this version does not know) or fetch_failed (unreachable or a
+// 5xx: tried again).
 // Nothing is downloaded when the Service did not answer in this run.
 func (o *Ops) fetch(ctx context.Context, c *service.Client, st *state.State, id string, md mode) string {
 	if !o.fresh {
@@ -212,6 +214,9 @@ func (o *Ops) fetch(ctx context.Context, c *service.Client, st *state.State, id 
 	case errors.Is(err, blob.ErrNotFound):
 		// No such archive in the storage of the Player.
 		return CauseFetchUnavailable
+	case errors.Is(err, errUnknownStorageKind):
+		// Not a failed download: SyncSave must be updated (E08-REQ-61).
+		return CodeStorageKindUnsupported
 	default:
 		return CauseFetchFailed
 	}

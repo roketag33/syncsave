@@ -35,6 +35,13 @@ deferred:
     location: >-
       internal/server/web/account.go, handleAccountOpenPage
     severity: medium (unverified)
+  - summary: >-
+      Un Appareil qui reçoit une Version que la recherche de Google n'annonce pas encore la montre « pas encore disponible » et attend la synchro suivante.
+    evidence: |-
+      `playerBlob` lit « absent », donc `fetch_unavailable`, que `retryable` ne relance pas. Aucune perte : rien n'est écrit et la prochaine synchro ou le prochain lancement relit. Le délai réel de la recherche de Google est inconnu ; à mesurer à l'essai avec un vrai compte avant de choisir un nouvel essai automatique.
+    location: >-
+      internal/client/daemon/prepare.go, fetch
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -109,6 +116,25 @@ La section Verification de la story fait foi, ligne par ligne.
   - `[false]` `[reject]` La page de retour pourrait rediriger ailleurs (redirection ouverte) — elle ne redirige jamais ; la langue vient d'une liste fermée et le formulaire mène à un chemin fixe du même site (`TestGoogleReturnMalformed`).
   - `[low]` `[defer]` Le code d'autorisation peut entrer dans les journaux d'accès de Traefik — hors du dépôt ; voir `deferred`.
   - `[maybe-false]` `[defer]` Connecter son Google Drive dans le compte d'un autre par un lien d'accès reçu — vient de la 7.3 ; il faudrait vérifier ce que la page de confirmation fait comprendre au joueur ; voir `deferred`.
+
+### 2026-12-22 — Follow-up review pass (indépendante, branche `review-8.2`)
+- lentilles jouées par un seul relecteur, sans sous-agent (consigne de l'invocation)
+- verdicts: 13 findings — high 1, medium 5, low 4, false 2, maybe-false 1
+- findings:
+  - `[high]` `[patch]` La recherche de Google peut encore annoncer un fichier tout juste supprimé par l'élagage : le contrôle d'après commit le croyait présent, et la Tête pouvait nommer une archive disparue (INV-8). Un envoi pouvait aussi supprimer son propre fichier au profit d'un fantôme. Corrigé : le fichier de référence est relu par son identifiant avant qu'on s'y fie (`TestSearchListsDeletedFiles`, `TestE2EGoogleSearchBehind`).
+  - `[medium]` `[patch]` Chaque opération du Démon ouvre un client neuf, qui oubliait le fichier tout juste écrit : si la recherche tarde, le contrôle d'après commit renvoyait toute l'archive et laissait un doublon. Corrigé : mémoire partagée `gdrive.Written` (`TestWrittenShared`, `TestE2EGoogleSearchBehind`).
+  - `[medium]` `[patch]` Stockage en erreur remplacé par un genre inconnu : le Démon demandait une reconnexion au lieu d'une mise à jour (E08-REQ-61), défaut figé chez les joueurs. Corrigé dans l'état, l'envoi, la lecture et la restauration (`TestE2EUnknownStorageKindElsewhere`).
+  - `[medium]` `[patch]` Un Appareil qui ne fait que recevoir montrait `fetch_failed` pour un genre inconnu. Corrigé : `behind` avec `storage_kind_unsupported`, contrat local mis à jour (même test).
+  - `[medium]` `[patch]` Au bureau, les réglages disaient « reconnectez » pour un genre inconnu. Corrigé, testé dans `settings.test.tsx`.
+  - `[medium]` `[patch]` Au bureau, quota plein et stockage muet n'affichaient que la cause générique (INV-9). Deux textes ajoutés en trois langues.
+  - `[maybe-false]` `[defer]` Un Appareil qui reçoit avant que la recherche annonce le fichier attend la synchro suivante — voir `deferred`.
+  - `[low]` `[reject]` Un envoi altéré dont la suppression échoue aussi (réseau coupé au même instant) laisse un fichier invalide sous la clé, et la Version reste en file (`storage_blob_invalid`). Rien n'est perdu ni validé ; supprimer un fichier trouvé là irait contre « ne jamais supprimer celui d'un autre ».
+  - `[low]` `[reject]` Un stockage en erreur fait appeler le Service par `StorageStatus` : réponse plus lente quand il est muet. Borné à 30 s, sans effet sur les sauvegardes.
+  - `[low]` `[reject]` Si le stockage passe de Google à WebDAV pendant un envoi et que WebDAV refuse aussitôt l'accès, ce refus n'est pas signalé au Service. Le Démon le montre, et l'élagage le signalera.
+  - `[low]` `[reject]` `admin_policy_enforced` (compte Google d'entreprise) est journalisé comme une erreur de configuration du Service. Le joueur voit bien un refus et rien n'est enregistré.
+  - `[false]` `[reject]` Accord obtenu d'un autre joueur, ou réponse d'un autre compte glissée à une victime — `state` et PKCE tiennent à la session, et l'adresse de retour ne décide rien.
+  - `[false]` `[reject]` Régression WebDAV par l'interface commune — mêmes erreurs, mêmes codes, tests `webdav` inchangés.
+- comparaison avec la revue de l'auteur : ses 6 corrections sont confirmées. Celle de la recherche en retard ne couvrait que l'ajout, dans un même client. Le lien d'accès envoyé à une victime (`deferred`) pèse plus qu'écrit : si la victime garde déjà ses propres sauvegardes SyncSave dans ce Drive, le jeton court les ouvre aussi. À trancher avant d'activer Google Drive, pas avant de publier les clients.
 
 ## Design Notes
 

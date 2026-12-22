@@ -2577,7 +2577,8 @@ components:
         committed and the Version stays queued).
         Since story 8.2, with `failed`: `storage_kind_unsupported` (the
         account keeps its saves in a kind of storage this version does not
-        know: update SyncSave; nothing was sent and the Version stays queued).
+        know: update SyncSave; nothing was sent and the Version stays queued);
+        with `behind`, the Head is in such a storage and was not downloaded.
         Since story 8.4, with `failed`: `storage_changed` (the storage of the
         Player was replaced again while the Daemon took the new one; the
         Version stays queued and the next sync reads the credential again).

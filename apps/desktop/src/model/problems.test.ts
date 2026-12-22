@@ -52,6 +52,11 @@ describe('bindingProblems', () => {
     });
   });
 
+  // INV-9: a full, silent or withdrawn storage tells its own cause.
+  it.each(['storage_auth_failed', 'storage_unavailable', 'storage_refused', 'storage_kind_unsupported'])('names the cause %s of the storage of the player', (cause) => {
+    expect(causeKey(cause)).toBe(`desktop.cause.${cause}`);
+  });
+
   it('asks before sending a much smaller save', () => {
     const rows = buildRows(
       statusOf([

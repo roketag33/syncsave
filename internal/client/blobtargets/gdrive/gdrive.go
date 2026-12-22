@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -112,6 +113,40 @@ type Config struct {
 	// ChunkSize replaces the size of one request of an upload, for tests;
 	// 0 means 4 MiB.
 	ChunkSize int
+	// Written are the files already written, shared by the Stores opened one
+	// after the other on the same account; nil means those of this Store only.
+	Written *Written
+}
+
+// maxWritten bounds the files a Written remembers.
+const maxWritten = 256
+
+// Written remembers the files just written, by key: a search of Google may
+// not list them yet. It is safe for concurrent use.
+type Written struct {
+	mu  sync.Mutex
+	ids map[string]string
+}
+
+func (w *Written) id(key string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.ids[key]
+}
+
+// remember records the file written under key; "" forgets it.
+func (w *Written) remember(key, id string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if id == "" {
+		delete(w.ids, key)
+		return
+	}
+	if w.ids == nil || len(w.ids) >= maxWritten {
+		// The old ones are listed by now.
+		w.ids = map[string]string{}
+	}
+	w.ids[key] = id
 }
 
 // Store is a blobtargets.Store in Google Drive. It is safe for concurrent
@@ -124,11 +159,10 @@ type Store struct {
 	sleep     func(ctx context.Context, d time.Duration) error
 	chunkSize int
 
+	written *Written
+
 	mu     sync.Mutex
 	folder string // id of the folder SyncSave, "" until known
-	// written are the files this Store wrote, by key: a search of Google may
-	// not list a file just made.
-	written map[string]string
 }
 
 var _ blobtargets.Store = (*Store)(nil)
@@ -138,8 +172,11 @@ func New(cfg Config) (*Store, error) {
 	if cfg.Token == nil {
 		return nil, errors.New("gdrive: a token source is required")
 	}
-	s := &Store{written: map[string]string{}, token: cfg.Token, hc: cfg.HTTPClient, sleep: cfg.Sleep, chunkSize: cfg.ChunkSize,
+	s := &Store{written: cfg.Written, token: cfg.Token, hc: cfg.HTTPClient, sleep: cfg.Sleep, chunkSize: cfg.ChunkSize,
 		api: strings.TrimRight(cfg.Endpoints.APIURL, "/"), upload: strings.TrimRight(cfg.Endpoints.UploadURL, "/")}
+	if s.written == nil {
+		s.written = &Written{}
+	}
 	if s.api == "" {
 		s.api = DefaultAPIURL
 	}
@@ -293,9 +330,7 @@ func (s *Store) filesOf(ctx context.Context, op, key string) ([]file, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	mine := s.written[key]
-	s.mu.Unlock()
+	mine := s.written.id(key)
 	files := all[:0]
 	for _, f := range all {
 		if f.Name == key && f.ID != "" {
@@ -345,15 +380,27 @@ func (s *Store) fileOf(ctx context.Context, op, id string) (*file, error) {
 	return &f.file, nil
 }
 
-// remember records the file this Store wrote under key; "" forgets it.
-func (s *Store) remember(key, id string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if id == "" {
-		delete(s.written, key)
-		return
+// reference is the file of key among files, nil when there is none. A search
+// may still list a file deleted or thrown away a moment ago (by the pruning
+// of the Service, for instance): the file is read by its identifier before
+// anything relies on it, so that no Version is held to be kept by a file that
+// is gone (INV-8). trusted is a file known to exist, "" for none.
+func (s *Store) reference(ctx context.Context, op, key string, files []file, trusted string) (*file, error) {
+	for {
+		ref := oldest(files)
+		if ref == nil || ref.ID == trusted {
+			return ref, nil
+		}
+		now, err := s.fileOf(ctx, op, ref.ID)
+		if err != nil {
+			return nil, err
+		}
+		if now != nil && now.Name == key {
+			return now, nil
+		}
+		gone := ref.ID
+		files = slices.DeleteFunc(slices.Clone(files), func(f file) bool { return f.ID == gone })
 	}
-	s.written[key] = id
 }
 
 // folderID is the folder SyncSave, created when it is missing. A folder
@@ -410,7 +457,10 @@ func (s *Store) find(ctx context.Context, op, key string) (*file, error) {
 	if err != nil {
 		return nil, err
 	}
-	ref := oldest(files)
+	ref, err := s.reference(ctx, op, key, files, "")
+	if err != nil {
+		return nil, err
+	}
 	if ref == nil {
 		return nil, fmt.Errorf("gdrive %s: %w", op, blob.ErrNotFound)
 	}
@@ -456,7 +506,7 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 		}
 	}
 	if len(errs) == 0 {
-		s.remember(key, "")
+		s.written.remember(key, "")
 	}
 	return errors.Join(errs...)
 }
@@ -506,7 +556,11 @@ func (s *Store) Upload(ctx context.Context, key string, r io.Reader) (size int64
 	if err != nil {
 		return 0, false, err
 	}
-	if ref := oldest(files); ref != nil {
+	ref, err := s.reference(ctx, "put", key, files, "")
+	if err != nil {
+		return 0, false, err
+	}
+	if ref != nil {
 		if _, err := io.Copy(io.Discard, r); err != nil {
 			return 0, false, fmt.Errorf("gdrive put: read the content: %w", err)
 		}
@@ -517,19 +571,17 @@ func (s *Store) Upload(ctx context.Context, key string, r io.Reader) (size int64
 	if err != nil {
 		return 0, false, err
 	}
-	s.remember(key, mine.ID)
-	files, err = s.filesOf(ctx, "put", key)
+	s.written.remember(key, mine.ID)
+	if files, err = s.filesOf(ctx, "put", key); err == nil {
+		ref, err = s.reference(ctx, "put", key, files, mine.ID)
+	}
 	if err != nil {
 		// The file is whole and verified, but this Store cannot tell whether
 		// it is the one of the key: it stays, a double loses nothing, and the
 		// next try finds it.
 		return 0, false, err
 	}
-	ref := mine
-	if first := oldest(files); first != nil && first.ID != mine.ID && first.before(mine) {
-		ref = first
-	}
-	if ref.ID == mine.ID {
+	if ref == nil || ref.ID == mine.ID || !ref.before(mine) {
 		return sent, false, nil
 	}
 	size, err = ref.size()
@@ -538,7 +590,7 @@ func (s *Store) Upload(ctx context.Context, key string, r io.Reader) (size int64
 	}
 	// Best effort: a double that stays is pruned with its key.
 	_ = s.cleanupFile(ctx, mine.ID)
-	s.remember(key, ref.ID)
+	s.written.remember(key, ref.ID)
 	return size, true, nil
 }
 

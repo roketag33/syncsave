@@ -297,7 +297,10 @@ func (o *Ops) StorageStatus(ctx context.Context) (StorageStatus, error) {
 			// Connected again on the web meanwhile: the Service gives an access
 			// token again, without asking the provider otherwise.
 			old := st.Storage
-			if o.refreshStorage(ctx, c, st); st.Storage != old {
+			if err := o.refreshStorage(ctx, c, st); err != nil {
+				return StorageStatus{State: StorageError, Code: CodeStorageKindUnsupported}, nil
+			}
+			if st.Storage != old {
 				if err := o.save(st); err != nil {
 					return StorageStatus{}, err
 				}
@@ -519,24 +522,30 @@ func (o *Ops) adoptStorage(ctx context.Context, c *service.Client, st *state.Sta
 // there (E08-REQ-09, E08-REQ-23). A different credential replaces st.Storage
 // (a new pointer, without error) and is tried; the same one, or no answer,
 // leaves st.Storage as it is, and the storage is not contacted again. The
-// caller saves st.
-func (o *Ops) refreshStorage(ctx context.Context, c *service.Client, st *state.State) {
+// caller saves st. Its only error is errUnknownStorageKind: the storage was
+// replaced by one of a kind this Daemon does not know, and only an update of
+// SyncSave helps, not a reconnection (E08-REQ-61).
+func (o *Ops) refreshStorage(ctx context.Context, c *service.Client, st *state.State) error {
 	cred, err := c.GetStorage(ctx)
 	if err != nil {
-		return
+		return nil
 	}
 	sto, err := o.credentialState(cred)
+	if errors.Is(err, errUnknownStorageKind) {
+		return err
+	}
 	if err != nil {
-		return
+		return nil
 	}
 	old := st.Storage
 	if !protocol.OAuthStorageKind(sto.Kind) && sameStorageState(sto, old) && sto.Password == old.Password {
-		return
+		return nil
 	}
 	// An access token is always a new one: the Service gives none once the
 	// player withdrew the access.
 	o.cfg.Logger.Info("a new credential of the storage of the player was received from the Service", "kind", sto.Kind)
 	st.Storage = sto
+	return nil
 }
 
 // storageStore opens the storage kept in sto. The access tokens of an OAuth
@@ -545,7 +554,7 @@ func (o *Ops) storageStore(c *service.Client, sto *state.StorageState) (blobtarg
 	switch sto.Kind {
 	case protocol.StorageKindGoogleDrive:
 		return gdrive.New(gdrive.Config{Token: o.tokenSource(c, sto), HTTPClient: o.cfg.StorageHTTPClient,
-			Endpoints: o.cfg.GoogleDrive, Sleep: o.cfg.Clock.Sleep})
+			Endpoints: o.cfg.GoogleDrive, Sleep: o.cfg.Clock.Sleep, Written: &o.driveWritten})
 	case protocol.StorageKindWebDAV, "":
 	default:
 		// Kept by a later version of the Daemon.
@@ -874,7 +883,9 @@ func (o *Ops) playerBlob(ctx context.Context, c *service.Client, st *state.State
 		return nil, err
 	}
 	if st.Storage.Error == CauseStorageAuthFailed {
-		o.refreshStorage(ctx, c, st)
+		if err := o.refreshStorage(ctx, c, st); err != nil {
+			return nil, err
+		}
 		if st.Storage.Error == CauseStorageAuthFailed {
 			return nil, errStorageBlocked
 		}
@@ -888,7 +899,9 @@ func (o *Ops) playerBlob(ctx context.Context, c *service.Client, st *state.State
 	rc, err := o.readPlayerBlob(ctx, c, st.Storage, key)
 	if errors.Is(err, blobtargets.ErrUnauthorized) || errors.Is(err, blob.ErrNotFound) {
 		old := st.Storage
-		o.refreshStorage(ctx, c, st)
+		if err := o.refreshStorage(ctx, c, st); err != nil {
+			return nil, err
+		}
 		if st.Storage != old {
 			rc, err = o.readPlayerBlob(ctx, c, st.Storage, key)
 		}
@@ -976,7 +989,9 @@ func (o *Ops) checkPlayerBlob(ctx context.Context, c *service.Client, st *state.
 		return err
 	}
 	if st.Storage.Error == CauseStorageAuthFailed {
-		o.refreshStorage(ctx, c, st)
+		if err := o.refreshStorage(ctx, c, st); err != nil {
+			return err
+		}
 		if st.Storage.Error == CauseStorageAuthFailed {
 			return errStorageBlocked
 		}
@@ -990,7 +1005,9 @@ func (o *Ops) checkPlayerBlob(ctx context.Context, c *service.Client, st *state.
 	err = o.statPlayerBlob(ctx, c, st.Storage, key)
 	if errors.Is(err, blobtargets.ErrUnauthorized) || errors.Is(err, blob.ErrNotFound) {
 		old := st.Storage
-		o.refreshStorage(ctx, c, st)
+		if err := o.refreshStorage(ctx, c, st); err != nil {
+			return err
+		}
 		if st.Storage != old {
 			err = o.statPlayerBlob(ctx, c, st.Storage, key)
 		}

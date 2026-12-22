@@ -104,6 +104,8 @@ type Server struct {
 	expireOnChunk int
 	apiDown       bool
 	lag           bool
+	stale         bool
+	ghosts        map[string]*File
 }
 
 type failure struct {
@@ -332,6 +334,33 @@ func (s *Server) SetLag(v bool) {
 	s.lag = v
 }
 
+// SetStale makes the searches still list the files deleted from now on, as
+// Google may for a moment; false forgets them.
+func (s *Server) SetStale(v bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stale, s.ghosts = v, map[string]*File{}
+}
+
+// Remove deletes every file named name.
+func (s *Server) Remove(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, f := range s.files {
+		if f.Name == name {
+			s.drop(id)
+		}
+	}
+}
+
+// drop deletes the file id. s.mu is held.
+func (s *Server) drop(id string) {
+	if s.stale {
+		s.ghosts[id] = s.files[id]
+	}
+	delete(s.files, id)
+}
+
 // SetAPIDown closes the connection of every request to the Drive API.
 func (s *Server) SetAPIDown(v bool) {
 	s.mu.Lock()
@@ -503,7 +532,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			apiError(w, http.StatusNotFound, "notFound")
 			return
 		}
-		delete(s.files, id)
+		s.drop(id)
 		w.WriteHeader(http.StatusNoContent)
 	case line == "POST /upload/drive/v3/files":
 		s.openSession(w, r, acc, body)
@@ -548,6 +577,11 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, acc Account) {
 			ids = append(ids, id)
 		}
 	}
+	for id, f := range s.ghosts {
+		if f.account == acc.ID && f.Name == name && !folder {
+			ids = append(ids, id)
+		}
+	}
 	slices.Sort(ids)
 	// The newest first: a client must not trust the order.
 	slices.Reverse(ids)
@@ -559,7 +593,11 @@ func (s *Server) list(w http.ResponseWriter, r *http.Request, acc Account) {
 	to := min(len(ids), from+size)
 	files := []map[string]any{}
 	for _, id := range ids[min(from, to):to] {
-		files = append(files, describe(s.files[id]))
+		f := s.files[id]
+		if f == nil {
+			f = s.ghosts[id]
+		}
+		files = append(files, describe(f))
 	}
 	ans := map[string]any{"files": files, "incompleteSearch": s.incomplete}
 	if to < len(ids) {

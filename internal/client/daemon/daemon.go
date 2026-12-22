@@ -457,6 +457,9 @@ type Ops struct {
 	// accessToken is the last access token of an OAuth storage, with the end
 	// of its validity (story 8.2), in memory only.
 	accessToken *accessToken
+	// driveWritten are the files just written to the Google Drive of the
+	// Player, in memory only: every operation opens its own client.
+	driveWritten gdrive.Written
 	// storageRefusedAt is the monotonic time the storage of the Player last
 	// refused a write by itself (storage_refused: a full quota, a read-only
 	// folder), in memory only: until storageRefusedRetry has passed, the
