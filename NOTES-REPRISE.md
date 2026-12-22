@@ -1,6 +1,6 @@
 # Notes de reprise — SyncSave
 
-À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-22, sur le second PC de l'utilisateur. Le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4. Le 2026-12-08 : stories 2.2 et 2.3, puis affinage de E03 à E08. Du 2026-12-08 au 2026-12-11 : toutes les stories prêtes de E03 à E08 construites, chacune avec sa revue rapide, puis une revue de suivi indépendante, et fusionnées CI verte. Ne restent que les stories que seul l'utilisateur peut débloquer (section 4).
+À l'attention de l'agent qui reprend le travail. Dernière mise à jour : 2026-12-22, sur le second PC de l'utilisateur. Le 2026-12-07 : PRD, architecture, UX, tickets, AGENTS.md, puis décisions déléguées, stories 1.1, 2.1 et 1.4. Le 2026-12-08 : stories 2.2 et 2.3, puis affinage de E03 à E08. Du 2026-12-08 au 2026-12-11 : toutes les stories prêtes de E03 à E08 construites, chacune avec sa revue rapide, puis une revue de suivi indépendante, et fusionnées CI verte. Ne restent que les stories que seul l'utilisateur peut débloquer (section 4). Le 2026-12-13 : mise en place sur roketlab. Le 2026-12-22 : page de téléchargement et publication signée (4.7, 4.8), Google Drive des joueurs (8.2), spike Android (10.1), le site refait en pixel art (1.5), et l'écriture des sauvegardes renforcée contre une coupure de courant (`internal/core/fsx`).
 
 ## 1. Où on en est
 
@@ -17,15 +17,17 @@ Le projet est piloté avec la BMad Method 7.2.1 (modules Core Tools et Method), 
 | Brief produit (Mary) | fait, en brouillon (`status: draft`) | `brief-syncsave/brief-syncsave.md` et `.html` |
 | Contexte du serveur et usage du fondateur | fait | `contexte-infra-et-usage.md` |
 | PRD (John) | fait, v1.7.0, en brouillon ; décisions déléguées reportées | `prd-syncsave/prd-syncsave.md` |
-| Architecture (Winston) | faite, v1.2.0, en brouillon (AD-01 à AD-24) ; plus de MinIO, 7 états, exception d'INV-16 écrite | `arch-spine-syncsave/arch-spine-syncsave.md` |
-| Expérience utilisateur (Sally) | faite, v1.2.0, en brouillon (ECR, PARC, CONF) ; inscription simple, prix, confidentialité | `ux-system-syncsave/` (`EXPERIENCE.md`, `DESIGN.md`) |
-| Découpage en epics et stories (Sofia) | fait : 10 epics ; E01 à E08 affinés en 37 stories ; E09 (option hébergée) et E10 (Android) pas encore découpés | `initiative-syncsave.md`, `tickets/` |
+| Architecture (Winston) | faite, en brouillon (AD-01 à AD-24), à jour du 2026-12-22 : clés de signature dans GitHub, chemin OAuth, Android par gomobile et SAF | `arch-spine-syncsave/arch-spine-syncsave.md` |
+| Expérience utilisateur (Sally) | faite, en brouillon (ECR, PARC, CONF) ; DESIGN.md v1.3.0 : le site a son propre style, « le voyage », choisi par l'utilisateur ; les applications gardent les jetons de la v1.2.0 | `ux-system-syncsave/` (`EXPERIENCE.md`, `DESIGN.md`) |
+| Découpage en epics et stories (Sofia) | fait : 10 epics ; E01 à E08 affinés en 37 stories ; E10 (Android) découpé le 2026-12-22 en 7 stories ; E09 (option hébergée) pas encore découpé | `initiative-syncsave.md`, `tickets/` |
 | E03 Catalogue et identité des jeux | 6/6 construites (3.1 à 3.6) | `catalog/`, `internal/core/{adapters,catalogsign,detect,identity,romhash}`, `internal/server/catalog` |
-| E04 Application de bureau | 6/6 construites (4.1 à 4.6) ; Tauri 2 + React, installateurs NSIS et paquets Linux construits en CI seulement | `apps/desktop`, `packaging/{windows,linux}` |
+| E04 Application de bureau | 8/8 construites (4.1 à 4.8) ; 4.7 la page de téléchargement, 4.8 la publication signée depuis GitHub (`release.yml`, jamais lancée pour de vrai) ; Tauri 2 + React, installateurs NSIS et paquets Linux construits en CI seulement | `apps/desktop`, `packaging/{windows,linux}` |
 | E05 Steam Deck en mode Jeu | 3/3 construites (5.1 à 5.3) ; plugin Decky jamais essayé sur un vrai Deck | `apps/decky`, `packaging/steamos` |
 | E06 Consoles à firmware alternatif (muOS) | 4/4 construites (6.1 à 6.4) ; jamais essayé sur une vraie console | `internal/client/console`, `packaging/cfw/muos` |
 | E07 Comptes, appareils, licences | 4/4 construites (7.1 à 7.4) ; marchand en mode test, aucune clé de production | `internal/server/{api,web,billing}`, `internal/core/licence` |
-| E08 Stockage du joueur | 3/4 construites (8.1, 8.3, 8.4) ; 8.2 (Google Drive, Dropbox) attend des applications OAuth | `internal/server/{credentials,blob}`, `internal/client/blobtargets` |
+| E08 Stockage du joueur | 5/6 construites (8.1 à 8.4, 8.6) ; 8.2 (Google Drive) masquée tant que l'application OAuth de l'utilisateur manque, jamais essayée contre le vrai Google ; 8.6 refuse un stockage qui sert déjà un autre compte ; 8.5 (Dropbox) affinée, à construire | `internal/server/{credentials,blob}`, `internal/client/blobtargets` |
+| E10 Application Android | 1/7 construite : spike 10.1, l'écriture sûre par SAF prouvée en CI sur Android 11 à 16 ; 10.3 et 10.4 affinées | `mobile/`, `apps/android/`, `internal/core/savefs`, `.github/workflows/android.yml` |
+| Story 1.5 : le site devient « le voyage » | construite et mise en ligne le 2026-12-22 ; toutes les pages du Service, dessins faits par `web/landing/art/draw.py` | `web/landing/`, `internal/server/web/server.go` |
 | E01 et E02, stories 1.2, 1.3 et 2.4 | construites le 2026-12-12 et 2026-12-13 après les décisions de l'utilisateur (domaine, Polar, copie vers Google Drive), chacune avec revue rapide et revue de suivi, CI verte ; jamais lancées contre le vrai roketlab ni contre Polar | `deploy/roketlab/` (`compose.yaml`, `backup/`, `README.md`), `.github/workflows/deploy.yml`, `cmd/syncsave-server/counters.go`, `internal/server/{billing,web,telemetry}`, migrations 0014 à 0016 |
 | AGENTS.md (`bmad-project-context`) | fait puis rafraîchi après le premier code (commandes de la CI, pièges) | `AGENTS.md` à la racine, importé par `CLAUDE.md` |
 | Story 1.1 : page et liste d'attente | construite (`built`), CI verte ; le Verify avec Docker Compose n'a jamais tourné | `cmd/syncsave-server`, `internal/server/`, `i18n/`, `web/`, `deploy/roketlab/` |
@@ -87,7 +89,7 @@ Ce sont des exigences. Il ne faut pas les reposer comme questions.
   - et la synchro entre **deux émulateurs sur le même PC** (Eden et Lichii).
 - **Les conflits :** ne jamais remplacer une sauvegarde qui n'a pas été envoyée. En cas de conflit, garder les deux versions et laisser le joueur choisir. Ne jamais départager à la date de modification.
 - **Le modèle économique, direction acceptée :** un modèle hybride sans abonnement mensuel, c'est-à-dire une licence en achat unique avec le stockage du joueur, plus une option hébergée à l'année. **Les prix sont reportés** par l'utilisateur. Attention : le brief écrit « validé par l'utilisateur » pour le modèle, c'est trop fort. Il faut lire « direction acceptée, prix à tester ».
-- **Le code :** fermé, dans un monorepo, avec un dépôt GitHub privé.
+- **Le code :** fermé, dans un monorepo. Le dépôt GitHub, privé au départ, est public depuis le 2026-12-13 à sa demande (section 4) ; sans licence, le code reste fermé en droit, mais la FAQ du site dit seulement « Non » à « Le code est-il ouvert ? ».
 - **Les langues :** anglais, français et espagnol.
 - **La porte de validation et ses seuils sont acceptés.** Dans l'ordre :
   1. l'accord de deux fournisseurs de paiement et une recherche de marques ;
@@ -104,13 +106,14 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 - **OQ-4, le domaine** : tranché le 2026-12-12, `https://syncsave.roketlab.duckdns.org` ; variable de dépôt `SYNCSAVE_SERVICE_URL` créée. **Mis en place le 2026-12-13** par l'agent, via Portainer : secrets générés sur roketlab dans `/opt/syncsave/secrets`, stack Portainer `syncsave` (id 140, environnement 3), runner `syncsave-deploy-1` ajouté à la stack `github-runners` (sans socket Docker), workflows des forks soumis à approbation. Le site répond en HTTPS. Clé d'API Portainer `github-actions-syncsave-deploy` créée par lui, secret `PORTAINER_TOKEN` et `SYNCSAVE_DEPLOY=true` posés ; premier déploiement automatique réussi (3d598ea).
 - **Porte 1** : marchand tranché le 2026-12-12, **Polar** (Paddle en secours), vente sous sa micro-entreprise. Reste à lui : ouvrir le compte Polar (bac à sable puis production), poser ses clés en secrets Docker, et la recherche de marques pour le nom définitif. La 1.2 se construit en mode test.
 - **OQ-5 et OQ-6, la copie hors machine** : tranché le 2026-12-12, son Google Drive par rclone, chiffré par restic. Autorisé le 2026-12-13 (scope `drive.file`) ; dépôt restic créé dans son Drive. Avant le 2027-04-01, il devra créer son propre client OAuth Google : celui que rclone partage reste en service mais sera fortement bridé à cette date (README de roketlab, hypothèses).
+- **Avant d'ouvrir Google Drive aux joueurs** : le risque du lien d'accès envoyé à quelqu'un d'autre est fermé par la story 8.6 (un stockage qui sert déjà un autre compte est refusé). Restent un essai contre le vrai Google, et les journaux d'accès de Traefik : ils ne doivent pas garder le code de retour OAuth.
 - **Applications OAuth Google Drive et Dropbox** (comptes développeur à son nom). Ne bloquent que les essais réels de la story 8.2 (seconde vague, OQ-9) : elle s'affine et se construit sans elles, avec de faux serveurs.
 
 **Dépôt public depuis le 2026-12-13**, à la demande de l'utilisateur, pour que GitHub Actions ne soit plus facturé (la CI était bloquée par la facturation du dépôt privé). Aucun secret n'était dans l'historique. Ne jamais y commiter de secret ni de donnée personnelle ; les images GHCR restent privées.
 
 **Avant une ouverture publique :**
 - **OQ-31, l'identité de l'éditeur** : sa micro-entreprise (2026-12-12). Restent son nom commercial, son SIRET et un contact pour les mentions légales : obligatoire en France.
-- **Les clés de production** : la clé de signature des licences existe depuis le 2026-12-13 (privée sur roketlab, publique `369ed93d082c8af3` dans `internal/core/licence/keys.json`) ; il doit en garder une copie hors de roketlab, comme de `storage-key` et `restic-password`. Restent à générer et garder par lui : clé du catalogue et de la distribution (mises à jour du bureau et de la console). Sans elles, la vérification de licence, le catalogue signé à distance et les mises à jour restent désactivés.
+- **Les clés de production** : la clé de signature des licences existe depuis le 2026-12-13 (privée sur roketlab, publique `369ed93d082c8af3` dans `internal/core/licence/keys.json`) ; il doit en garder une copie hors de roketlab, comme de `storage-key` et `restic-password`. Les clés du catalogue (`05944e3fcaee596d`) et de la distribution (`9c98992a02657479`) existent depuis le 2026-12-22 : privées dans deux environnements GitHub protégés (`catalog`, `release`), qui attendent son approbation à chaque usage ; publiques dans le dépôt. Il a refusé une clé de secours. Il doit ranger sa copie des deux clés privées dans son gestionnaire de mots de passe, car un secret GitHub ne se relit pas.
 - **Les certificats** : signature de code Windows (sinon SmartScreen avertit) ; certificat de roketlab pour les consoles sans horloge fiable (registre, story 6.1).
 - **Sur roketlab** : régler `SYNCSAVE_TRUSTED_PROXIES` sur l'adresse de Traefik (registre, revue 7.3) ; le nom d'hôte de GlitchTip (reste d'OQ-28 ; le DSN est facultatif, rien n'est envoyé sans lui).
 
@@ -139,13 +142,13 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 
 Fait du 2026-12-07 au 2026-12-11 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées ; stories 1.1, 1.4, 2.1 à 2.3 ; affinage de E03 à E08 ; construction de toutes les stories prêtes de E03 à E08, chacune avec revue rapide, revue de suivi indépendante en effort medium, et CI verte. `uv run _bmad/method/scripts/tickets.py next` ne propose plus rien à construire. Il reste :
 
-1. **Mise en place sur roketlab faite le 2026-12-13** (déploiement automatique compris) ; reste le Verify des stories 1.3, 2.4 et 1.2 sur le vrai serveur ; la story 8.2, seconde vague, constructible sans ses applications OAuth (section 4). Puis découper E09 (option hébergée, seulement si la page montre une demande, OQ-9) et E10 (Android, juste après le MVP) avec Sofia.
+1. **Publier la première version, 0.1.0** : `gh workflow run release -R roketag33/syncsave --ref main -f version=0.1.0` sur une CI verte, puis l'utilisateur approuve dans GitHub ; suivre la première de près et vérifier les téléchargements de `/fr/download`. Ensuite : la mise à jour depuis le Steam Deck (réinstaller le plugin garde l'ancien Démon), le retour arrière de muOS si un nouveau binaire plante, la 8.5 (Dropbox), les stories Android 10.3 et 10.4, puis E09 si la page montre une demande (OQ-9). Restent aussi les Verify des stories 1.3, 2.4 et 1.2 sur le vrai serveur.
 2. **Les Verify manuels jamais lancés**, sur une machine qui a Docker et peut exécuter les binaires, puis sur le vrai matériel (section 4) :
    - la pile `deploy/roketlab/compose.dev.yaml` (page, migrations 0001 à 0013, volume des blobs en écriture pour l'utilisateur nonroot) ;
    - sur le PC du fondateur : installer l'application de bureau, faire la mise en route, synchroniser Eden et Lichii, provoquer un Conflit et le trancher ; le spike OQ-23 sur les 25 fichiers réels ;
    - le Deck, la console muOS et Nextcloud, avec les points listés dans le registre pour chaque story.
 3. **Les relectures recommandées** : le registre des décisions et ses hypothèses ; traductions anglaise et espagnole, à faire relire par un locuteur ; texte de confidentialité, à faire relire par un juriste avant l'ouverture publique ; textes provisoires des variantes « Remboursée » et « Non vérifiable » de l'écran de licence suspendue (ECR-27).
-4. **Facultatif** : Sally fait le `website-design` de la page et un `ux-epic` pour E07 (ECR-06, ECR-27) ; une rétrospective par epic (`bmad-retrospective`).
+4. **Facultatif** : une image d'aperçu pour les liens du site partagés dans les communautés ; un `ux-epic` pour E07 (ECR-06, ECR-27) ; une rétrospective par epic (`bmad-retrospective`).
 5. **Ménage local** : les worktrees de sous-agents sous `.claude/worktrees/` dont la branche est fusionnée peuvent être supprimés.
 
 ## Annexe A — Prompt du sous-agent PRD (John)

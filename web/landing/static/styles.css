@@ -1654,10 +1654,6 @@ figcaption {
     transition: transform 1100ms steps(56);
   }
 
-  .world {
-    transition: transform 1100ms steps(66);
-  }
-
   .screen::after {
     transition: opacity 400ms steps(4);
   }
@@ -1672,6 +1668,14 @@ figcaption {
 
   #on-handheld:checked ~ .world .traveller {
     animation: walk-to-handheld 275ms steps(4, jump-none) 4;
+  }
+}
+
+/* Only where the view follows the traveller: a window made wider must not
+   slide. */
+@media (max-width: 1099px) and (prefers-reduced-motion: no-preference) {
+  .world {
+    transition: transform 1100ms steps(66);
   }
 }
 
