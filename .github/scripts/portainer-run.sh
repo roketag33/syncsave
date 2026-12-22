@@ -36,15 +36,21 @@ docker_api="$PORTAINER_URL/api/endpoints/$PORTAINER_ENDPOINT_ID/docker"
 # What a run cut short left behind.
 remove() { api -X DELETE "$docker_api/containers/$1?force=true&v=true" >/dev/null 2>&1 || true; }
 
+image_id=''
 cleanup() {
   remove "$name"
-  api -X DELETE "$docker_api/images/$(jq -rn --arg i "$image" '$i | @uri')?force=true" >/dev/null 2>&1 || true
+  if [ -n "$image_id" ]; then
+    api -X DELETE "$docker_api/images/$image_id?force=true" >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT
 remove "$name"
 
 # Portainer reads the private registry with the credentials it keeps.
-registry="$(api "$PORTAINER_URL/api/registries" | jq -r '[.[] | select((.URL | test("^(https://)?ghcr\\.io/?$")) and .Authentication) | .Id][0] // ""')"
+# The list of the environment serves a user who is not an administrator.
+registries="$(api "$PORTAINER_URL/api/registries" 2>/dev/null)" ||
+  registries="$(api "$PORTAINER_URL/api/endpoints/$PORTAINER_ENDPOINT_ID/registries")" || fail "Portainer does not list its registries"
+registry="$(jq -r '[.[] | select((.URL | test("^(https://)?ghcr\\.io/?$")) and .Authentication) | .Id][0] // ""' <<<"$registries")"
 [ -n "$registry" ] || fail "Portainer knows no registry ghcr.io with authentication"
 auth="$(printf '{"registryId":%d}' "$registry" | base64 -w 0)"
 repository="${image%@*}"
@@ -79,6 +85,7 @@ body="$(jq -n --arg image "$image" --arg volume "$volume" '{
 }')"
 id="$(api -X POST -H 'Content-Type: application/json' --data-binary @- "$docker_api/containers/create?name=$name" <<<"$body" | jq -er .Id)" ||
   fail "the container was not created"
+image_id="$(api "$docker_api/containers/$id/json" | jq -r '.Image // "" | select(test("^sha256:[0-9a-f]{64}$"))')" || true
 api -X POST "$docker_api/containers/$id/start" >/dev/null || fail "the container did not start"
 
 code=''

@@ -204,11 +204,11 @@ class Portainer(Case):
     def run_with(self, exit_code=0, pull=b'{"status":"Pull complete"}\n', create=201, start=204, image=IMAGE, states=None):
         self.portainer = self.fake()
         base = "/api/endpoints/3/docker"
-        states = list(states or ["running", "exited"])
+        states = list(states or ["created", "running", "exited"])
 
         def inspect(request):
             state = states.pop(0) if len(states) > 1 else states[0]
-            return 200, {"State": {"Status": state, "ExitCode": exit_code}}
+            return 200, {"Image": "sha256:" + "f" * 64, "State": {"Status": state, "ExitCode": exit_code}}
 
         registries = [
             {"Id": 1, "URL": "docker.io", "Authentication": True},
@@ -223,7 +223,7 @@ class Portainer(Case):
             ("GET", base + "/containers/abc/json"): inspect,
             ("GET", base + "/containers/abc/logs"): lambda r: (200, b"place: done\r\n::set-env name=A::b\r\n"),
             ("DELETE", base + "/containers/syncsave-release"): lambda r: (204, b""),
-            ("DELETE", base + "/images/" + urllib.parse.quote(image, safe="")): lambda r: (200, []),
+            ("DELETE", base + "/images/sha256:" + "f" * 64): lambda r: (200, []),
         }
         code = self.script(
             "portainer-run.sh", image, PORTAINER_URL=self.portainer.url, PORTAINER_API_KEY=TOKEN,
@@ -257,6 +257,10 @@ class Portainer(Case):
         self.assertEqual(host["Memory"], 256 * 1024 * 1024)
         self.assertEqual(host["Mounts"], [{"Type": "volume", "Source": "syncsave-releases", "Target": "/releases"}])
         self.assertEqual(len(self.removed), 2, "removed before and after")
+        self.assertEqual(self.portainer.seen[-1][:2], ("DELETE", "/api/endpoints/3/docker/images/sha256:" + "f" * 64))
+        # E04-REQ-152: no key is asked for nor given.
+        self.assertNotIn(b"KEY", create[3].upper())
+        self.assertNotIn("Env", body)
 
     def test_removed_after_a_failure(self):
         self.assertNotEqual(self.run_with(exit_code=1), 0)
