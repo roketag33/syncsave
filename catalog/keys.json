@@ -1,4 +1,10 @@
 {
   "format": "syncsave-catalog-keys-v1",
-  "keys": []
+  "keys": [
+    {
+      "key_id": "05944e3fcaee596d",
+      "public_key": "S0k3CpVgcPeSU3PgIDCpBQpkppVqEbpB1w1oNqJiyhU=",
+      "note": "Catalogue signing key, created on 2026-12-22; the private key lives in the protected GitHub environment \"catalog\"."
+    }
+  ]
 }
