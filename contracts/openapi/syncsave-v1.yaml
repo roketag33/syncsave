@@ -2551,7 +2551,7 @@ paths:
         deletes a file that does not match. The file is opened inside the
         folder only: no name nor symbolic link leads out of it.
 
-        The body is streamed; the Service gives a download 10 minutes to be
+        The body is streamed; the Service gives a download 30 minutes to be
         answered. A `Range` request gets the part it asks for (206), so that
         an interrupted download can resume. No date is sent nor compared:
         there is no `Last-Modified`, and `If-Modified-Since` is ignored
@@ -4144,14 +4144,25 @@ components:
       properties:
         kind:
           type: string
-          enum: [daemon, desktop]
+          pattern: '^[a-z][a-z0-9-]{0,31}$'
           description: |
             `daemon`: the Daemon alone; `desktop`: the installer of the
             application and of the Daemon (NSIS on `windows-amd64`, AppImage
-            on `linux-amd64`).
+            on `linux-amd64`); `muos`: the package of the muOS console
+            (`linux-arm64`); `decky`: the Decky plugin of the Steam Deck
+            (`linux-amd64`). A reader ignores a file whose kind it does not
+            know, without refusing the manifest.
+          examples:
+            - 'daemon'
         target:
           type: string
-          enum: [windows-amd64, linux-amd64, linux-arm64, linux-armv7]
+          pattern: '^[a-z][a-z0-9-]{0,31}$'
+          description: |
+            `windows-amd64`, `linux-amd64`, `linux-arm64` or `linux-armv7`. A
+            reader ignores a file whose target it does not know, without
+            refusing the manifest.
+          examples:
+            - 'linux-amd64'
         name:
           type: string
           pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'

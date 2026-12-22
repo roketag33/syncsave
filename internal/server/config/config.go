@@ -38,6 +38,8 @@ const (
 	EnvStorageKeyFile = "SYNCSAVE_STORAGE_KEY_FILE"
 	// Signed client binaries (story 4.1, AD-24).
 	EnvReleasesDir = "SYNCSAVE_RELEASES_DIR"
+	// Announcement of the download page (story 4.7): true, false or empty.
+	EnvDownloadPublic = "SYNCSAVE_DOWNLOAD_PUBLIC"
 
 	// Payment provider (story 7.4, AD-15): paddle, polar or empty (no
 	// purchase). Its API key and webhook secret are Docker secrets, given by
@@ -132,6 +134,10 @@ type Config struct {
 	// release-tool sign and mounted read-only (story 4.1). Optional: empty
 	// publishes nothing (404 release_not_found on /v1/releases).
 	ReleasesDir string
+	// DownloadPublic announces the download page: the home page links to it
+	// and search engines may index it. False: the page exists at its address
+	// only (E04-REQ-117 to E04-REQ-120).
+	DownloadPublic bool
 
 	// Billing configures the payment provider (story 7.4). Its Provider
 	// empty: nothing is sold, and everything else works (E07-REQ-46).
@@ -264,6 +270,15 @@ func Load(getenv func(string) string, readFile func(string) ([]byte, error)) (Co
 			return Config{}, fmt.Errorf("%s must be an absolute path", EnvReleasesDir)
 		}
 		cfg.ReleasesDir = filepath.Clean(dir)
+	}
+	// Strict: a typing mistake must neither announce the page nor keep it
+	// hidden without a word.
+	switch strings.TrimSpace(getenv(EnvDownloadPublic)) {
+	case "", "false":
+	case "true":
+		cfg.DownloadPublic = true
+	default:
+		return Config{}, fmt.Errorf("%s must be true, false or empty", EnvDownloadPublic)
 	}
 
 	billing, err := loadBilling(getenv)

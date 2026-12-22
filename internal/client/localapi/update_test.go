@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/client/localapi"
@@ -24,6 +25,8 @@ type updateExec struct {
 	calls []string
 	res   daemon.UpdateResult
 	err   error
+	// apply replaces the canned answer of UpdateApply.
+	apply func(ctx context.Context)
 }
 
 func (f *updateExec) record(call string) {
@@ -37,8 +40,11 @@ func (f *updateExec) UpdateCheck(context.Context) (daemon.UpdateResult, error) {
 	return f.res, f.err
 }
 
-func (f *updateExec) UpdateApply(context.Context) (daemon.UpdateResult, error) {
+func (f *updateExec) UpdateApply(ctx context.Context) (daemon.UpdateResult, error) {
 	f.record("apply")
+	if f.apply != nil {
+		f.apply(ctx)
+	}
 	return f.res, f.err
 }
 
@@ -125,5 +131,38 @@ func TestLocalAPIUpdateRoutesListed(t *testing.T) {
 		if !ok {
 			t.Errorf("%s is not listed by Routes", route)
 		}
+	}
+}
+
+// Story 4.7: the application waits 10 minutes for an answer, a download may
+// take 30 (updateDownloadTimeout). When it hangs up, the update goes on:
+// otherwise a player on a slow line would never leave the first version.
+func TestLocalAPIUpdateApplyOutlivesTheCaller(t *testing.T) {
+	entered, hungUp, seen := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	f := &updateExec{apply: func(ctx context.Context) {
+		close(entered)
+		<-hungUp
+		select {
+		case <-ctx.Done():
+			seen <- ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+			seen <- nil
+		}
+	}}
+	c, _ := dialFake(t, f)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := c.UpdateApply(ctx)
+		done <- err
+	}()
+	<-entered
+	cancel()
+	if err := <-done; err == nil {
+		t.Error("the caller got an answer after it hung up")
+	}
+	close(hungUp)
+	if err := <-seen; err != nil {
+		t.Errorf("the update was cancelled with its caller: %v", err)
 	}
 }

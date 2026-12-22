@@ -60,6 +60,9 @@ type Options struct {
 	Billing *Billing
 	// Account is the web account space (story 7.3). Nil: no account space.
 	Account *Account
+	// Download is the download page (story 4.7). Nil: the page is not
+	// announced and offers no version.
+	Download *Download
 
 	// limiterMaxKeys overrides the bound of the signup limiter table; tests
 	// only, zero keeps maxTrackedKeys.
@@ -101,6 +104,8 @@ type server struct {
 	checkoutLimiter *signupLimiter
 	// account serves the web account space; nil without one.
 	account *accountServer
+	// download is the download page; its zero value offers no version.
+	download Download
 }
 
 // New returns the HTTP handler of the Service.
@@ -172,6 +177,10 @@ func New(opts Options) (http.Handler, error) {
 		s.account = newAccountServer(opts.Account)
 	}
 
+	if opts.Download != nil {
+		s.download = *opts.Download
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.handleRoot)
 	mux.HandleFunc("GET /healthz", s.handleHealth)
@@ -187,6 +196,7 @@ func New(opts Options) (http.Handler, error) {
 	s.registerBuy(mux)
 	s.registerPreorder(mux)
 	s.registerAccount(mux)
+	s.registerDownload(mux)
 	for path, page := range infoPages {
 		mux.HandleFunc("GET /{lang}"+path, s.handleInfo(path, page))
 	}

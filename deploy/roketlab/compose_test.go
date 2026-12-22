@@ -562,6 +562,11 @@ func TestProductionStack(t *testing.T) {
 		}
 	}
 
+	// Story 4.7: the download page is announced only on purpose.
+	if v := environment(server.Environment, "SYNCSAVE_DOWNLOAD_PUBLIC"); v != "${SYNCSAVE_DOWNLOAD_PUBLIC:-}" {
+		t.Errorf("syncsave-server: SYNCSAVE_DOWNLOAD_PUBLIC is %q, want a stack variable, empty by default", v)
+	}
+
 	backup := stack.Services["syncsave-backup"]
 	if !strings.HasPrefix(backup.Image, "ghcr.io/roketag33/syncsave-backup:") {
 		t.Errorf("syncsave-backup: image %q is not the GHCR image", backup.Image)

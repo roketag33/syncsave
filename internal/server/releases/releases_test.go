@@ -257,3 +257,74 @@ func TestCanceledContext(t *testing.T) {
 		t.Errorf("Open: %v", err)
 	}
 }
+
+// Story 4.7: Published returns a release whose signature a trusted key
+// matches, with the files the folder holds at the size of the manifest.
+func TestPublished(t *testing.T) {
+	ctx := context.Background()
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := releasesign.NewKeySet(pub)
+	dir := t.TempDir()
+	d := releases.New(dir)
+	if _, err := d.Published(ctx, keys); !errors.Is(err, releases.ErrNotFound) {
+		t.Errorf("empty folder: %v, want ErrNotFound", err)
+	}
+	if _, err := releases.New(filepath.Join(dir, "none")).Published(ctx, keys); !errors.Is(err, releases.ErrNotFound) {
+		t.Errorf("no folder: %v, want ErrNotFound", err)
+	}
+
+	content := []byte("a file of eighteen")
+	m := releasesign.Manifest{Format: releasesign.ManifestFormat, Version: "0.3.0", Files: []releasesign.File{
+		file(releasesign.KindDecky, releasesign.TargetLinuxAMD64, "plugin.zip", content),
+		file(releasesign.KindDesktop, releasesign.TargetLinuxAMD64, "absent", content),
+		file(releasesign.KindDesktop, releasesign.TargetWindowsAMD64, "short", content),
+		file(releasesign.KindMuOS, releasesign.TargetLinuxARM64, "long", content),
+		file(releasesign.KindDaemon, releasesign.TargetLinuxAMD64, "folder", content),
+	}}
+	env, err := releasesign.Sign(m, priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, releasesign.ManifestFileName), env)
+	write(t, filepath.Join(dir, "plugin.zip"), content)
+	write(t, filepath.Join(dir, "short"), content[:4])
+	write(t, filepath.Join(dir, "long"), append(bytes.Clone(content), 'x'))
+	if err := os.Mkdir(filepath.Join(dir, "folder"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p, err := d.Published(ctx, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Version != "0.3.0" || len(p.Files) != 1 || p.Files[0] != m.Files[0] {
+		t.Errorf("Published = %+v, want plugin.zip alone", p)
+	}
+	if got := strings.Join(p.Missing, " "); got != "absent folder long short" {
+		t.Errorf("Missing = %q", got)
+	}
+	// E04-REQ-121: the public route serves the new kind.
+	if _, b, err := read(t, d, "plugin.zip"); err != nil || !bytes.Equal(b, content) {
+		t.Errorf("Open(plugin.zip) = %q, %v", b, err)
+	}
+
+	otherPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		keys *releasesign.KeySet
+		code string
+	}{
+		"unknown key": {releasesign.NewKeySet(otherPub), releasesign.CodeUntrustedKey},
+		"no key":      {releasesign.NewKeySet(), releasesign.CodeNoTrustedKey},
+		"nil keys":    {nil, releasesign.CodeNoTrustedKey},
+	} {
+		p, err := d.Published(ctx, c.keys)
+		if releasesign.CodeOf(err) != c.code || p.Version != "" || p.Files != nil {
+			t.Errorf("%s: %+v, %v; want code %s and nothing", name, p, err, c.code)
+		}
+	}
+}

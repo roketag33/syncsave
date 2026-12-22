@@ -41,6 +41,9 @@
 #   SYNCSAVE_PRICE_HOSTED_YEARLY  amounts shown by the page, whole euros
 #                                 (defaults 9, 12, 21, 24, 12); keep them equal
 #                                 to the prices of the products (optional)
+#   SYNCSAVE_DOWNLOAD_PUBLIC      true links the home page to /en/download and lets
+#                                 search engines index it; empty or false: the page
+#                                 exists at its address only (default empty)
 #   SYNCSAVE_GLITCHTIP_SERVER_DSN, SYNCSAVE_GLITCHTIP_CLIENTS_DSN
 #                                 DSNs of the GlitchTip projects syncsave-server and
 #                                 syncsave-clients; empty sends nothing (optional)
@@ -124,6 +127,8 @@ services:
       SYNCSAVE_PRICE_HOSTED_LAUNCH: ${SYNCSAVE_PRICE_HOSTED_LAUNCH:-}
       SYNCSAVE_PRICE_HOSTED_YEARLY: ${SYNCSAVE_PRICE_HOSTED_YEARLY:-}
       SYNCSAVE_RELEASES_DIR: /var/lib/syncsave/releases
+      # true announces the download page; empty keeps it at its address only.
+      SYNCSAVE_DOWNLOAD_PUBLIC: ${SYNCSAVE_DOWNLOAD_PUBLIC:-}
       # Optional: empty, nothing is sent to GlitchTip (E02-REQ-65).
       SYNCSAVE_GLITCHTIP_SERVER_DSN: ${SYNCSAVE_GLITCHTIP_SERVER_DSN:-}
       SYNCSAVE_GLITCHTIP_CLIENTS_DSN: ${SYNCSAVE_GLITCHTIP_CLIENTS_DSN:-}

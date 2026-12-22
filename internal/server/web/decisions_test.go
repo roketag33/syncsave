@@ -216,7 +216,7 @@ func TestPagesNameNoSwitchEmulator(t *testing.T) {
 		}
 	}
 	for _, lang := range i18n.Languages {
-		for _, file := range []string{"common.json", "landing.json"} {
+		for _, file := range []string{"common.json", "landing.json", "download.json"} {
 			path := lang + "/" + file
 			data, err := fs.ReadFile(i18n.FS(), path)
 			if err != nil {
