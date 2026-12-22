@@ -788,6 +788,9 @@ func (s *server) renderDashboard(w http.ResponseWriter, r *http.Request, lang st
 			item.LastSeen = s.formatDate(lang, *d.LastSeenAt)
 		}
 		page.Devices = append(page.Devices, item)
+		if panel != nil && !item.Removed {
+			panel.Devices = append(panel.Devices, d.Name)
+		}
 	}
 	s.renderAccount(w, r, lang, status, page)
 }

@@ -85,3 +85,19 @@ hitl = false
 risk = "medium"
 refine = true
 notes = ["Decision: 2026-12-22 [DÉCISION DÉLÉGUÉE] — Story neuve, née de la coupe de la 2 ; elle attend le chemin OAuth que la 2 construit."]
+
+[[entry]]
+id = 6
+type = "story"
+title = "Un lien d'accès envoyé ne livre pas le stockage de quelqu'un d'autre"
+description = "Un stockage qui garde déjà les sauvegardes d'un autre compte SyncSave n'est plus connecté par l'espace compte web ; la page nomme les Appareils du compte et demande au joueur de confirmer qu'ils sont à lui."
+verify = "Dans l'intégration continue, avec les faux serveurs Google et WebDAV : une personne ouvre le lien d'accès du compte d'un autre et y connecte son propre stockage, qui garde déjà ses sauvegardes ; la connexion est refusée, les Appareils de l'expéditeur ne reçoivent aucun accès et aucun fichier ne change. Le même test échoue sur le code d'avant."
+covers = ["E08-REQ-71", "E08-REQ-72", "E08-REQ-73", "E08-REQ-74", "E08-REQ-75"]
+invariants = ["INV-9", "INV-13", "INV-15", "INV-20"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "_bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md", "internal/client/blobtargets/blobtargets.go", "internal/server/web/storage.go", "internal/server/web/storage_google.go"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-13, AD-14)", "design — _bmad-output/initiative-syncsave/ux-system-syncsave/EXPERIENCE.md#web-e01-e07 (ECR-06)"]
+after = [2, 4]
+hitl = false
+risk = "high"
+refine = true
+notes = ["Decision: 2026-12-22 — Story née du risque noté par les revues des stories 7.3 et 8.2, à fermer avant d'ouvrir Google Drive aux joueurs."]

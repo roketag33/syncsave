@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/roketag33/syncsave/internal/client/blobtargets"
 	"github.com/roketag33/syncsave/internal/client/blobtargets/webdav"
 	"github.com/roketag33/syncsave/internal/client/blobtargets/webdav/webdavtest"
 	"github.com/roketag33/syncsave/internal/protocol"
@@ -663,4 +664,34 @@ func TestNoExternalProgram(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Story 8.6: the folders under syncsave/ tell the accounts of a storage; a
+// storage that refuses or does not answer is never approved.
+func TestCheckAccount(t *testing.T) {
+	ctx := context.Background()
+	s := webdavtest.New(t)
+	st := newStore(t, s)
+	const other = "0190a1b2-c3d4-7e5f-8a9b-ffffffffffff"
+	check := func(what, id string, want error) {
+		t.Helper()
+		if err := st.CheckAccount(ctx, id); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", what, err, want)
+		}
+	}
+	check("no folder", player, nil)
+	s.Place("syncsave/readme.txt", []byte("x"))
+	s.Place(other+"/x", []byte("x"))
+	check("no account", player, nil)
+	s.Place("syncsave/"+other+"/v/ab/x.tar.zst", []byte("x"))
+	check("another account", player, blobtargets.ErrOtherAccount)
+	check("its own", other, nil)
+	if err := st.Test(ctx, player); err != nil {
+		t.Fatal(err)
+	}
+	check("both", player, nil)
+	s.SetPassword("changed")
+	check("refused credential", player, webdav.ErrUnauthorized)
+	s.Down()
+	check("down", player, webdav.ErrUnavailable)
 }

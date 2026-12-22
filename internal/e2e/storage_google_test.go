@@ -90,7 +90,7 @@ var (
 // of the session.
 func (e *googleEnv) approve(t *testing.T, b *browser) {
 	t.Helper()
-	b.submit("en", "/storage/google", url.Values{})
+	b.submit("en", "/storage/google", url.Values{"own_account": {"yes"}})
 	m := e2eGoogleLink.FindStringSubmatch(e.w.board(b, "en"))
 	if m == nil {
 		t.Fatal("no link to Google in the Storage panel")

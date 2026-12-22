@@ -529,3 +529,43 @@ func TestSessionElsewhereRefused(t *testing.T) {
 type roundTrip func(*http.Request) (*http.Response, error)
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Story 8.6: the accounts of a Google Drive are read through all its pages;
+// an incomplete search never approves; the test leaves the folder of its
+// account.
+func TestCheckAccount(t *testing.T) {
+	ctx := context.Background()
+	g := gdrivetest.New(t)
+	s, _ := newStore(t, g, 0)
+	const other = "0190a1b2-c3d4-7e5f-8a9b-ffffffffffff"
+	check := func(what, id string, want error) {
+		t.Helper()
+		if err := s.CheckAccount(ctx, id); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", what, err, want)
+		}
+	}
+	check("empty", player, nil)
+	if err := s.Test(ctx, player); err != nil {
+		t.Fatal(err)
+	}
+	check("its own folder", player, nil)
+	check("the folder of another account", other, blobtargets.ErrOtherAccount)
+	g.Trash(blobtargets.AccountFolder(player))
+	check("folder in the trash", other, nil)
+
+	g.SetPageSize(1)
+	now := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	g.Place("a", "syncsave/"+other+"/v/ab/x.tar.zst", nil, now)
+	g.Place("z", "notes.txt", nil, now)
+	check("archives of another account on the last page", player, blobtargets.ErrOtherAccount)
+	g.Place("0", key, nil, now)
+	check("archives of both", player, nil)
+	g.SetIncomplete(true)
+	check("incomplete search", player, blobtargets.ErrUnavailable)
+
+	// Another Google account sees none of it.
+	g.SetIncomplete(false)
+	g.SignIn(gdrivetest.Account{ID: "99887766554433221100", Email: "other@example.test"})
+	s, _ = newStore(t, g, 0)
+	check("another Google account", "0190a1b2-c3d4-7e5f-8a9b-eeeeeeeeeeee", nil)
+}

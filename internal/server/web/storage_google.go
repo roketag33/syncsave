@@ -196,6 +196,9 @@ func (s *server) handleGoogleStart(w http.ResponseWriter, r *http.Request, lang 
 		s.refuseGoogle(w, r, lang, sess, "account.storage_unavailable_here", http.StatusServiceUnavailable)
 		return
 	}
+	if !s.ownAccount(w, r, lang, sess, storageForm{}) {
+		return
+	}
 	confirm := r.PostForm.Get("confirm_other") != ""
 	refusal, err := as.googleChange(r.Context(), sess.Device.PlayerID, "", confirm)
 	if err != nil {
@@ -378,7 +381,8 @@ func (s *server) refuseGrant(w http.ResponseWriter, r *http.Request, lang string
 }
 
 // testGoogle reads the account of the grant, applies the rules of another
-// storage to it before anything is written there, then writes, reads back
+// storage, and of a storage that serves another account (E08-REQ-71), before
+// anything is written there, then writes, reads back
 // and deletes a test file (E08-REQ-51, E08-REQ-59). It returns the
 // connection to keep, or the message of a refusal.
 func (s *server) testGoogle(ctx context.Context, as *accountStorage, player string, grant storageoauth.Grant, confirm bool) (store.StorageConnection, string, error) {
@@ -397,6 +401,12 @@ func (s *server) testGoogle(ctx context.Context, as *accountStorage, player stri
 	refusal, err := as.googleChange(ctx, player, account.ID, confirm)
 	if err != nil || refusal != "" {
 		return none, refusal, err
+	}
+	switch err := drive.CheckAccount(ctx, player); {
+	case errors.Is(err, blobtargets.ErrOtherAccount):
+		return none, storageUsedKey, nil
+	case err != nil:
+		return none, "", err
 	}
 	if err := drive.Test(ctx, player); err != nil {
 		return none, "", err

@@ -31,7 +31,7 @@ deferred:
   - summary: >-
       Un lien d'accès à l'espace compte envoyé à quelqu'un d'autre lui fait ouvrir le compte de l'expéditeur, où il pourrait connecter son propre Google Drive.
     evidence: |-
-      Vient de la 7.3 (liens d'accès) : la page de confirmation dit déjà d'où vient le lien. Avec la 8.2, l'expéditeur recevrait un accès court aux seuls fichiers créés par SyncSave. Une mention du nom de l'appareil d'origine sur la page de confirmation l'éviterait mieux.
+      Vient de la 7.3 (liens d'accès) : la page de confirmation dit déjà d'où vient le lien. Avec la 8.2, l'expéditeur recevrait un accès court aux seuls fichiers créés par SyncSave. Une mention du nom de l'appareil d'origine sur la page de confirmation l'éviterait mieux. Traité par la story 8.6 : un stockage qui garde déjà les sauvegardes d'un autre compte est refusé.
     location: >-
       internal/server/web/account.go, handleAccountOpenPage
     severity: medium (unverified)

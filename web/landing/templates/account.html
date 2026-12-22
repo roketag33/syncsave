@@ -113,6 +113,19 @@
       <p>{{$.T .NoticeKey}}</p>
     </div>
     {{- end}}
+    <div class="notice" data-storage="owner">
+      <p>{{$.T "account.storage_owner_body"}}</p>
+      <p><strong>{{$.T "account.storage_owner_title"}}</strong></p>
+      {{- if .Devices}}
+      <ul>
+        {{- range .Devices}}
+        <li>{{.}}</li>
+        {{- end}}
+      </ul>
+      {{- else}}
+      <p>{{$.T "account.devices_none"}}</p>
+      {{- end}}
+    </div>
     {{- if .LoginURL}}
     <div data-storage="login">
       <p>{{$.T "account.storage_login_body"}}</p>
@@ -150,6 +163,7 @@
       {{- if .Connected}}
       <label><input type="checkbox" name="confirm_other" value="yes"> {{$.T "account.storage_confirm_label"}}</label>
       {{- end}}
+      <label><input type="checkbox" name="own_account" value="yes" required> {{$.T "account.storage_owner_label"}}</label>
       <button class="button button-primary" type="submit">{{if .Google}}{{$.T "account.storage_google_reconnect"}}{{else}}{{$.T "account.storage_google_action"}}{{end}}</button>
     </form>
     {{- end}}
@@ -161,6 +175,7 @@
       {{- if .Connected}}
       <label><input type="checkbox" name="confirm_other" value="yes"> {{$.T "account.storage_confirm_label"}}</label>
       {{- end}}
+      <label><input type="checkbox" name="own_account" value="yes" required> {{$.T "account.storage_owner_label"}}</label>
       <button class="button button-primary" type="submit">{{$.T "account.storage_nextcloud_action"}}</button>
     </form>
     <h3>{{$.T "account.storage_webdav_title"}}</h3>
@@ -173,6 +188,7 @@
       {{- if .Connected}}
       <label><input type="checkbox" name="confirm_other" value="yes"> {{$.T "account.storage_confirm_label"}}</label>
       {{- end}}
+      <label><input type="checkbox" name="own_account" value="yes" required> {{$.T "account.storage_owner_label"}}</label>
       <button class="button button-secondary" type="submit">{{$.T "account.storage_webdav_action"}}</button>
     </form>
     {{- end}}
