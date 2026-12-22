@@ -245,7 +245,10 @@ func (m *memFS) Mkdir(name string, _ fs.FileMode) error {
 }
 
 func (m *memFS) MkdirAll(name string, perm fs.FileMode) error {
-	if fi, err := m.Lstat(name); err == nil && fi.IsDir() {
+	if m.dead {
+		return errPowerCut
+	}
+	if n := m.node(name); n != nil && n.folder {
 		return nil
 	}
 	if err := m.MkdirAll(filepath.Dir(name), perm); err != nil {
