@@ -168,6 +168,8 @@ func (e *googleEnv) checkNoLeak(t *testing.T) {
 // its item and the Version now in its folder.
 func (e *googleEnv) changeOn(t *testing.T, d *device, text string) (daemon.SyncItem, string) {
 	t.Helper()
+	// Padded: a save much smaller than before would wait for the player.
+	text += strings.Repeat(".", 400)
 	synthtest.SwitchSave(t, d.appdata, "eden", d.profile, synthtest.TitleA, map[string]string{"save.bin": text})
 	res, err := d.ops.Sync(context.Background())
 	if err != nil {
