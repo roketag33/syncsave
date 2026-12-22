@@ -30,9 +30,15 @@ cd "$work/src"
 # Three pairs: the distribution key the repository lists, one it does not,
 # and one of the catalogue.
 entry_of() { grep -m 1 '^{' "$work/keys/$1.txt"; }
-for name in listed unlisted; do
-  go run ./cmd/release-tool keygen --out "$work/keys/$name.pem" >"$work/keys/$name.txt"
-done
+go run ./cmd/release-tool keygen --out "$work/keys/unlisted.pem" >"$work/keys/unlisted.txt"
+# The recipe of the runbook, deploy/roketlab/README.md, "Créer une paire".
+(
+  umask 077
+  openssl genpkey -algorithm ed25519 -out "$work/keys/listed.pem"
+  pub="$(openssl pkey -in "$work/keys/listed.pem" -pubout -outform DER | tail -c 32 | base64)"
+  id="$(printf '%s' "$pub" | base64 -d | sha256sum | cut -c 1-16)"
+  printf '{"key_id": "%s", "public_key": "%s", "note": "distribution signing key"}\n' "$id" "$pub" >"$work/keys/listed.txt"
+)
 go run ./cmd/catalog-tool keygen --out "$work/keys/catalogue.pem" >"$work/keys/catalogue.txt"
 list() { printf '{"format": "%s", "keys": [%s]}\n' "$1" "$2"; }
 list syncsave-release-keys-v1 "$(entry_of listed)" >packaging/keys/distribution.json
@@ -108,9 +114,10 @@ place() { # SIGNED [docker arguments]
 }
 in_volume() { docker run --rm --network none -v "$volume:/releases" "$image" "$@"; }
 published() { in_volume release-tool verify --dir /releases | sed -n 's/^version: //p'; }
-content() { in_volume sh -c 'cd /releases && ls -A | LC_ALL=C sort | xargs sha256sum'; }
+digests='find . -type f -exec sha256sum {} + | LC_ALL=C sort'
+content() { in_volume sh -c "cd /releases && $digests"; }
 want() { # SIGNED: the volume holds exactly this release
-  [ "$(content)" = "$(cd "$work/$1" && ls -A | LC_ALL=C sort | xargs sha256sum)" ] || fail "the volume does not hold exactly $1"
+  [ "$(content)" = "$(cd "$work/$1" && eval "$digests")" ] || fail "the volume does not hold exactly $1"
 }
 fresh() { docker volume rm -f "$volume" >/dev/null; docker volume create "$volume" >/dev/null; }
 
@@ -184,7 +191,7 @@ for cut in $(seq 1 60); do
   place signed >/dev/null
   want signed
 done
-[ "$cuts" -ge 12 ] && [ "$cuts" -lt 60 ] || fail "$cuts steps cut: the stub does not work"
+if [ "$cuts" -lt 12 ] || [ "$cuts" -ge 60 ]; then fail "$cuts steps cut: the stub does not work"; fi
 case "$seen" in
 *0.9.0*0.10.0*) ;;
 *) fail "the cuts never fell on both sides of the switch: $seen" ;;

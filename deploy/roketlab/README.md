@@ -7,7 +7,7 @@ Ce dossier porte deux piles :
 
 La production compte trois conteneurs : `syncsave-server` (0,40 cœur, 256 Mo), `syncsave-postgres` (0,30 cœur, 512 Mo) et `syncsave-backup` (0,10 cœur, 384 Mo), la copie nocturne vers ton Google Drive. Soit 0,80 cœur attribué et 0,20 de réserve (INV-12). Aucun port n'est publié sur l'hôte : on n'entre que par Traefik, en HTTPS, sur `SYNCSAVE_HOST`. `/healthz`, `/readyz` et `/metrics` ne sont pas routés, et le Service répond 404 à toute requête qui y arrive par Traefik, ou directement depuis un autre conteneur du réseau `proxy` (adresse comprise dans `SYNCSAVE_TRUSTED_PROXIES`). Postgres ne vit que sur le réseau interne `syncsave-internal` ; `syncsave-server` et `syncsave-backup` sortent vers Internet (GlitchTip, Google Drive) par le réseau `syncsave-egress`, qui n'est pas celui de Traefik.
 
-Après chaque commit sur `main` dont la CI est verte, le workflow `.github/workflows/deploy.yml` publie les images `ghcr.io/roketag33/syncsave-server:<sha>` et `ghcr.io/roketag33/syncsave-backup:<sha>`, plus `:latest`. Si la variable de dépôt `SYNCSAVE_DEPLOY` vaut `true`, il met ensuite la stack à jour par l'API Portainer, depuis un runner auto-hébergé sur roketlab. Si la page ne répond pas, il revient au tag précédent.
+Après chaque commit sur `main` dont la CI est verte, le workflow `.github/workflows/deploy.yml` publie les images `ghcr.io/roketag33/syncsave-server:<sha>` et `ghcr.io/roketag33/syncsave-backup:<sha>`, plus `:latest`, avec trois essais au plus par image. Si la variable de dépôt `SYNCSAVE_DEPLOY` vaut `true`, il met ensuite la stack à jour par l'API Portainer, depuis un runner auto-hébergé sur roketlab. Si la page ne répond pas, il revient au tag précédent.
 
 Les gestes ci-dessous se font une seule fois. Aucun secret ne va dans Git : les secrets vivent dans des fichiers de roketlab, dans Portainer et dans les réglages du dépôt GitHub.
 
@@ -207,14 +207,77 @@ docker exec syncsave-server /syncsave-server admin counters
 
 Dans Portainer, ouvre la stack, remplace `IMAGE_TAG` par le sha voulu et clique **Update the stack** avec **Re-pull image**. Les migrations restant additives, une image plus ancienne tourne sur la base plus récente.
 
-## Remplir le volume des binaires signés
+## Publier une version
 
-Comme en développement (`.env.example`), le volume s'appelle ici `syncsave-releases` :
+Le workflow `.github/workflows/release.yml` publie, sans rien reconstruire, les paquets que la CI verte de la tête de `main` a construits et essayés, mise à jour de N vers N+1 comprise. Il s'arrête une fois, pour te demander ton accord avant de signer.
+
+1. **Monter la version**, si elle a déjà été publiée. Change-la partout où `node packaging/version.mjs` la lit (il nomme les fichiers qui divergent) : `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/src-tauri/Cargo.toml`, puis `package.json` et `package-lock.json` de `apps/desktop` et de `apps/decky`. Pousse sur `main` et attends la CI verte et le déploiement.
+2. **Lancer** : **Actions > release > Run workflow**, branche `main`, avec la version `X.Y.Z`. En ligne de commande : `gh workflow run release -f version=X.Y.Z`.
+3. **Approuver** : GitHub t'envoie une demande pour l'environnement `release`. Avant ce point, le workflow a déjà refusé une CI rouge, une mauvaise version, une version qui n'est pas plus récente que la version publiée, ou des paquets sans ta clé publique. Approuve seulement si c'est toi qui viens de lancer cette version ; sinon, refuse et change ton mot de passe GitHub.
+4. La suite est automatique : signature, livraison dans l'image `ghcr.io/roketag33/syncsave-release`, pose des fichiers dans le volume `syncsave-releases` par un conteneur ponctuel (sans réseau ni clé, 0,20 cœur pris dans la réserve), contrôle public par HTTPS, puis étiquette `vX.Y.Z` sur le commit.
+
+Une publication et un déploiement de la pile ne courent jamais en même temps. GitHub ne garde qu'une tâche en attente par groupe : si tu pousses sur `main` pendant une publication, vérifie que le déploiement a bien eu lieu, et relance-le sinon.
+
+### Si la publication échoue
+
+- **Avant la signature** : rien n'est changé. Corrige la cause donnée par le journal et relance.
+- **Pose ou contrôle public en échec** : les clients refusent d'eux-mêmes un fichier abîmé. Utilise **Re-run failed jobs** sur la même exécution : les mêmes fichiers sont reconnus, la pose est complétée et le contrôle refait. La version en place n'est pas retirée, et aucune étiquette n'est posée tant que le contrôle échoue.
+- **« déjà publiée avec d'autres fichiers »** : un nouveau commit donne d'autres binaires. Monte la version.
+
+## Corriger une mauvaise version
+
+Une version publiée ne se retire pas : les clients refusent tout retour en arrière. Corrige le défaut (ou reviens au code d'avant), monte la version au-dessus de la mauvaise, puis publie. Les joueurs déjà passés à la mauvaise version reçoivent la suivante.
+
+Si le défaut casse la mise à jour elle-même, les joueurs touchés devront réinstaller à la main. C'est pourquoi la CI essaie une vraie mise à jour à chaque commit : ne contourne jamais un job `Update test` rouge.
+
+## Les clés de signature
+
+Deux clés Ed25519 distinctes, gardées par GitHub et jamais sur roketlab (AD-24) :
+
+| Environnement | Secret | Liste publique du dépôt | Sert à |
+|---|---|---|---|
+| `release` | `DISTRIBUTION_SIGNING_KEY` | `packaging/keys/distribution.json` | signer les versions des clients |
+| `catalog` | `CATALOG_SIGNING_KEY` | `catalog/keys.json` | signer les catalogues (aucun workflow ne s'en sert encore) |
+
+Chaque environnement (**Settings > Environments**) exige ton approbation (**Required reviewers**) et n'accepte que la branche `main` (**Deployment branches**). Sans ces deux réglages, un environnement ne protège rien : relis-les avant la première publication.
+
+**Risque accepté** : qui prend la main sur ton compte GitHub peut approuver à ta place et signer une fausse mise à jour, que les clients installeraient. La double authentification du compte est la vraie barrière. Une prise de contrôle de roketlab ou de Portainer ne permet pas de signer ; elle permettrait encore de servir un faux installateur à une première installation, tant que l'installateur Windows n'a pas de certificat (OQ-24).
+
+### Créer une paire
+
+Dans Git Bash, hors de tout dépôt. Rien de privé ne s'affiche ; remplace `release`, `DISTRIBUTION_SIGNING_KEY` et le nom du fichier par ceux du catalogue pour l'autre clé :
 
 ```sh
-docker run --rm -v syncsave-releases:/releases -v "$PWD/DIR:/src:ro" alpine \
-  sh -c 'find /src -type f ! -name manifest.json -exec cp {} /releases/ \; && cp /src/manifest.json /releases/'
+umask 077
+openssl genpkey -algorithm ed25519 -out distribution.pem
+
+# Clé publique et son id : ces deux valeurs vont dans le dépôt.
+pub="$(openssl pkey -in distribution.pem -pubout -outform DER | tail -c 32 | base64)"
+id="$(printf '%s' "$pub" | base64 -d | sha256sum | cut -c 1-16)"
+printf '{"key_id": "%s", "public_key": "%s", "note": "distribution signing key"}\n' "$id" "$pub"
+
+# La clé privée va dans l'environnement protégé, par l'entrée standard.
+gh secret set DISTRIBUTION_SIGNING_KEY --env release -R roketag33/syncsave < distribution.pem
 ```
+
+`release-tool keygen` et `catalog-tool keygen` donnent le même fichier et la même entrée, là où l'on peut lancer un binaire du projet.
+
+### Garder une copie
+
+Un secret GitHub ne se relit pas. Avant d'effacer `distribution.pem` et `catalog.pem`, range leur contenu dans ton gestionnaire de mots de passe, avec les autres clés de SyncSave. Ils n'entrent ni dans le dépôt, ni sur roketlab, ni dans la copie nocturne.
+
+### Changer de clé
+
+1. Crée la nouvelle paire et ajoute son entrée à la liste publique, **sans retirer l'ancienne** et sans toucher au secret.
+2. Publie une version : elle est encore signée par l'ancienne clé, et ses clients connaissent les deux.
+3. Remplace le secret par la nouvelle clé. Les versions suivantes sont signées avec elle.
+4. Quand les joueurs ont eu le temps de passer par cette version, retire l'ancienne entrée dans une version suivante. Un client resté avant l'étape 2 devra réinstaller à la main.
+
+Si la clé a **fuité**, fais les étapes 1 à 4 sans attendre : tant qu'un client connaît l'ancienne clé, il accepte ce qu'elle signe.
+
+### Clé perdue
+
+Le secret de GitHub marche encore : fais un changement de clé tout de suite. Si le secret et ta copie sont perdus tous les deux, plus aucune mise à jour ne peut atteindre les clients installés : crée une paire, remplace l'entrée du dépôt, publie, et demande aux joueurs de réinstaller depuis la page de téléchargement. Leurs sauvegardes et leur compte restent en place.
 
 ## Copie nocturne
 
@@ -288,6 +351,8 @@ Sur une machine neuve avec Docker : refais les étapes 1 à 3, avec la **même**
 
 ## Hypothèses à confirmer
 
+- `[HYPOTHÈSE : trois essais pour envoyer une image vers GHCR]`
+- `[HYPOTHÈSE : après un contrôle public en échec, la version en place n'est pas retirée ; des fichiers différents sous la version déjà publiée sont refusés]`
 - `[HYPOTHÈSE : le workflow de publication et de déploiement automatique, ce runbook et le runner auto-hébergé sont ajoutés au périmètre de la story à la demande de l'orchestrateur (« que tout marche tout seul »)]`
 - `[HYPOTHÈSE : le déploiement suit la CI verte (workflow_run de ci) plutôt que chaque push, pour ne jamais déployer un commit rouge]`
 - `[HYPOTHÈSE : CrowdSec agit au niveau de l'entrypoint de Traefik, comme pour TranscriptMax ; un middleware par routeur reste possible par la variable facultative SYNCSAVE_TRAEFIK_MIDDLEWARES]`

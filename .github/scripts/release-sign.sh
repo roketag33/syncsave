@@ -33,8 +33,9 @@ unset DISTRIBUTION_SIGNING_KEY
 
 list=()
 while read -r kind target name size sum; do
-  [ "$(stat -c %s "$files/$name")" = "$size" ] && [ "$(sha256sum "$files/$name" | cut -d ' ' -f 1)" = "$sum" ] ||
+  if [ "$(stat -c %s "$files/$name")" != "$size" ] || [ "$(sha256sum "$files/$name" | cut -d ' ' -f 1)" != "$sum" ]; then
     fail "$name is not the file of files.txt"
+  fi
   list+=(--file "$kind:$target:$files/$name")
 done <"$files/files.txt"
 [ "${#list[@]}" -gt 0 ] || fail "files.txt names no file"

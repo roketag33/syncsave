@@ -983,11 +983,13 @@ jobs:
           if sh packaging/check-daemon.sh "$RUNNER_TEMP/daemon"; then echo "other keys accepted"; exit 1; fi
 
       - name: signature and placement of a release
+        if: ${{ !cancelled() }}
         run: |
           mkdir "$RUNNER_TEMP/release"
           deploy/roketlab/release/test-release.sh "$RUNNER_TEMP/release"
 
       - name: scripts of the workflows
+        if: ${{ !cancelled() }}
         env:
           RELEASE_TOOL: ${{ runner.temp }}/release/release-tool
           SIGNED_DIR: ${{ runner.temp }}/release/signed

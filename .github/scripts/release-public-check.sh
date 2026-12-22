@@ -33,7 +33,9 @@ done
 # Nothing of the manifest is trusted yet: a name is only used once it is
 # known to be a plain file name (contracts/distribution/manifest.md).
 while IFS= read -r name; do
-  [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] && [ "$name" != manifest.json ] || fail "the manifest served names a file wrongly"
+  if ! [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] || [ "$name" = manifest.json ]; then
+    fail "the manifest served names a file wrongly"
+  fi
   site_get "files/$name" "$dir/$name" --fail || fail "$name is not served"
 done < <(jq -r '.manifest | @base64d | fromjson | .files[].name' "$dir/manifest.json")
 
