@@ -39,7 +39,7 @@ class TempHome:
 
 class FakeDaemon:
     """A local API on 127.0.0.1: routes maps (method, path) to (status, body),
-    body being a JSON value or a list of them served in turn."""
+    body being a JSON value, a list of them served in turn, or a function."""
 
     def __init__(self, routes=None):
         self.routes = dict(routes or {})
@@ -55,6 +55,8 @@ class FakeDaemon:
                 status, payload = daemon.routes.get((self.command, self.path), (404, {"code": "not_found"}))
                 if isinstance(payload, list) and payload and isinstance(payload[0], dict) and "__seq__" in payload[0]:
                     payload = payload.pop(0)["__seq__"] if len(payload) > 1 else payload[0]["__seq__"]
+                if callable(payload):
+                    payload = payload()
                 data = json.dumps(payload).encode("utf-8")
                 self.send_response(status)
                 ctype = "application/json" if status < 400 else "application/problem+json"

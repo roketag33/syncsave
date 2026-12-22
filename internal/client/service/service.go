@@ -169,6 +169,9 @@ type Client struct {
 	header string
 }
 
+// BaseURL is the address of the Service, without a final slash.
+func (c *Client) BaseURL() string { return c.base }
+
 // New returns a client. hc nil means NewHTTPClient(); whatever hc, the
 // client follows no redirect: a 3xx answer is a *ProblemError.
 func New(serverURL, token string, hc *http.Client) (*Client, error) {

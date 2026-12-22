@@ -38,7 +38,22 @@ type Messages = Readonly<Record<string, string>>;
 const reused = {
   common: [productKey],
   console: ['gate.', 'account.join', 'account.start', 'pairing.show'],
-  desktop: ['state.', 'conflict.clock_warning', 'conflict.continue', 'conflict.later', 'conflict.done', 'restore.confirm'],
+  desktop: [
+    'state.',
+    'conflict.clock_warning',
+    'conflict.continue',
+    'conflict.later',
+    'conflict.done',
+    'restore.confirm',
+    // Story 5.4: why an update was refused, in the words of the application.
+    'desktop.cause.update_not_authentic',
+    'desktop.cause.update_corrupted',
+    'desktop.cause.update_downgrade',
+    'desktop.cause.update_no_file',
+    'desktop.cause.update_unreachable',
+    'desktop.cause.update_install_failed',
+    'desktop.cause.update_refused',
+  ],
   landing: ['conflict.title', 'conflict.body', 'conflict.reassure', 'conflict.this_device', 'conflict.from_device', 'conflict.session'],
   account: [
     'account.no_password',

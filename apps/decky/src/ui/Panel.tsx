@@ -17,6 +17,7 @@ import { HistoryScreen } from './HistoryScreen';
 import { LinkScreen } from './LinkScreen';
 import { Pairing } from './Pairing';
 import { RowItem } from './RowItem';
+import { UpdateScreen } from './UpdateScreen';
 
 const gaugeTickMs = 50;
 
@@ -65,7 +66,9 @@ export function Panel({ state }: PanelProps) {
   };
 
   let body;
-  if (view.rows.length === 0 && view.code === undefined && view.note === undefined && view.loading) {
+  if (top?.kind === 'update' && view.lines !== undefined) {
+    body = <UpdateScreen state={state} view={view} />;
+  } else if (view.rows.length === 0 && view.code === undefined && view.note === undefined && view.loading) {
     body = <div style={text.detail}>…</div>;
   } else if (view.code !== undefined || view.rows.some((r) => r.kind === 'join')) {
     body = <Pairing state={state} view={view} />;

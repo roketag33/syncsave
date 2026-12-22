@@ -190,6 +190,12 @@ type StatusResult struct {
 	// UpdateFailure is the last refused update check or apply of this
 	// process, until one succeeds (story 4.1, INV-9); absent otherwise.
 	UpdateFailure *UpdateFailure `json:"update_failure,omitempty"`
+	// DaemonVersion is the version of this Daemon (story 5.4): the Decky
+	// plugin sees by it that the new version runs.
+	DaemonVersion string `json:"daemon_version,omitempty"`
+	// UpdateProgress is the download of an update in progress (story 5.4);
+	// absent otherwise.
+	UpdateProgress *UpdateProgress `json:"update_progress,omitempty"`
 }
 
 // StatusSave is a Save, its Bindings and its open Conflict. Key is the zero
@@ -1730,6 +1736,8 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 	res.Catalog = o.catalogResult(st)
 	res.Licence = o.licenceStatus(st)
 	res.UpdateFailure = o.updateFailureCopy()
+	res.DaemonVersion = o.cfg.DaemonVersion
+	res.UpdateProgress = o.updateProgress()
 	index := map[protocol.SaveKey]int{}
 	for _, b := range st.Bindings {
 		sb := StatusBinding{Adapter: b.Adapter, ProfileID: b.ProfileID, State: b.State, Cause: b.Cause,
