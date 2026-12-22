@@ -96,9 +96,9 @@ func TestDaemonAlone(t *testing.T) {
 }
 
 // TestAppImage, E04-REQ-133: the application runs from an AppImage of the
-// player and launches its Daemon; the update replaces the AppImage, and the
-// next session, started by the autostart entry of the application, runs
-// the application and the Daemon of the new version.
+// player and launches its Daemon; the update replaces the AppImage, the
+// application starts itself again with the new Daemon, and so does the next
+// session, started by the autostart entry of the application.
 func TestAppImage(t *testing.T) {
 	current, next := versions(t)
 	home := t.TempDir()
@@ -111,7 +111,10 @@ func TestAppImage(t *testing.T) {
 	extract := func(image string) string {
 		t.Helper()
 		dir := t.TempDir()
-		cmd := exec.Command(image, "--appimage-extract")
+		// A published file has no right to be run: a player gives it.
+		copied := filepath.Join(dir, "app.AppImage")
+		copyFile(t, copied, image, 0o755)
+		cmd := exec.Command(copied, "--appimage-extract")
 		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("extract: %v: %.500s", err, out)
@@ -186,6 +189,24 @@ func TestAppImage(t *testing.T) {
 		return 0, ""
 	}
 	oldPID, _ := running("version " + current)
+	// The application that runs is the one built as N+1.
+	runsNext := func(when string) {
+		t.Helper()
+		newPID, exe := running(when)
+		if newPID == oldPID {
+			t.Fatalf("%s: the Daemon is still the old process", when)
+		}
+		published := filepath.Join(extract(publishedFile(t, releasesign.KindDesktop)), shell)
+		for pid := range processes(shell, marker) {
+			if digest(t, fmt.Sprintf("/proc/%d/exe", pid)) != digest(t, published) {
+				t.Fatalf("%s: the running application is not the one of the published AppImage", when)
+			}
+		}
+		if digest(t, published) == digest(t, filepath.Join(filepath.Dir(cli), shell)) {
+			t.Fatal("both versions hold the same application: the test proves nothing")
+		}
+		t.Logf("%s: Daemon %s runs from %s", when, next, exe)
+	}
 
 	d.refusesForgeries(t, releasesign.KindDesktop, current, next, app)
 	d.update(t, "apply", "installed", "")
@@ -193,14 +214,25 @@ func TestAppImage(t *testing.T) {
 	if digest(t, app) != digest(t, published) {
 		t.Fatal("the AppImage of the player is not the published file")
 	}
-	if fi, err := os.Stat(app); err != nil || fi.Mode().Perm()&0o111 != 0o111 {
-		t.Fatalf("the new AppImage cannot be run: %v %v", fi.Mode(), err)
+	if fi, err := os.Stat(app); err != nil {
+		t.Fatal(err)
+	} else if fi.Mode().Perm()&0o111 != 0o111 {
+		t.Fatalf("the new AppImage cannot be run: %v", fi.Mode())
 	}
 	for _, left := range []string{app + ".new", app + ".old"} {
 		if _, err := os.Lstat(left); err == nil {
 			t.Errorf("%s is left behind", filepath.Base(left))
 		}
 	}
+	d.waitDaemon(t, next, 60*time.Second)
+	// The old mount goes with its last process.
+	waitFor(t, "the end of the old version", 30*time.Second, func() error {
+		if n, m := len(processes(shell, marker)), len(processes(daemon, marker)); n != 1 || m != 1 {
+			return fmt.Errorf("%d applications, %d Daemons", n, m)
+		}
+		return nil
+	})
+	runsNext("after the update")
 	d.unchanged(t, before, "after the update")
 
 	// The next session, through the entry the application wrote.
@@ -230,22 +262,7 @@ func TestAppImage(t *testing.T) {
 	}
 	start(line)
 	d.waitDaemon(t, next, 60*time.Second)
-	newPID, exe := running("version " + next)
-	if newPID == oldPID {
-		t.Fatal("the Daemon is still the old process")
-	}
-	// The application that runs is the one built as N+1, inside the same
-	// mount as its Daemon.
-	want := filepath.Join(extract(published), shell)
-	for pid := range processes(shell, marker) {
-		if digest(t, fmt.Sprintf("/proc/%d/exe", pid)) != digest(t, want) {
-			t.Error("the running application is not the one of the published AppImage")
-		}
-	}
-	if digest(t, want) == digest(t, filepath.Join(filepath.Dir(cli), shell)) {
-		t.Error("both versions hold the same application: the test proves nothing")
-	}
-	t.Logf("Daemon %s runs from %s", next, exe)
-	d.unchanged(t, before, "after the restart")
+	runsNext("in the next session")
+	d.unchanged(t, before, "in the next session")
 	d.worksAfter(t)
 }

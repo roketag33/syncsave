@@ -1,6 +1,6 @@
 # Manifeste signé des binaires du client
 
-Contrat de la story 4.1 (E04, AD-24). Une nouvelle version du Démon, ou de l'application de bureau avec son Démon, arrive sur un appareil déjà installé par le Service auto-hébergé, sans cloud tiers (INV-10). Le fondateur signe sur son poste un manifeste qui nomme chaque binaire d'une version ; le Service le publie tel quel ; le Démon le vérifie avant tout téléchargement, puis vérifie chaque binaire avant toute installation. Le code commun est `internal/core/releasesign`.
+Contrat de la story 4.1 (E04, AD-24). Une nouvelle version du Démon, ou de l'application de bureau avec son Démon, arrive sur un appareil déjà installé par le Service auto-hébergé, sans cloud tiers (INV-10). Le workflow de publication signe, après l'approbation du fondateur, un manifeste qui nomme chaque binaire d'une version (story 4.8) ; le Service le publie tel quel ; le Démon le vérifie avant tout téléchargement, puis vérifie chaque binaire avant toute installation. Le code commun est `internal/core/releasesign`.
 
 La distribution a sa propre clé, distincte de celle du catalogue (AD-09, `contracts/catalog/signed-catalog.md`) : une signature de l'une ne vaut jamais pour l'autre.
 
@@ -72,20 +72,36 @@ Les clés publiques de distribution sont dans `packaging/keys/distribution.json`
 ```
 
 - La liste est lue strictement : aucun champ inconnu, une clé de 32 octets en base64 strict, un `key_id` égal à celui de sa clé, aucune clé en double.
-- **La liste du dépôt est vide.** Sans clé, le Démon ne demande rien au Service et toute mise à jour à distance est désactivée (`update_no_trusted_key`, E04-REQ-34). Aucune clé privée n'est dans le dépôt, sur roketlab ni dans la CI : les tests créent leurs paires en mémoire, la CI en crée une à la volée pour vérifier que `syncsave update keys` affiche la clé écrite dans ce fichier (E04-REQ-35).
+- **La liste du dépôt est vide.** Sans clé, le Démon ne demande rien au Service et toute mise à jour à distance est désactivée (`update_no_trusted_key`, E04-REQ-34). Tant qu'elle l'est, les paquets de la CI embarquent une clé de test, jetée dès sa création : ils ne se mettront jamais à jour et ne sont pas publiables (E04-REQ-126). Dès qu'elle nomme une clé, ils embarquent exactement la liste (E04-REQ-125). `packaging/check-daemon.sh` compare ce que `syncsave update keys` affiche avec les listes du dépôt (E04-REQ-35).
+- **Où vit la clé privée** (AD-24, décision de l'utilisateur du 2026-12-22) : dans le secret `DISTRIBUTION_SIGNING_KEY` de l'environnement GitHub `release`, limité à `main` et ouvert seulement après l'approbation du fondateur, à chaque version. Un seul job la reçoit, le temps de signer. Elle n'entre ni dans le dépôt, ni sur roketlab, ni dans un journal, un artefact ou une image. Le fondateur en garde une copie, un secret GitHub ne se relisant pas.
+- **Risque accepté** : qui prend la main sur le compte GitHub du fondateur peut approuver à sa place et signer une fausse mise à jour. La double authentification du compte le borne. Une prise de contrôle de roketlab ne permet pas de signer.
 - Aucune clé de distribution ne peut être une clé du catalogue : `release-tool sign` refuse une clé listée dans `catalog/keys.json` ou dans `--catalog-keys` (E04-REQ-29), et un test vérifie que les deux fichiers n'ont aucun id commun.
 - Rotation : plusieurs clés peuvent être de confiance à la fois. Pour changer de clé, ajouter la nouvelle, publier un Démon qui la porte, signer ensuite avec elle, puis retirer l'ancienne dans une version suivante. Retirer une clé révoque tous les manifestes qu'elle a signés.
 - `syncsave update keys` affiche les ids des clés embarquées, une ligne par usage : `distribution: <ids|none>`, `catalogue: <ids|none>`, `licence: <ids|none>` (clés de `internal/core/licence/keys.json`, story 7.2).
 
 ## Outil du fondateur
 
-`cmd/release-tool` tourne sur le poste du fondateur, où vit la clé privée :
+`cmd/release-tool` tourne dans le workflow `release.yml` (`sign`, `verify`) et, pour créer une paire, là où le fondateur le lance (`keygen`) :
 
 - `release-tool keygen --out FICHIER` crée une paire Ed25519 ; la clé privée (PEM PKCS#8) est lisible par son seul propriétaire (mode 0600, ou liste d'accès protégée sous Windows) et refusée dans un dépôt Git ; l'outil affiche `key_id`, la clé publique et l'entrée à ajouter à `packaging/keys/distribution.json`.
 - `release-tool sign --key FICHIER --version X.Y.Z --file GENRE:CIBLE:CHEMIN [--file …] --out DOSSIER [--catalog-keys FICHIER]` écrit dans `DOSSIER`, absent ou vide, une copie de chaque binaire sous son nom de fichier et `manifest.json`, l'enveloppe signée.
 - `release-tool verify --dir DOSSIER [--public-key BASE64]` vérifie l'enveloppe avec les clés embarquées, ou avec la seule clé donnée, puis la taille et le SHA-256 de chaque binaire.
 
 Codes de sortie : 0 succès, 1 refus ou échec, 2 erreur d'usage. Aucun message ne nomme une clé ; seuls les chemins donnés en ligne de commande peuvent apparaître.
+
+## Publication
+
+`.github/workflows/release.yml` (story 4.8) publie les fichiers que la CI verte de la tête de `main` a construits et essayés, sans rien reconstruire. `packaging/release-files.sh` fixe leur liste ; la version, celle de `apps/desktop/src-tauri/tauri.conf.json`, est dans chaque nom :
+
+| Genre et cible | Nom |
+|---|---|
+| `desktop` `windows-amd64` | `SyncSave-X.Y.Z-x64-setup.exe` |
+| `desktop` `linux-amd64` | `SyncSave-X.Y.Z-x86_64.AppImage` |
+| `daemon` `linux-amd64` | `syncsave-X.Y.Z-linux-amd64` |
+| `decky` `linux-amd64` | `SyncSave-X.Y.Z-decky.zip` |
+| `muos` `linux-arm64` | `SyncSave-X.Y.Z-arm64.muxzip` |
+
+Le volume des versions est changé par `deploy/roketlab/release/place.sh`, dans cet ordre : contrôle de la signature et des fichiers avec les clés du dépôt ; refus d'une version qui n'est pas plus récente (INV-16), sauf la même version avec les mêmes fichiers ; écriture de chaque fichier sous un nom temporaire puis renommage ; renommage de `manifest.json` en dernier ; retrait des fichiers de l'ancienne version. Coupé n'importe où, le manifeste servi ne nomme que des fichiers présents et complets.
 
 ## Service
 
@@ -106,8 +122,8 @@ Rien de publié, un nom absent du manifeste ou un fichier manquant répondent 40
   - plus ancienne : `refused`, `update_downgrade` (E04-REQ-33). Une version du Démon illisible ne prouve aucun ordre et donne aussi `update_downgrade`.
 - **Installation** (`syncsave update apply`, `POST /v1/update/apply`). Le Démon refait la vérification, puis télécharge le fichier dans `<dossier d'état>/updates/<name>.part`, en lisant au plus `size + 1` octets, vérifie la taille et le SHA-256, et ne garde le fichier sous `<name>` qu'en cas d'accord. Un fichier refusé ou partiel est supprimé ; un fichier que le Service ne sert pas donne `update_no_file`, un téléchargement coupé `update_unreachable`. Il prend ensuite le verrou des opérations : l'installation attend la fin de tout envoi ou de toute écriture de Sauvegarde (E04-REQ-36, INV-3). Elle ne touche ni l'état local ni un dossier de sauvegarde.
   - `daemon` : le fichier vérifié est copié en `<exe>.new`, `<exe>` devient `<exe>.old`, `<exe>.new` devient `<exe>` ; si le second renommage échoue, `<exe>.old` revient en place. L'exécutable en place reste identique octet pour octet tant que tout n'a pas réussi.
-  - `desktop` sous Windows : l'installateur NSIS vérifié est lancé détaché et silencieux, avec `/S` puis `/R` pour relancer l'application `[HYPOTHÈSE : l'installateur remplace l'application et le Démon en place pour l'utilisateur courant ; à confirmer]`.
-  - `desktop` sous Linux : l'AppImage vérifiée remplace le fichier désigné par `$APPIMAGE`, de la même façon que l'exécutable `[HYPOTHÈSE : l'AppImage d'où tourne l'application est inscriptible par le joueur ; à confirmer]`.
+  - `desktop` sous Windows : l'installateur NSIS vérifié est lancé détaché et silencieux, avec `/S` puis `/R` pour relancer l'application ; l'installateur remplace l'application et le Démon en place pour l'utilisateur courant (constaté par l'essai de la story 4.8).
+  - `desktop` sous Linux : l'AppImage vérifiée remplace le fichier désigné par `$APPIMAGE`, de la même façon que l'exécutable ; l'application, qui surveille ce fichier, se relance alors d'elle-même avec son nouveau Démon (story 4.8) `[HYPOTHÈSE : l'AppImage d'où tourne l'application est inscriptible par le joueur ; à confirmer]`.
   - Échec : `refused`, `update_install_failed`, la version en place est gardée.
   - Succès : `installed`, `restart_required` vaut `true`. Le Démon répond, puis s'arrête proprement ; systemd (`Restart=always`) ou l'application lance la nouvelle version.
 - **Console muOS** (story 6.4). Voir « Paquet muOS » ci-dessous : report pendant un jeu, installation par transaction, relance par `exec`, vérification automatique.

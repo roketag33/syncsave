@@ -7,8 +7,8 @@
 // Service (keys.json, read by internal/core/catalogsign). The list is empty
 // until the founder adds the key of production: without a key, every
 // received catalogue is refused and the embedded one stays in use. Only
-// public keys go here; the private key stays off the repository and off
-// roketlab.
+// public keys go here; the private key is a secret of the GitHub environment
+// "catalog" (AD-09, AD-24), never in the repository nor on roketlab.
 package catalog
 
 import (
