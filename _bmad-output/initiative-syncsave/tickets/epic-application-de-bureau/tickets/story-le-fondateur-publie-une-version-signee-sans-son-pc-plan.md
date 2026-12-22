@@ -3,7 +3,7 @@ title: 'Le fondateur publie une version signée sans son PC'
 type: feature
 ticket: '8'
 created: '2026-12-22'
-status: in-progress
+status: built
 baseline_revision: 'c6e2b6ed35b12aeff7923ff8d9f039d333351397'
 route: full
 route_source: auto
@@ -12,7 +12,7 @@ review: quick
 review_source: pinned
 lenses_ran: [quick]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - AGENTS.md
   - _bmad-output/initiative-syncsave/tickets/epic-application-de-bureau/tickets/story-le-fondateur-publie-une-version-signee-sans-son-pc.md
@@ -37,6 +37,13 @@ deferred:
       Si l'application est tuée sans passer par Quitter, son Démon survit ; l'application suivante le trouve par la sonde (daemon.rs, reach) et le garde, même d'une version plus ancienne, jusqu'à la fin de la session. Aucune sauvegarde n'est en jeu. Comportement antérieur à cette story.
     location: >-
       apps/desktop/src-tauri/src/daemon.rs
+    severity: low
+  - summary: >-
+      Qui prendrait le contrôle du runner de roketlab pourrait encore empoisonner un cache de GitHub Actions lu par les jobs d'essai de main.
+    evidence: |-
+      Un job sur main, celui de roketlab compris, peut écrire un cache de la branche. Les fichiers publiés n'en lisent plus aucun d'objets compilés (compiled-cache: false) ; les jobs d'essai en lisent encore, donc un essai pourrait mentir, pas un fichier publié. Fermer tout à fait demanderait de retirer ce runner ou d'essayer sans cache.
+    location: >-
+      .github/actions/desktop-setup/action.yml
     severity: low
 ---
 
@@ -105,14 +112,38 @@ deferred:
 - Défaut des paquets corrigé : le Démon du plugin Decky, le Démon seul et le paquet muOS n'avaient ni version ni adresse ; créer un compte depuis le Deck échouait avec `invalid_server_url`.
 - L'image `syncsave-release` est construite par `release.yml`, avec les fichiers d'une version, et non par `deploy.yml` comme le supposait la story.
 - Le contrôle public et la comparaison avec la version publiée tournent sur le runner de roketlab : CrowdSec peut refuser les adresses de GitHub.
-- L'essai du genre `decky` dans la signature est conditionné à la présence du genre dans `releasesign` (4.7) ; `release.yml` l'exige toujours, donc la 4.7 doit être fusionnée avant toute publication.
+- Le genre `decky` (4.7) est signé et essayé depuis la fusion de la 4.7 dans cette branche ; le repli des essais sans ce genre a été retiré.
 
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-22 — Review pass
+- verdicts: 8 findings — high 1, medium 3, low 3, false 1, maybe-false 0
+- Revue menée dans la session de construction, sans sous-agent, à la demande de l'orchestrateur.
+- findings:
+  - `[high]` `[patch]` Un job tourné sur roketlab avant la signature pouvait remplacer, par le jeton d'exécution du runner, l'artefact qui porte `release-tool` ou les fichiers à signer, et donc lire la clé — corrigé : le job `check` donne les empreintes par ses sorties, que le job `sign` contrôle juste avant la signature ; un test l'exige.
+  - `[medium]` `[patch]` Les paquets publiés étaient compilés à partir d'objets Go et Rust gardés en cache, qu'un job de roketlab sur `main` peut écrire — corrigé : aucun cache d'objets compilés pour un fichier publié ; la CI n'y perd pas de temps.
+  - `[medium]` `[patch]` AppImage : après l'installation, l'ancien Démon continuait et la mise à jour restait proposée — corrigé par `appimage.rs`, constaté par l'essai réel.
+  - `[medium]` `[defer]` Aucun Cargo.lock commité — question déjà ouverte à l'utilisateur ; reportée, artefact `cargo-lock` prêt.
+  - `[low]` `[patch]` Portainer ne liste ses registres par `/api/registries` qu'à un administrateur — corrigé : repli sur la liste de l'environnement.
+  - `[low]` `[defer]` Démon orphelin après un plantage de l'application AppImage — antérieur, reporté.
+  - `[low]` `[defer]` Cache empoisonné lu par les jobs d'essai — reporté.
+  - `[false]` `[reject]` Une entrée du workflow pourrait injecter une commande — la version ne passe que par l'environnement, est comparée à `X.Y.Z` avant tout affichage, et un test refuse toute expression dans un script.
 
 ## Verification
 
 **Commands:**
 - `gh workflow run ci -R roketag33/syncsave --ref story-4.8` -- tous les jobs verts
 - `node packaging/version.mjs --test` -- chaque divergence refusée
+
+## Auto Run Result
+
+Status: built
+
+- **Résumé :** paquets de la CI publiables (une version, une adresse, les clés de production), essai réel de N vers N+1 sur NSIS, AppImage et Démon seul, publication manuelle signée dans un environnement GitHub protégé et posée sur roketlab par un conteneur ponctuel.
+- **Fichiers :** voir Code Map ; `contracts/distribution/manifest.md`, `contracts/catalog/signed-catalog.md` et le runbook disent où vivent les clés et le risque accepté.
+- **Revue :** 4 corrections (1 haute, 2 moyennes, 1 basse), 3 constats reportés, 1 rejeté.
+- **Seconde revue conseillée :** oui ; risque nommé : `release.yml` n'a jamais tourné en vrai. L'enchaînement des jobs, l'approbation, le tirage de l'image par Portainer et le contrôle public ne sont essayés qu'avec de faux serveurs.
+- **Vérification :** CI de la branche `story-4.8` verte, essai de mise à jour compris ; gofmt, go vet (linux, windows, étiquette updatetest), `node packaging/version.mjs --test`.
+- **Risques restants :** première publication réelle à suivre de près ; mise à jour sur un vrai PC, Steam Deck ou console non constatée.
