@@ -338,11 +338,14 @@ func (s *Store) searchPages(ctx context.Context, op, q, fields string, size int,
 // file the player threw away is missing (E08-REQ-32). A valid key holds no
 // quote nor backslash.
 func (s *Store) filesOf(ctx context.Context, op, key string) ([]file, error) {
+	// Read before the search: a double older than this file already exists,
+	// and the search finds it. Read after, this file could look like the
+	// oldest one while another writer is about to remove it.
+	mine := s.written.id(key)
 	all, err := s.search(ctx, op, "name = '"+key+"' and trashed = false")
 	if err != nil {
 		return nil, err
 	}
-	mine := s.written.id(key)
 	files := all[:0]
 	for _, f := range all {
 		if f.Name == key && f.ID != "" {
