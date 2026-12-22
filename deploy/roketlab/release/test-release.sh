@@ -4,6 +4,7 @@
 #
 #   deploy/roketlab/release/test-release.sh WORK
 #
+# The signature runs as in the job sign of release.yml.
 # WORK, an empty folder outside the repository, keeps for the next step:
 # signed/ (a signed release), files.txt and release-tool, which trusts its
 # key. The containers run with the restrictions of the one of roketlab
@@ -68,23 +69,32 @@ restrict=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-p
   --tmpfs /tmp:size=1m --memory 256m --pids-limit 64)
 
 # --- The signature -----------------------------------------------------------
+# As the job sign of release.yml: the key comes from the environment.
+mkdir "$work/runner"
 sign() { # KEY VERSION FILES OUT
-  docker run "${restrict[@]}" --user "$(id -u):$(id -g)" -v "$work:/work" "$image" \
-    sign.sh "/work/keys/$1.pem" "$2" "/work/$3" "/work/$4"
+  DISTRIBUTION_SIGNING_KEY="$(if [ "$1" != nothing ]; then cat "$work/keys/$1.pem"; fi)" VERSION="$2" \
+    RELEASE_TOOL="$work/release-tool" RUNNER_TEMP="$work/runner" \
+    "$root/.github/scripts/release-sign.sh" "$work/$3" "$work/$4"
+}
+no_key_left() {
+  [ -z "$(ls -A "$work/runner")" ] || fail "the signature left a file in the folder of the runner"
 }
 sign listed 0.9.0 files-9 signed-9
 sign listed 0.10.0 files-10 signed
 sign listed 0.10.0 files-10-other signed-other
+no_key_left
 cp "$work/files-10/files.txt" "$work/files.txt"
-step "releases signed with the key of the repository"
+step "releases signed with the key of the repository, the file of the key removed"
 
 refused_sign() { # WHY KEY VERSION FILES
   if sign "$2" "$3" "$4" refused; then fail "signed although $1"; fi
   [ ! -e "$work/refused" ] || fail "something was left although $1"
+  no_key_left
   step "signature refused: $1"
 }
 refused_sign "the repository does not list the key" unlisted 0.10.0 files-10
 refused_sign "the key is the one of the catalogue" catalogue 0.10.0 files-10
+refused_sign "the environment gives no key" nothing 0.10.0 files-10
 refused_sign "the version is not X.Y.Z" listed v0.10.0 files-10
 cp -r "$work/files-10" "$work/files-changed"
 printf x >>"$work/files-changed/syncsave-0.10.0-linux-amd64"

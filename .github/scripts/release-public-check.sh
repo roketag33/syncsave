@@ -3,37 +3,25 @@
 # E04-REQ-149): downloads the manifest then every file it names from the
 # public address, checks the signature, the sizes and the SHA-256 with the
 # keys of this checkout, then compares with the files that were released.
+# The files go through the disk of the runner, never through its memory.
 #
 #   .github/scripts/release-public-check.sh FILES_TXT
 #
-#   SITE_URL       https:// address of the Service
+#   SITE_URL, CHECK_RESOLVE, CHECK_HTTP   see site.sh
 #   VERSION        version that must be served
 #   RELEASE_TOOL   release-tool built from this checkout
-#   CHECK_HTTP=1   accepts plain HTTP on 127.0.0.1 (tests)
 #   CHECK_TRIES    attempts at the manifest, 5 s apart (default 6)
 set -euo pipefail
 
 list="${1:?usage: release-public-check.sh FILES_TXT}"
-fail() { echo "::error::$*"; exit 1; }
+. "$(dirname "$0")/site.sh"
 
-case "$SITE_URL" in
-https://?*) proto='=https' ;;
-http://127.0.0.1:*)
-  [ "${CHECK_HTTP:-}" = 1 ] || fail "SITE_URL must be https://"
-  proto='=http'
-  ;;
-*) fail "SITE_URL must be https://" ;;
-esac
-get() {
-  curl -fsS --proto "$proto" --max-time 600 --retry 2 -o "$2" "${SITE_URL%/}/v1/releases/$1"
-}
-
-dir="$(mktemp -d)"
+dir="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/public.XXXXXX")"
 trap 'rm -rf "$dir"' EXIT
 tries="${CHECK_TRIES:-6}"
 served=''
 for ((i = 1; i <= tries; i++)); do
-  if get manifest "$dir/manifest.json"; then
+  if site_get manifest "$dir/manifest.json" --fail; then
     served="$(jq -r '.manifest | @base64d | fromjson | .version' "$dir/manifest.json" 2>/dev/null || true)"
     if [ "$served" = "$VERSION" ]; then break; fi
   fi
@@ -45,7 +33,7 @@ done
 # known to be a plain file name (contracts/distribution/manifest.md).
 while IFS= read -r name; do
   [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]] && [ "$name" != manifest.json ] || fail "the manifest served names a file wrongly"
-  get "files/$name" "$dir/$name" || fail "$name is not served"
+  site_get "files/$name" "$dir/$name" --fail || fail "$name is not served"
 done < <(jq -r '.manifest | @base64d | fromjson | .files[].name' "$dir/manifest.json")
 
 verified="$("$RELEASE_TOOL" verify --dir "$dir")" || fail "the version served by $SITE_URL does not check: no tag"

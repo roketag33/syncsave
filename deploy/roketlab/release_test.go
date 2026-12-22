@@ -11,13 +11,9 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// signingDir is the folder of roketlab that no service may ever see
-// (AD-24, E04-REQ-152).
-const signingDir = "/opt/syncsave/signing"
-
-// E04-REQ-152: no service of any stack mounts the folder of the signing
-// keys nor one of its parents.
-func TestNoStackMountsSigningKeys(t *testing.T) {
+// E04-REQ-152: the private signing keys live in GitHub, never on roketlab
+// (AD-24); no stack names them.
+func TestNoStackKnowsSigningKeys(t *testing.T) {
 	files, err := filepath.Glob("compose*.yaml")
 	if err != nil || len(files) < 2 {
 		t.Fatalf("compose files: %v, %v", files, err)
@@ -27,20 +23,11 @@ func TestNoStackMountsSigningKeys(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(data), signingDir) {
-			t.Errorf("%s names %s", file, signingDir)
-		}
-		var stack devStack
-		if err := yaml.Unmarshal(data, &stack); err != nil {
-			t.Fatal(err)
-		}
-		for name, service := range stack.Services {
-			for _, v := range service.Volumes {
-				source, _ := mount(v)
-				source = strings.TrimRight(source, "/")
-				if strings.HasPrefix(source, "/") && strings.HasPrefix(signingDir+"/", source+"/") {
-					t.Errorf("%s: service %s mounts %s, a parent of %s", file, name, source, signingDir)
-				}
+		for _, name := range []string{"SIGNING_KEY", "/opt/syncsave/signing", "distribution.pem", "catalog.pem"} {
+			// The licences have a key of their own, on roketlab.
+			text := strings.ReplaceAll(strings.ToUpper(string(data)), "LICENCE_SIGNING_KEY", "")
+			if strings.Contains(text, strings.ToUpper(name)) {
+				t.Errorf("%s names %s", file, name)
 			}
 		}
 	}
@@ -57,6 +44,8 @@ type workflow struct {
 		RunsOn      any               `yaml:"runs-on"`
 		Needs       any               `yaml:"needs"`
 		If          string            `yaml:"if"`
+		Environment any               `yaml:"environment"`
+		Env         map[string]string `yaml:"env"`
 		Permissions map[string]string `yaml:"permissions"`
 		Concurrency struct {
 			Group  string `yaml:"group"`
@@ -103,12 +92,14 @@ func TestReleaseWorkflow(t *testing.T) {
 		t.Errorf("concurrency %+v, want one publication at a time, never cut", w.Concurrency)
 	}
 
-	chain := []string{"check", "sign", "image", "place", "public", "tag"}
+	chain := []string{"check", "published", "sign", "image", "place", "public", "tag"}
 	if len(w.Jobs) != len(chain) {
 		t.Errorf("%d jobs, want %v", len(w.Jobs), chain)
 	}
 	writes := map[string][]string{"image": {"packages"}, "tag": {"contents"}}
 	pinned := regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9-]+@[0-9a-f]{40}$`)
+	const secret = "DISTRIBUTION_SIGNING_KEY"
+	keySteps := 0
 	for i, name := range chain {
 		job, ok := w.Jobs[name]
 		if !ok {
@@ -129,7 +120,28 @@ func TestReleaseWorkflow(t *testing.T) {
 				t.Errorf("job %s has %s: %s", name, right, level)
 			}
 		}
+		// E04-REQ-151: the environment of the key opens for the signature
+		// alone, and a single step reads the key, no other secret beside it.
+		if want := map[bool]any{true: "release", false: nil}[name == "sign"]; job.Environment != want {
+			t.Errorf("job %s has the environment %v, want %v", name, job.Environment, want)
+		}
+		if name == "sign" && job.RunsOn != "ubuntu-24.04" {
+			t.Errorf("the job sign runs on %v, want a machine of GitHub", job.RunsOn)
+		}
+		for _, v := range job.Env {
+			if strings.Contains(v, "secrets.") {
+				t.Errorf("job %s gives a secret to all its steps", name)
+			}
+		}
 		for _, step := range job.Steps {
+			for _, v := range step.Env {
+				if strings.Contains(v, secret) || name == "sign" && strings.Contains(v, "secrets.") {
+					keySteps++
+					if name != "sign" || !strings.HasPrefix(step.Run, ".github/scripts/release-sign.sh ") {
+						t.Errorf("job %s: a step other than the signature reads the key", name)
+					}
+				}
+			}
 			if strings.Contains(step.Run, "${{") {
 				t.Errorf("job %s: an expression inside a script: pass it by env", name)
 			}
@@ -140,6 +152,9 @@ func TestReleaseWorkflow(t *testing.T) {
 				t.Errorf("job %s: %s is not pinned by commit", name, step.Uses)
 			}
 		}
+	}
+	if keySteps != 1 {
+		t.Errorf("%d steps read the key, want 1", keySteps)
 	}
 	first := false
 	for _, step := range w.Jobs["check"].Steps {

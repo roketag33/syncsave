@@ -4,14 +4,17 @@ name: release
 # workflow, on main, with the version of the desktop application. Never
 # started by anything else.
 #
-# 1. check   the head of main has a green ci and this version; its packages
-#            are taken over from the artifact release-files, never rebuilt
-# 2. sign    the only job that reads the private distribution key
-# 3. image   the signed files go into an image, public files only
-# 4. place   a throwaway container on roketlab, without a network, puts them
-#            in the volume the Service serves read-only
-# 5. public  the version is downloaded and checked as players get it
-# 6. tag     vX.Y.Z on the commit of the packages
+# 1. check      the head of main has a green ci and this version; its packages
+#               are taken over from the artifact release-files, never rebuilt
+# 2. published  the version may follow the one already published
+# 3. sign       waits for the approval of the environment "release", the only
+#               place of the private distribution key; every refusal that can
+#               be decided is decided before
+# 4. image      the signed files go into an image, public files only
+# 5. place      a throwaway container on roketlab, without a network nor a
+#               key, puts them in the volume the Service serves read-only
+# 6. public     the version is downloaded and checked as players get it
+# 7. tag        vX.Y.Z on the commit of the packages
 #
 # A run that failed after the signature can be started again: the same files
 # are recognised (E04-REQ-150). Runbook: deploy/roketlab/README.md.
@@ -91,6 +94,18 @@ jobs:
           PKG_VERSION="$VERSION" sh packaging/release-files.sh files
           cmp files/files.txt files-of-the-ci.txt
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # The tool of the next jobs, with the public keys of this commit.
+      - name: Build release-tool
+        run: |
+          mkdir tools
+          CGO_ENABLED=0 go build -trimpath -o tools/release-tool ./cmd/release-tool
+          cp files/files.txt tools/
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: checked-files
@@ -98,22 +113,81 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # E04-REQ-144, E04-REQ-145, E04-REQ-151. TO BE COMPLETED: where the private
-  # key lives is not decided. This job must download checked-files, run
-  # deploy/roketlab/release/sign.sh on the key, and upload signed-release.
-  # Until then, it stops the publication.
-  sign:
-    name: Sign
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tools
+          path: tools/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # From roketlab, which reaches the site by its public name: CrowdSec may
+  # refuse the addresses of the machines of GitHub.
+  published:
+    name: Compare with the published version
     needs: check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    runs-on: [self-hosted, linux, syncsave]
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
-      - name: Not decided
-        run: |
-          echo "::error::the place of the private distribution key is not decided: nothing is signed nor published"
-          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: tools
+
+      # E04-REQ-143, E04-REQ-150.
+      - name: A newer version, or the same files
+        env:
+          SITE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+          CHECK_RESOLVE: ${{ vars.SYNCSAVE_CHECK_RESOLVE }}
+        run: .github/scripts/release-published.sh tools/files.txt
+
+  # E04-REQ-144, E04-REQ-151: the environment "release" holds the secret
+  # DISTRIBUTION_SIGNING_KEY and opens after an approval, for main only. The
+  # key is given to one step, whose script removes its file at once.
+  sign:
+    name: Sign
+    needs: published
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checked-files
+          path: files
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tools
+          path: tools
+
+      # Artifacts lose the right to be run.
+      - name: Tool
+        run: chmod 0755 tools/release-tool
+
+      - name: Sign, then check with the keys of the repository
+        env:
+          DISTRIBUTION_SIGNING_KEY: ${{ secrets.DISTRIBUTION_SIGNING_KEY }}
+          RELEASE_TOOL: tools/release-tool
+        run: .github/scripts/release-sign.sh files signed
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-release
+          path: signed/*
+          if-no-files-found: error
+          retention-days: 7
 
   image:
     name: Deliver the signed files
@@ -184,12 +258,12 @@ jobs:
           PORTAINER_INSECURE_TLS: ${{ vars.PORTAINER_INSECURE_TLS }}
         run: .github/scripts/portainer-run.sh "$IMAGE"
 
-  # From a machine of GitHub: through the Internet, as a player.
+  # E04-REQ-147, E04-REQ-149: from roketlab, as the job published.
   public:
     name: Check the published version
     needs: place
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    runs-on: [self-hosted, linux, syncsave]
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -197,21 +271,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: checked-files
-          path: files
+          name: tools
+          path: tools
 
       - name: Signature, sizes and SHA-256 through HTTPS
         env:
           SITE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+          CHECK_RESOLVE: ${{ vars.SYNCSAVE_CHECK_RESOLVE }}
+          RELEASE_TOOL: tools/release-tool
         run: |
-          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/release-tool" ./cmd/release-tool
-          RELEASE_TOOL="$RUNNER_TEMP/release-tool" .github/scripts/release-public-check.sh files/files.txt
+          chmod 0755 tools/release-tool
+          .github/scripts/release-public-check.sh tools/files.txt
 
   tag:
     name: Tag the commit

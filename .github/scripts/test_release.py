@@ -376,5 +376,48 @@ class PublicCheck(Case):
         self.assertEqual(self.server.seen, [])
 
 
+class Published(Case):
+    """release-published.sh, before any approval: E04-REQ-143, E04-REQ-150."""
+
+    FILES = [("daemon", "linux-amd64", "syncsave", 10, "d" * 64), ("muos", "linux-arm64", "SyncSave", 20, "e" * 64)]
+
+    def compare(self, published=None, status=200, body=None, files=None, **env):
+        server = self.fake()
+        if body is None:
+            names = ("kind", "target", "name", "size", "sha256")
+            manifest = {"version": published, "files": [dict(zip(names, f)) for f in files or self.FILES]}
+            body = {"manifest": base64.b64encode(json.dumps(manifest).encode()).decode()}
+        server.routes[("GET", "/v1/releases/manifest")] = lambda r: (status, body)
+        listed = self.dir / "files.txt"
+        listed.write_text("".join(" ".join(map(str, f)) + "\n" for f in reversed(self.FILES)))
+        return self.script(
+            "release-published.sh", str(listed), **{"SITE_URL": server.url, "CHECK_HTTP": "1", "VERSION": "1.10.0", **env}
+        )
+
+    def test_first_release(self):
+        self.assertEqual(self.compare(status=404, body={"code": "release_not_found"}), 0, self.output)
+        self.assertNotEqual(self.compare(status=404, body=b"404 page not found"), 0)
+
+    def test_order(self):
+        self.assertEqual(self.compare("1.9.0"), 0, self.output)
+        self.assertEqual(self.compare("0.99.99"), 0, self.output)
+        for newer in ("1.10.1", "2.0.0", "1.11.0"):
+            self.assertNotEqual(self.compare(newer), 0)
+            self.assertIn("is older than", self.output)
+
+    def test_same_version(self):
+        self.assertEqual(self.compare("1.10.0"), 0, self.output)
+        self.assertIn("taken up again", self.output)
+        changed = [self.FILES[0], self.FILES[1][:4] + ("f" * 64,)]
+        self.assertNotEqual(self.compare("1.10.0", files=changed), 0)
+        self.assertIn("other files", self.output)
+
+    def test_unreadable(self):
+        self.assertNotEqual(self.compare(status=503, body={"code": "sync_disabled"}), 0)
+        self.assertNotEqual(self.compare(status=403, body=b"blocked"), 0)
+        self.assertNotEqual(self.compare(body={"manifest": "%%%"}), 0)
+        self.assertNotEqual(self.compare("1.9.0", SITE_URL="http://example.test"), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
