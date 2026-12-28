@@ -65,11 +65,9 @@ func (c *closedAs) State(string) (int, error) {
 	return c.state, nil
 }
 
-// save is one save of a case, the same path on the PC and on the console.
+// testSaves are the saves played, the same path on the PC and on the console.
 var testSaves = map[string]string{
-	"melonds":   "nds/Comet Quest.sav",
-	"retroarch": "saves/Snes9x/Star Runner.srm",
-	"eden":      "nand/user/save/0000000000000000/" + synthtest.ProfileA + "/" + synthtest.TitleA + "/save.bin",
+	"melonds": androidpc.SavePath("melonds"), "retroarch": androidpc.SavePath("retroarch"), "eden": androidpc.SavePath("eden"),
 }
 
 // pair is a console and a PC of one account, with the folders of one case.

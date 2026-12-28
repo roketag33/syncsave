@@ -87,6 +87,8 @@ func Cases() map[string]Case {
 	return map[string]Case{
 		// The factory setting of melonDS: each save beside its game.
 		"melonds": {Saves: beside},
+		// The same, with a game opened once and never saved.
+		"melonds-empty": {Saves: with(beside, Tree{SavePath("melonds"): {}})},
 		// A folder of saves chosen in melonDS.
 		"melonds-apart": {
 			Saves: Tree{
@@ -112,6 +114,31 @@ func Cases() map[string]Case {
 		})},
 	}
 }
+
+// SavePath is the file, in the folder of the saves of a case, that the trials
+// play on both sides.
+func SavePath(name string) string {
+	app, _, _ := strings.Cut(name, "-")
+	return map[string]string{
+		"melonds": "nds/Comet Quest.sav", "retroarch": "saves/Snes9x/Star Runner.srm",
+		"eden": "nand/user/save/0000000000000000/" + synthtest.ProfileA + "/" + synthtest.TitleA + "/save.bin",
+	}[app]
+}
+
+// Progress is the content of that file for a progress told in words, and
+// ReadProgress tells it back.
+func Progress(name, words string) []byte {
+	switch app, _, _ := strings.Cut(name, "-"); app {
+	case "melonds":
+		return synthtest.NDSSave(words)
+	case "retroarch":
+		return filled(words, 8192)
+	}
+	return []byte(words)
+}
+
+// ReadProgress returns the words of a content of Progress.
+func ReadProgress(data []byte) string { return string(bytes.TrimRight(data, "\x00\xff")) }
 
 // Write writes a tree under dir.
 func (t Tree) Write(dir string) error {

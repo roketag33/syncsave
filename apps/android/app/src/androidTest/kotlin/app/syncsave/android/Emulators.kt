@@ -73,7 +73,7 @@ fun fill(emulator: String, case: String) {
     })
 }
 
-private fun control(emulator: String, method: String, extras: Bundle? = null): Bundle =
+fun control(emulator: String, method: String, extras: Bundle? = null): Bundle =
     app.contentResolver.acquireUnstableContentProviderClient("${PACKAGES[emulator]}.control")!!.use {
         it.call(method, if (emulator == "eden") "folders" else "files", extras)!!
     }

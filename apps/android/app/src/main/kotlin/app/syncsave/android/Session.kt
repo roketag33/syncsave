@@ -489,6 +489,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     /** Shows a state of the folders, for the pictures of the tests. */
     internal fun preview(l: Linked) = show(model.copy(folders = listOf(l)))
+    internal fun preview(screen: Screen, gate: Gate? = null) = show(model.copy(screen = screen, gate = gate, busy = gate?.step == Step.FETCH, scanning = false, problem = null))
 
     fun others() = show(model.copy(others = true))
 
