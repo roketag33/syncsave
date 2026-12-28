@@ -33,6 +33,10 @@ class MainActivity : Activity() {
     private lateinit var ui: Ui
     private lateinit var texts: Texts
     private val session get() = (application as SyncSaveApp).session
+
+    /** The session this activity shows, and what shows it. */
+    private var attached: Session? = null
+    private val shows: (Model) -> Unit = { render(it) }
     private val clock = Handler(Looper.getMainLooper())
     private var countdown: TextView? = null
     private var progress: TextView? = null
@@ -60,7 +64,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         window.insetsController?.hide(WindowInsets.Type.statusBars())
-        session.listener = ::render
+        attached = session.also { it.listener = shows }
         session.started(wasPairing)
         wasPairing = false
         render(session.model)
@@ -70,8 +74,13 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         clock.removeCallbacksAndMessages(null)
-        session.listener = null
-        session.stopped()
+        // Another activity may already show the session: Android stops the one
+        // it replaces late.
+        attached?.takeIf { it.listener === shows }?.let {
+            it.listener = null
+            it.stopped()
+        }
+        attached = null
     }
 
     override fun onSaveInstanceState(out: Bundle) {

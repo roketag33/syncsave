@@ -170,10 +170,12 @@ fun walk(button: String) {
 
 private const val GAME = "game-"
 
-/** The games are a column of their own: to the right, then along it. */
+/** The games are a column of their own: to the right of the buttons, or under
+ *  them on a screen held upright; then along it. */
 private fun walkGames(button: String) {
     val index = { tag: Any -> "$tag".removePrefix(GAME).toInt() }
     if (!"${focused()}".startsWith(GAME)) press(KeyEvent.KEYCODE_DPAD_RIGHT)
+    for (i in 1..6) if (!"${focused()}".startsWith(GAME)) press(KeyEvent.KEYCODE_DPAD_DOWN)
     val seen = mutableListOf(focused())
     while (seen.last() != button) {
         assertTrue("the cross leaves the games, or stays: $seen", "${seen.last()}".startsWith(GAME) && seen.size < 40)
