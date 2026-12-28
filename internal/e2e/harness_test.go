@@ -20,6 +20,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/roketag33/syncsave/internal/androidpc"
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/core/licence"
 	"github.com/roketag33/syncsave/internal/server/store"
@@ -122,6 +123,22 @@ func (h *harness) control(r *http.Request) (string, error) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		return strings.Join(h.tokens, "\n"), nil
+	}
+	switch r.URL.Path {
+	case "/tree": // The folder of a case of story 10.4, as an archive.
+		c, ok := androidpc.Cases()[q.Get("case")]
+		if !ok {
+			return "", errors.New("no such case")
+		}
+		tree := c.Saves
+		if q.Get("role") == "games" {
+			tree = c.Games
+		}
+		raw, err := tree.Zip()
+		return string(raw), err
+	case "/pcsaves": // What the Daemon of a Linux PC finds in it.
+		lines, err := androidpc.PCSaves(h.t, q.Get("case"), q.Get("profile"))
+		return strings.Join(lines, "\n"), err
 	}
 	h.mu.Lock()
 	svc, pc, player := h.svc, h.pc, h.player

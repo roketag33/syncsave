@@ -33,17 +33,23 @@ abstract class FakeProvider(private val key: String) : DocumentsProvider() {
 
     protected open fun erase(file: File) = file.deleteRecursively()
 
-    protected fun idOf(file: File): String = if (file == base) ROOT else ROOT + "/" + file.toRelativeString(base)
+    /** Id of the root, and of its folder. */
+    protected open val root = ROOT
+    protected open val rootFolder get() = root
+
+    protected fun idOf(file: File): String = if (file == base) rootFolder else root + "/" + file.toRelativeString(base)
 
     protected fun fileOf(id: String): File {
-        val file = if (id == ROOT) base else File(base, id.removePrefix("$ROOT/"))
+        val file = if (id == rootFolder) base else File(base, id.removePrefix("$root/"))
         if (!file.exists()) throw FileNotFoundException("no document $id")
         return file
     }
 
+    protected open val title get() = "Fake $key"
+
     override fun queryRoots(projection: Array<out String>?): Cursor {
         val c = MatrixCursor(ROOT_COLUMNS)
-        c.addRow(arrayOf<Any>(ROOT, ROOT, "Fake $key", Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD, android.R.drawable.ic_menu_save))
+        c.addRow(arrayOf<Any>(root, rootFolder, title, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD, android.R.drawable.ic_menu_save))
         if (behaviour.twoRoots) {
             val user = File(base, "user").apply { mkdirs() }
             c.addRow(arrayOf<Any>("user", idOf(user), "Fake $key user", Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD, android.R.drawable.ic_menu_save))
@@ -87,12 +93,14 @@ abstract class FakeProvider(private val key: String) : DocumentsProvider() {
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
         val file = fileOf(documentId)
         behaviour.opened += file.toRelativeString(base)
+        if (mode != "r") behaviour.changed += file.toRelativeString(base)
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.parseMode(mode))
     }
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
         val folder = fileOf(parentDocumentId)
         Fakes.collideOnce(key, File(folder, displayName))
+        behaviour.changed += displayName
         val file = created(folder, displayName)
         val ok = if (mimeType == Document.MIME_TYPE_DIR) file.mkdir() else file.createNewFile()
         if (!ok) throw FileNotFoundException("not created")
@@ -103,6 +111,7 @@ abstract class FakeProvider(private val key: String) : DocumentsProvider() {
         if (behaviour.noRename) return super.renameDocument(documentId, displayName)
         val source = fileOf(documentId)
         val folder = requireNotNull(source.parentFile)
+        behaviour.changed += displayName
         Fakes.collideOnce(key, File(folder, displayName))
         val target = renamed(folder, displayName)
         if (behaviour.lie) return idOf(target)
@@ -111,6 +120,7 @@ abstract class FakeProvider(private val key: String) : DocumentsProvider() {
     }
 
     override fun deleteDocument(documentId: String) {
+        behaviour.changed += documentId
         if (!erase(fileOf(documentId))) throw FileNotFoundException("not deleted")
     }
 
@@ -140,7 +150,7 @@ private fun suffixed(folder: File, name: String, first: Int): File {
  * renaming works; a folder that is not empty is not deleted; a renaming
  * silently replaces a file of that name.
  */
-class WholeFolders : FakeProvider("folders") {
+open class WholeFolders : FakeProvider("folders") {
     override fun flags(file: File) = if (file.isDirectory) WRITABLE_FOLDER else WRITABLE_FILE
     override fun created(folder: File, name: String) = suffixed(folder, name, 1)
     override fun renamed(folder: File, name: String) = File(folder, name)
@@ -151,7 +161,7 @@ class WholeFolders : FakeProvider("folders") {
  * B, like RetroArch: one root or two; a name in use gets the suffix " (2)"
  * at the creation; a renaming silently replaces a file of that name.
  */
-class OneFilePerGame : FakeProvider("files") {
+open class OneFilePerGame : FakeProvider("files") {
     override fun flags(file: File) =
         (if (file.isDirectory) WRITABLE_FOLDER else WRITABLE_FILE) or
             Document.FLAG_SUPPORTS_RENAME or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_MOVE

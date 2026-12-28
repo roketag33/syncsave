@@ -10,6 +10,18 @@
     <uses-feature
         android:name="android.hardware.gamepad"
         android:required="false" />
+    <!-- The emulators of the catalogue (catalog/v0/catalog.json), which
+         Android hides otherwise. -->
+    <queries>
+        <package android:name="me.magnum.melonds" />
+        <package android:name="me.magnum.melonds.nightly" />
+        <package android:name="com.retroarch.aarch64" />
+        <package android:name="com.retroarch" />
+        <package android:name="com.retroarch.ra32" />
+        <package android:name="dev.eden.eden_emulator" />
+        <package android:name="dev.eden.eden_emulator.nightly" />
+        <package android:name="dev.legacy.eden_emulator" />
+    </queries>
     <application
         android:name=".SyncSaveApp"
         android:allowBackup="false"

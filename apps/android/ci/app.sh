@@ -54,9 +54,11 @@ adb shell mkdir -p /sdcard/SyncSaveScreens
 adb install "$apks/app-e2e.apk"
 adb install -t "$apks/app-e2e-androidTest.apk"
 
-play ScreensTest
+# The tests install and remove these ones themselves (story 10.4).
+for apk in "$apks"/emulators-*-debug.apk; do adb push "$apk" /data/local/tmp/ >/dev/null; done
+
+for test in ScreensTest FolderScreensTest AccountTest FoldersTest; do play "$test"; done
 adb pull /sdcard/SyncSaveScreens/. screens/ >/dev/null || failed "no picture"
-play AccountTest
 
 # E10-REQ-12: another process, then another start of the system.
 adb shell am force-stop $package
@@ -89,6 +91,11 @@ curl -sf http://127.0.0.1:8090/tokens >secrets.txt
 [ "$(wc -l <secrets.txt)" -ge 5 ] || failed "the test Service saw too few tokens"
 if grep -qFf secrets.txt logcat.txt; then failed "a device token or a pairing code is in the journal"; fi
 rm -f secrets.txt
+# Nor the name of a game of the player: no test looks for this one.
+if grep -q "Deep Cave" logcat.txt; then
+  grep "Deep Cave" logcat.txt | cut -c1-200 | head -5
+  failed "the name of a game is in the journal"
+fi
 
 # The APK of the players installs, then installs over itself. It cannot open
 # here: the arm64 translation of the emulator announces HWCAP_CPUID but not

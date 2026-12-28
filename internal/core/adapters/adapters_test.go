@@ -383,7 +383,10 @@ func TestKeepsKeysOf(t *testing.T) {
 	if err := added.KeepsKeysOf(prev); err != nil {
 		t.Errorf("a new Adapter and a family added at the end of a group: %v", err)
 	}
-	removed := parse(func(m map[string]any) { m["adapters"] = m["adapters"].([]any)[1:] })
+	removed := parse(func(m map[string]any) {
+		m["adapters"] = m["adapters"].([]any)[1:]
+		delete(m, "android_apps")
+	})
 	if err := removed.KeepsKeysOf(prev); err != nil {
 		t.Errorf("an Adapter removed: %v", err)
 	}

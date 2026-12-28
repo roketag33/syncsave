@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -334,12 +335,13 @@ func TestOverlappingFolders(t *testing.T) {
 	choose(t, a, "retroarch", RoleSaves, fakeDocuments{root})
 	choose(t, a, "melonds", RoleSaves, fakeDocuments{filepath.Join(root, "saves")})
 	choose(t, a, "melonds", RoleGames, newWatched(t, c.Games))
+	views := scan(t, a)
+	a.folders.begin(context.Background())
 	seen := map[string]bool{}
-	for _, v := range scan(t, a) {
+	for _, v := range views {
 		for _, g := range v.Games {
 			for _, p := range g.Paths {
-				d := a.folders
-				id, err := d.identify(p)
+				id, err := a.folders.identify(p)
 				if err != nil || seen[id] {
 					t.Errorf("%s linked twice, %v", p, err)
 				}
