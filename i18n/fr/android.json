@@ -1,7 +1,7 @@
 {
   "android.welcome.intro": "Vos sauvegardes de jeu vous suivent sur tous vos appareils. Ni mot de passe, ni e-mail.",
   "android.welcome.name": "Nom de cette console : {name}",
-  "android.pair.where": "Sur votre PC, ouvrez {product}, puis Appareils, puis « Ajouter un appareil ».",
+  "android.pair.where": "Sur votre PC, ouvrez {product}, puis Appareils, puis « Ajouter un appareil ».",
   "android.pair.no_code": "Le code reviendra avec la connexion.",
   "android.home.title": "Console reliée",
   "android.home.saves_title": "Vos sauvegardes",

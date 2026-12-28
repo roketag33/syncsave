@@ -2,6 +2,7 @@ package app.syncsave.android
 
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -165,7 +166,7 @@ fun touch(button: String) {
         onMain {
             val root = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull()?.window?.decorView
             val view = root?.findViewWithTag<View>(button) ?: return@onMain null
-            view.requestRectangleOnScreen(android.graphics.Rect(0, 0, view.width, view.height), true)
+            view.requestRectangleOnScreen(Rect(0, 0, view.width, view.height), true)
             if (view.width == 0) return@onMain null
             val at = IntArray(2).also(view::getLocationOnScreen)
             Pair(at[0] + view.width / 2, at[1] + view.height / 2)
@@ -212,13 +213,23 @@ fun checkTexts(where: String) = onMain {
     assertTrue("$where: $bad", bad.isEmpty())
 }
 
-/** Reads the QR code on the screen, as a telephone does. */
+/** Reads the QR code on the screen, which must show whole, its quiet zone
+ *  included. It is given alone to the reader, as pure as it is drawn. */
 fun readQr(): String {
     SystemClock.sleep(500)
-    val shot: Bitmap = instrumentation.uiAutomation.takeScreenshot()
-        .copy(Bitmap.Config.ARGB_8888, false)
-    val pixels = IntArray(shot.width * shot.height)
-    shot.getPixels(pixels, 0, shot.width, 0, 0, shot.width, shot.height)
-    val source = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(shot.width, shot.height, pixels)))
-    return QRCodeReader().decode(source, mapOf(DecodeHintType.TRY_HARDER to true)).text
+    val box = onMain {
+        fun find(v: View): QrView? =
+            v as? QrView ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        val view = find(ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first().window.decorView)!!
+        val visible = Rect()
+        assertTrue(view.getGlobalVisibleRect(visible))
+        assertEquals("the QR code is cut", view.width to view.height, visible.width() to visible.height())
+        val at = IntArray(2).also(view::getLocationOnScreen)
+        Rect(at[0], at[1], at[0] + view.width, at[1] + view.height)
+    }
+    val shot = instrumentation.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+    val pixels = IntArray(box.width() * box.height())
+    shot.getPixels(pixels, 0, box.width(), box.left, box.top, box.width(), box.height())
+    val source = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(box.width(), box.height(), pixels)))
+    return QRCodeReader().decode(source, mapOf(DecodeHintType.PURE_BARCODE to true)).text
 }

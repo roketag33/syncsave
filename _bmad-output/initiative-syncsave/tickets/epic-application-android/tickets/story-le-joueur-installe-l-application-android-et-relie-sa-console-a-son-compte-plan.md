@@ -46,6 +46,12 @@ deferred:
 - `[HYPOTHÈSE]` L'accueil dit que la synchro n'est pas encore là, plutôt que de montrer une liste de jeux vide.
 - `[HYPOTHÈSE]` Le workflow part à chaque envoi sur `main` qui touche l'application, le Cœur, le client ou les textes, pas aux autres.
 
+## Ce que la CI prouve, et ne prouve pas
+
+- Sur les API 30 et 36 en `x86_64` : les parcours à la manette et au doigt, contre le vrai Service, et tous les écrans dans trois langues et quatre tailles.
+- Sur un vrai processeur arm64 : les tests Go de la façade et du Démon, pas l'application.
+- L'APK arm64 s'installe sur les émulateurs mais ne s'y ouvre pas : leur traducteur annonce `HWCAP_CPUID` sans fournir le registre `MIDR_EL1` que lit alors le runtime Go. Un noyau arm64 qui l'annonce le fournit. La première ouverture sur une console reste donc à voir.
+
 ## Reste au joueur
 
 Contrôle différé : installer l'APK sur la vraie console et la relier à la manette.
