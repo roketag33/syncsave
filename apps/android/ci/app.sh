@@ -56,6 +56,11 @@ adb install -t "$apks/app-e2e-androidTest.apk"
 
 # The tests install and remove these ones themselves (story 10.4).
 for apk in "$apks"/emulators-*-debug.apk; do adb push "$apk" /data/local/tmp/ >/dev/null; done
+for tree in melonds-saves melonds-apart-saves melonds-apart-games retroarch-saves retroarch-games; do
+  curl -sf "http://127.0.0.1:8090/tree?case=${tree%-*}&role=${tree##*-}" -o tree.zip
+  python3 -m zipfile -e tree.zip "trees/$tree"
+done
+adb push trees /data/local/tmp/ >/dev/null
 
 for test in ScreensTest FolderScreensTest AccountTest FoldersTest; do play "$test"; done
 adb pull /sdcard/SyncSaveScreens/. screens/ >/dev/null || failed "no picture"

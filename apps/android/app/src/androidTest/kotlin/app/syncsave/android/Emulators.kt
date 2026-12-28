@@ -12,7 +12,6 @@ import app.syncsave.core.mobile.Mobile
 import app.syncsave.core.mobile.Save
 import app.syncsave.saf.SafDocuments
 import java.io.ByteArrayInputStream
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.regex.Pattern
@@ -57,13 +56,11 @@ private fun tree(case: String, role: String): Map<String, ByteArray> {
     return out
 }
 
-/** Puts a folder of a case in the shared storage, as the player did. */
+/** Puts a folder of a case in the shared storage, as the player did: app.sh
+ *  left them all in /data/local/tmp/trees. */
 fun store(case: String, role: String, folder: String) {
-    val staging = File(app.getExternalFilesDir(null), folder).apply { deleteRecursively() }
-    for ((name, data) in tree(case, role)) File(staging, name).apply { parentFile!!.mkdirs() }.writeBytes(data)
     shell("rm -rf $STORAGE/$folder")
-    shell("cp -r ${staging.path} $STORAGE/")
-    staging.deleteRecursively()
+    shell("cp -r /data/local/tmp/trees/$case-$role $STORAGE/$folder")
     check(shell("ls $STORAGE/$folder").isNotBlank()) { "$folder is not in the shared storage" }
 }
 
