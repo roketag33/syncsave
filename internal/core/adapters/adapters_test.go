@@ -402,6 +402,7 @@ func TestKeepsKeysOf(t *testing.T) {
 		"order": func(m map[string]any) {
 			as := m["adapters"].([]any)
 			m["adapters"] = []any{as[1], as[0]}
+			delete(m, "android_apps")
 		},
 		"new adapter first": func(m map[string]any) {
 			fork := map[string]any{}
