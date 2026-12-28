@@ -194,9 +194,23 @@ func (e *accountEnv) deviceRemoved(id string) bool {
 // The account space does not exist without Options.Account.
 func TestAccountAbsentWithoutOption(t *testing.T) {
 	ts := newTestServer(t)
-	for _, target := range []string{"/account", "/en/account", "/en/account/open?t=x"} {
+	for _, target := range []string{"/account", "/pair", "/en/account", "/en/account/open?t=x"} {
 		if rec := ts.get(target); rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s: %d, want 404", target, rec.Code)
+		}
+	}
+}
+
+// The consoles and the Steam Deck send the player to /pair to type a pairing
+// code: it leads to the account space.
+func TestPairLeadsToTheAccount(t *testing.T) {
+	e := newAccountEnv(t)
+	for lang, want := range map[string]string{"fr": "/fr/account", "": "/en/account"} {
+		req := httptest.NewRequest(http.MethodGet, "/pair", nil)
+		req.Header.Set("Accept-Language", lang)
+		rec := e.do(req)
+		if rec.Code != http.StatusFound || rec.Header().Get("Location") != want {
+			t.Errorf("language %q: %d %q, want %s", lang, rec.Code, rec.Header().Get("Location"), want)
 		}
 	}
 }

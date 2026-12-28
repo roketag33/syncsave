@@ -190,6 +190,9 @@ func (s *server) registerAccount(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /account", s.handleAccountRoot)
 	mux.HandleFunc("GET /account/open", s.handleAccountRoot)
+	// The consoles and the Steam Deck show this address, as text and as a QR
+	// code, for the player to type a pairing code.
+	mux.HandleFunc("GET /pair", s.handleAccountRoot)
 	mux.HandleFunc("GET /{lang}/account", s.handleAccount)
 	mux.HandleFunc("GET /{lang}/account/open", s.handleAccountOpenPage)
 	mux.HandleFunc("POST /{lang}/account/open", s.handleAccountOpen)
@@ -212,12 +215,17 @@ func accountHeaders(w http.ResponseWriter) {
 }
 
 // handleAccountRoot redirects /account and /account/open to the account
-// space in the language the browser prefers, keeping the query.
+// space in the language the browser prefers, keeping the query; /pair leads
+// to /account, where a pairing code is typed.
 func (s *server) handleAccountRoot(w http.ResponseWriter, r *http.Request) {
 	lang := negotiateLanguage(r.Header.Get("Accept-Language"))
 	accountHeaders(w)
 	w.Header().Add("Vary", "Accept-Language")
-	w.Header().Set("Location", withQuery("/"+lang+r.URL.Path, r.URL.RawQuery))
+	path := r.URL.Path
+	if path == "/pair" {
+		path = "/account"
+	}
+	w.Header().Set("Location", withQuery("/"+lang+path, r.URL.RawQuery))
 	w.WriteHeader(http.StatusFound)
 }
 
