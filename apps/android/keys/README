@@ -1,0 +1,11 @@
+trial-not-secret.p12 signs the trial versions of the Android application
+(password: not-secret). It is public on purpose: anyone can sign with it, so
+it proves nothing about who made an APK. It only lets a trial version be
+installed over an older one, and signs no identifier but app.syncsave.debug
+and app.syncsave.e2e.
+
+Never sign app.syncsave with it: the key of the published application is
+made with story 10.7 and never enters this repository.
+
+trial-not-secret.sha256 is the SHA-256 of its certificate; the CI compares
+the APK it publishes with it.

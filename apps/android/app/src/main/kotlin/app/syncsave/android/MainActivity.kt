@@ -1,0 +1,390 @@
+package app.syncsave.android
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowInsets
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import app.syncsave.core.mobile.Mobile
+
+/** The screens ECR-50, ECR-51 and ECR-56, for a gamepad and for a finger. */
+class MainActivity : Activity() {
+    private lateinit var ui: Ui
+    private lateinit var texts: Texts
+    private val session get() = (application as SyncSaveApp).session
+    private val clock = Handler(Looper.getMainLooper())
+    private var countdown: TextView? = null
+    private var shown: Model? = null
+    private var backCallback: Any? = null
+    private var backRegistered = false
+
+    /** The process died during a pairing: it starts again, with a new code. */
+    private var wasPairing = false
+
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        wasPairing = saved?.getBoolean(PAIRING) == true
+        ui = Ui(this)
+        texts = Texts(this)
+        window.setDecorFitsSystemWindows(false)
+        window.decorView.background = Night(ui)
+        if (Build.VERSION.SDK_INT >= 33) backCallback = OnBackInvokedCallback { session.back() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        window.insetsController?.hide(WindowInsets.Type.statusBars())
+        session.listener = ::render
+        session.started(wasPairing)
+        wasPairing = false
+        render(session.model)
+        tick()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        clock.removeCallbacksAndMessages(null)
+        session.listener = null
+        session.stopped()
+    }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putBoolean(PAIRING, session.model.screen == Screen.PAIR)
+    }
+
+    // The gamepad and the back gesture.
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean = when (event.keyCode) {
+        KeyEvent.KEYCODE_BUTTON_A -> super.dispatchKeyEvent(
+            KeyEvent(event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_DPAD_CENTER, event.repeatCount),
+        )
+        KeyEvent.KEYCODE_BUTTON_B -> {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) session.back()
+            true
+        }
+        else -> super.dispatchKeyEvent(event)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        @Suppress("DEPRECATION")
+        if (!session.back()) super.onBackPressed()
+    }
+
+    /** From Android 13, the system asks before the gesture whether the
+     *  application handles it. */
+    private fun handleBack(handled: Boolean) {
+        if (Build.VERSION.SDK_INT < 33 || handled == backRegistered) return
+        val callback = backCallback as OnBackInvokedCallback
+        if (handled) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+        else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+        backRegistered = handled
+    }
+
+    // The screens.
+
+    private fun t(key: String, vararg args: Pair<String, Any>) = texts.get(key, *args)
+
+    private fun render(m: Model) {
+        val before = shown
+        val focused = currentFocus?.tag
+        shown = m
+        countdown = null
+        val content = ui.column()
+        val side = ui.dp(20)
+        content.setPadding(side, ui.dp(14), side, ui.dp(8))
+        when (m.screen) {
+            Screen.LOADING -> loading(content, m)
+            Screen.WELCOME -> welcome(content, m)
+            Screen.PAIR -> pair(content, m)
+            Screen.HOME -> home(content, m)
+            Screen.SETTINGS -> settings(content, m)
+            Screen.RENAME -> rename(content, m)
+            Screen.ACCOUNT -> account(content, m)
+            Screen.UNPAIR -> unpair(content, m)
+            Screen.ABOUT -> about(content)
+        }
+        val root = ui.column()
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            isFocusable = false
+            isVerticalFadingEdgeEnabled = true
+            addView(content)
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        root.addView(help(m), ui.full())
+        root.setOnApplyWindowInsetsListener { v, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        setContentView(root)
+        handleBack(m.screen !in ROOTS)
+        if (m.screen == Screen.PAIR) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        // The focus stays where it was; a new screen or a new failure puts it
+        // on the action to take.
+        val same = before?.screen == m.screen && !(m.problem != null && before.problem == null)
+        val first = root.findViewWithTag<View>(if (m.problem != null) "retry" else FIRST[m.screen]) ?: firstButton(root)
+        first?.isFocusedByDefault = true
+        ((if (same && focused != null) root.findViewWithTag<View>(focused) else null) ?: first)?.requestFocus()
+        updateCountdown()
+    }
+
+    private fun firstButton(root: View): View? = root.getFocusables(View.FOCUS_DOWN).firstOrNull { it is PixelButton }
+
+    private fun help(m: Model): View = ui.row().apply {
+        gravity = Gravity.END
+        setPadding(ui.dp(20), ui.dp(2), ui.dp(20), ui.dp(8))
+        val line = listOfNotNull(
+            t("console.help.confirm", "button" to "A"),
+            t("console.help.back", "button" to "B").takeIf { m.screen !in ROOTS },
+        )
+        addView(ui.body(line.joinToString("      "), 17, Colors.MIST))
+    }
+
+    /** The title of a screen, and the way back for the finger. */
+    private fun header(into: LinearLayout, title: String, back: String?) {
+        val row = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
+        row.addView(ui.title(title, 36), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        if (back != null) row.addView(ui.button("back", back) { session.back() })
+        into.addView(row, ui.full())
+    }
+
+    /** What just happened, what went wrong, what goes on. */
+    private fun messages(into: LinearLayout, m: Model) {
+        m.problem?.let {
+            val panel = ui.panel(Colors.ERROR).apply { orientation = LinearLayout.HORIZONTAL }
+            panel.addView(ui.title("!", 27, Colors.ERROR), ui.wrap().apply { marginEnd = ui.dp(12) })
+            panel.addView(ui.body(t(it)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            panel.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            into.addView(panel, ui.full(10))
+            into.addView(ui.button("retry", t("android.retry"), main = true) { session.retry() }, ui.full(8))
+        }
+        m.notice?.let {
+            val panel = ui.panel(Colors.RIM)
+            panel.addView(ui.body(t(it)))
+            panel.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            into.addView(panel, ui.full(10))
+        }
+        if (m.busy) into.addView(ui.body(t("console.loading"), color = Colors.MIST), ui.full(10))
+    }
+
+    /** Two columns in landscape, one in portrait. */
+    private fun columns(into: LinearLayout, leftShare: Float, build: (left: LinearLayout, right: LinearLayout) -> Unit) {
+        val left = ui.column()
+        val right = ui.column()
+        build(left, right)
+        if (ui.landscape) {
+            val row = ui.row()
+            row.addView(left, LinearLayout.LayoutParams(0, WRAP_CONTENT, leftShare).apply { marginEnd = ui.dp(20) })
+            row.addView(right, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1 - leftShare))
+            into.addView(row, ui.full(8))
+        } else {
+            into.addView(left, ui.full(8))
+            into.addView(right, ui.full(12))
+        }
+    }
+
+    private fun loading(into: LinearLayout, m: Model) {
+        into.gravity = Gravity.CENTER_VERTICAL
+        messages(into, m)
+    }
+
+    private fun languageButton(m: Model) =
+        ui.button("language", t("console.settings.language", "value" to t("language.${texts.language}"))) {
+            texts.language = texts.next()
+            render(m)
+        }
+
+    private fun welcome(into: LinearLayout, m: Model) {
+        header(into, t("console.welcome.title"), null)
+        columns(into, 0.42f) { left, right ->
+            left.addView(ui.art("step-1", ui.width, ui.height * 2 / 5), ui.wrap())
+            left.addView(ui.body(t("android.welcome.intro")), ui.full(8))
+            messages(right, m)
+            right.addView(ui.button("join", t("account.join"), main = m.problem == null) { session.join() }, ui.full())
+            right.addView(ui.button("start", t("account.start")) { session.create() }, ui.full(6))
+            right.addView(languageButton(m), ui.full(6))
+            right.addView(ui.body(t("android.welcome.name", "name" to Build.MODEL), 17, Colors.MIST), ui.full(6))
+        }
+    }
+
+    private fun pair(into: LinearLayout, m: Model) {
+        header(into, t("console.pairing.title"), t("android.cancel"))
+        columns(into, 0.64f) { left, right ->
+            left.addView(ui.body(t("pairing.show", "url" to session.pairPlace)), ui.full())
+            if (m.code != null) {
+                left.addView(
+                    ui.title(m.code, 63).apply {
+                        tag = "code"
+                        letterSpacing = 0.06f
+                        contentDescription = m.code.toList().joinToString(" ")
+                    },
+                    ui.full(10),
+                )
+                val line = ui.body("", color = Colors.MIST)
+                countdown = line
+                left.addView(line, ui.full(4))
+            } else if (!m.busy) {
+                left.addView(ui.body(t("android.pair.no_code"), color = Colors.MIST), ui.full(10))
+            }
+            messages(left, m)
+            left.addView(ui.body(t("android.pair.where"), 17, Colors.MIST), ui.full(10))
+            right.gravity = Gravity.CENTER_HORIZONTAL
+            if (session.pairUrl.isNotEmpty()) {
+                right.addView(QrView(this, session.pairUrl, ui.dp(190)).apply { contentDescription = session.pairPlace }, ui.wrap())
+            }
+        }
+    }
+
+    private fun licence(m: Model) = t(m.licence, "n" to m.licenceDays)
+
+    private fun home(into: LinearLayout, m: Model) {
+        header(into, t("android.home.title"), null)
+        columns(into, 0.5f) { left, right ->
+            left.addView(ui.art("rest", ui.width, ui.height * 2 / 5), ui.wrap())
+            left.addView(ui.title(m.name, 27), ui.full(6))
+            left.addView(ui.body(licence(m), color = if (m.licencePaused) Colors.SNOW else Colors.MIST), ui.full(2))
+            messages(right, m)
+            val panel = ui.panel()
+            val line = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
+            line.addView(ui.art("save", ui.dp(20), ui.dp(20)), ui.wrap().apply { marginEnd = ui.dp(8) })
+            line.addView(ui.title(t("android.home.saves_title"), 27))
+            panel.addView(line)
+            panel.addView(ui.body(t("android.home.saves_body"), 18), ui.full(4))
+            right.addView(panel, ui.full(if (m.notice != null || m.busy) 10 else 0))
+            right.addView(ui.button("check", t("android.home.check"), main = m.problem == null) { session.refresh(true) }, ui.full(8))
+            right.addView(ui.button("settings", t("console.settings.title")) { session.open(Screen.SETTINGS) }, ui.full(6))
+        }
+    }
+
+    private fun settings(into: LinearLayout, m: Model) {
+        header(into, t("console.settings.title"), t("android.back"))
+        messages(into, m)
+        into.addView(ui.body(licence(m)), ui.full(8))
+        into.addView(ui.button("name", t("android.settings.name", "name" to m.name)) { session.open(Screen.RENAME) }, ui.full(8))
+        into.addView(languageButton(m), ui.full(6))
+        into.addView(ui.button("account", t("android.settings.account")) { session.open(Screen.ACCOUNT) }, ui.full(6))
+        into.addView(ui.button("about", t("android.settings.about")) { session.open(Screen.ABOUT) }, ui.full(6))
+        into.addView(ui.button("unpair", t("console.settings.unpair")) { session.open(Screen.UNPAIR) }, ui.full(6))
+    }
+
+    /** A keyboard of its own: the ones of Android ask for a finger. */
+    private fun rename(into: LinearLayout, m: Model) {
+        header(into, t("android.rename.title"), t("android.cancel"))
+        messages(into, m)
+        val field = ui.panel(Colors.RIM)
+        field.addView(ui.title(m.draft + "_", 27).apply { tag = "draft" })
+        into.addView(field, ui.full(8))
+        val keys = listOf("0123456789", "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ-.'&")
+        for (line in keys) {
+            val row = ui.row()
+            for (c in line) {
+                val key = if (m.capitals) c.toString() else c.lowercase()
+                row.addView(
+                    ui.button("key-${c.code}", key) { session.type(key) }.apply {
+                        gravity = Gravity.CENTER
+                        minHeight = ui.dp(48)
+                        setPadding(0, ui.dp(8), 0, ui.dp(8))
+                    },
+                    LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f),
+                )
+            }
+            into.addView(row, ui.full(2))
+        }
+        val last = ui.row()
+        val add = { key: String, text: String, main: Boolean, action: () -> Unit ->
+            last.addView(
+                ui.button(key, text, main, action).apply {
+                    gravity = Gravity.CENTER
+                    setPadding(ui.dp(6), ui.dp(12), ui.dp(6), ui.dp(14))
+                },
+                LinearLayout.LayoutParams(0, MATCH_PARENT, 1f),
+            )
+        }
+        add("capitals", if (m.capitals) "abc" else "ABC", false) { session.capitals() }
+        add("space", t("android.rename.space"), false) { session.type(" ") }
+        add("erase", t("android.rename.erase"), false) { session.erase() }
+        add("save", t("android.rename.save"), m.problem == null) { session.rename() }
+        into.addView(last, ui.full(2))
+    }
+
+    private fun account(into: LinearLayout, m: Model) {
+        header(into, t("console.account.title"), t("android.back"))
+        columns(into, 0.6f) { left, right ->
+            left.addView(ui.body(licence(m), strong = true), ui.full())
+            left.addView(ui.body(t("console.account.body")), ui.full(8))
+            messages(left, m)
+            val link = m.link ?: return@columns
+            left.addView(ui.button("browser", t("android.account.open"), main = true) { browse(link) }, ui.full(12))
+            right.gravity = Gravity.CENTER_HORIZONTAL
+            right.addView(QrView(this, link, ui.dp(220)).apply { contentDescription = t("console.account.title") }, ui.wrap())
+        }
+    }
+
+    private fun browse(link: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+        } catch (_: ActivityNotFoundException) {
+            session.notice("android.account.no_browser")
+        }
+    }
+
+    private fun unpair(into: LinearLayout, m: Model) {
+        header(into, t("console.unpair.title"), null)
+        into.addView(ui.body(t("console.unpair.body")), ui.full(10))
+        messages(into, m)
+        into.addView(ui.button("cancel", t("android.cancel")) { session.back() }, ui.full(14))
+        into.addView(ui.button("confirm", t("console.settings.unpair"), main = m.problem == null) { session.unpair() }, ui.full(6))
+    }
+
+    private fun about(into: LinearLayout) {
+        header(into, t("android.settings.about"), t("android.back"))
+        into.addView(ui.body(t("android.about.version", "version" to "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")), ui.full(8))
+        into.addView(ui.body(t("android.about.service", "url" to BuildConfig.SERVICE_URL)), ui.full(8))
+        into.addView(ui.body(t("legal.no_affiliation")), ui.full(8))
+        into.addView(ui.body(t("android.about.fonts"), 17, Colors.MIST), ui.full(8))
+    }
+
+    // The countdown of the code, on the monotonic clock.
+
+    private fun tick() {
+        updateCountdown()
+        clock.postDelayed(::tick, 500)
+    }
+
+    private fun updateCountdown() {
+        val left = maxOf(0, session.codeDeadline - SystemClock.elapsedRealtime() + 999) / 1000
+        countdown?.text = t("console.pairing.expires", "time" to "%d:%02d".format(left / 60, left % 60))
+    }
+
+    private companion object {
+        const val PAIRING = "pairing"
+        val ROOTS = setOf(Screen.LOADING, Screen.WELCOME, Screen.HOME)
+
+        /** The button each screen puts the focus on. */
+        val FIRST = mapOf(
+            Screen.WELCOME to "join", Screen.PAIR to "back", Screen.HOME to "check", Screen.SETTINGS to "name",
+            Screen.RENAME to "key-65", Screen.ACCOUNT to "browser", Screen.UNPAIR to "cancel", Screen.ABOUT to "back",
+        )
+    }
+}
