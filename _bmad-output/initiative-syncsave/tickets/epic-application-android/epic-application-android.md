@@ -241,7 +241,7 @@ Distribution (story 10.7) :
 | **10.1** (spike) | Le Cœur Go écrit une sauvegarde par SAF sur un émulateur Android | critères propres | — | affinée |
 | **10.3** | L'application s'installe et relie la console au compte | E10-REQ-01 à 18 | OKR-5 | affinée |
 | **10.4** | Les sauvegardes des émulateurs de jeu sont trouvées dans un dossier autorisé | E10-REQ-19 à 34 | OKR-5 | affinée |
-| **10.2** | Une partie du PC reprend sur Android, et l'inverse | E10-REQ-35 à 46 | OKR-5 | entrée prévue |
+| **10.2** | Une partie du PC reprend sur Android, et l'inverse | E10-REQ-35 à 46 | OKR-5 | affinée |
 | **10.5** | L'envoi part et se rattrape sans ouvrir SyncSave | E10-REQ-47 à 55 | OKR-3 | entrée prévue |
 | **10.6** | Conflits, historique et export sur la console | E10-REQ-56 à 63 | OKR-3 | entrée prévue |
 | **10.7** | Téléchargement et mise à jour de l'APK signé | E10-REQ-64 à 72 | OKR-5 | entrée prévue |
@@ -257,7 +257,7 @@ Distribution (story 10.7) :
 ## Boundaries
 
 - Non-goals : iOS (jamais) ; accès à tous les fichiers ; root ou Shizuku ; Google Play dans un premier temps ; Android 10 et avant ; console 32 bits seule.
-- Émulateurs de départ : Eden et RetroArch, puis Dolphin avec le même mécanisme `[HYPOTHÈSE]`. PPSSPP et Azahar viennent ensuite, par le stockage partagé.
+- Émulateurs de départ : melonDS, Eden et RetroArch, puis Dolphin avec le même mécanisme `[HYPOTHÈSE]`. PPSSPP et Azahar viennent ensuite, par le stockage partagé.
 - Touch point : Cœur Go, interface d'accès aux fichiers — ajoutée par le spike ; owner : epic-synchro-switch-sur-pc.
 - Touch point : format du catalogue et adaptateurs — étendus ; owner : epic-catalogue-et-identite-des-jeux.
 - Touch point : appairage, licence, espace compte — consommés ; owner : epic-comptes-appareils-licences.
@@ -282,6 +282,9 @@ Distribution (story 10.7) :
 - Decision: 2026-12-22 [DÉCISION DÉLÉGUÉE] — Découpage en un spike et six stories, une voie de code. La story 2 garde son id ; l'appairage et l'accès aux dossiers passent devant elle. Les stories 10.2, 10.5, 10.6 et 10.7 s'affinent après le spike.
 - Decision: 2026-12-22 [DÉCISION DÉLÉGUÉE] — Porte d'epic levée : `after` est vide, chaque entrée nomme ce qu'elle attend.
 - Decision: 2026-12-22 [DÉCISION DÉLÉGUÉE] — Pas de `prd-epic` ni d'`ux-epic` : le parcours reprend ceux du bureau et de la console. Les écrans ECR-50 à ECR-56 sont à ajouter à EXPERIENCE.md.
+- Decision: 2026-12-28 [DÉCISION DÉLÉGUÉE] — Le dossier des jeux de melonDS est accepté tel quel, sauvegardes comprises : c'est son réglage d'usine, et le joueur ne change rien (10.4).
+- Fait: 2026-12-28 — L'APK de la 10.3 s'ouvre sur une vraie console arm64 sous Android 14 ; le doute laissé par les émulateurs de la CI est levé.
+- Fait: 2026-12-28 — melonDS reste en mémoire après la partie : `FLAG_STOPPED` seul ne prouve presque jamais sa fermeture (10.2).
 - Source conflict: AD-02 impose `CGO_ENABLED=0` à chaque binaire ; gomobile exige cgo. Proposition : une exception bornée à l'AAR Android. Ne bloque pas le spike, qui garde les autres binaires sans cgo.
 - Source conflict: INV-14 veut un émulateur trouvé sans chemin saisi ; Android impose que le joueur désigne le dossier. Lecture retenue : ouvrir le sélecteur au bon endroit et ne rien faire taper. `[HYPOTHÈSE]`
 - Assumption: La fermeture d'un émulateur de jeu s'établit par son état arrêté (`FLAG_STOPPED`) ou, avec l'accès à l'usage, par l'absence d'activité depuis le démarrage de l'appareil. Le spike 10.1 l'a éprouvé : le drapeau dit vrai, mais une lecture par SAF l'efface ; il se lit une fois, avant tout accès au dossier. `[HYPOTHÈSE]`

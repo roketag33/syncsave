@@ -419,6 +419,7 @@ func TestKeepsKeysOf(t *testing.T) {
 			fork["id"], fork["display_name"] = "sample-fork", "Sample Fork"
 			as := m["adapters"].([]any)
 			m["adapters"] = []any{as[0], fork, as[1]}
+			delete(m, "android_apps")
 		},
 		"profile pattern": func(m map[string]any) { first(m)["profile_pattern"] = "^[0-9A-Fa-f]{16,32}$" },
 		// A ROM of a dropped extension is no longer found (follow-up review
