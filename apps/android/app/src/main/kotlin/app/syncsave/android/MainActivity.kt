@@ -223,7 +223,7 @@ class MainActivity : Activity() {
         build(left, right)
         if (ui.landscape) {
             // In the middle of what the title leaves, on a screen almost square.
-            val row = ui.row().apply { gravity = if (top) Gravity.TOP else Gravity.CENTER_VERTICAL }
+            val row = ui.row().apply { gravity = if (top || ui.height * 10 < ui.width * 7) Gravity.TOP else Gravity.CENTER_VERTICAL }
             row.addView(left, LinearLayout.LayoutParams(0, WRAP_CONTENT, leftShare).apply { marginEnd = ui.dp(20) })
             row.addView(right, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1 - leftShare))
             into.addView(row, ui.full(8).apply { weight = 1f })

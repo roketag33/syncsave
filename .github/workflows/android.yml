@@ -25,7 +25,7 @@ on:
         default: '["30/google_apis", "33/google_apis", "34/google_apis", "35/google_apis", "36/google_apis", "36/google_apis_ps16k"]'
       app_emulators:
         description: Emulators of the application
-        default: '["30/google_apis", "36/google_apis"]'
+        default: '["30/google_apis", "34/google_apis", "36/google_apis"]'
 
 permissions:
   contents: read
@@ -173,7 +173,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        emulator: ${{ fromJSON(inputs.app_emulators || '["30/google_apis", "36/google_apis"]') }}
+        emulator: ${{ fromJSON(inputs.app_emulators || '["30/google_apis", "34/google_apis", "36/google_apis"]') }}
     steps:
       - uses: actions/checkout@v7
 

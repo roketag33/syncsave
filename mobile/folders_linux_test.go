@@ -194,6 +194,30 @@ func TestChangedROMIsReadAgain(t *testing.T) {
 	}
 }
 
+// Another folder with a save of the same name and no game: the Game of the
+// former one is not given to it.
+func TestAnotherFolderForgetsTheGames(t *testing.T) {
+	a, _ := newApp(t, "")
+	save := synthtest.NDSSave("x")
+	first := newWatched(t, androidpc.Tree{"Game.nds": synthtest.NDSROM("one", 0), "Game.sav": save})
+	choose(t, a, "melonds", RoleSaves, first)
+	if g := scan(t, a)[0].Games[0]; g.Status != gameKnown {
+		t.Fatalf("game %+v", g)
+	}
+	// The same folder without its game, authorised again: it keeps its Game.
+	if err := os.Remove(filepath.Join(first.root, "Game.nds")); err != nil {
+		t.Fatal(err)
+	}
+	choose(t, a, "melonds", RoleSaves, first)
+	if g := scan(t, a)[0].Games[0]; g.Status != gameKnown {
+		t.Errorf("the same folder again: %+v", g)
+	}
+	choose(t, a, "melonds", RoleSaves, newWatched(t, androidpc.Tree{"Game.sav": save}))
+	if g := scan(t, a)[0].Games[0]; g.Status != gameConfirm {
+		t.Errorf("another folder: %+v", g)
+	}
+}
+
 // E10-REQ-24, E10-REQ-25: the folder above is accepted, three levels at
 // most; a wrong one is refused and the one linked before stays.
 func TestChooseAFolder(t *testing.T) {

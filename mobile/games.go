@@ -141,7 +141,7 @@ func (a *App) Choose(app, role string, d Documents) string {
 	} else {
 		var root string
 		if root, err = detect.Locate(a.folders, ad, at); err == nil {
-			err = a.ops.LinkFolders(ctx, e.Adapters, root)
+			err = a.ops.LinkFolders(ctx, e.Adapters, root, !sameFolder(old, d))
 		}
 	}
 	if err == nil {
@@ -157,6 +157,17 @@ func (a *App) Choose(app, role string, d Documents) string {
 		return textOf(wrongPrefix, app)
 	}
 	return ProblemFolder
+}
+
+// sameFolder reports whether two accesses lead to one folder; false when
+// unknown.
+func sameFolder(a, b Documents) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	x, errX := a.Identify("/")
+	y, errY := b.Identify("/")
+	return errX == nil && errY == nil && x == y
 }
 
 func (a *App) extensions(e adapters.AndroidApp) []string {

@@ -38,6 +38,7 @@ Critères propres à la story :
   3. avec l'accès à l'usage, pour melonDS : sa dernière activité reprise est `RomListActivity`, après la dernière `EmulatorActivity`. La liste des jeux ne revient que si le jeu est quitté.
 - **Sinon, un seul bouton.** « Fermer melonDS » ouvre sa fiche Android ; le joueur choisit « Forcer l'arrêt » et revient. SyncSave relit alors `FLAG_STOPPED` et continue seul, sans autre question.
 - **Preuve gardée.** Une fermeture établie vaut tant que SyncSave reste au premier plan ; elle tombe dès qu'il le quitte. Le contrôle du Cœur juste avant l'échange relit cette preuve.
+- **Autre dossier choisi.** Quand le joueur remplace le dossier d'un émulateur, les bases des Sauvegardes de l'ancien ne valent plus : les oublier, pour qu'un contenu différent ouvre un Conflit au lieu de passer pour la suite.
 - **Rien à écrire, rien à demander.** SyncSave demande de fermer l'émulateur seulement si une Version reçue est à écrire. L'envoi n'en a pas besoin.
 - **Fichier vide.** Un `.sav` de 0 octet n'est jamais envoyé, et la partie du compte le remplace (E03-REQ-64).
 - **Écriture bornée.** Dans le dossier des jeux, le Cœur ne crée, ne renomme et ne supprime que la sauvegarde visée et ses voisins temporaires. Un test compare tout le reste, octet par octet.

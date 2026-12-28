@@ -13,9 +13,17 @@ import (
 
 // LinkFolders links the root of the saves of the Adapters of one emulator, a
 // folder the player authorised (story 10.4). It reads nothing: ScanFolders
-// does.
-func (o *Ops) LinkFolders(_ context.Context, ids []string, root string) error {
-	return o.link(ids, func(st *state.State, id string) { st.ManualRoots[id] = root })
+// does. replaced tells that another folder took the place of the one linked
+// before under the same path: the Games recorded for its files
+// (recordFiles) are forgotten, since a file of the same name may be of
+// another Game.
+func (o *Ops) LinkFolders(_ context.Context, ids []string, root string, replaced bool) error {
+	return o.link(ids, func(st *state.State, id string) {
+		st.ManualRoots[id] = root
+		if replaced {
+			st.RetroArchFiles = slices.DeleteFunc(st.RetroArchFiles, func(f state.RetroArchFile) bool { return f.Adapter == id })
+		}
+	})
 }
 
 // LinkContent links the folders of their ROMs, read for their hash only.
