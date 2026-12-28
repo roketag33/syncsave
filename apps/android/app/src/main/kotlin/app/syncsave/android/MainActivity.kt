@@ -137,6 +137,12 @@ class MainActivity : Activity() {
             Screen.GAMES -> games(content, m)
             Screen.GAME -> game(content, m)
         }
+        if (ui.landscape && m.screen in PLAIN) {
+            // On a screen almost square, what a short screen says stands a
+            // little above the middle rather than under the title.
+            content.addView(View(this), 1, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            content.addView(View(this), LinearLayout.LayoutParams(MATCH_PARENT, 0, 2f))
+        }
         val root = ui.column()
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -211,13 +217,13 @@ class MainActivity : Activity() {
     }
 
     /** Two columns in landscape, one in portrait. */
-    private fun columns(into: LinearLayout, leftShare: Float, build: (left: LinearLayout, right: LinearLayout) -> Unit) {
+    private fun columns(into: LinearLayout, leftShare: Float, top: Boolean = false, build: (left: LinearLayout, right: LinearLayout) -> Unit) {
         val left = ui.column()
         val right = ui.column()
         build(left, right)
         if (ui.landscape) {
             // In the middle of what the title leaves, on a screen almost square.
-            val row = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
+            val row = ui.row().apply { gravity = if (top) Gravity.TOP else Gravity.CENTER_VERTICAL }
             row.addView(left, LinearLayout.LayoutParams(0, WRAP_CONTENT, leftShare).apply { marginEnd = ui.dp(20) })
             row.addView(right, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1 - leftShare))
             into.addView(row, ui.full(8).apply { weight = 1f })
@@ -389,7 +395,9 @@ class MainActivity : Activity() {
         val l = m.linkedApp ?: return
         header(into, emulator.name, t("android.back"))
         if (l.profiles.isNotEmpty() && l.failure == null) return profiles(into, m, l)
-        columns(into, 0.46f) { left, right ->
+        // Nothing to list: the whole width is for what to do.
+        val list = if (l.failure == null) l.games else emptyList()
+        val build = { left: LinearLayout, right: LinearLayout? ->
             messages(left, m)
             val plain = m.problem == null
             when {
@@ -426,8 +434,12 @@ class MainActivity : Activity() {
                     left.addView(ui.button("change", t("android.games.change")) { session.folder(Mobile.RoleSaves) }, ui.full(6))
                 }
             }
-            if (l.failure == null) l.games.forEachIndexed { i, g -> right.addView(gameButton(i, g), ui.full(if (i == 0) 0 else 6)) }
+            list.forEachIndexed { i, g -> right?.addView(gameButton(i, g), ui.full(if (i == 0) 0 else 6)) }
         }
+        if (list.isNotEmpty()) return columns(into, 0.46f, top = true, build)
+        val whole = ui.column().apply { gravity = Gravity.CENTER_VERTICAL }
+        build(whole, null)
+        into.addView(whole, ui.full(8).apply { weight = 1f })
     }
 
     private fun title(g: Game) = g.name.ifEmpty { t("android.game.unnamed", "id" to g.ref) }
@@ -602,6 +614,7 @@ class MainActivity : Activity() {
         const val PAIRING = "pairing"
         const val ASKED = "asked"
         const val PICK = 1
+        val PLAIN = setOf(Screen.SETTINGS, Screen.UNPAIR, Screen.ABOUT, Screen.EMULATORS, Screen.FOLDER, Screen.GAME)
         val ROOTS = setOf(Screen.LOADING, Screen.WELCOME, Screen.HOME)
 
         /** The buttons each screen puts the focus on: the first it has. */

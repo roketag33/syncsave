@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import app.syncsave.core.mobile.Mobile
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -25,6 +26,9 @@ class FolderScreensTest(private val size: String, private val density: Int, priv
         store("melonds-apart", "games", "Roms")
         pad("start")
         awaitScreen(Screen.HOME)
+        // The answer of the Service draws the screen again: a press at that
+        // moment would be lost.
+        await("the licence") { it.licence.startsWith("android.licence.trial") }
         // The picker at the size of the emulator; then the size of a console.
         pad("find")
         pad("emulator-melonds")
@@ -67,7 +71,11 @@ class FolderScreensTest(private val size: String, private val density: Int, priv
             onMain { app.session.preview(linked) }
             picture("$shots-$name")
         }
-        pad("game-9")
+        // The cross goes down the whole list.
+        press(KeyEvent.KEYCODE_DPAD_RIGHT)
+        repeat(12) { if (focused() != "game-9") press(KeyEvent.KEYCODE_DPAD_DOWN) }
+        assertEquals("game-9", focused())
+        press(KeyEvent.KEYCODE_BUTTON_A)
         picture("$shots-c-blocked")
     }
 

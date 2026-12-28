@@ -288,6 +288,7 @@ class Session(context: Context, private val config: () -> AppConfig) {
             return then()
         }
         stale = true
+        retry = { scan() }
         call({ core -> folders.emulators(core).let { it to folders.scan(core, it) } }) { (emulators, result) ->
             stale = false
             val (linked, problem) = result

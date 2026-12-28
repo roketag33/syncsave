@@ -18,6 +18,7 @@ class FoldersTest {
         freshFolders()
         pad("start")
         awaitScreen(Screen.HOME)
+        await("the licence") { it.licence.startsWith("android.licence.trial") }
     }
 
     private fun openPicker(emulator: String) {
@@ -217,6 +218,7 @@ class FoldersTest {
         pad("join")
         host("pair", "code" to await("a code") { it.code != null }.code!!)
         awaitScreen(Screen.HOME)
+        await("the licence") { it.licence.startsWith("android.licence.trial") }
         openPicker("melonds")
         pickFolder("Roms")
         assertEquals(3, awaitGames("melonds").games.size)

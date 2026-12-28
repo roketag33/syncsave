@@ -91,9 +91,9 @@ curl -sf http://127.0.0.1:8090/tokens >secrets.txt
 [ "$(wc -l <secrets.txt)" -ge 5 ] || failed "the test Service saw too few tokens"
 if grep -qFf secrets.txt logcat.txt; then failed "a device token or a pairing code is in the journal"; fi
 rm -f secrets.txt
-# Nor the name of a game of the player: no test looks for this one.
-if grep -q "Deep Cave" logcat.txt; then
-  grep "Deep Cave" logcat.txt | cut -c1-200 | head -5
+# Nor the name of a game of the player: no test looks for this one. Android
+# itself writes the files any application opens (MediaProvider).
+if grep "Deep Cave" logcat.txt | grep -v ' MediaProvider: '; then
   failed "the name of a game is in the journal"
 fi
 
