@@ -81,4 +81,4 @@ Verify: Dans GitHub Actions, une sauvegarde faite par un Démon PC simulé repre
 
 - Risque élevé : la preuve 3 dépend de noms d'écrans de melonDS 2.0.1. Une mise à jour peut les changer ; ces noms doivent venir du catalogue, et un nom inconnu vaut « ouvert ».
 - Risque : « Forcer l'arrêt » avant chaque récupération lassera. L'accès à l'usage le rend rare ; le proposer après la première fois, jamais l'exiger.
-- Open question: Construire le lien entre deux copies d'un même jeu avant cette story ? (utilisateur ; sans lui, une copie modifiée sur la console et l'originale sur le PC restent deux sauvegardes)
+- `[DÉCISION DÉLÉGUÉE 2026-12-28]` Le lien entre deux copies d'un même jeu ne se construit pas ici et AD-08 ne change pas : une copie modifiée sur la console et l'originale sur le PC restent deux sauvegardes. Ce lien sera une story à part, d'après la proposition du plan de la 10.4.
