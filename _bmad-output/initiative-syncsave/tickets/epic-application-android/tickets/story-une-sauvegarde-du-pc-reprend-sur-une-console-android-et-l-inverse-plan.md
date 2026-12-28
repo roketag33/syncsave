@@ -72,7 +72,7 @@ Lu dans le code de melonDS 2.0.1 le 2026-12-28 : [EmulatorActivity](https://gith
 | Processus tué à chaque appel au fournisseur, pour les trois émulateurs | sauvegarde entière, coffre rempli, rien à côté | `TestTheApplicationDiesAnywhere` |
 | Fichier mis de côté, puis jeu oublié par la détection | remis en place avant la détection | même essai, RetroArch sans ses jeux |
 | Autre dossier, fichier de même nom | Conflit ; la version non envoyée de l'ancien dossier part | `TestAnotherFolderStartsAgain` |
-| Autre contenu trouvé en place juste après l'écriture | la base ne bouge pas : Conflit | `propagate`, sans essai |
+| Autre contenu trouvé en place juste après l'écriture | la base ne bouge pas : Conflit | `TestAContentPutOverTheWriteOpensAConflict` |
 | Joueur qui quitte pendant l'écriture | l'écriture finit | `TestAWriteBegunEnds` |
 | Demande qui viserait un jeu | refusée par le pilote | `TestOnlyTheSaveIsWritten` |
 | Jeu en pause avec une progression non sauvegardée, puis « Forcer l'arrêt » | perdue par l'émulateur : l'écran demande de sauvegarder d'abord | texte |

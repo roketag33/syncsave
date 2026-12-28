@@ -627,6 +627,41 @@ func TestAWriteBegunEnds(t *testing.T) {
 	}
 }
 
+// Another content takes the place of the version just written: it does not
+// pass for what follows that version.
+func TestAContentPutOverTheWriteOpensAConflict(t *testing.T) {
+	p := newPair(t, "melonds", nil)
+	p.a.Sync(false)
+	p.pcPlays("level 8, on the PC")
+	other := string(synthtest.NDSSave("level 5, from the memory of the emulator"))
+	p.a.Mount("melonds", RoleSaves, overwriting{fakeDocuments{p.root}, func(to string) {
+		if to == "/"+p.save {
+			write(t, p.file(), other)
+		}
+	}})
+	if g := p.game(p.a.Play("melonds")); g.State == daemon.StateUpToDate || g.Arrived || p.onConsole() != other {
+		t.Errorf("after the write: %+v", g)
+	}
+	p.a.Mount("melonds", RoleSaves, fakeDocuments{p.root})
+	if g := p.game(p.a.Sync(false)); g.State != daemon.StateConflict || p.onConsole() != other {
+		t.Errorf("then: %+v", g)
+	}
+}
+
+// overwriting runs after each rename.
+type overwriting struct {
+	fakeDocuments
+	after func(to string)
+}
+
+func (o overwriting) Rename(from, to string) error {
+	err := o.fakeDocuments.Rename(from, to)
+	if err == nil {
+		o.after(to)
+	}
+	return err
+}
+
 // leaving gives the operation up at one call of the provider.
 type leaving struct {
 	fakeDocuments
