@@ -611,13 +611,25 @@ func TestE2EWebStorageChangeOfAddress(t *testing.T) {
 		t.Errorf("A sent %d commits, want 2 (storage_changed, then to the second storage)", n)
 	}
 
-	// B, still with the first credential, receives the Version.
+	// B, still with the first credential, receives the Version. A wrote
+	// the archive to the first storage before its commit was refused: that
+	// copy is removed, so that B must find the Version in the second
+	// storage, with the credential it reads again from the Service.
+	if _, ok := wd1.Files()[e.key(t, versionA)]; ok {
+		wd1.Remove(e.key(t, versionA))
+	}
+	if s := storageOf(t, e.b); s == nil || s.URL != wd1.URL {
+		t.Fatal("B no longer keeps the first storage: the test does not try the new credential")
+	}
 	res, err := e.b.ops.Prepare(ctx, "eden")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if it := itemA(t, res, "eden"); it.State != daemon.StateUpToDate || !it.Written || it.VersionID != versionA {
 		t.Errorf("prepare of B: %+v, want %s written", it, versionA)
+	}
+	if s := storageOf(t, e.b); s == nil || s.URL != wd2.URL || s.Username != wd2.User {
+		t.Error("B did not take the credential of the second storage from the Service")
 	}
 
 	// An archive is kept in the second storage: the first one is refused
