@@ -121,7 +121,7 @@
   "android.gate.here": "Jugar con la de esta consola",
   "android.gate.failed_title": "Partida no recibida: {games}",
   "android.gate.anyway": "Jugar de todos modos",
-  "android.gate.no_launch": "{name} no se abre desde aquí. Ábrelo desde la pantalla de inicio de tu consola.",
+  "android.gate.no_launch": "Este emulador no se abre desde aquí. Ábrelo desde la pantalla de inicio de tu consola.",
   "android.gate.no_settings": "Esta página de Android no existe en tu consola.",
   "android.state.ok": "Al día",
   "android.state.empty": "Aún sin partida",

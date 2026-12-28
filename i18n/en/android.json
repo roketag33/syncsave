@@ -121,7 +121,7 @@
   "android.gate.here": "Play the one on this console",
   "android.gate.failed_title": "Save not received: {games}",
   "android.gate.anyway": "Play anyway",
-  "android.gate.no_launch": "{name} does not open from here. Open it from the home screen of your console.",
+  "android.gate.no_launch": "This emulator does not open from here. Open it from the home screen of your console.",
   "android.gate.no_settings": "This Android page does not exist on your console.",
   "android.state.ok": "Up to date",
   "android.state.empty": "No save yet",

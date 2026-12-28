@@ -238,12 +238,33 @@ func (p *pair) game(s *Synced) gameView {
 func (p *pair) vaulted() int {
 	n := 0
 	_ = filepath.WalkDir(filepath.Join(p.dir, "vault"), func(_ string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
+		// A process killed there leaves an unfinished file, never read.
+		if err == nil && !d.IsDir() && !strings.HasPrefix(d.Name(), ".tmp") {
 			n++
 		}
 		return nil
 	})
 	return n
+}
+
+// keepHead decides the open Conflict on the PC, for the version of the
+// account.
+func (p *pair) keepHead() {
+	p.t.Helper()
+	st, err := state.Load(p.dir)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	for _, sv := range st.Saves {
+		if sv.ServiceConflictID == "" {
+			continue
+		}
+		if _, err := p.pc.Resolve(context.Background(), *sv.ServiceHead); err != nil {
+			p.t.Fatal(err)
+		}
+		return
+	}
+	p.t.Fatal("no conflict is open")
 }
 
 // E10-REQ-35, 39, 42, 46: a save of the PC goes on on the console, then comes
@@ -417,19 +438,7 @@ func TestTwoProgressesOpenAConflict(t *testing.T) {
 		if err != nil || len(c.Conflicts) != 1 || len(c.Conflicts[0].Versions) != 2 {
 			t.Fatalf("on the PC: %+v, %v", c, err)
 		}
-		st, err := state.Load(p.dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		head := ""
-		for _, sv := range st.Saves {
-			if sv.ServiceConflictID != "" {
-				head = *sv.ServiceHead
-			}
-		}
-		if _, err := p.pc.Resolve(context.Background(), head); err != nil {
-			t.Fatal(err)
-		}
+		p.keepHead()
 		if g := p.game(p.a.Play("melonds")); g.State != daemon.StateUpToDate || p.onConsole() != theirs || p.vaulted() != 1 {
 			t.Errorf("once decided: %+v, %d in the vault", g, p.vaulted())
 		}
@@ -659,6 +668,8 @@ func TestAnotherFolderStartsAgain(t *testing.T) {
 	if g := p.game(p.a.Sync(false)); g.State != daemon.StateConflict || p.onConsole() != mine {
 		t.Errorf("game %+v", g)
 	}
+	p.pcSync()
+	p.keepHead()
 	p.pcSync()
 	if p.onPC() != unsent {
 		t.Errorf("the unsent progress of the former folder is lost: %.24q", p.onPC())

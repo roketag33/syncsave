@@ -121,7 +121,7 @@
   "android.gate.here": "Jouer avec celle de cette console",
   "android.gate.failed_title": "Partie non reçue : {games}",
   "android.gate.anyway": "Jouer quand même",
-  "android.gate.no_launch": "{name} ne s'ouvre pas d'ici. Ouvrez-le depuis l'écran d'accueil de votre console.",
+  "android.gate.no_launch": "Cet émulateur ne s'ouvre pas d'ici. Ouvrez-le depuis l'écran d'accueil de votre console.",
   "android.gate.no_settings": "Cette page d'Android n'existe pas sur votre console.",
   "android.state.ok": "À jour",
   "android.state.empty": "Pas encore de partie",
