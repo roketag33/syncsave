@@ -299,18 +299,22 @@ func TestKeepsKeysOfPorts(t *testing.T) {
 	if err := renamed.KeepsKeysOf(prev); err != nil {
 		t.Errorf("game_name changed: %v", err)
 	}
-	// A catalogue in use before story 3.4 has no port: the embedded one keeps
-	// its keys and adds the ports at the end.
-	older := parse(func(m map[string]any) {
-		var kept []any
-		for _, a := range m["adapters"].([]any) {
-			if a.(map[string]any)["translation_strategy"] != StrategyPortFolder {
-				kept = append(kept, a)
+	// A catalogue in use before story 3.4 has no port, the one of 0.1.0 no
+	// Nintendo DS (story 3.7): the embedded one keeps their keys and adds the
+	// rest at the end.
+	for _, first := range []string{"ship-of-harkinian", "melonds"} {
+		older := parse(func(m map[string]any) {
+			all := m["adapters"].([]any)
+			for i, a := range all {
+				if a.(map[string]any)["id"] == first {
+					m["adapters"] = all[:i]
+					return
+				}
 			}
+			t.Fatalf("%s missing", first)
+		})
+		if err := prev.KeepsKeysOf(older); err != nil {
+			t.Errorf("the Adapters from %s on added at the end: %v", first, err)
 		}
-		m["adapters"] = kept
-	})
-	if err := prev.KeepsKeysOf(older); err != nil {
-		t.Errorf("the ports added at the end: %v", err)
 	}
 }

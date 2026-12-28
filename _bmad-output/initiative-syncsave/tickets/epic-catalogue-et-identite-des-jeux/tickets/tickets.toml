@@ -102,3 +102,36 @@ hitl = false
 risk = "medium"
 refine = true
 notes = ["Decision: 2026-12-07 [DÉCISION DÉLÉGUÉE] — Ancienne inconnue « OQ-13 : quelle liste de départ hors Switch l'utilisateur retient-il ? » résolue : la liste du PRD, RetroArch, Dolphin, PCSX2, PPSSPP, Ship of Harkinian, 2 Ship 2 Harkinian et Zelda64Recomp.", "Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Redécoupage : RetroArch passe dans la 3.5, Dolphin, PCSX2 et PPSSPP dans la 3.6 ; la 3.4 garde les portages et la recette sur appareil neuf, et se construit en dernier pour que « 3.4 » signifie toujours « liste de départ complète » pour E04, E05, E06 et E10."]
+
+[[entry]]
+id = 7
+type = "story"
+title = "Une partie DS passe de melonDS à RetroArch et retour"
+description = "melonDS est trouvé par ses réglages, avec sa sauvegarde à côté du jeu ou dans un dossier choisi, et partage chaque jeu avec les cœurs melonDS DS et melonDS de RetroArch, sans conversion et sans jamais toucher à la ROM voisine."
+verify = "Dans l'intégration continue, sous Windows et Linux simulés : une partie faite dans melonDS reprend dans RetroArch puis revient octet pour octet ; un fichier vide ou compressé n'est jamais envoyé ; aucune ROM, aucun BIOS ni save state n'est dans une Version."
+covers = ["E03-REQ-58", "E03-REQ-59", "E03-REQ-60", "E03-REQ-61", "E03-REQ-62", "E03-REQ-63", "E03-REQ-64"]
+okrs = ["OKR-6"]
+invariants = ["INV-1", "INV-2", "INV-3", "INV-4", "INV-6", "INV-9", "INV-14"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "contracts/catalog/adapter.schema.json", "contracts/archive/version-format.md"]
+references = ["architecture — _bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md (AD-07 à AD-11)", "contract — contracts/catalog/adapter.schema.json"]
+after = [5]
+hitl = false
+risk = "high"
+refine = true
+notes = ["Ajoutée le 2026-12-28 à la demande de l'utilisateur, après la liste de départ : la 3.4 garde son sens de « liste de départ complète »."]
+
+[[entry]]
+id = 8
+type = "story"
+title = "Une partie de DeSmuME ou de DraStic reprend dans melonDS"
+description = "Import à sens unique et demandé d'un fichier .dsv au pied valide, sans toucher à l'original ; la conversion continue est écartée, car l'aller-retour ne rend pas toujours les mêmes octets."
+verify = "Dans l'intégration continue : un .dsv factice importé reprend dans melonDS octet pour octet, et un pied faux est refusé sans rien écrire."
+covers = ["E03-REQ-65", "E03-REQ-66", "E03-REQ-67", "E03-REQ-68"]
+okrs = ["OKR-6"]
+invariants = ["INV-1", "INV-3", "INV-5", "INV-6", "INV-7"]
+context = ["_bmad-output/initiative-syncsave/arch-spine-syncsave/arch-spine-syncsave.md", "contracts/archive/version-format.md"]
+after = [7]
+hitl = true
+risk = "high"
+refine = true
+notes = ["À ne construire que si l'utilisateur la demande : il joue avec melonDS."]

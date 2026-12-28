@@ -397,13 +397,16 @@ func TestGameNamesNeedANewerDaemon(t *testing.T) {
 		t.Errorf("verify: code %d, stderr %s", r.code, r.stderr)
 	}
 
-	fresh := writeCatalog(t, dir, "fresh.json", catalogtest.Catalog(t, 2, withGameNames(adapters.GameNamesMinDaemon)))
+	// The Nintendo DS of the embedded catalogue asks a newer Daemon than
+	// game_names do (story 3.7).
+	const enough = "0.2.0"
+	fresh := writeCatalog(t, dir, "fresh.json", catalogtest.Catalog(t, 2, withGameNames(enough)))
 	env := filepath.Join(dir, "fresh-signed.json")
 	if r := runTool("", "sign", "--key", keyFile, "--in", fresh, "--out", env); r.code != 0 {
-		t.Fatalf("sign at %s: code %d, stderr %s", adapters.GameNamesMinDaemon, r.code, r.stderr)
+		t.Fatalf("sign at %s: code %d, stderr %s", enough, r.code, r.stderr)
 	}
 	if r := runTool("", "verify", "--in", env, "--public-key", b64); r.code != 0 {
-		t.Errorf("verify at %s: code %d, stderr %s", adapters.GameNamesMinDaemon, r.code, r.stderr)
+		t.Errorf("verify at %s: code %d, stderr %s", enough, r.code, r.stderr)
 	}
 	if help := runTool("", "help").stdout; !strings.Contains(help, "game_names") {
 		t.Errorf("help does not tell about game_names:\n%s", help)

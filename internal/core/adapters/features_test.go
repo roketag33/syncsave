@@ -91,10 +91,14 @@ func TestCheckFeaturesDaemon(t *testing.T) {
 	for id, want := range map[string]string{
 		"melonds": StrategyMelonDS, "retroarch-melondsds": "rom_hash nds", "retroarch-melonds": "rom_hash nds",
 	} {
-		if err := at("0.1.0", only(id)).CheckFeaturesDaemon(); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "0.2.0") {
+		alone := func(m map[string]any) {
+			only(id)(m)
+			delete(adapterOf(t, m, id), "firmware_roots")
+		}
+		if err := at("0.1.0", alone).CheckFeaturesDaemon(); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "0.2.0") {
 			t.Errorf("%s at 0.1.0: %v, want %q named", id, err, want)
 		}
-		if err := at("0.2.0", only(id)).CheckFeaturesDaemon(); err != nil {
+		if err := at("0.2.0", alone).CheckFeaturesDaemon(); err != nil {
 			t.Errorf("%s at 0.2.0: %v", id, err)
 		}
 	}

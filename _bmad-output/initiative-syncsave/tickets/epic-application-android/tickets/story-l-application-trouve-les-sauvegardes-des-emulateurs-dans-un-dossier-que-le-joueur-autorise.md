@@ -98,3 +98,23 @@ Verify: Dans GitHub Actions, sur les API 30, 33 et 36, l'application relie les j
 - Assumption: Un dossier RetroArch réglé ailleurs par le joueur est accepté s'il a la disposition attendue. `[HYPOTHÈSE]`
 - Risque élevé : relier un dossier au mauvais jeu ferait écrire une sauvegarde étrangère à la story suivante. Contrôle en plus : comparer les clés obtenues sur tout le jeu de cas de l'epic E03, pas seulement sur l'exemple nominal.
 - Spike 10.1 : ouvrir le sélecteur par l'adresse de la racine du fournisseur ; exiger un dossier au-dessus de la sauvegarde ; detect.Env.FS et ManualRoots servent déjà un dossier autorisé.
+
+### melonDS sur Android (ajout du 2026-12-28)
+
+L'utilisateur joue à la DS avec melonDS sur sa Retroid Pocket : melonDS entre dans les émulateurs couverts, avec Eden et RetroArch `[HYPOTHÈSE : dans cette story plutôt que par le catalogue seul]`. Faits lus dans le code de la version 2.0.1 ([SramProvider.kt](https://github.com/rafaelvcaetano/melonDS-android/blob/2.0.1/app/src/main/java/me/magnum/melonds/impl/emulator/SramProvider.kt), [SharedPreferencesSettingsRepository.kt](https://github.com/rafaelvcaetano/melonDS-android/blob/2.0.1/app/src/main/java/me/magnum/melonds/impl/SharedPreferencesSettingsRepository.kt), [cœur 654270e](https://github.com/rafaelvcaetano/melonDS-android-lib/tree/654270ec019d7311366c5efc09bb1359e8c6223e)) :
+
+- Paquet `me.magnum.melonds` (la version nocturne ajoute `.nightly`).
+- Dossier : celui de la ROM par défaut (« Save next to ROM file ») ; sinon celui de « Save file directory ». Si melonDS ne connaît pas le dossier de la ROM, la sauvegarde va dans le dossier privé `Android/data/me.magnum.melonds/files/saves`, hors de portée de SAF.
+- Nom : celui du document de la ROM, dernière extension remplacée par `.sav`. Pour un `.zip`, c'est le nom de l'archive ; melonDS sur PC prend celui de la ROM qu'elle contient. L'empreinte les réunit.
+- Format : la mémoire brute de la cartouche, sans en-tête ni pied. Le code qui en fixe la taille et le remplissage, la liste des jeux et l'écriture sont ceux de melonDS 1.1 sur PC : le fichier passe d'un côté à l'autre sans conversion.
+- Un fichier vide est créé au premier lancement d'un jeu : le Cœur ne l'envoie pas et y laisse arriver la partie du compte (E03-REQ-64).
+- Les save states sont rangés par défaut dans le même dossier : seul `*.sav` est lu.
+
+Réglage à conseiller (E10-REQ-33) : dans melonDS, « Save Files », désactiver « Save next to ROM file » et choisir un dossier dédié du stockage partagé, par exemple `Saves/DS`. SyncSave demande alors l'écriture sur ce seul dossier, et le dossier des jeux en lecture seule pour l'empreinte. Changer ce réglage ne déplace pas les sauvegardes existantes : le joueur les copie d'abord.
+
+Ce qui change pour l'adaptateur `melonds` :
+
+- Les réglages de melonDS sont privés sous Android : le dossier autorisé arrive par `ManualRoots`, et la détection le prend comme dossier des sauvegardes ou des ROM.
+- `detect.Env.HashROM` doit lire la ROM à travers SAF : par défaut, un pilote non natif ne calcule aucune empreinte. La règle `nds` lit en un seul passage, donc sans copie. Une ROM en `.zip` demande une lecture d'archive propre à SAF.
+- Un dossier de sauvegardes séparé du dossier des jeux : la détection ne cherche aujourd'hui les ROM que sous la racine autorisée. Il faut lui passer aussi le dossier des jeux, sinon chaque jeu reste « à confirmer » (E10-REQ-28).
+- L'adaptateur déclare des processus pour Windows et Linux seulement ; la preuve que melonDS est fermé relève de la 10.2.
