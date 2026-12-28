@@ -1,12 +1,14 @@
 package app.syncsave.android
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.view.KeyEvent
 import androidx.test.uiautomator.By
+import app.syncsave.core.mobile.Mobile
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,7 +59,7 @@ class PlayTest {
     }
 
     private fun stopped(name: String) =
-        app.packageManager.getApplicationInfo(name, 0).flags and android.content.pm.ApplicationInfo.FLAG_STOPPED != 0
+        app.packageManager.getApplicationInfo(name, 0).flags and ApplicationInfo.FLAG_STOPPED != 0
 
     private fun link(emulator: String, vararg path: String) {
         pad("find")
@@ -354,15 +356,15 @@ class PlayTest {
         val closure = Closure(app)
         closure.read(listOf(e))
         val asked = { closure.state("melonds") }
-        assertEquals("not on top", app.syncsave.core.mobile.Mobile.EmulatorOpen, asked())
+        assertEquals("not on top", Mobile.EmulatorOpen, asked())
         closure.top(true)
-        assertEquals(app.syncsave.core.mobile.Mobile.EmulatorStopped, asked())
+        assertEquals(Mobile.EmulatorStopped, asked())
         am("start -W -n $LIST")
         closure.top(false)
-        assertEquals(app.syncsave.core.mobile.Mobile.EmulatorOpen, asked())
+        assertEquals(Mobile.EmulatorOpen, asked())
         closure.top(true)
-        assertEquals("in memory", app.syncsave.core.mobile.Mobile.EmulatorOpen, asked())
-        assertEquals("an emulator unknown here", app.syncsave.core.mobile.Mobile.EmulatorOpen, closure.state("eden"))
+        assertEquals("in memory", Mobile.EmulatorOpen, asked())
+        assertEquals("an emulator unknown here", Mobile.EmulatorOpen, closure.state("eden"))
         app.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
