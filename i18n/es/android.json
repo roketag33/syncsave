@@ -110,7 +110,7 @@
   "android.gate.receive": "Recibir tu partida",
   "android.gate.close_title": "Cierra primero {name}",
   "android.gate.close_body": "Te espera una partida más reciente: {games}. {name} puede seguir abierto y podría borrarla.",
-  "android.gate.close_how": "En la ventana de Android, pulsa «Forzar detención» y vuelve aquí. El resto se hace solo.",
+  "android.gate.close_how": "¿Hay un juego en pausa? Guarda primero en él. Después, en la ventana de Android, pulsa «Forzar detención» y vuelve aquí: el resto se hace solo.",
   "android.gate.close": "Cerrar {name}",
   "android.gate.still": "{name} aún no está cerrado.",
   "android.gate.without": "Jugar sin esta partida",
@@ -143,5 +143,6 @@
   "android.why.write_retroarch": "La partida recibida no se pudo escribir. La de esta consola no ha cambiado. Actualiza RetroArch y vuelve a intentarlo.",
   "android.why.shrink": "Esta partida está vacía o es mucho más pequeña que antes. Por prudencia, no se envía.",
   "android.why.read": "Esta partida no se pudo leer. No se ha modificado.",
-  "android.why.service": "El servicio de sincronización no ha aceptado esta partida por ahora. Se queda en esta consola."
+  "android.why.service": "El servicio de sincronización no ha aceptado esta partida por ahora. Se queda en esta consola.",
+  "android.why.unseen": "{product} no ve este emulador en esta consola. No puede saber si está cerrado, así que no escribe la partida más reciente que espera."
 }

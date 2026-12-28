@@ -150,7 +150,7 @@ Application, compte et appairage (story 10.3) :
 - **E10-REQ-02 — Une seule autorité :** L'application doit laisser au Cœur seul la lecture, l'écriture et la décision sur les Sauvegardes. (AD-03)
 - **E10-REQ-03 — APK installable :** La CI doit produire à chaque envoi sur `main` un APK `arm64-v8a` pour Android 11 et plus. `[HYPOTHÈSE : API 30 au moins, cible 36]`
 - **E10-REQ-04 — Pages de 16 Ko :** Chaque bibliothèque native de l'APK doit être alignée sur 16 Ko.
-- **E10-REQ-05 — Permissions bornées :** L'APK ne doit pas demander l'accès à tous les fichiers.
+- **E10-REQ-05 — Permissions bornées :** L'APK ne doit pas demander l'accès à tous les fichiers. Il demande le réseau et déclare l'accès à l'usage, que le joueur accorde ou non dans les réglages d'Android (10.2).
 - **E10-REQ-06 — Adresse du Service :** L'application doit connaître l'adresse du Service sans la demander au joueur.
 - **E10-REQ-07 — Compte neuf :** WHEN le joueur choisit de commencer sur cet appareil, l'application doit créer le compte sans aucune saisie. (AD-14)
 - **E10-REQ-08 — Rejoindre par un code :** WHEN le joueur a déjà un compte, l'application doit afficher le Code d'appairage, son compte à rebours et son QR code.
@@ -240,8 +240,8 @@ Distribution (story 10.7) :
 | --- | --- | --- | --- | --- |
 | **10.1** (spike) | Le Cœur Go écrit une sauvegarde par SAF sur un émulateur Android | critères propres | — | affinée |
 | **10.3** | L'application s'installe et relie la console au compte | E10-REQ-01 à 18 | OKR-5 | affinée |
-| **10.4** | Les sauvegardes des émulateurs de jeu sont trouvées dans un dossier autorisé | E10-REQ-19 à 34 | OKR-5 | affinée |
-| **10.2** | Une partie du PC reprend sur Android, et l'inverse | E10-REQ-35 à 46 | OKR-5 | affinée |
+| **10.4** | Les sauvegardes des émulateurs de jeu sont trouvées dans un dossier autorisé | E10-REQ-19 à 34 | OKR-5 | construite |
+| **10.2** | Une partie du PC reprend sur Android, et l'inverse | E10-REQ-35 à 46 | OKR-5 | construite, essai sur console à faire |
 | **10.5** | L'envoi part et se rattrape sans ouvrir SyncSave | E10-REQ-47 à 55 | OKR-3 | entrée prévue |
 | **10.6** | Conflits, historique et export sur la console | E10-REQ-56 à 63 | OKR-3 | entrée prévue |
 | **10.7** | Téléchargement et mise à jour de l'APK signé | E10-REQ-64 à 72 | OKR-5 | entrée prévue |
@@ -285,6 +285,8 @@ Distribution (story 10.7) :
 - Decision: 2026-12-28 [DÉCISION DÉLÉGUÉE] — Le dossier des jeux de melonDS est accepté tel quel, sauvegardes comprises : c'est son réglage d'usine, et le joueur ne change rien (10.4).
 - Fait: 2026-12-28 — L'APK de la 10.3 s'ouvre sur une vraie console arm64 sous Android 14 ; le doute laissé par les émulateurs de la CI est levé.
 - Fait: 2026-12-28 — melonDS reste en mémoire après la partie : `FLAG_STOPPED` seul ne prouve presque jamais sa fermeture (10.2).
+- Decision: 2026-12-28 — La fermeture d'un émulateur se prouve par `FLAG_STOPPED`, ou, avec l'accès à l'usage, par l'ordre des écrans montrés depuis le démarrage. La preuve tombe dès que SyncSave n'est plus l'application au premier plan. Aucune date n'est lue (10.2, AD-07).
+- Decision: 2026-12-28 [HYPOTHÈSE] — L'accès à l'usage, prévu en 10.5 (E10-REQ-53), arrive en 10.2 : sans lui, melonDS serait à fermer avant chaque partie reçue. Il est proposé à partir de la deuxième fois.
 - Source conflict: AD-02 impose `CGO_ENABLED=0` à chaque binaire ; gomobile exige cgo. Proposition : une exception bornée à l'AAR Android. Ne bloque pas le spike, qui garde les autres binaires sans cgo.
 - Source conflict: INV-14 veut un émulateur trouvé sans chemin saisi ; Android impose que le joueur désigne le dossier. Lecture retenue : ouvrir le sélecteur au bon endroit et ne rien faire taper. `[HYPOTHÈSE]`
 - Assumption: La fermeture d'un émulateur de jeu s'établit par son état arrêté (`FLAG_STOPPED`) ou, avec l'accès à l'usage, par l'absence d'activité depuis le démarrage de l'appareil. Le spike 10.1 l'a éprouvé : le drapeau dit vrai, mais une lecture par SAF l'efface ; il se lit une fois, avant tout accès au dossier. `[HYPOTHÈSE]`

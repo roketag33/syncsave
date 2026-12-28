@@ -347,7 +347,7 @@ class MainActivity : Activity() {
             m.scanning -> "android.home.syncing"
             m.folders.any { it.failure != null } || "failed" in states -> "console.global.attention"
             "conflict" in states -> "android.home.conflict"
-            games.any { it.pending } -> "android.home.pending"
+            m.folders.any { l -> l.games.any { it.pending } && m.emulators.any { it.id == l.id && it.installed != null } } -> "android.home.pending"
             m.licencePaused -> "console.global.paused"
             m.problem == "android.error.offline" || "unverified" in states -> "console.global.offline"
             "local_changes" in states || "upload_pending" in states || "behind" in states -> "android.home.waiting"
@@ -576,7 +576,8 @@ class MainActivity : Activity() {
         header(into, title(g), t("android.back"))
         messages(into, m)
         into.addView(ui.body(status(g), 21, colorOf(g).let { if (it == Colors.MIST) Colors.SNOW else it }, strong = true), ui.full(8))
-        if (g.why.isNotEmpty()) into.addView(ui.body(t(g.why)), ui.full(6))
+        val unseen = g.pending && m.emulator?.installed == null
+        if (g.why.isNotEmpty()) into.addView(ui.body(t(if (unseen) "android.why.unseen" else g.why)), ui.full(6))
         val text = when (g.status) {
             "known" -> t(if (m.emulator?.namedByGame == true) "android.game.known_copy" else "android.game.known")
             "confirm" -> t("android.game.confirm_body")

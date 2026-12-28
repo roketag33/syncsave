@@ -110,7 +110,7 @@
   "android.gate.receive": "Receive your save",
   "android.gate.close_title": "Close {name} first",
   "android.gate.close_body": "A newer save is waiting for you: {games}. {name} may still be open and could erase it.",
-  "android.gate.close_how": "In the Android window, press “Force stop”, then come back here. The rest happens by itself.",
+  "android.gate.close_how": "Is a game paused? Save in it first. Then, in the Android window, press “Force stop” and come back here: the rest happens by itself.",
   "android.gate.close": "Close {name}",
   "android.gate.still": "{name} is not closed yet.",
   "android.gate.without": "Play without this save",
@@ -143,5 +143,6 @@
   "android.why.write_retroarch": "The save received could not be written. The one on this console has not changed. Update RetroArch, then try again.",
   "android.why.shrink": "This save is empty or much smaller than before. To be safe, it is not sent.",
   "android.why.read": "This save could not be read. It was not changed.",
-  "android.why.service": "The sync service did not accept this save for now. It stays on this console."
+  "android.why.service": "The sync service did not accept this save for now. It stays on this console.",
+  "android.why.unseen": "{product} does not see this emulator on this console. It cannot tell whether it is closed, so it does not write the newer save that is waiting."
 }

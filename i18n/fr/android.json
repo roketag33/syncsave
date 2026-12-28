@@ -110,7 +110,7 @@
   "android.gate.receive": "Recevoir votre partie",
   "android.gate.close_title": "Fermez d'abord {name}",
   "android.gate.close_body": "Une partie plus récente vous attend : {games}. {name} est peut-être encore ouvert et pourrait l'effacer.",
-  "android.gate.close_how": "Dans la fenêtre d'Android, touchez « Forcer l'arrêt », puis revenez ici. La suite se fait toute seule.",
+  "android.gate.close_how": "Un jeu est en pause ? Sauvegardez-y d'abord. Puis, dans la fenêtre d'Android, touchez « Forcer l'arrêt » et revenez ici : la suite se fait toute seule.",
   "android.gate.close": "Fermer {name}",
   "android.gate.still": "{name} n'est pas encore fermé.",
   "android.gate.without": "Jouer sans cette partie",
@@ -143,5 +143,6 @@
   "android.why.write_retroarch": "La partie reçue n'a pas pu être écrite. Celle de cette console n'a pas changé. Mettez RetroArch à jour, puis réessayez.",
   "android.why.shrink": "Cette sauvegarde est vide ou bien plus petite qu'avant. Par prudence, elle n'est pas envoyée.",
   "android.why.read": "Cette sauvegarde n'a pas pu être lue. Elle n'a pas été modifiée.",
-  "android.why.service": "Le service de synchro n'a pas accepté cette partie pour l'instant. Elle reste sur cette console."
+  "android.why.service": "Le service de synchro n'a pas accepté cette partie pour l'instant. Elle reste sur cette console.",
+  "android.why.unseen": "{product} ne voit pas cet émulateur sur cette console. Il ne peut pas savoir s'il est fermé, donc il n'écrit pas la partie plus récente qui attend."
 }

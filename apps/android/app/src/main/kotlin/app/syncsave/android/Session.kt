@@ -373,6 +373,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             stale = false
             if (r.problem == null) playing = null
             read(r)
+            arrived(r.linked)
             if (r.offline) show(model.copy(problem = "android.error.offline")) else if (r.problem == null) refresh()
         }
         show(model.copy(scanning = true, problem = null, notice = null))
@@ -404,8 +405,8 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     private fun fetched(gate: Gate, r: Reading) {
         val concerned = r.linked.filter { !gate.play || it.id == gate.app }
-        val waiting = concerned.firstOrNull { l -> l.games.any { it.pending } }
-        val names = { games: List<Game> -> games.joinToString(", ") { it.name } }
+        // One that Android does not show cannot be closed from here.
+        val waiting = concerned.firstOrNull { l -> l.games.any { it.pending } && r.emulators.any { it.id == l.id && it.installed != null } }
         val games = concerned.flatMap { it.games }
         val conflicts = games.filter { it.state == "conflict" }
         val unwritten = games.filter { it.why.startsWith("android.why.write") }
@@ -422,14 +423,19 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             gate.play && conflicts.isNotEmpty() -> step(gate.copy(step = Step.CONFLICT, games = names(conflicts)))
             gate.play -> launch(gate.app, names(games.filter { it.arrived }), r.offline)
             else -> {
-                val arrived = names(games.filter { it.arrived })
-                show(atHome().copy(
-                    problem = if (r.offline) "android.error.offline" else null,
-                    notice = if (arrived.isEmpty()) null else "android.home.received", received = arrived,
-                ))
+                show(atHome().copy(problem = if (r.offline) "android.error.offline" else null))
+                arrived(r.linked)
                 retry = ::syncNow
             }
         }
+    }
+
+    private fun names(games: List<Game>) = games.joinToString(", ") { it.name }
+
+    /** Says which saves this synchronisation brought. */
+    private fun arrived(linked: List<Linked>) {
+        val games = names(linked.flatMap { it.games }.filter { it.arrived })
+        if (games.isNotEmpty() && model.screen == Screen.HOME) show(model.copy(notice = "android.home.received", received = games))
     }
 
     /** Opens the emulator of the gate with what this console holds. */

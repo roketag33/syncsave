@@ -134,6 +134,9 @@ class Folders(private val context: Context, private val closure: Closure) {
         runCatching { resolver.takePersistableUriPermission(uri, flags) }
             .recoverCatching { resolver.takePersistableUriPermission(uri, read) }
             .onFailure { return Mobile.ProblemFolder }
+        // The same folder again, after a lost access: the Core keeps what it
+        // knows of its saves.
+        if (tree(emulator.id, role) == uri) core.mount(emulator.id, role, documents(uri))
         val problem = core.choose(emulator.id, role, documents(uri))
         if (problem.isEmpty()) {
             val edit = prefs.edit().putString(key(emulator.id, role), uri.toString())
