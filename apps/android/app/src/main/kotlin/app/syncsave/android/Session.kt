@@ -141,7 +141,9 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                 if (mine != turn) return@post
                 result.fold(answer) {
                     stale = false
-                    show(model.copy(busy = false, scanning = false, problem = "android.error.generic"))
+                    due = false
+                    val at = if (model.screen == Screen.GATE) atHome() else model
+                    show(at.copy(busy = false, scanning = false, problem = "android.error.generic"))
                 }
                 if (mine == turn && model.linked) next()
             }
@@ -355,10 +357,13 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         show(model.copy(scanning = true, notice = null))
     }
 
-    private fun read(r: Reading) = show(
-        if (r.problem != null) model.copy(scanning = false, emulators = r.emulators, problem = r.problem)
-        else model.copy(scanning = false, emulators = r.emulators, folders = r.linked, game = null),
-    )
+    private fun read(r: Reading) {
+        if (r.problem != null) return show(model.copy(scanning = false, emulators = r.emulators, problem = r.problem))
+        // The game on the screen stays there, with what is known of it now.
+        val shown = model.game?.let { g -> r.linked.find { it.id == model.app }?.games?.find { it.system == g.system && it.ref == g.ref } }
+        val screen = if (model.screen == Screen.GAME && shown == null) Screen.GAMES else model.screen
+        show(model.copy(screen = screen, scanning = false, emulators = r.emulators, folders = r.linked, game = shown))
+    }
 
     // The synchronisation (story 10.2).
 
