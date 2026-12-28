@@ -1,0 +1,163 @@
+package daemon
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/detect"
+)
+
+// LinkFolders links the root of the saves of the Adapters of one emulator, a
+// folder the player authorised (story 10.4). It reads nothing: ScanFolders
+// does.
+func (o *Ops) LinkFolders(_ context.Context, ids []string, root string) error {
+	return o.link(ids, func(st *state.State, id string) { st.ManualRoots[id] = root })
+}
+
+// LinkContent links the folders of their ROMs, read for their hash only.
+func (o *Ops) LinkContent(_ context.Context, ids, folders []string) error {
+	return o.link(ids, func(st *state.State, id string) {
+		if st.ContentRoots == nil {
+			st.ContentRoots = map[string][]string{}
+		}
+		st.ContentRoots[id] = slices.Clone(folders)
+	})
+}
+
+func (o *Ops) link(ids []string, set func(*state.State, string)) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, ok := o.cat.Lookup(id); !ok {
+			return o.unknownAdapter(id)
+		}
+		set(st, id)
+	}
+	return o.save(st)
+}
+
+// AndroidApps are the emulators of Android of the catalogue in use.
+func (o *Ops) AndroidApps() []adapters.AndroidApp {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return slices.Clone(o.cat.AndroidApps)
+}
+
+// Adapter returns an Adapter of the catalogue in use.
+func (o *Ops) Adapter(id string) (*adapters.Adapter, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.cat.Lookup(id)
+}
+
+// FolderEmulator is what ScanFolders found for one Adapter linked to a folder.
+type FolderEmulator struct {
+	Adapter string
+	// Root is the folder linked; Content are those of its ROMs.
+	Root    string
+	Content []string
+	// Unread: the folder is gone, or cannot be read. Its Bindings stay as
+	// they were: nothing is deduced from it.
+	Unread bool
+	// Profiles are the profiles found with their number of saves; Profile is
+	// the one in use, "" while the player must choose.
+	Profiles []FolderProfile
+	Profile  string
+	Games    []FolderGame
+}
+
+// FolderProfile is a profile of an emulator.
+type FolderProfile struct {
+	ID    string
+	Saves int
+}
+
+// FolderGame is a Game with the names of its save files on this device,
+// without their extension; none for a save folder. These names never leave
+// the device.
+type FolderGame struct {
+	GameResult
+	Files []string
+	// Paths are the saves of this Game, a file or a folder.
+	Paths []string
+	// Nameless: the Save is held only because its ROM is not found.
+	Nameless bool
+}
+
+// ScanFolders detects the emulators linked by hand and binds their Saves, as
+// Scan does, and lists their Games by Adapter. Once ctx ends it changes
+// nothing: a detection cut short tells nothing of the saves.
+func (o *Ops) ScanFolders(ctx context.Context) ([]FolderEmulator, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return nil, err
+	}
+	if len(st.ManualRoots) == 0 {
+		return nil, nil
+	}
+	raw, err := o.detectRaw(st)
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return nil, err
+	}
+	unread := o.unread
+	o.bind(st, o.identify(st, raw))
+	if err := o.save(st); err != nil {
+		return nil, err
+	}
+	var out []FolderEmulator
+	for i := range o.cat.Adapters {
+		id := o.cat.Adapters[i].ID
+		root, linked := st.ManualRoots[id]
+		if !linked {
+			continue
+		}
+		e := FolderEmulator{Adapter: id, Root: root, Content: st.ContentRoots[id], Unread: true}
+		for _, emu := range raw.Emulators {
+			if emu.Adapter.ID == id && emu.Root == filepath.Clean(root) && !unread[id] {
+				e.Unread = false
+				o.describeFolder(st, emu, &e)
+			}
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}
+
+func (o *Ops) describeFolder(st *state.State, emu detect.Emulator, e *FolderEmulator) {
+	e.Profile = chooseProfile(st, emu)
+	for _, p := range emu.Profiles {
+		e.Profiles = append(e.Profiles, FolderProfile{ID: p, Saves: len(emu.SavesOf(p))})
+	}
+	held := map[string]bool{}
+	for _, x := range o.identities(st, emu) {
+		if x.id.Held && !x.collision && !x.coreUnknown && !x.duplicate && !x.s.Compressed {
+			held[x.ev.Ref.Ref] = true
+		}
+	}
+	for _, g := range o.games(st, detect.Result{Emulators: []detect.Emulator{emu}}) {
+		fg := FolderGame{GameResult: g.res, Nameless: held[g.res.Ref]}
+		for _, s := range emu.SavesOf(e.Profile) {
+			if s.TitleID != g.res.Ref {
+				continue
+			}
+			fg.Paths = append(fg.Paths, filepath.Join(s.Dir, s.File))
+			if s.File != "" {
+				fg.Files = append(fg.Files, strings.TrimSuffix(s.File, filepath.Ext(s.File)))
+			}
+		}
+		e.Games = append(e.Games, fg)
+	}
+}

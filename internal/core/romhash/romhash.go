@@ -14,7 +14,8 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
+
+	"github.com/roketag33/syncsave/internal/core/savefs"
 )
 
 // Rules, as an Adapter names them (rom_hash).
@@ -75,26 +76,50 @@ func Sum(rule string, data []byte) string {
 // ROM of which less than MinBytes is left after its header fails with
 // ErrEmpty: every empty ROM would otherwise be the same Game, and no
 // cartridge of the MVP is that small (a stub or a truncated copy).
-func File(rule, path string) (string, error) {
+func File(rule, path string) (string, error) { return FileOn(savefs.Host{}, rule, path) }
+
+// FileOn is File through a driver: on Android, the folders the player
+// authorised (story 10.4).
+func FileOn(fsys savefs.FS, rule, path string) (string, error) {
 	if !Valid(rule) {
 		return "", fmt.Errorf("%w: %q", ErrUnknownRule, rule)
 	}
-	f, err := os.Open(path)
+	f, err := fsys.Open(path)
 	if err != nil {
 		if archive, entry, ok := SplitArchive(path); ok && errors.Is(err, fs.ErrNotExist) {
-			return hashZip(rule, archive, entry)
+			return hashZip(fsys, rule, archive, entry)
 		}
 		return "", err
 	}
 	defer f.Close()
-	info, err := f.Stat()
+	info, err := statOf(fsys, f, path)
 	if err != nil {
 		return "", err
 	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("romhash: %s is not a regular file", info.Name())
-	}
 	return hashFile(rule, f, info.Size())
+}
+
+// statOf describes the open file f of path, which must be a regular file. A
+// documents provider may give a pipe: the listing of its folder then tells
+// what it is.
+func statOf(fsys savefs.FS, f io.Reader, path string) (fs.FileInfo, error) {
+	if s, ok := f.(interface{ Stat() (fs.FileInfo, error) }); ok {
+		info, err := s.Stat()
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode().IsRegular() {
+			return info, nil
+		}
+	}
+	info, err := fsys.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("romhash: %s is not a regular file", info.Name())
+	}
+	return info, nil
 }
 
 // hashFile hashes the ROM read from r by rule; ErrEmpty when less than

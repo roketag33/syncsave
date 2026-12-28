@@ -623,5 +623,31 @@
   ],
   "firmwares": [
     { "id": "muos", "os": "linux", "markers": ["{SYNCSAVE_ROOTFS}/opt/muos"] }
+  ],
+  "android_apps": [
+    {
+      "id": "melonds",
+      "name": "melonDS",
+      "adapters": ["melonds"],
+      "packages": ["me.magnum.melonds", "me.magnum.melonds.nightly"],
+      "starts": [{ "storage": "." }]
+    },
+    {
+      "id": "retroarch",
+      "name": "RetroArch",
+      "adapters": ["retroarch-snes9x", "retroarch-bsnes", "retroarch-fceumm", "retroarch-nestopia", "retroarch-mgba", "retroarch-gambatte", "retroarch-genesis-plus-gx", "retroarch", "retroarch-melondsds", "retroarch-melonds"],
+      "packages": ["com.retroarch.aarch64", "com.retroarch", "com.retroarch.ra32"],
+      "starts": [
+        { "storage": "RetroArch", "permission": "android.permission.MANAGE_EXTERNAL_STORAGE" },
+        { "authority": "{package}.documents", "root": "/storage/emulated/0/Android/data/{package}/files/RetroArch" }
+      ]
+    },
+    {
+      "id": "eden",
+      "name": "Eden",
+      "adapters": ["eden"],
+      "packages": ["dev.eden.eden_emulator", "dev.eden.eden_emulator.nightly", "dev.legacy.eden_emulator"],
+      "starts": [{ "authority": "{package}.user", "root": "root" }]
+    }
   ]
 }

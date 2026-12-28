@@ -181,7 +181,11 @@ type State struct {
 	Profiles map[string]string `json:"profiles"`
 	// ManualRoots maps an adapter id to a root linked by hand.
 	ManualRoots map[string]string `json:"manual_roots"`
-	Bindings    []Binding         `json:"bindings"`
+	// ContentRoots maps an adapter id to the folders of its ROMs that the
+	// player authorised apart from its saves (story 10.4): read for the hash
+	// of a ROM only.
+	ContentRoots map[string][]string `json:"content_roots,omitempty"`
+	Bindings     []Binding           `json:"bindings"`
 	// KeptBases holds the bases of Bindings dropped because another profile
 	// of their emulator was chosen, by (adapter, profile, title): when the
 	// player chooses that profile again, its Bindings get their base back

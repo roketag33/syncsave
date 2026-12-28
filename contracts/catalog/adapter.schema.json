@@ -75,6 +75,44 @@
           }
         }
       }
+    },
+    "android_apps": {
+      "description": "Emulators of Android devices (story 10.4, E10-REQ-20): the packages an emulator is installed under, the preferred one first, the Adapters that read its saves, and the places where the picker of Android opens so that the player authorises its folder. The first place whose permission is absent, or is asked for by the installed package, is used; the last one has no permission. {package} stands for the installed package. The Core also checks that an Adapter exists and is named once, and a package too. Optional. The published Daemon 0.1.0 does not know this field and refuses the whole catalogue: a catalogue that carries it must set min_daemon_version to 0.2.0 or newer, which catalog-tool sign and verify check.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "adapters", "packages", "starts"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "maxLength": 64 },
+          "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+          "adapters": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" } },
+          "packages": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$" }
+          },
+          "starts": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "storage": { "description": "A folder of the shared storage, \".\" for its top.", "type": "string", "minLength": 1 },
+                "authority": { "description": "Authority of the documents provider of the emulator.", "type": "string", "minLength": 1 },
+                "root": { "description": "Id of the root of that provider.", "type": "string", "minLength": 1 },
+                "permission": { "description": "Only for a build that asks for this Android permission.", "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.]*$" }
+              },
+              "oneOf": [
+                { "required": ["storage"], "properties": { "authority": false, "root": false } },
+                { "required": ["authority", "root"], "properties": { "storage": false } }
+              ]
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {

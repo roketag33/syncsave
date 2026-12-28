@@ -60,11 +60,24 @@ type Env struct {
 	// ManualRoots maps an adapter id to a root folder linked by hand. A
 	// manual root takes precedence over the default locations.
 	ManualRoots map[string]string
+	// ContentRoots maps an adapter id to the folders of its ROMs, when they
+	// are not where its saves are: read for the hash of a ROM only, never for
+	// a save (story 10.4).
+	ContentRoots map[string][]string
+	// FileID names the file behind a path when several paths may lead to it
+	// (two authorised folders of Android, one inside the other): a save file
+	// is then taken once, by the first Adapter that finds it. nil: no such
+	// check.
+	FileID func(path string) (string, error)
+	// Failed receives the Adapter whose folders cannot be read, which is then
+	// left out as an emulator that is not found, and the others go on; nil:
+	// the detection fails.
+	Failed func(adapter string, err error)
 	// Logger receives a warning, with the Adapter and never a path, when
 	// folders are skipped because they reach the deny list; nil discards it.
 	Logger *slog.Logger
 	// HashROM returns the hash of a ROM by a rule of package romhash (story
-	// 3.5); nil means romhash.File. The Daemon passes a cache.
+	// 3.5); nil means romhash.FileOn. The Daemon passes a cache.
 	HashROM func(rule, path string) (string, error)
 	// Pinned returns what the Daemon recorded of a RetroArch save file, by
 	// its path as detection found it (filepath.Join(Save.Dir, Save.File)):
@@ -174,11 +187,7 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 	}
 	env.FS = savefs.Or(env.FS)
 	if env.HashROM == nil {
-		env.HashROM = romhash.File
-		if !env.FS.Native() {
-			// romhash reads the file system: no ROM is within its reach here.
-			env.HashROM = func(string, string) (string, error) { return "", fs.ErrNotExist }
-		}
+		env.HashROM = func(rule, p string) (string, error) { return romhash.FileOn(env.FS, rule, p) }
 	}
 	var res Result
 	// The Adapters of RetroArch share their root: it is read once.
@@ -210,12 +219,36 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 			emu, err = scanLayouts(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		}
 		if err != nil {
+			if env.Failed != nil {
+				env.Failed(a.ID, err)
+				continue
+			}
 			return Result{}, fmt.Errorf("detect %s: %w", a.ID, err)
 		}
 		res.Emulators = append(res.Emulators, emu)
 	}
 	isolatePortSaves(env.FS, res.Emulators, env.Logger)
+	dropSharedFiles(res.Emulators, env)
 	return res, nil
+}
+
+// dropSharedFiles leaves each save file to the first Adapter that found it.
+func dropSharedFiles(emus []Emulator, env Env) {
+	if env.FileID == nil {
+		return
+	}
+	taken := map[string]bool{}
+	for i := range emus {
+		emus[i].Saves = slices.DeleteFunc(emus[i].Saves, func(s Save) bool {
+			id, err := env.FileID(filepath.Join(s.Dir, s.File))
+			if err != nil || id == "" {
+				return false
+			}
+			again := taken[id]
+			taken[id] = true
+			return again
+		})
+	}
 }
 
 // foundRoot is the root of an Adapter on the device: the folder, its end
@@ -262,7 +295,8 @@ func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 	if manual := env.ManualRoots[a.ID]; manual != "" {
 		if isDir(env.FS, manual) {
 			root := filepath.Clean(manual)
-			return foundRoot{root: root, end: filepath.ToSlash(filepath.Base(root)), method: MethodManual, layout: a.SaveLayout}, true
+			return foundRoot{root: root, end: filepath.ToSlash(filepath.Base(root)), method: MethodManual, layout: a.SaveLayout,
+				content: env.ContentRoots[a.ID]}, true
 		}
 		// A manual root that no longer exists never hides the default
 		// locations (INV-14).

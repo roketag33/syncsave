@@ -40,6 +40,7 @@ import (
 	"github.com/roketag33/syncsave/internal/core/fsx"
 	"github.com/roketag33/syncsave/internal/core/licence"
 	"github.com/roketag33/syncsave/internal/core/releasesign"
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
@@ -278,6 +279,15 @@ type Config struct {
 	// the process when the kernel does not give it; the clock of the
 	// process elsewhere (INV-16). Tests pass their simulated clock.
 	CatalogClock Clock
+	// FS reads the folders of the emulators; nil means the file system of the
+	// device. On Android it holds the folders the player authorised (story
+	// 10.4). With a driver that is not Native, nothing is written in them:
+	// the interrupted writes are undone with the first write (story 10.2).
+	FS savefs.FS
+	// HashROM and FileID are those of detect.Env; nil means the cache of
+	// ROM hashes of the process, and no FileID.
+	HashROM func(rule, path string) (string, error)
+	FileID  func(path string) (string, error)
 	// HTTPClient defaults to service.NewHTTPClient(), which bounds the
 	// connection, the TLS handshake and the wait for an answer.
 	HTTPClient *http.Client
@@ -402,6 +412,10 @@ const (
 type Ops struct {
 	cfg Config
 	mu  sync.Mutex
+
+	// unread holds the adapters whose folders the last detection could not
+	// read (story 10.4).
+	unread map[string]bool
 
 	// marks holds, by Version id, the monotonic time at which the emulator
 	// closed, for the Versions that Finish queued in this process (OKR-4).
@@ -728,7 +742,7 @@ func (o *Ops) detectRaw(st *state.State) (detect.Result, error) {
 // operation reports such a folder absent.
 func (o *Ops) detectRecovered(st *state.State) (detect.Result, error) {
 	found, err := o.detect(st)
-	if err != nil {
+	if err != nil || !savefs.Or(o.cfg.FS).Native() {
 		return found, err
 	}
 	if o.recoverLeftovers(st, found) {

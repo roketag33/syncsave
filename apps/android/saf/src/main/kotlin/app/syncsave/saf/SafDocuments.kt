@@ -23,7 +23,7 @@ import java.io.IOException
  */
 class SafDocuments(context: Context, private val tree: Uri) : Documents, AutoCloseable {
 
-    private class Entry(val id: String, val name: String, val folder: Boolean, val size: Long)
+    private class Entry(val id: String, val name: String, val folder: Boolean, val size: Long, val modified: Long)
 
     /** The folder above was read and holds no such name (mobile.Documents). */
     private class Absent : IOException("absent: no such document")
@@ -48,7 +48,7 @@ class SafDocuments(context: Context, private val tree: Uri) : Documents, AutoClo
         forget(seen, path)
         for (e in entries) {
             seen[join(path, e.name)] = e.id
-            into.add(e.name, e.folder, e.size)
+            into.add(e.name, e.folder, e.size, e.modified)
         }
     }
 
@@ -128,6 +128,12 @@ class SafDocuments(context: Context, private val tree: Uri) : Documents, AutoClo
         forget(own, path)
     }
 
+    /** The same document has the same id in every tree of its provider. */
+    @Synchronized
+    override fun identify(path: String): String = guarded {
+        authority + "|" + (seen[path] ?: entry(path).id)
+    }
+
     /** Lets the provider go; a later call takes it again. */
     @Synchronized
     override fun close() {
@@ -177,7 +183,7 @@ class SafDocuments(context: Context, private val tree: Uri) : Documents, AutoClo
     }
 
     private fun entry(path: String): Entry {
-        if (path == "/") return Entry(rootId, "/", true, 0)
+        if (path == "/") return Entry(rootId, "/", true, 0, 0)
         return children(folderId(parentOf(path))).find { it.name == nameOf(path) } ?: throw Absent()
     }
 
@@ -206,6 +212,7 @@ class SafDocuments(context: Context, private val tree: Uri) : Documents, AutoClo
                     c.getString(1) ?: throw Failed("a document has no name"),
                     c.getString(2) == Document.MIME_TYPE_DIR,
                     if (c.isNull(3)) -1 else c.getLong(3),
+                    if (c.isNull(4)) 0 else c.getLong(4),
                 )
             }
             if (out.size != c.count) throw Failed("the listing was cut")
@@ -244,6 +251,7 @@ class SafDocuments(context: Context, private val tree: Uri) : Documents, AutoClo
             Document.COLUMN_DISPLAY_NAME,
             Document.COLUMN_MIME_TYPE,
             Document.COLUMN_SIZE,
+            Document.COLUMN_LAST_MODIFIED,
         )
 
         fun nameOf(path: String) = path.substringAfterLast('/')

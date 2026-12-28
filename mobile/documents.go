@@ -41,6 +41,9 @@ type Documents interface {
 	Rename(from, to string) error
 	// Delete deletes a file or an empty folder.
 	Delete(path string) error
+	// Identify names the document of a file or folder: the same name when
+	// another authorised folder leads to the same document.
+	Identify(path string) (string, error)
 }
 
 // Prefix of the message of an error of Documents about an absent document.
@@ -52,20 +55,24 @@ type Listing struct {
 	err     error
 }
 
-// Add adds one entry. A size under 0 means that the provider gave none.
-func (l *Listing) Add(name string, folder bool, size int64) {
+// Add adds one entry. A size under 0, or a modified of 0, means that the
+// provider gave none. modified only tells whether a ROM already read has
+// changed (AD-05): it never reaches a decision on a save (INV-16).
+func (l *Listing) Add(name string, folder bool, size, modified int64) {
 	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
 		l.err = errors.New("mobile: the provider lists an entry with an invalid name")
 		return
 	}
-	l.entries = append(l.entries, info{name: name, folder: folder, size: size})
+	l.entries = append(l.entries, info{name: name, folder: folder, size: size, modified: modified})
 }
 
-// info is an entry of a folder; it carries no date (INV-16).
+// info is an entry of a folder. It shows no date (INV-16): Sys gives the one
+// of the provider to the cache of the ROMs alone.
 type info struct {
-	name   string
-	folder bool
-	size   int64
+	name     string
+	folder   bool
+	size     int64
+	modified int64
 }
 
 func (i info) Name() string               { return i.name }
@@ -74,7 +81,7 @@ func (i info) Type() fs.FileMode          { return i.Mode().Type() }
 func (i info) Info() (fs.FileInfo, error) { return i, nil }
 func (i info) Size() int64                { return i.size }
 func (i info) ModTime() time.Time         { return time.Time{} }
-func (i info) Sys() any                   { return nil }
+func (i info) Sys() any                   { return i.modified }
 func (i info) Mode() fs.FileMode {
 	if i.folder {
 		return fs.ModeDir | 0o755

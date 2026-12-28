@@ -49,6 +49,7 @@ func TestCheckFeaturesDaemon(t *testing.T) {
 			m["adapters"] = kept
 			delete(m, "compatible_format_families")
 			delete(m, "firmwares")
+			delete(m, "android_apps")
 		}
 	}
 	// Story 6.1: the firmwares of the catalogue, and the firmware_roots of

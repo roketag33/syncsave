@@ -746,7 +746,7 @@ func (rr romRef) hash(a *adapters.Adapter, env Env) (string, error) {
 	case rr.sealed:
 		return "", errSealed
 	case rr.archive:
-		entry, err := romhash.ZipEntry(rr.file, a.ROMExtensions, rr.entry)
+		entry, err := romhash.ZipEntryOn(env.FS, rr.file, a.ROMExtensions, rr.entry)
 		if err != nil {
 			return "", err
 		}

@@ -130,6 +130,8 @@ type Catalog struct {
 	// markers of the file system (story 6.1, E06-REQ-07): the first whose
 	// marker exists on a device of its OS is the firmware of that device.
 	Firmwares []Firmware `json:"firmwares,omitempty"`
+	// AndroidApps are the emulators of Android devices (story 10.4).
+	AndroidApps []AndroidApp `json:"android_apps,omitempty"`
 }
 
 // Firmware is an alternative firmware of a handheld (muOS...).
@@ -306,6 +308,9 @@ func (c *Catalog) validate() error {
 		return err
 	}
 	if err := c.validateFirmwares(); err != nil {
+		return err
+	}
+	if err := c.validateAndroidApps(); err != nil {
 		return err
 	}
 	return c.validateCores()

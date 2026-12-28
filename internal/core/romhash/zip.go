@@ -4,12 +4,14 @@ import (
 	"archive/zip"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/roketag33/syncsave/internal/core/savefs"
 )
 
 // A ROM in a .zip archive (follow-up review of story 3.5) is hashed when the
@@ -71,10 +73,12 @@ func safeEntry(name string) bool {
 // exts (lower case, with the dot). want, when not empty, is the entry a
 // playlist names: it must be that only entry.
 func ZipEntry(archive string, exts []string, want string) (string, error) {
-	if err := regular(archive); err != nil {
-		return "", err
-	}
-	zr, err := openZip(archive)
+	return ZipEntryOn(savefs.Host{}, archive, exts, want)
+}
+
+// ZipEntryOn is ZipEntry through a driver.
+func ZipEntryOn(fsys savefs.FS, archive string, exts []string, want string) (string, error) {
+	zr, err := openZip(fsys, archive)
 	if err != nil {
 		return "", err
 	}
@@ -101,11 +105,8 @@ func ZipEntry(archive string, exts []string, want string) (string, error) {
 }
 
 // hashZip hashes the entry of a .zip archive by rule.
-func hashZip(rule, archive, entry string) (string, error) {
-	if err := regular(archive); err != nil {
-		return "", err
-	}
-	zr, err := openZip(archive)
+func hashZip(fsys savefs.FS, rule, archive, entry string) (string, error) {
+	zr, err := openZip(fsys, archive)
 	if err != nil {
 		return "", err
 	}
@@ -130,25 +131,41 @@ func hashZip(rule, archive, entry string) (string, error) {
 	return "", ErrNoEntry
 }
 
-// openZip opens a .zip archive. An archive whose entry names are not local
-// paths opens anyway (zip.ErrInsecurePath, under GODEBUG zipinsecurepath=0):
-// ZipEntry judges each name itself, and no entry is ever extracted.
-func openZip(archive string) (*zip.ReadCloser, error) {
-	zr, err := zip.OpenReader(archive)
-	if errors.Is(err, zip.ErrInsecurePath) && zr != nil {
-		return zr, nil
-	}
-	return zr, err
+// zipArchive is an open .zip archive.
+type zipArchive struct {
+	*zip.Reader
+	io.Closer
 }
 
-// regular checks that p is a regular file, links followed.
-func regular(p string) error {
-	info, err := os.Stat(p)
+// openZip opens a .zip archive, which must be a regular file read in any
+// order. An archive whose entry names are not local paths opens anyway
+// (zip.ErrInsecurePath, under GODEBUG zipinsecurepath=0): ZipEntry judges
+// each name itself, and no entry is ever extracted.
+func openZip(fsys savefs.FS, archive string) (*zipArchive, error) {
+	info, err := fsys.Stat(archive)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("romhash: %s is not a regular file", info.Name())
+		return nil, fmt.Errorf("romhash: %s is not a regular file", info.Name())
 	}
-	return nil
+	f, err := fsys.Open(archive)
+	if err != nil {
+		return nil, err
+	}
+	r, ok := f.(io.ReaderAt)
+	if !ok {
+		_ = f.Close()
+		return nil, errors.New("romhash: the archive can only be read forwards")
+	}
+	if info, err = statOf(fsys, f, archive); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	zr, err := zip.NewReader(r, info.Size())
+	if err != nil && !errors.Is(err, zip.ErrInsecurePath) || zr == nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return &zipArchive{zr, f}, nil
 }
