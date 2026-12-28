@@ -1,0 +1,13 @@
+Fonts of the Android application: the files of web/landing/static/fonts
+(see their NOTICE.txt), taken out of their WOFF2 container, which Android
+does not read. The outlines are unchanged.
+
+  jersey-15.ttf  61460 bytes
+    SHA-256 d4c34fe7d3aeb945b90ab810568eb2c6a902b01f51cd0dbe32ec14f8f1ab02c8
+  alegreya-sans-500.ttf  54568 bytes
+    SHA-256 8d592bd8260e706ccf8a1509e630e94916e2dc3b516bdc570cb0648d2738c5f4
+  alegreya-sans-800.ttf  55132 bytes
+    SHA-256 76fbadcaa8ebe51ba28891619b5fd72e31b02370d32a4aa2fa8c8c7c3c8fde1c
+
+Jersey 15: SIL Open Font License 1.1, in OFL-jersey-15.txt
+Alegreya Sans: SIL Open Font License 1.1, in OFL-alegreya-sans.txt

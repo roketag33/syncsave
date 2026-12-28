@@ -1,0 +1,237 @@
+package e2e
+
+// The host side of the trials of the Android application (story 10.3): a
+// real Service and a simulated PC, driven over HTTP by the instrumented
+// tests of apps/android/app. It runs only when SYNCSAVE_HARNESS is set, in
+// .github/workflows/android.yml, and only listens on the loopback address.
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/core/licence"
+	"github.com/roketag33/syncsave/internal/server/store"
+)
+
+// harnessLicenceKey signs the licences of the test Service. Its seed is
+// public: only the e2e variant of the application trusts it.
+func harnessLicenceKey() ed25519.PrivateKey {
+	seed := sha256.Sum256([]byte("syncsave android e2e licence key, not a secret"))
+	return ed25519.NewKeyFromSeed(seed[:])
+}
+
+// The e2e variant of the application trusts the key of the harness.
+func TestHarnessLicenceKeyIsTheOneOfTheApplication(t *testing.T) {
+	raw, err := os.ReadFile(filepath.FromSlash("../../apps/android/app/src/e2e/assets/licence-keys.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := licence.ParseKeys(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := licence.KeyID(harnessLicenceKey().Public().(ed25519.PublicKey))
+	if !slices.Equal(keys.IDs(), []string{want}) {
+		t.Errorf("keys of the application: %v, want %s", keys.IDs(), want)
+	}
+}
+
+// harness is the Service the application talks to, and its PC.
+type harness struct {
+	t *testing.T
+
+	mu     sync.Mutex
+	mode   string // up, down or hang
+	free   chan struct{}
+	svc    *service
+	pc     *daemon.Ops
+	player string
+	tokens []string // the device tokens and codes seen, never to be logged
+}
+
+// reset starts again from an empty Service, reachable, with the account of
+// the PC.
+func (h *harness) reset() error {
+	svc := startAccountServiceWith(h.t, harnessLicenceKey())
+	pc, _, _ := newDaemonClock(h.t, h.t.TempDir())
+	acc, err := pc.CreateAccount(context.Background(), daemon.AccountRequest{ServerURL: svc.url, DeviceName: "PC"})
+	if err != nil {
+		return err
+	}
+	h.setMode("up")
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.svc, h.pc, h.player = svc, pc, acc.PlayerID
+	return nil
+}
+
+func (h *harness) setMode(mode string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.mode = mode
+	if h.free != nil {
+		close(h.free)
+	}
+	h.free = make(chan struct{})
+}
+
+// ServeHTTP is the Service as the application sees it.
+func (h *harness) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.mu.Lock()
+	mode, free, svc := h.mode, h.free, h.svc
+	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && !slices.Contains(h.tokens, token) {
+		h.tokens = append(h.tokens, token)
+	}
+	h.mu.Unlock()
+	switch mode {
+	case "down":
+		panic(http.ErrAbortHandler)
+	case "hang":
+		select {
+		case <-free:
+		case <-r.Context().Done():
+		}
+		panic(http.ErrAbortHandler)
+	}
+	svc.h.ServeHTTP(w, r)
+}
+
+// control runs one order of a test and returns its answer.
+func (h *harness) control(r *http.Request) (string, error) {
+	ctx := context.Background()
+	q := r.URL.Query()
+	switch r.URL.Path {
+	case "/reset":
+		return "", h.reset()
+	case "/mode":
+		h.setMode(q.Get("m"))
+		return "", nil
+	case "/tokens":
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return strings.Join(h.tokens, "\n"), nil
+	}
+	h.mu.Lock()
+	svc, pc, player := h.svc, h.pc, h.player
+	h.mu.Unlock()
+	if svc == nil {
+		return "", errors.New("no reset yet")
+	}
+	switch r.URL.Path {
+	case "/pair": // The player types the code on the PC.
+		h.mu.Lock()
+		h.tokens = append(h.tokens, q.Get("code"))
+		h.mu.Unlock()
+		res, err := pc.Pair(ctx, q.Get("code"))
+		var oe *daemon.OpError
+		if errors.As(err, &oe) {
+			return oe.Code, nil
+		}
+		return res.DeviceType, err
+	case "/expire":
+		_, err := svc.pool.Exec(ctx, `UPDATE pairing_codes SET expires_at = now() - interval '1 minute'`)
+		return "", err
+	case "/devices": // name|type|same player as the PC|removed
+		rows, err := svc.pool.Query(ctx, `SELECT name || '|' || type || '|' || (player_id::text = $1)::text || '|' || (removed_at IS NOT NULL)::text
+			FROM devices WHERE type <> 'pc' ORDER BY created_at`, player)
+		if err != nil {
+			return "", err
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				return "", err
+			}
+			out = append(out, s)
+		}
+		return strings.Join(out, "\n"), rows.Err()
+	case "/licence":
+		state := q.Get("state")
+		rows, err := svc.pool.Query(ctx, `SELECT id::text FROM players`)
+		if err != nil {
+			return "", err
+		}
+		var players []string
+		for rows.Next() {
+			var s string
+			if err := rows.Scan(&s); err != nil {
+				rows.Close()
+				return "", err
+			}
+			players = append(players, s)
+		}
+		rows.Close()
+		for _, p := range players {
+			if _, err := svc.st.SetLicence(ctx, p, store.LicenceChange{State: &state}); err != nil {
+				return "", err
+			}
+		}
+		return "", rows.Err()
+	case "/remove": // The player removes the console from the PC.
+		devices, err := pc.Devices(ctx)
+		if err != nil {
+			return "", err
+		}
+		for _, d := range devices.Devices {
+			if !d.Current {
+				if _, err := pc.RemoveDevice(ctx, d.DeviceID); err != nil {
+					return "", err
+				}
+			}
+		}
+		return "", nil
+	}
+	return "", fmt.Errorf("unknown order %s", r.URL.Path)
+}
+
+// TestHarness serves the Service on 127.0.0.1:8080 and its orders on
+// 127.0.0.1:8090 until the order /quit.
+func TestHarness(t *testing.T) {
+	if os.Getenv("SYNCSAVE_HARNESS") == "" {
+		t.Skip("only for the trials of the Android application")
+	}
+	h := &harness{t: t}
+	if err := h.reset(); err != nil {
+		t.Fatal(err)
+	}
+	quit := make(chan struct{})
+	front := &http.Server{Addr: "127.0.0.1:8080", Handler: h}
+	orders := &http.Server{Addr: "127.0.0.1:8090", Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/quit" {
+			close(quit)
+			return
+		}
+		out, err := h.control(r)
+		if err != nil {
+			t.Logf("%s: %v", r.URL.Path, err)
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		_, _ = io.WriteString(w, out)
+	})}
+	failed := make(chan error, 2)
+	go func() { failed <- front.ListenAndServe() }()
+	go func() { failed <- orders.ListenAndServe() }()
+	select {
+	case <-quit:
+	case err := <-failed:
+		t.Error(err)
+	}
+	h.setMode("up")
+	_ = front.Close()
+	_ = orders.Close()
+}

@@ -1,0 +1,10 @@
+{
+  "format": "syncsave-licence-keys-v1",
+  "keys": [
+    {
+      "key_id": "fe246462f65df4ac",
+      "public_key": "/Al3r0wDjSQC/HrZUV9iFQT1xkveB7RvEn46Nh4DC74=",
+      "note": "Test Service of the CI only (internal/e2e/harness_test.go); its private key is public."
+    }
+  ]
+}

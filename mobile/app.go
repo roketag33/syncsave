@@ -1,0 +1,364 @@
+package mobile
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"rsc.io/qr"
+
+	"github.com/roketag33/syncsave/i18n"
+	"github.com/roketag33/syncsave/internal/buildinfo"
+	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/core/licence"
+	"github.com/roketag33/syncsave/internal/core/releasesign"
+	"github.com/roketag33/syncsave/internal/protocol"
+)
+
+// callLimit bounds every operation that calls the Service, so that a
+// Service that never answers leaves the screen usable within 10 s.
+const callLimit = 9 * time.Second
+
+// Problems shown to the player: keys of the message catalogue.
+const (
+	ProblemOffline   = "android.error.offline"
+	ProblemNoService = "android.error.no_service"
+	ProblemTooMany   = "android.error.too_many"
+	ProblemName      = "android.error.name"
+	ProblemGeneric   = "android.error.generic"
+)
+
+// AppConfig is what the operations need from Android.
+type AppConfig struct {
+	// StateDir is the state folder, in the private storage of the
+	// application and out of the backups of Android: it holds the device
+	// token.
+	StateDir string
+	// ServiceURL is the address of the Service this build talks to.
+	ServiceURL string
+	// DeviceName is the name proposed for this Device: its model.
+	DeviceName string
+	// BootID changes at each start of the device.
+	BootID string
+	// LicenceKeys replaces the trusted licence keys, for the test build
+	// only; "" means the embedded ones.
+	LicenceKeys string
+}
+
+// App runs the operations of the Daemon in the process of the application
+// (E10-REQ-01): no local API listens. Its operations run one at a time;
+// only Interrupt may be called meanwhile. Nothing is logged: neither the
+// device token nor a pairing code leaves this package but on the screen.
+type App struct {
+	ops     *daemon.Ops
+	service string
+
+	mu     sync.Mutex
+	cancel context.CancelFunc
+}
+
+// NewApp returns the operations of c.
+func NewApp(c *AppConfig) (*App, error) {
+	cfg := daemon.Config{
+		StateDir: c.StateDir, GOOS: runtime.GOOS, DefaultServerURL: c.ServiceURL,
+		ServiceTimeout: callLimit,
+		Hostname:       func() (string, error) { return c.DeviceName, nil },
+		BootID:         func() string { return c.BootID },
+		// The updates of the application come with story 10.7.
+		ReleaseKeys: &releasesign.KeySet{},
+	}
+	if c.LicenceKeys != "" {
+		keys, err := licence.ParseKeys([]byte(c.LicenceKeys))
+		if err != nil {
+			return nil, err
+		}
+		cfg.LicenceKeys = keys
+	}
+	if err := state.Protect(c.StateDir, ""); err != nil {
+		return nil, err
+	}
+	ops, err := daemon.New(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &App{ops: ops, service: strings.TrimRight(strings.TrimSpace(c.ServiceURL), "/")}, nil
+}
+
+// call returns the context of one operation.
+func (a *App) call() (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.Background(), callLimit)
+	a.mu.Lock()
+	a.cancel = cancel
+	a.mu.Unlock()
+	return ctx, cancel
+}
+
+// Interrupt gives up the call to the Service in progress, if any.
+func (a *App) Interrupt() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.cancel != nil {
+		a.cancel()
+	}
+}
+
+// problem is the message for a failed operation, "" for nil.
+func problem(err error) string {
+	if err == nil {
+		return ""
+	}
+	var oe *daemon.OpError
+	if !errors.As(err, &oe) {
+		return ProblemGeneric
+	}
+	switch oe.Code {
+	case daemon.CodeServiceUnreachable:
+		return ProblemOffline
+	case daemon.CodeInvalidServerURL:
+		return ProblemNoService
+	case daemon.CodeTooManyAccounts, daemon.CodeTooManyPairings:
+		return ProblemTooMany
+	case daemon.CodeInvalidRequest:
+		return ProblemName
+	}
+	return ProblemGeneric
+}
+
+// Account is what the application shows of the account of this Device.
+type Account struct {
+	Linked bool
+	// Removed is true when the Device was removed from its account.
+	Removed bool
+	// DeviceName is "" when the Service was not asked.
+	DeviceName string
+	// Licence is the message key of the licence line, and LicenceDays the
+	// number of days its argument n takes.
+	Licence     string
+	LicenceDays int
+	// LicencePaused is true when the licence suspends the upload (INV-15).
+	LicencePaused bool
+	// Problem is the message key of a failure, "" when none.
+	Problem string
+}
+
+func account(st daemon.AccountState, err error) *Account {
+	out := &Account{Linked: st.Linked, Removed: st.Removed, DeviceName: st.DeviceName, Problem: problem(err)}
+	out.Licence, out.LicenceDays = licenceLine(st.Licence)
+	out.LicencePaused = st.Licence.UploadSuspended
+	return out
+}
+
+// licenceLine is the message of the state of the licence, as the Core
+// judges it (E10-REQ-14).
+func licenceLine(l daemon.LicenceStatus) (string, int) {
+	switch l.Cause {
+	case "":
+	case protocol.CodeLicenceTrialEnded:
+		return "android.licence.trial_ended", 0
+	case protocol.CodeLicenceRefunded:
+		return "android.licence.refunded", 0
+	case protocol.CodeLicenceDeviceLimit:
+		return "android.licence.device_limit", 0
+	case protocol.CodeLicenceExpired, protocol.CodeLicenceInvalid:
+		return "android.licence.reconnect", 0
+	default:
+		return "android.licence.paused", 0
+	}
+	switch {
+	case l.LicenceState == protocol.LicenceTrial && l.TrialDaysLeft != nil && *l.TrialDaysLeft == 1:
+		return "android.licence.trial_one", 1
+	case l.LicenceState == protocol.LicenceTrial && l.TrialDaysLeft != nil:
+		return "android.licence.trial_other", *l.TrialDaysLeft
+	case l.LicenceState == protocol.LicenceActive:
+		return "android.licence.active", 0
+	}
+	return "android.licence.unknown", 0
+}
+
+// FirstLaunch starts the measure of the first synchronisation, once, on the
+// monotonic clock of the system (E10-REQ-18, OKR-5).
+func (a *App) FirstLaunch() error { return a.ops.MarkFirstLaunch(context.Background()) }
+
+// Account reads the account kept on this device, without the network.
+func (a *App) Account() *Account { return account(a.ops.AccountState(context.Background())) }
+
+// Refresh asks the Service for this Device and its licence.
+func (a *App) Refresh() *Account {
+	ctx, done := a.call()
+	defer done()
+	st, err := a.ops.RefreshAccount(ctx)
+	if err != nil {
+		// What this device knows stays shown, with the failure.
+		out := a.Account()
+		out.Problem = problem(err)
+		return out
+	}
+	return account(st, nil)
+}
+
+// request asks for a Device of type android, named after its model.
+func request() daemon.AccountRequest {
+	return daemon.AccountRequest{DeviceType: protocol.DeviceTypeAndroid}
+}
+
+// Create creates an account with this Device, without any question
+// (E10-REQ-07, INV-20).
+func (a *App) Create() *Account {
+	ctx, done := a.call()
+	defer done()
+	res, err := a.ops.CreateAccount(ctx, request())
+	out := a.Account()
+	out.DeviceName, out.Problem = res.DeviceName, problem(err)
+	return out
+}
+
+// Pairing is the pairing of this Device in progress.
+type Pairing struct {
+	// Linked is true once the code was approved.
+	Linked     bool
+	DeviceName string
+	// Code is the code to show, "" when none is valid.
+	Code        string
+	ExpiresInMS int64
+	Problem     string
+}
+
+func pairing(st daemon.JoinStatus, err error) *Pairing {
+	return &Pairing{
+		Linked: st.State == daemon.JoinLinked, DeviceName: st.DeviceName,
+		Code: st.PairingCode, ExpiresInMS: st.ExpiresInMS, Problem: problem(err),
+	}
+}
+
+// Join asks for a pairing code, or gives back the one in progress
+// (E10-REQ-08).
+func (a *App) Join() *Pairing {
+	ctx, done := a.call()
+	defer done()
+	return pairing(a.ops.StartJoin(ctx, request()))
+}
+
+// PollJoin asks once whether the code was approved; an expired code gives a
+// new one (E10-REQ-09). With a Problem, the code already shown still holds.
+func (a *App) PollJoin() *Pairing {
+	ctx, done := a.call()
+	defer done()
+	return pairing(a.ops.JoinStatus(ctx))
+}
+
+// CancelJoin forgets the pairing in progress.
+func (a *App) CancelJoin() { _, _ = a.ops.CancelJoin(context.Background()) }
+
+// PairURL is the address where the player types the code: the web account
+// space, "" without a Service.
+func (a *App) PairURL() string {
+	if a.service == "" {
+		return ""
+	}
+	return a.service + "/account"
+}
+
+// PairPlace is PairURL as the player reads and types it.
+func (a *App) PairPlace() string {
+	u, err := url.Parse(a.PairURL())
+	if err != nil {
+		return a.PairURL()
+	}
+	return u.Host + u.Path
+}
+
+// Rename names this Device (E07-REQ-16).
+func (a *App) Rename(name string) *Account {
+	ctx, done := a.call()
+	defer done()
+	devices, err := a.ops.Devices(ctx)
+	var res daemon.DeviceResult
+	if err == nil {
+		err = errors.New("mobile: this device is not in its account")
+		for _, d := range devices.Devices {
+			if d.Current {
+				res, err = a.ops.RenameDevice(ctx, d.DeviceID, name)
+				break
+			}
+		}
+	}
+	out := a.Account()
+	out.DeviceName, out.Problem = res.Device.Name, problem(err)
+	return out
+}
+
+// Unpair removes this Device from its account; no save is touched
+// (E10-REQ-15). A Service out of reach keeps the Device linked.
+func (a *App) Unpair() *Account {
+	ctx, done := a.call()
+	defer done()
+	_, err := a.ops.Unpair(ctx)
+	out := a.Account()
+	out.Problem = problem(err)
+	return out
+}
+
+// Link is a single-use link to the web account space.
+type Link struct {
+	URL     string
+	Problem string
+}
+
+// AccountLink asks for a link to the web account space, where the licence
+// and its key are.
+func (a *App) AccountLink() *Link {
+	ctx, done := a.call()
+	defer done()
+	res, err := a.ops.AccountLink(ctx)
+	return &Link{URL: res.URL, Problem: problem(err)}
+}
+
+// Version is the version of the Core.
+func Version() string { return buildinfo.Version }
+
+// QR is a QR code.
+type QR struct{ code *qr.Code }
+
+// NewQR returns the QR code of text.
+func NewQR(text string) (*QR, error) {
+	c, err := qr.Encode(text, qr.M)
+	if err != nil {
+		return nil, err
+	}
+	return &QR{c}, nil
+}
+
+// Size is the number of modules of a side.
+func (q *QR) Size() int { return q.code.Size }
+
+// Dark reports a dark module.
+func (q *QR) Dark(x, y int) bool { return q.code.Black(x, y) }
+
+// Languages are the languages of the messages, separated by commas; the
+// first one is the default.
+func Languages() string { return strings.Join(i18n.Languages, ",") }
+
+// Messages returns the messages of lang as a JSON object, {product}
+// resolved; the other arguments stay.
+func Messages(lang string) (string, error) {
+	cat, err := i18n.Load()
+	if err != nil {
+		return "", err
+	}
+	out := map[string]string{}
+	for _, key := range cat.Keys() {
+		for _, prefix := range []string{"account.", "android.", "console.", "language.", "legal.no_affiliation", "pairing.", "product."} {
+			if strings.HasPrefix(key, prefix) {
+				out[key] = cat.T(lang, key)
+			}
+		}
+	}
+	data, err := json.Marshal(out)
+	return string(data), err
+}

@@ -1,0 +1,235 @@
+package app.syncsave.android
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.util.Log
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+val app: SyncSaveApp get() = instrumentation.targetContext.applicationContext as SyncSaveApp
+val device: UiDevice get() = UiDevice.getInstance(instrumentation)
+
+/** One line of the job summary. */
+fun report(line: String) {
+    Log.i("SyncSaveTrial", "API ${Build.VERSION.SDK_INT}: $line")
+}
+
+fun shell(command: String): String =
+    ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command))
+        .use { it.readBytes().decodeToString() }
+
+fun <T> onMain(work: () -> T): T {
+    var out: Result<T>? = null
+    instrumentation.runOnMainSync { out = runCatching(work) }
+    return out!!.getOrThrow()
+}
+
+/** Gives an order to the host side (internal/e2e/harness_test.go). */
+fun host(path: String, vararg query: Pair<String, String>): String {
+    val q = query.joinToString("&") { (k, v) -> "$k=${URLEncoder.encode(v, "UTF-8")}" }
+    val c = URL("http://127.0.0.1:8090/$path?$q").openConnection() as HttpURLConnection
+    c.readTimeout = 60_000
+    assertEquals("order $path", 200, c.responseCode)
+    return c.inputStream.reader().use { it.readText() }
+}
+
+fun <T : Any> eventually(what: String, seconds: Int = 15, read: () -> T?): T {
+    val end = SystemClock.elapsedRealtime() + seconds * 1000
+    while (true) {
+        read()?.let { return it }
+        if (SystemClock.elapsedRealtime() > end) throw AssertionError("not seen in $seconds s: $what; model ${safeModel()}")
+        SystemClock.sleep(100)
+    }
+}
+
+/** The model without what a log must not hold. */
+private fun safeModel() = onMain { app.session.model }.copy(code = null, link = null)
+
+fun await(what: String, seconds: Int = 15, condition: (Model) -> Boolean): Model =
+    eventually(what, seconds) { onMain { app.session.model }.takeIf(condition) }
+
+fun awaitScreen(screen: Screen, seconds: Int = 15) = await("$screen", seconds) { it.screen == screen && !it.busy }
+
+fun open() {
+    app.startActivity(
+        app.packageManager.getLaunchIntentForPackage(app.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+    activity()
+}
+
+fun activity(): MainActivity = eventually("the activity") {
+    onMain { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull() as? MainActivity }
+}
+
+/** A console just installed, and an empty Service. */
+fun fresh(language: String = "en") {
+    host("reset")
+    onMain {
+        ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).forEach { it.finishAndRemoveTask() }
+    }
+    SystemClock.sleep(500)
+    app.stateDir.deleteRecursively()
+    onMain {
+        app.getSharedPreferences("settings", 0).edit().clear().putString("language", language).commit()
+        app.startSession()
+    }
+    open()
+    awaitScreen(Screen.WELCOME)
+}
+
+fun text(key: String, vararg args: Pair<String, Any>) = onMain { Texts(app).get(key, *args) }
+
+/** What the player reads. */
+fun awaitText(text: String, seconds: Int = 15) {
+    eventually("the text \"$text\"", seconds) { device.findObject(By.textContains(text)) }
+}
+
+// The gamepad.
+
+fun press(key: Int) {
+    val now = SystemClock.uptimeMillis()
+    for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+        val event = KeyEvent(
+            now, SystemClock.uptimeMillis(), action, key, 0, 0, -1, 0, 0,
+            android.view.InputDevice.SOURCE_GAMEPAD or android.view.InputDevice.SOURCE_DPAD,
+        )
+        assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true))
+    }
+    instrumentation.waitForIdleSync()
+}
+
+/** The focus always shows (E10-REQ-17). */
+fun focused(): Any = onMain {
+    val view = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first().currentFocus
+    assertNotNull("no focus on ${app.session.model.screen}", view)
+    assertTrue("the focus does not show", view!!.isFocused && view is PixelButton)
+    view.tag
+}
+
+/** Goes to a button with the cross, never by a shortcut, then presses A. */
+fun pad(button: String) {
+    walk(button)
+    press(KeyEvent.KEYCODE_BUTTON_A)
+}
+
+/** Presses the cross once; false when the focus did not move. */
+private fun step(key: Int, seen: MutableList<Any>): Boolean {
+    val before = focused()
+    press(key)
+    seen += focused()
+    return seen.last() != before
+}
+
+fun walk(button: String) {
+    if (focused() == button) return
+    val seen = mutableListOf(focused())
+    repeat(2) {
+        for (vertical in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP)) {
+            for (row in 0 until 12) {
+                for (side in listOf(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_LEFT)) {
+                    while (step(side, seen)) if (seen.last() == button) return
+                }
+                if (!step(vertical, seen)) break
+                if (seen.last() == button) return
+            }
+        }
+    }
+    throw AssertionError("the cross never reaches $button: $seen")
+}
+
+/** Touches a button with the finger. */
+fun touch(button: String) {
+    val spot = eventually("the button $button") {
+        onMain {
+            val root = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull()?.window?.decorView
+            val view = root?.findViewWithTag<View>(button) ?: return@onMain null
+            view.requestRectangleOnScreen(Rect(0, 0, view.width, view.height), true)
+            if (view.width == 0) return@onMain null
+            val at = IntArray(2).also(view::getLocationOnScreen)
+            Pair(at[0] + view.width / 2, at[1] + view.height / 2)
+        }
+    }
+    SystemClock.sleep(150)
+    device.click(spot.first, spot.second)
+    instrumentation.waitForIdleSync()
+}
+
+// The screens.
+
+/** Keeps a picture of the screen for the artifact of the job, and checks
+ *  that no text is cut. */
+fun picture(name: String) {
+    checkTexts(name)
+    SystemClock.sleep(300)
+    shell("screencap -p /sdcard/SyncSaveScreens/$name.png")
+}
+
+fun checkTexts(where: String) = onMain {
+    val root = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first().window.decorView
+    val bad = mutableListOf<String>()
+    fun visit(v: View) {
+        if (v is TextView && v.isShown && v.text.isNotEmpty()) {
+            val layout = v.layout
+            if (layout == null) return
+            val room = v.height - v.paddingTop - v.paddingBottom
+            val parent = v.parent as? ViewGroup
+            if (parent != null && v.bottom > parent.height - parent.paddingBottom) bad += "\"${v.text}\" leaves its frame"
+            if (layout.height > room) bad += "\"${v.text}\" needs ${layout.height} px of height, has $room"
+            for (line in 0 until layout.lineCount) {
+                if (layout.getEllipsisCount(line) > 0) bad += "\"${v.text}\" is shortened"
+                val end = layout.getLineEnd(line)
+                val cut = end in 1 until v.text.length && v.text[end - 1].isLetterOrDigit() && v.text[end].isLetterOrDigit()
+                // An address or a name of 64 signs has no other place to break.
+                if (cut && !v.text.contains("/") && !v.text.contains("_")) bad += "\"${v.text}\" breaks inside a word"
+            }
+            if (v.text.startsWith("android.") || v.text.startsWith("console.") || v.text.contains("{")) bad += "raw message ${v.text}"
+        }
+        if (v is ViewGroup) for (i in 0 until v.childCount) visit(v.getChildAt(i))
+    }
+    visit(root)
+    assertTrue("$where: $bad", bad.isEmpty())
+}
+
+/** Reads the QR code on the screen, which must show whole, its quiet zone
+ *  included. It is given alone to the reader, as pure as it is drawn. */
+fun readQr(): String {
+    SystemClock.sleep(500)
+    val box = onMain {
+        fun find(v: View): QrView? =
+            v as? QrView ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { find(g.getChildAt(it)) } }
+        val view = find(ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first().window.decorView)!!
+        val visible = Rect()
+        assertTrue(view.getGlobalVisibleRect(visible))
+        assertEquals("the QR code is cut", view.width to view.height, visible.width() to visible.height())
+        val at = IntArray(2).also(view::getLocationOnScreen)
+        Rect(at[0], at[1], at[0] + view.width, at[1] + view.height)
+    }
+    val shot = instrumentation.uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+    val pixels = IntArray(box.width() * box.height())
+    shot.getPixels(pixels, 0, box.width(), box.left, box.top, box.width(), box.height())
+    val source = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(box.width(), box.height(), pixels)))
+    return QRCodeReader().decode(source, mapOf(DecodeHintType.PURE_BARCODE to true)).text
+}

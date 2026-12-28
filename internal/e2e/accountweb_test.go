@@ -42,6 +42,17 @@ import (
 // account space, sharing one count of unknown licence keys.
 func startAccountService(t *testing.T) *service {
 	t.Helper()
+	_, licenceKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return startAccountServiceWith(t, licenceKey)
+}
+
+// startAccountServiceWith is startAccountService signing the licence tokens
+// with licenceKey.
+func startAccountServiceWith(t *testing.T, licenceKey ed25519.PrivateKey) *service {
+	t.Helper()
 	ctx := context.Background()
 	dbURL := pgtest.NewDatabase(t)
 	st, err := store.Open(ctx, dbURL)
@@ -59,10 +70,7 @@ func startAccountService(t *testing.T) *service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	licencePub, licenceKey, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
+	licencePub := licenceKey.Public().(ed25519.PublicKey)
 	keys := web.NewAttemptLimiter(web.MaxWrongAttemptsPerHour, nil)
 	sync, err := api.New(api.Options{Store: st, Blobs: blobs, Catalogs: st, GameBindings: st, LicenceKey: licenceKey,
 		Purchases: st, AccountWeb: st, KeyAttempts: keys})
