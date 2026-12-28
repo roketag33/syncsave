@@ -270,7 +270,9 @@ Pas d'ombres portées pour la hiérarchie : on sépare par le ton (`surface-base
 
 ## Site (E01) : « le voyage »
 
-Direction choisie par l'utilisateur le 2026-12-22, après trois maquettes : une même partie voyage du PC au Steam Deck puis à la console, du coucher du soleil au matin. Elle s'applique à toutes les pages du Service (accueil, téléchargement, précommande, achat, compte, textes légaux), jamais aux applications.
+Direction choisie par l'utilisateur le 2026-12-22, après trois maquettes : une même partie voyage du PC au Steam Deck puis à la console, du coucher du soleil au matin. Elle s'applique à toutes les pages du Service (accueil, téléchargement, précommande, achat, compte, textes légaux), jamais aux applications, sauf celle d'Android.
+
+**Application Android (10.3).** `[HYPOTHÈSE 2026-12-28 : le style du site plutôt que les jetons des autres applications]` Elle reprend les couleurs, les cadres en marches, les deux polices et des dessins du site, en plus sobre : fond `{site-colors.deep}`, un seul dessin par écran, aucun mouvement. Titres et boutons en Jersey 15, dans des tailles multiples de la moitié de sa grille ; le reste en Alegreya Sans, 17 dp au moins, 19 dp pour le corps. Focus : anneau de 4 dp en `{site-colors.snow}`, toujours visible, au doigt aussi.
 
 **Une seule audace.** Le haut de l'accueil porte l'image et le geste : choisir un appareil y fait venir le personnage, à la même heure de jeu. Le reste est calme et reprend le même monde : écran de sauvegardes, trois scènes du soir au matin, étagère, objets refusés, lever du soleil. Chaque dessin répond à la phrase qu'il accompagne ; aucun ne sert à remplir.
 

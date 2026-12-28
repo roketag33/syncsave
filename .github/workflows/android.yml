@@ -151,6 +151,19 @@ jobs:
             apps/android/trial/build/outputs/apk/androidTest/debug/trial-debug-androidTest.apk
             apps/android/providers/build/outputs/apk/debug/providers-debug.apk
 
+  # The emulators are x86_64: the operations of the application also run on
+  # the processor of the consoles.
+  arm64:
+    name: Core of the application on arm64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 ./mobile/ ./internal/client/daemon/ ./internal/client/state/
+
   app:
     name: Application on ${{ matrix.emulator }}
     needs: build

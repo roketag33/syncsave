@@ -82,12 +82,17 @@ class Ui(val context: Context) {
     }
 
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    fun row() = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+
+    /** Never aligned on the baselines: a text pushed down would be cut. */
+    fun row() = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        isBaselineAligned = false
+    }
 
     fun full(top: Int = 0) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(top) }
     fun wrap(top: Int = 0) = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(top) }
 
-    fun panel(border: Int = Colors.SLOT) = column().apply {
+    fun panel(border: Int = Colors.SLOT, content: LinearLayout = column()) = content.apply {
         background = Frame(this@Ui, Colors.BOARD, border)
         val p = dp(12)
         setPadding(p, p, p, p)

@@ -90,18 +90,13 @@ curl -sf http://127.0.0.1:8090/tokens >secrets.txt
 if grep -qFf secrets.txt logcat.txt; then failed "a device token or a pairing code is in the journal"; fi
 rm -f secrets.txt
 
-# The APK of the players, where the emulator translates arm64: it opens.
-if adb install "$apks/app-debug.apk"; then
-  adb shell am start -W -n app.syncsave.debug/app.syncsave.android.MainActivity
-  sleep 15
-  adb exec-out screencap -p >screens/arm64-debug.png || true
-  if [ -n "$(adb shell pidof app.syncsave.debug)" ]; then
-    echo "- the arm64 APK opens on this emulator" | tee -a "$summary"
-  else
-    adb logcat -d -b crash | tail -40
-    echo "- the arm64 APK does not stay open on this emulator (translated arm64)" | tee -a "$summary"
-  fi
+# The APK of the players installs, then installs over itself. It cannot open
+# here: the arm64 translation of the emulator announces HWCAP_CPUID but not
+# the register the Go runtime then reads (MIDR_EL1). The job arm64 runs the
+# Core on a real arm64 processor instead.
+if adb install "$apks/app-debug.apk" && adb install -r "$apks/app-debug.apk"; then
+  echo "- the arm64 APK installs, and installs again over itself" | tee -a "$summary"
 else
-  echo "- this emulator does not run arm64: the APK of the players was not opened" | tee -a "$summary"
+  failed "the arm64 APK does not install"
 fi
 exit "$status"

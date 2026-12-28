@@ -551,7 +551,7 @@ Go et Postgres sont épinglés par le code de la story 1.1. Les autres versions 
 | GlitchTip | déjà en place `[ADOPTÉ]` ; projets `syncsave-server` et `syncsave-clients` `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-28]` | suivi d'erreurs ; seule supervision avec les healthchecks Docker (AD-21) |
 | TypeScript + React | à épingler (E04, E05) | interfaces bureau et Decky |
 | Decky Loader | version courante sur SteamOS, à épingler (E05) | plugin du mode Jeu |
-| Kotlin | à épingler (E10) | application Android |
+| Kotlin | celui du plugin Android de Gradle 9.5.3, avec Gradle 9.9.3, SDK 36 et NDK 29.0.14206865, épinglés par `apps/android` et `android.yml` | application Android (E10), en vues d'Android sans bibliothèque d'interface |
 | Shell du bureau | à choisir par E04 (penchant : Tauri v2, vue système) | application de bureau |
 
 ## Socle structurel et exploitation

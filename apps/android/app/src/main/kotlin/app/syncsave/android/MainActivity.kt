@@ -162,17 +162,20 @@ class MainActivity : Activity() {
     }
 
     /** The title of a screen, and the way back for the finger. */
-    private fun header(into: LinearLayout, title: String, back: String?) {
+    private fun header(into: LinearLayout, title: String, back: String?) =
+        header(into, ui.title(title, 36), back?.let { ui.button("back", it) { session.back() } })
+
+    private fun header(into: LinearLayout, title: View, action: View?) {
         val row = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
-        row.addView(ui.title(title, 36), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        if (back != null) row.addView(ui.button("back", back) { session.back() })
+        row.addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        if (action != null) row.addView(action, ui.wrap().apply { marginStart = ui.dp(12) })
         into.addView(row, ui.full())
     }
 
     /** What just happened, what went wrong, what goes on. */
     private fun messages(into: LinearLayout, m: Model) {
         m.problem?.let {
-            val panel = ui.panel(Colors.ERROR).apply { orientation = LinearLayout.HORIZONTAL }
+            val panel = ui.panel(Colors.ERROR, ui.row())
             panel.addView(ui.title("!", 27, Colors.ERROR), ui.wrap().apply { marginEnd = ui.dp(12) })
             panel.addView(ui.body(t(it)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             panel.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
@@ -233,8 +236,10 @@ class MainActivity : Activity() {
         columns(into, 0.64f) { left, right ->
             left.addView(ui.body(t("pairing.show", "url" to session.pairPlace)), ui.full())
             if (m.code != null) {
+                // The whole code on one line: its 9 signs take 5 times its size.
+                val room = (ui.width / ui.dp(1) - 40) * (if (ui.landscape) 0.64f else 1f)
                 left.addView(
-                    ui.title(m.code, 63).apply {
+                    ui.title(m.code, minOf(63, (room / 5.2f).toInt())).apply {
                         tag = "code"
                         letterSpacing = 0.06f
                         contentDescription = m.code.toList().joinToString(" ")
@@ -259,21 +264,21 @@ class MainActivity : Activity() {
     private fun licence(m: Model) = t(m.licence, "n" to m.licenceDays)
 
     private fun home(into: LinearLayout, m: Model) {
-        header(into, t("android.home.title"), null)
+        val settings = ui.button("settings", t("console.settings.title")) { session.open(Screen.SETTINGS) }
+        header(into, ui.title(t("android.home.title"), 36), settings)
         columns(into, 0.5f) { left, right ->
             left.addView(ui.art("rest", ui.width, ui.height * 2 / 5), ui.wrap())
             left.addView(ui.title(m.name, 27), ui.full(6))
             left.addView(ui.body(licence(m), color = if (m.licencePaused) Colors.SNOW else Colors.MIST), ui.full(2))
-            messages(right, m)
+            messages(left, m)
             val panel = ui.panel()
             val line = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
             line.addView(ui.art("save", ui.dp(20), ui.dp(20)), ui.wrap().apply { marginEnd = ui.dp(8) })
             line.addView(ui.title(t("android.home.saves_title"), 27))
             panel.addView(line)
             panel.addView(ui.body(t("android.home.saves_body"), 18), ui.full(4))
-            right.addView(panel, ui.full(if (m.notice != null || m.busy) 10 else 0))
+            right.addView(panel, ui.full())
             right.addView(ui.button("check", t("android.home.check"), main = m.problem == null) { session.refresh(true) }, ui.full(8))
-            right.addView(ui.button("settings", t("console.settings.title")) { session.open(Screen.SETTINGS) }, ui.full(6))
         }
     }
 
@@ -290,12 +295,20 @@ class MainActivity : Activity() {
 
     /** A keyboard of its own: the ones of Android ask for a finger. */
     private fun rename(into: LinearLayout, m: Model) {
-        header(into, t("android.rename.title"), t("android.cancel"))
-        messages(into, m)
         val field = ui.panel(Colors.RIM)
-        field.addView(ui.title(m.draft + "_", 27).apply { tag = "draft" })
-        into.addView(field, ui.full(8))
-        val keys = listOf("0123456789", "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ-.'&")
+        field.addView(ui.title(m.draft + "_", 27))
+        field.contentDescription = t("android.settings.name", "name" to m.draft)
+        // Everything at once on a low screen: the name takes the place of the title.
+        if (ui.landscape) {
+            header(into, field, ui.button("back", t("android.cancel")) { session.back() })
+            messages(into, m)
+        } else {
+            header(into, t("android.rename.title"), t("android.cancel"))
+            messages(into, m)
+            into.addView(field, ui.full(8))
+        }
+        val keys = if (ui.landscape) listOf("0123456789-.'", "ABCDEFGHIJKLM", "NOPQRSTUVWXYZ")
+        else listOf("0123456789", "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ-.'")
         for (line in keys) {
             val row = ui.row()
             for (c in line) {
@@ -311,7 +324,7 @@ class MainActivity : Activity() {
             }
             into.addView(row, ui.full(2))
         }
-        val last = ui.row()
+        var last = ui.row()
         val add = { key: String, text: String, main: Boolean, action: () -> Unit ->
             last.addView(
                 ui.button(key, text, main, action).apply {
@@ -323,6 +336,10 @@ class MainActivity : Activity() {
         }
         add("capitals", if (m.capitals) "abc" else "ABC", false) { session.capitals() }
         add("space", t("android.rename.space"), false) { session.type(" ") }
+        if (!ui.landscape) {
+            into.addView(last, ui.full(2))
+            last = ui.row()
+        }
         add("erase", t("android.rename.erase"), false) { session.erase() }
         add("save", t("android.rename.save"), m.problem == null) { session.rename() }
         into.addView(last, ui.full(2))

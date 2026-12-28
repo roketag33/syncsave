@@ -188,6 +188,8 @@ fun checkTexts(where: String) = onMain {
             val layout = v.layout
             if (layout == null) return
             val room = v.height - v.paddingTop - v.paddingBottom
+            val parent = v.parent as? ViewGroup
+            if (parent != null && v.bottom > parent.height - parent.paddingBottom) bad += "\"${v.text}\" leaves its frame"
             if (layout.height > room) bad += "\"${v.text}\" needs ${layout.height} px of height, has $room"
             for (line in 0 until layout.lineCount) {
                 if (layout.getEllipsisCount(line) > 0) bad += "\"${v.text}\" is shortened"

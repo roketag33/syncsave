@@ -127,7 +127,7 @@ func TestQR(t *testing.T) {
 // text is written in its code.
 func TestAppTextsComeFromTheCatalogue(t *testing.T) {
 	key := regexp.MustCompile(`"((?:account|android|console|language|legal|pairing|product)\.[a-z0-9_.]+)"`)
-	written := regexp.MustCompile(`(?:body|title|button)\((?:"[^"]*", )?"[^"]*[a-z]{2}|(?:\btext|contentDescription) = "[^"]*[a-z]`)
+	written := regexp.MustCompile(`\b(?:body|title)\("[^"]*[a-z]{2}|\bbutton\("[^"]*", "[^"]*[a-z]{2}|(?:\btext|contentDescription) = "[^"]*[a-z]`)
 	var messages map[string]string
 	raw, err := Messages("fr")
 	if err != nil {
