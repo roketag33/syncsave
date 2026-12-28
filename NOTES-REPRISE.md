@@ -126,7 +126,7 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 
 **Essais réels, qui ne bloquent pas la construction** (tout est simulé en CI) : un Steam Deck (E05 : API de Steam et de Decky, clavier, QR codes), une console muOS (E06 : script d'arrêt, `timeout` de busybox, carte FAT, mise à jour), un compte Nextcloud (E08), un Windows et un Linux réels (E04 : installateurs, démarrage avec la session, jonction de dossiers, EmuDeck).
 
-**Son poste** : `gh` est connecté (compte roketag33, 2026-12-12) : les agents lisent la CI par `gh run list` et `gh run view --log-failed`, sans Chrome ; une exception Defender relève de son informatique, pas des agents ; « bmad setup » si `tickets.py` signale des scripts du module `method` manquants ou périmés.
+**Son poste** : `gh` est connecté (compte roketag33, 2026-12-12) : les agents lisent la CI par `gh run list` et `gh run view --log-failed`, sans Chrome ; une exception Defender relève de son informatique, pas des agents (l'installateur publié y est bloqué aussi, voir section 6) ; « bmad setup » si `tickets.py` signale des scripts du module `method` manquants ou périmés.
 
 ## 5. Façon de travailler voulue par l'utilisateur
 
@@ -139,6 +139,13 @@ Les autres questions (prix, nom de travail, canaux de vente, second appareil de 
 - **Sous-agents (consigne du 2026-12-10, qui remplace celle du 2026-12-07)** : toujours Opus, effort « medium » pour tout, revues et tâches créatives comprises, jamais « high » ni « xhigh » ; 3 ou 4 sous-agents en même temps au plus.
 
 ## 6. Prochaines étapes, dans l'ordre
+
+**À reprendre en premier (2026-12-28) : la même partie DS sur la Retroid et sur un PC, avec melonDS des deux côtés.** L'utilisateur veut que SyncSave fasse le passage, jamais une copie à la main.
+
+- **Sa console** : Retroid Pocket Classic, Android 14, arm64, écran 1240x1080, melonDS 2.0.1 au réglage d'usine (`.sav` à côté des ROM, dans `ROMs/nds`). L'APK de la 10.3 y est installé et s'y ouvre ; l'écran d'appairage reçoit un code du vrai Service. Aucun compte n'y a été créé. Deux de ses ROM sont des copies modifiées : leur empreinte diffère de l'original, donc il faut le même fichier sur le PC, ou la question « est-ce le même jeu ? » proposée dans le plan de la 10.4 (elle change AD-08, à décider avant la 10.2).
+- **Story 10.4** (trouver les sauvegardes, en lecture seule) : construite sur la branche `story-10.4`, pas encore fusionnée ; attendre `android` et `ci` verts, relire, essayer l'APK sur la console, fusionner. Puis **10.2** (envoyer et recevoir). melonDS reste en mémoire après la partie sans être « arrêté » : la 10.2 doit prouver que la partie est fermée avant d'écrire.
+- **PC** : la 0.1.0 publiée ne connaît pas la DS ; il faut la **0.2.0** (le code est en `0.2.0-dev`), que l'utilisateur approuve dans GitHub.
+- **Le PC géré par son entreprise refuse SyncSave** : le 2026-12-28, l'installateur publié 0.1.0, lancé normalement, a été bloqué par la règle Defender ASR 01443614. Ne pas contourner. L'utilisateur essaiera sur un autre PC. `adb` de Google (signé) fonctionne sur le PC géré.
 
 Fait du 2026-12-07 au 2026-12-11 : PRD, architecture, UX, tickets, AGENTS.md, décisions déléguées ; stories 1.1, 1.4, 2.1 à 2.3 ; affinage de E03 à E08 ; construction de toutes les stories prêtes de E03 à E08, chacune avec revue rapide, revue de suivi indépendante en effort medium, et CI verte. `uv run _bmad/method/scripts/tickets.py next` ne propose plus rien à construire. Il reste :
 
