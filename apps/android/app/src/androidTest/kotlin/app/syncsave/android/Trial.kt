@@ -112,7 +112,9 @@ fun awaitText(text: String, seconds: Int = 15) {
 fun press(key: Int) {
     // On a slow runner, the window of a new activity takes the keys late: a
     // press before that goes nowhere.
-    eventually("a window that takes the keys") {
+    eventually("a window that takes the keys", 60) {
+        // "Pixel Launcher isn't responding", from a slow start of the emulator.
+        device.findObject(By.res("android", "aerr_wait"))?.let { box -> runCatching { box.click() } }
         onMain {
             ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).any { it.hasWindowFocus() }
         }.takeIf { it }
