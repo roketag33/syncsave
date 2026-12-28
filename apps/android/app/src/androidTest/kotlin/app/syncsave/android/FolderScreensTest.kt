@@ -4,7 +4,6 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import app.syncsave.core.mobile.Mobile
 import org.junit.After
-import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -72,10 +71,7 @@ class FolderScreensTest(private val size: String, private val density: Int, priv
             picture("$shots-$name")
         }
         // The cross goes down the whole list.
-        press(KeyEvent.KEYCODE_DPAD_RIGHT)
-        repeat(12) { if (focused() != "game-9") press(KeyEvent.KEYCODE_DPAD_DOWN) }
-        assertEquals("game-9", focused())
-        press(KeyEvent.KEYCODE_BUTTON_A)
+        pad("game-9")
         picture("$shots-c-blocked")
     }
 
