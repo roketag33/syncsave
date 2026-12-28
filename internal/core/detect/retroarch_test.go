@@ -33,6 +33,7 @@ func testROM(text string) []byte {
 var retroIDs = []string{
 	"retroarch-snes9x", "retroarch-bsnes", "retroarch-fceumm", "retroarch-nestopia",
 	"retroarch-mgba", "retroarch-gambatte", "retroarch-genesis-plus-gx", "retroarch",
+	"retroarch-melondsds", "retroarch-melonds",
 }
 
 func writeAll(t *testing.T, root string, files map[string][]byte) {

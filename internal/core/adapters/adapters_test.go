@@ -310,7 +310,7 @@ func TestReadHeader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if h != (Header{FormatVersion: 0, CatalogVersion: 1, MinDaemonVersion: "0.1.0"}) {
+	if h != (Header{FormatVersion: 0, CatalogVersion: 1, MinDaemonVersion: "0.2.0"}) {
 		t.Errorf("header of the embedded catalogue = %+v", h)
 	}
 	future := []byte(`{"format_version": 1, "catalog_version": 7, "min_daemon_version": "2.0.0", "something_new": {"x": 1}}`)

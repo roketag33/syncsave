@@ -441,11 +441,15 @@ func TestFeaturesNeedANewerDaemon(t *testing.T) {
 	if r := runTool("", "sign", "--key", keyFile, "--in", both, "--out", "-"); r.code != 1 || !strings.Contains(r.stderr, codeGameNamesNeedNewerDaemon) {
 		t.Errorf("sign with game_names: code %d, stderr %s", r.code, r.stderr)
 	}
-	// At 0.1.0 the catalogue of the tests, with the strategies of story 3.6,
-	// is signed.
-	fresh := writeCatalog(t, dir, "fresh.json", catalogtest.Catalog(t, 2, func(m map[string]any) { m["min_daemon_version"] = "0.1.0" }))
-	if r := runTool("", "sign", "--key", keyFile, "--in", fresh, "--out", "-"); r.code != 0 {
+	// At 0.2.0 the catalogue of the tests, with the strategies of stories 3.6
+	// and 3.7, is signed; at 0.1.0 melonds_sav refuses it.
+	first := writeCatalog(t, dir, "first.json", catalogtest.Catalog(t, 2, func(m map[string]any) { m["min_daemon_version"] = "0.1.0" }))
+	if r := runTool("", "sign", "--key", keyFile, "--in", first, "--out", "-"); r.code != 1 || !strings.Contains(r.stderr, "melonds_sav") {
 		t.Errorf("sign at 0.1.0: code %d, stderr %s", r.code, r.stderr)
+	}
+	fresh := writeCatalog(t, dir, "fresh.json", catalogtest.Catalog(t, 2, func(m map[string]any) { m["min_daemon_version"] = "0.2.0" }))
+	if r := runTool("", "sign", "--key", keyFile, "--in", fresh, "--out", "-"); r.code != 0 {
+		t.Errorf("sign at 0.2.0: code %d, stderr %s", r.code, r.stderr)
 	}
 	// Story 3.4: a catalogue whose only Adapter is a port asks a Daemon that
 	// reads port_folder.

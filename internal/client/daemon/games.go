@@ -138,7 +138,7 @@ type identified struct {
 }
 
 func (x identified) withheld() bool {
-	return x.ignored || x.id.Held || x.collision || x.coreUnknown || x.duplicate
+	return x.ignored || x.id.Held || x.collision || x.coreUnknown || x.duplicate || x.s.Compressed
 }
 
 // i18n keys of story 3.5, follow-up review: MessageDuplicateSave for the
@@ -527,6 +527,8 @@ func (o *Ops) games(st *state.State, found detect.Result) []game {
 					}
 					if x.coreUnknown {
 						g.res.Message = unknownCore(g.res.Ref)
+					} else if x.s.Compressed {
+						g.res.Message = compressedSave(g.res.Ref)
 					} else if x.duplicate {
 						g.res.Message = duplicateSave(g.res.Ref)
 					} else if g.res.Name == "" && g.res.Message == nil {
@@ -559,7 +561,7 @@ func (o *Ops) gameOf(st *state.State, x identified) game {
 	a, id := x.a, x.id
 	r := GameResult{
 		System: a.System, Ref: x.ev.Ref.Ref, GameID: id.GameID, Level: id.Level,
-		Name: id.Name, NameSource: id.NameSource, Held: id.Held || x.collision || x.coreUnknown || x.duplicate,
+		Name: id.Name, NameSource: id.NameSource, Held: id.Held || x.collision || x.coreUnknown || x.duplicate || x.s.Compressed,
 		Adapters: []string{a.ID},
 	}
 	if b := st.GameBindingOf(a.System, r.Ref); b != nil {
@@ -571,7 +573,7 @@ func (o *Ops) gameOf(st *state.State, x identified) game {
 	switch {
 	case x.ignored:
 		r.Status = GameIgnored
-	case id.ToConfirm || x.collision || x.coreUnknown || x.duplicate:
+	case id.ToConfirm || x.collision || x.coreUnknown || x.duplicate || x.s.Compressed:
 		r.Status = GameToConfirm
 	default:
 		r.Status = GameIdentified
@@ -582,6 +584,8 @@ func (o *Ops) gameOf(st *state.State, x identified) game {
 	switch {
 	case x.coreUnknown && r.Status == GameToConfirm:
 		r.Message = unknownCore(r.Ref)
+	case x.s.Compressed && r.Status == GameToConfirm:
+		r.Message = compressedSave(r.Ref)
 	case x.duplicate && r.Status == GameToConfirm:
 		r.Message = duplicateSave(r.Ref)
 	case x.confirmedAs != "" && !x.ignored:

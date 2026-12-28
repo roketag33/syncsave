@@ -8,7 +8,7 @@ import (
 
 // Version is the version of the Daemon. Release builds set it with
 // -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.Version=...".
-var Version = "0.1.0-dev"
+var Version = "0.2.0-dev"
 
 // BuildDate is the build time of the binary, RFC 3339. Release builds set it
 // with -ldflags "-X github.com/roketag33/syncsave/internal/buildinfo.BuildDate=...".

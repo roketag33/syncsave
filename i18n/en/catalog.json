@@ -4,5 +4,6 @@
   "catalog.confirmation_refused_limit": "Your account already keeps the most confirmed games the server allows: this confirmation applies on this device only, your other devices do not get it.",
   "catalog.unknown_core": "The save {ref} comes from a core that is not supported yet: it stays on this device. Sort your saves by core, or start the game from a playlist.",
   "catalog.duplicate_save": "Several save files of this device are the game {ref}: none of them is synchronised. Keep only one of them.",
+  "catalog.compressed_save": "RetroArch compresses the save {ref}, and the other emulators of this game could not read it: it stays on this device. Turn off save compression in the settings of RetroArch, then save again in the game.",
   "catalog.rom_found": "The save {ref} was confirmed as the game {gameid}; its ROM is found now: it follows the game of its ROM, and keeps its history."
 }

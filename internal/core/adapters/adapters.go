@@ -8,7 +8,8 @@
 // cannot express: regular expressions compile, the layout holds {profile}
 // and {title_id} once each (none for retroarch_rom, {save_data_id} alone for
 // ryujinx_imkvdb, {title_id} alone for title_folder, none for
-// memory_card_file, dolphin_gci and port_folder, disc.go and port.go;
+// memory_card_file, dolphin_gci and port_folder, disc.go and port.go; "."
+// for melonds_sav, melonds.go;
 // alt_save_layout follows the rules of save_layout and is for
 // eden_profile_uuid only; game_id and game_name are for port_folder only, the
 // one Game of a port), and no root, layout or
@@ -79,9 +80,13 @@ const RetroArchProfile = "retroarch"
 // ROM hash, or the reference read from the name of a ROM-less save.
 const RetroArchTitlePattern = `^[0-9A-Za-z._-]{1,64}$`
 
-// RetroArchSavePattern is the only save pattern of a retroarch_rom Adapter:
-// one .srm file per ROM.
+// RetroArchSavePattern is the save pattern of a retroarch_rom Adapter:
+// one .srm file per ROM, written by RetroArch itself.
 const RetroArchSavePattern = "*.srm"
+
+// RetroArchSavPattern is the save pattern of the cores that write their save
+// themselves, next to the .srm files of the others (melonDS, story 3.7).
+const RetroArchSavPattern = "*.sav"
 
 var (
 	knownKeyFamilies = map[string]bool{
@@ -92,7 +97,7 @@ var (
 	knownStrategies = map[string]bool{
 		StrategyEdenProfileUUID: true, StrategyRetroArchROM: true, StrategyRyujinxIMKVDB: true,
 		StrategyTitleFolder: true, StrategyMemoryCardFile: true, StrategyDolphinGCI: true,
-		StrategyPortFolder: true,
+		StrategyPortFolder: true, StrategyMelonDS: true,
 	}
 
 	romExtensionPattern = regexp.MustCompile(`^\.[a-z0-9]{1,8}$`)
@@ -500,6 +505,8 @@ func (a *Adapter) validate() error {
 		err = a.validateDiscLayout()
 	case StrategyPortFolder:
 		err = validatePortLayout(a.SaveLayout)
+	case StrategyMelonDS:
+		err = validateMelonDSLayout(a.SaveLayout)
 	default:
 		err = validateLayout(a.SaveLayout)
 	}
@@ -531,6 +538,9 @@ func (a *Adapter) validate() error {
 		}
 	}
 	if err := a.validateROMFields(); err != nil {
+		return err
+	}
+	if err := a.validateMelonDSFields(); err != nil {
 		return err
 	}
 	if err := a.validateDiscFields(); err != nil {
@@ -727,10 +737,13 @@ func (a *Adapter) validateIndexFields() error {
 // folder name and every ROM extension is on the deny list of the Core
 // (INV-2: a ROM never enters a Version).
 func (a *Adapter) validateROMFields() error {
+	if a.TranslationStrategy == StrategyMelonDS {
+		return nil // validateMelonDSFields
+	}
 	if a.TranslationStrategy != StrategyRetroArchROM {
 		switch {
 		case a.KeyFamily == KeyFamilyROMHash:
-			return fmt.Errorf("key_family %q needs translation_strategy %q", KeyFamilyROMHash, StrategyRetroArchROM)
+			return fmt.Errorf("key_family %q needs translation_strategy %q or %q", KeyFamilyROMHash, StrategyRetroArchROM, StrategyMelonDS)
 		case len(a.CoreNames) > 0 || len(a.ROMExtensions) > 0 || a.ROMHash != "":
 			return fmt.Errorf("core_names, rom_extensions and rom_hash need translation_strategy %q", StrategyRetroArchROM)
 		}
@@ -745,8 +758,10 @@ func (a *Adapter) validateROMFields() error {
 		return fmt.Errorf("profile_pattern %q must accept %q", a.ProfilePattern, RetroArchProfile)
 	case a.TitlePattern != RetroArchTitlePattern:
 		return fmt.Errorf("title_pattern of %s must be %q", StrategyRetroArchROM, RetroArchTitlePattern)
-	case len(a.SavePatterns) != 1 || a.SavePatterns[0] != RetroArchSavePattern:
-		return fmt.Errorf("save_patterns of %s must be [%q]", StrategyRetroArchROM, RetroArchSavePattern)
+	case len(a.SavePatterns) != 1 || (a.SavePatterns[0] != RetroArchSavePattern && a.SavePatterns[0] != RetroArchSavPattern):
+		return fmt.Errorf("save_patterns of %s must be [%q] or [%q]", StrategyRetroArchROM, RetroArchSavePattern, RetroArchSavPattern)
+	case len(a.CoreNames) == 0 && a.SavePatterns[0] != RetroArchSavePattern:
+		return fmt.Errorf("save_patterns of %s without core_names must be [%q]", StrategyRetroArchROM, RetroArchSavePattern)
 	}
 	cores := map[string]bool{}
 	for _, core := range a.CoreNames {
@@ -761,8 +776,14 @@ func (a *Adapter) validateROMFields() error {
 		}
 		cores[k] = true
 	}
+	return validateROMExtensions(a.ROMExtensions)
+}
+
+// validateROMExtensions checks rom_extensions: lower-case extensions, once
+// each, every one on the deny list of the Core.
+func validateROMExtensions(list []string) error {
 	exts := map[string]bool{}
-	for _, ext := range a.ROMExtensions {
+	for _, ext := range list {
 		switch {
 		case !romExtensionPattern.MatchString(ext):
 			return fmt.Errorf("rom_extensions: %q is not a lower-case extension", ext)

@@ -79,6 +79,11 @@ func TestBuildFileAbsentOrInvalid(t *testing.T) {
 	if _, err := BuildFile(dir, "folder.srm", FileName); !errors.Is(err, ErrInvalidPath) {
 		t.Errorf("a folder: %v, want ErrInvalidPath", err)
 	}
+	// Story 3.7: a file of no byte holds no save.
+	writeFiles(t, dir, map[string]string{"empty.sav": ""})
+	if m, err = BuildFile(dir, "empty.sav", FileName); err != nil || len(m.Files) != 0 || m.Excluded() != 0 {
+		t.Errorf("empty file: %+v, %v", m, err)
+	}
 	// INV-2: a denied name is counted and never opened.
 	writeFiles(t, dir, map[string]string{"game.state": "state"})
 	m, err = BuildFile(dir, "game.state", FileName)

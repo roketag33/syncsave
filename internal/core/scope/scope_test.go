@@ -24,6 +24,9 @@ func TestDenied(t *testing.T) {
 		// Names Windows reads without their final dots and spaces.
 		"prod.keys.", "prod.keys ", "PROD.KEYS. .", "title.keys...", "game.nsp.", "x.tik ",
 		"keys./x.bin", "firmware /a.bin", "bios.bin.", "game.state1 ",
+		// Story 3.7: the DS and DSi system files, the save states of melonDS.
+		"bios7.bin", "bios9.bin", "firmware.bin", "DSi_NAND.bin", "dsi_firmware.bin", "dsi_bios7.bin", "dsi_bios9.bin",
+		"game.ml1", "game.ML8", "dir/game.nds",
 	}
 	for _, rel := range denied {
 		if !Denied(rel) {
@@ -37,6 +40,7 @@ func TestDenied(t *testing.T) {
 		// "bios" inside a name is not a BIOS.
 		"symbiosis.bin", "Symbiosis.BIN", "mybios.bin", "save/symbiosis/x.bin", "bios.dat",
 		"save.bin.", "data.dat ",
+		"game.sav", "game.ml", "game.html1",
 	}
 	for _, rel := range allowed {
 		if Denied(rel) {

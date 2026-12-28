@@ -38,6 +38,8 @@ func TestEmbeddedRetroArch(t *testing.T) {
 		"dolphin-gc", "dolphin-gc-card", "dolphin-wii", "pcsx2", "pcsx2-folder", "ppsspp",
 		// The ports of story 3.4 come after them.
 		"ship-of-harkinian", "2-ship-2-harkinian", "zelda64recomp",
+		// The Nintendo DS of story 3.7 comes last.
+		"melonds", "retroarch-melondsds", "retroarch-melonds",
 	}
 	if !slices.Equal(ids, wantIDs) {
 		t.Fatalf("adapters %v, want %v", ids, wantIDs)
@@ -122,7 +124,7 @@ func TestParseRejectsRetroArchMistakes(t *testing.T) {
 		},
 		"title pattern":            func(m map[string]any) { snes(m)["title_pattern"] = "^[0-9a-f]{32}$" },
 		"save patterns":            func(m map[string]any) { snes(m)["save_patterns"] = []any{"*.srm", "*.state"} },
-		"other save pattern":       func(m map[string]any) { snes(m)["save_patterns"] = []any{"*.sav"} },
+		"other save pattern":       func(m map[string]any) { snes(m)["save_patterns"] = []any{"*.bin"} },
 		"profile pattern":          func(m map[string]any) { snes(m)["profile_pattern"] = "^[0-9A-F]{32}$" },
 		"layout with placeholder":  func(m map[string]any) { snes(m)["save_layout"] = "saves/{profile}" },
 		"layout keys":              func(m map[string]any) { snes(m)["save_layout"] = "keys" },
