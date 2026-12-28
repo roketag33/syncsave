@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
@@ -60,6 +61,9 @@ type appView struct {
 		Permission string `json:"permission"`
 	} `json:"starts"`
 	Packages []string `json:"packages"`
+	// LeftScreens and GameScreens are its activities (adapters.AndroidApp).
+	LeftScreens []string `json:"left_screens"`
+	GameScreens []string `json:"game_screens"`
 	// NamedByGame: its games are recognised by the hash of their ROM.
 	NamedByGame bool `json:"named_by_game"`
 }
@@ -70,6 +74,7 @@ func (a *App) Emulators() (string, error) {
 	out := []appView{}
 	for _, app := range a.ops.AndroidApps() {
 		v := appView{ID: app.ID, Name: app.Name, Packages: app.Packages,
+			LeftScreens: append([]string{}, app.LeftScreens...), GameScreens: append([]string{}, app.GameScreens...),
 			Guide: textOf(guidePrefix, app.ID), Empty: textOf(emptyPrefix, app.ID)}
 		for _, s := range app.Starts {
 			v.Starts = append(v.Starts, struct {
@@ -212,6 +217,15 @@ type gameView struct {
 	// Message and Args explain a blocked game.
 	Message string            `json:"message,omitempty"`
 	Args    map[string]string `json:"args,omitempty"`
+	// State is one of the seven states, "" before the first synchronisation;
+	// Label names it and Why explains it, as message keys (E10-REQ-45).
+	State string `json:"state,omitempty"`
+	Label string `json:"label,omitempty"`
+	Why   string `json:"why,omitempty"`
+	// Pending: a received Version waits for the emulator to be closed.
+	// Arrived: this synchronisation wrote one.
+	Pending bool `json:"pending,omitempty"`
+	Arrived bool `json:"arrived,omitempty"`
 	// Key is the key of the Save, "" while it is held; Paths are its files
 	// in the authorised folders.
 	Key   string   `json:"key,omitempty"`
@@ -231,12 +245,19 @@ type Scanned struct {
 func (a *App) Scan() *Scanned {
 	ctx, done := a.work()
 	defer done()
+	linked, problem := a.linked(ctx, daemon.SyncResult{})
+	return &Scanned{Linked: linked, Problem: problem}
+}
+
+// linked describes the emulators linked as JSON, after a synchronisation that
+// gave res; or it returns the message key of the failure.
+func (a *App) linked(ctx context.Context, res daemon.SyncResult) (string, string) {
 	found, err := a.ops.ScanFolders(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
-			return &Scanned{Problem: ProblemStopped}
+			return "", ProblemStopped
 		}
-		return &Scanned{Problem: ProblemGeneric}
+		return "", ProblemGeneric
 	}
 	byID := map[string]daemon.FolderEmulator{}
 	for _, f := range found {
@@ -261,6 +282,13 @@ func (a *App) Scan() *Scanned {
 			}
 			for _, g := range f.Games {
 				gv := viewOf(id, g)
+				if gv.Status == gameKnown && g.State != "" {
+					gv.State, gv.Pending = g.State, g.Pending
+					gv.Label, gv.Why = stateTexts(app.ID, g.State, g.Cause, g.Pending)
+				}
+				gv.Arrived = slices.ContainsFunc(res.Items, func(it daemon.SyncItem) bool {
+					return it.Written && it.Adapter == id && g.Key != nil && it.Key.TitleID == g.Key.TitleID
+				})
 				ad, _ := a.ops.Adapter(id)
 				if gv.Status == gameConfirm && ad != nil && ad.KeyFamily == adapters.KeyFamilyROMHash {
 					v.NeedsGames = true
@@ -274,9 +302,9 @@ func (a *App) Scan() *Scanned {
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {
-		return &Scanned{Problem: ProblemGeneric}
+		return "", ProblemGeneric
 	}
-	return &Scanned{Linked: string(raw)}
+	return string(raw), ""
 }
 
 func viewOf(adapter string, g daemon.FolderGame) gameView {

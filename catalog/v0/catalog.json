@@ -630,7 +630,9 @@
       "name": "melonDS",
       "adapters": ["melonds"],
       "packages": ["me.magnum.melonds", "me.magnum.melonds.nightly"],
-      "starts": [{ "storage": "." }]
+      "starts": [{ "storage": "." }],
+      "left_screens": ["me.magnum.melonds.ui.romlist.RomListActivity", "me.magnum.melonds.ui.romdetails.RomDetailsActivity"],
+      "game_screens": ["me.magnum.melonds.ui.emulator.EmulatorActivity"]
     },
     {
       "id": "retroarch",

@@ -144,21 +144,19 @@ func (t Tree) Zip() ([]byte, error) {
 	return buf.Bytes(), err
 }
 
-// PCSaves returns, for each save that the Daemon of a Linux PC binds in the
-// same folders, "<path in the folder of the saves>|<key>|<Version id>",
-// sorted. profile is the one chosen, "" when there is only one.
-func PCSaves(t testing.TB, name, profile string) ([]string, error) {
-	t.Helper()
+// Install puts the folders of a case in the home of a Linux PC, with the
+// settings of its emulator. It returns the folder of its saves, and the
+// environment of a Daemon there.
+func Install(name, home string) (saves string, getenv func(string) string, err error) {
 	c := Cases()[name]
-	home := t.TempDir()
 	app, _, _ := strings.Cut(name, "-")
 	root := map[string]string{"melonds": "Saves", "retroarch": ".config/retroarch", "eden": ".local/share/eden"}[app]
 	saves, games := filepath.Join(home, filepath.FromSlash(root)), filepath.Join(home, "Roms")
 	if err := c.Saves.Write(saves); err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	if err := c.Games.Write(games); err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	switch app {
 	case "melonds":
@@ -167,19 +165,31 @@ func PCSaves(t testing.TB, name, profile string) ([]string, error) {
 			set = synthtest.MelonDS(filepath.Join(saves, "DS"), filepath.Join(games, "nds"))
 		}
 		if err := (Tree{"melonDS.toml": set}).Write(filepath.Join(home, ".config", "melonDS")); err != nil {
-			return nil, err
+			return "", nil, err
 		}
 	case "retroarch":
 		cfg := "rgui_browser_directory = \"" + games + "\"\n"
 		if err := (Tree{"retroarch.cfg": []byte(cfg)}).Write(saves); err != nil {
-			return nil, err
+			return "", nil, err
 		}
 	}
-	getenv := func(k string) string {
+	return saves, func(k string) string {
 		if k == "HOME" {
 			return home
 		}
 		return ""
+	}, nil
+}
+
+// PCSaves returns, for each save that the Daemon of a Linux PC binds in the
+// same folders, "<path in the folder of the saves>|<key>|<Version id>",
+// sorted. profile is the one chosen, "" when there is only one.
+func PCSaves(t testing.TB, name, profile string) ([]string, error) {
+	t.Helper()
+	app, _, _ := strings.Cut(name, "-")
+	saves, getenv, err := Install(name, t.TempDir())
+	if err != nil {
+		return nil, err
 	}
 	ops, err := daemon.New(daemon.Config{
 		StateDir: t.TempDir(), GOOS: "linux", Getenv: getenv,

@@ -63,11 +63,11 @@ func spotOf(found detect.Result, b state.Binding) (spot, bool) {
 // file, under its canonical name in a Version (a.VersionFile: save.srm,
 // card.ps2, save.gci...), or the files of a save folder that the patterns of
 // its Adapter accept.
-func manifestOf(sp spot, a *adapters.Adapter) (version.Manifest, error) {
+func manifestOf(fsys savefs.FS, sp spot, a *adapters.Adapter) (version.Manifest, error) {
 	if sp.file != "" {
-		return version.BuildFile(sp.dir, sp.file, a.VersionFile())
+		return version.BuildFileOn(fsys, sp.dir, sp.file, a.VersionFile())
 	}
-	return version.Build(sp.dir, a.SavePatterns)
+	return version.BuildOn(fsys, sp.dir, a.SavePatterns)
 }
 
 // romCacheMax bounds the cache of ROM hashes: past it, the cache starts
@@ -250,7 +250,7 @@ func (o *Ops) recoverFiles(st *state.State, found detect.Result) bool {
 			if saves == "" {
 				saves = filepath.Join(emu.Root, filepath.FromSlash(a.SaveLayout))
 			}
-			dirs = savesFolders(saves)
+			dirs = savesFolders(savefs.Or(o.cfg.FS), saves)
 		case a.SavesInFiles():
 			dirs = emu.FileDirs
 		default:
@@ -261,7 +261,7 @@ func (o *Ops) recoverFiles(st *state.State, found detect.Result) bool {
 				continue
 			}
 			seen[dir] = true
-			names, err := fsx.FileLeftovers(dir)
+			names, err := fsx.FileLeftoversOn(savefs.Or(o.cfg.FS), dir)
 			if err != nil {
 				o.cfg.Logger.Warn("the leftovers of an interrupted write cannot be listed", "adapter", a.ID)
 				continue
@@ -274,7 +274,7 @@ func (o *Ops) recoverFiles(st *state.State, found detect.Result) bool {
 				} else if oa, ok := o.cat.Lookup(owner); ok && oa.VersionFile() != "" {
 					inVersion = oa.VersionFile()
 				}
-				rec, err := fsx.RecoverFile(dir, name, inVersion, target)
+				rec, err := fsx.RecoverFileOn(o.saveFS(), dir, name, inVersion, target)
 				o.logRecovered(owner, title, rec)
 				if err != nil {
 					o.cfg.Logger.Warn("an interrupted write could not be undone", "adapter", owner, "title_id", title)
@@ -288,9 +288,9 @@ func (o *Ops) recoverFiles(st *state.State, found detect.Result) bool {
 
 // savesFolders returns the saves folder of RetroArch and its folders per
 // core (a link to a folder included), hidden folders left out.
-func savesFolders(saves string) []string {
+func savesFolders(fsys savefs.FS, saves string) []string {
 	out := []string{saves}
-	entries, err := os.ReadDir(saves)
+	entries, err := fsys.ReadDir(saves)
 	if err != nil {
 		return out
 	}
@@ -299,7 +299,7 @@ func savesFolders(saves string) []string {
 			continue
 		}
 		p := filepath.Join(saves, e.Name())
-		if info, err := os.Stat(p); err == nil && info.IsDir() {
+		if info, err := fsys.Stat(p); err == nil && info.IsDir() {
 			out = append(out, p)
 		}
 	}

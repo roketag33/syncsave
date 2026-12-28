@@ -223,6 +223,9 @@ func Apply(p Params) (Result, error) {
 	} else if again != localID {
 		return res, ErrLocalChanged
 	}
+	if err := checkLast(fsys, p.IsRunning); err != nil {
+		return res, err
+	}
 
 	oldDir, err := siblingName(parent, oldPrefix+base)
 	if err != nil {
@@ -436,6 +439,17 @@ func isSibling(name, prefix, base string) bool {
 	return ok && isHex(rest)
 }
 
+// SiblingOf returns the name of the save that name is a temporary neighbour
+// of: what a write creates beside a save, and nothing else, has such a name.
+func SiblingOf(name string) (string, bool) {
+	for _, prefix := range []string{newPrefix, oldPrefix, orphanPrefix} {
+		if base, ok := cutSibling(name, prefix); ok {
+			return base, true
+		}
+	}
+	return "", false
+}
+
 func isHex(s string) bool {
 	if s == "" {
 		return false
@@ -477,6 +491,16 @@ func checkRunning(isRunning func() (bool, error)) error {
 		return ErrEmulatorRunning
 	}
 	return nil
+}
+
+// checkLast is checkRunning once more, after the last measure: through a
+// documents provider that measure takes long enough for the player to open
+// the emulator (story 10.2).
+func checkLast(fsys savefs.FS, isRunning func() (bool, error)) error {
+	if fsys.Native() {
+		return nil
+	}
+	return checkRunning(isRunning)
 }
 
 // current returns the manifest of the folder and its id ("" when empty).
@@ -580,6 +604,11 @@ func wholeArchive(path, id string) bool {
 // synced last.
 func WriteArchiveFile(path, dir string, m version.Manifest) error {
 	return writeArchiveFile(savefs.Host{}, path, dir, m)
+}
+
+// WriteArchiveFileOn is WriteArchiveFile for a folder dir of fsys.
+func WriteArchiveFileOn(fsys savefs.FS, path, dir string, m version.Manifest) error {
+	return writeArchiveFile(fsys, path, dir, m)
 }
 
 // writeArchiveFile is WriteArchiveFile for a folder dir of fsys; path is in

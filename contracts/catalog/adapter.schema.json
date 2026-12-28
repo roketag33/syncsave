@@ -110,12 +110,24 @@
                 { "required": ["authority", "root"], "properties": { "storage": false } }
               ]
             }
-          }
-        }
+          },
+          "left_screens": {
+            "description": "Activities that a game shows again only by being left (story 10.2). With game_screens, they let the application see, with the usage access of Android, that a game was left; an activity named in neither list counts as a game that may be open.",
+            "$ref": "#/$defs/androidScreens"
+          },
+          "game_screens": { "description": "Activities that hold a game.", "$ref": "#/$defs/androidScreens" }
+        },
+        "dependentRequired": { "left_screens": ["game_screens"], "game_screens": ["left_screens"] }
       }
     }
   },
   "$defs": {
+    "androidScreens": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$" }
+    },
     "adapter": {
       "type": "object",
       "additionalProperties": false,

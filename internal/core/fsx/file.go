@@ -144,6 +144,9 @@ func ApplyFile(p FileParams) (Result, error) {
 	} else if again != localID {
 		return res, ErrLocalChanged
 	}
+	if err := checkLast(fsys, p.IsRunning); err != nil {
+		return res, err
+	}
 
 	target := filepath.Join(real, p.File)
 	oldFile := ""
