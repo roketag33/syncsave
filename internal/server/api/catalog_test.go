@@ -93,7 +93,7 @@ func TestAPICatalog(t *testing.T) {
 		}
 	}
 	// The served bytes still open with the key that signed them.
-	if _, err := catalogsign.Check(r.body, catalogsign.NewKeySet(pub), "0.1.0"); err != nil {
+	if _, err := catalogsign.Check(r.body, catalogsign.NewKeySet(pub), "0.2.0"); err != nil {
 		t.Errorf("served envelope: %v", err)
 	}
 

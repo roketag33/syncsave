@@ -3,7 +3,7 @@ package e2e
 // Verify of story 3.4 with the real Service: a new device, first under
 // Windows then under Linux, that carries the whole starting list (Eden,
 // Lichii, Ryujinx, RetroArch with its ROM, Dolphin, PCSX2, PPSSPP and the
-// three PC ports) at their default locations and no local state. The Daemon
+// three PC ports, melonDS since story 3.7) at their default locations and no local state. The Daemon
 // finds every emulator by itself, records the catalogue version of each
 // detection, binds and sends every Save at its first synchronisation, and
 // asks neither a path nor a profile. Synthetic saves, ROMs and assets only.
@@ -38,6 +38,7 @@ type newDeviceTree struct {
 	soh        string
 	s2h        string
 	recomp     string
+	melonds    string
 }
 
 // newDeviceOps returns the enrolled operations of a new device of the given
@@ -102,6 +103,7 @@ func TestE2ENewDeviceFindsTheWholeStartingList(t *testing.T) {
 				soh:        filepath.Join(d, "Documents", "Ship of Harkinian"),
 				s2h:        filepath.Join(d, "Documents", "2 Ship 2 Harkinian"),
 				recomp:     filepath.Join(local, "Zelda64Recompiled"),
+				melonds:    filepath.Join(appdata, "EmuDeck", "Emulators", "melonDS"),
 			}
 		}, false},
 		{"linux", func(d string) newDeviceTree {
@@ -118,6 +120,7 @@ func TestE2ENewDeviceFindsTheWholeStartingList(t *testing.T) {
 				soh:        filepath.Join(flatpak, "com.shipofharkinian.ShipOfHarkinian", "data", "soh"),
 				s2h:        filepath.Join(d, ".local", "share", "2s2h"),
 				recomp:     filepath.Join(d, ".config", "Zelda64Recompiled"),
+				melonds:    filepath.Join(d, ".config", "melonDS"),
 			}
 		}, true},
 	}
@@ -208,6 +211,20 @@ func TestE2ENewDeviceFindsTheWholeStartingList(t *testing.T) {
 				"config.json":             []byte("settings"),
 			})
 
+			// melonDS (story 3.7): the save beside its ROM, as by default; save
+			// states and system files around them.
+			ndsROM, ndsSave := synthtest.NDSROM("new device", 0), synthtest.NDSSave("ds progress")
+			discTree(t, tr.melonds, map[string][]byte{
+				"melonDS.toml": synthtest.MelonDS("", filepath.Join(tr.roms, "nds")),
+				"firmware.bin": []byte("a firmware"),
+				"bios7.bin":    []byte("a bios"),
+			})
+			discTree(t, filepath.Join(tr.roms, "nds"), map[string][]byte{
+				"Invented DS Game.nds": ndsROM,
+				"Invented DS Game.sav": ndsSave,
+				"Invented DS Game.ml1": []byte("a save state"),
+			})
+
 			token, player := svc.enroll(t, "", "New "+sys.goos)
 			ops, stateDir := newDeviceOps(t, svc, sys.goos, tr.vars, token)
 
@@ -231,7 +248,7 @@ func TestE2ENewDeviceFindsTheWholeStartingList(t *testing.T) {
 			}
 			for _, e := range scan.Emulators {
 				switch e.Adapter {
-				case "ship-of-harkinian", "2-ship-2-harkinian", "zelda64recomp", "dolphin-gc", "pcsx2", "ppsspp":
+				case "ship-of-harkinian", "2-ship-2-harkinian", "zelda64recomp", "dolphin-gc", "pcsx2", "ppsspp", "melonds":
 					if e.Profile != "device" {
 						t.Errorf("%s: profile %q", e.Adapter, e.Profile)
 					}
@@ -293,6 +310,8 @@ func TestE2ENewDeviceFindsTheWholeStartingList(t *testing.T) {
 				"2-ship-2-harkinian/2S2H":  {protocol.SaveKey{System: "n64", TitleID: "2S2H", FormatFamily: "n64-2s2h-save", Slot: "save"}, discVersion(t, s2h)},
 				"zelda64recomp/ZELDA64RECOMP": {protocol.SaveKey{System: "n64", TitleID: "ZELDA64RECOMP", FormatFamily: "n64-zelda64recomp-save", Slot: "save"},
 					discVersion(t, recomp)},
+				"melonds/" + romhash.Sum(romhash.RuleNDS, ndsROM): {protocol.SaveKey{System: "nds", TitleID: romhash.Sum(romhash.RuleNDS, ndsROM), FormatFamily: "nds-raw-sram", Slot: "battery"},
+					oneFileVersion(t, ndsSave)},
 			}
 			// One Game per reference of the Saves of the tree (Eden and Lichii
 			// share game A), whatever the number of Adapters of the catalogue.

@@ -1,7 +1,7 @@
 {
   "format_version": 0,
   "catalog_version": 1,
-  "min_daemon_version": "0.1.0",
+  "min_daemon_version": "0.2.0",
   "adapters": [
     {
       "id": "eden",
@@ -527,6 +527,94 @@
       "stability_seconds": 5,
       "game_id": "ZELDA64RECOMP",
       "game_name": "The Legend of Zelda: Majora's Mask (Zelda64Recomp)"
+    },
+    {
+      "id": "melonds",
+      "display_name": "melonDS",
+      "system": "nds",
+      "format_family": "nds-raw-sram",
+      "key_family": "rom-hash",
+      "translation_strategy": "melonds_sav",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{USERPROFILE}/scoop/apps/melonds/current", "{APPDATA}/EmuDeck/Emulators/melonDS", "{LOCALAPPDATA}/Microsoft/WinGet/Packages/melonDS.melonDS_Microsoft.Winget.Source_8wekyb3d8bbwe", "{SYSTEMDRIVE}/melonDS", "{USERPROFILE}/Documents/melonDS"],
+        "linux": ["{XDG_CONFIG_HOME}/melonDS", "{HOME}/.config/melonDS", "{HOME}/.var/app/net.kuribo64.melonDS/config/melonDS"]
+      },
+      "save_layout": ".",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.sav"],
+      "processes": {
+        "windows": ["melonDS.exe"],
+        "linux": ["melonDS"]
+      },
+      "stability_seconds": 5,
+      "rom_extensions": [".nds"],
+      "rom_hash": "nds"
+    },
+    {
+      "id": "retroarch-melondsds",
+      "display_name": "RetroArch (melonDS DS)",
+      "system": "nds",
+      "format_family": "nds-raw-sram",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["melonDS DS", "melondsds"],
+      "rom_extensions": [".nds"],
+      "rom_hash": "nds",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-melonds",
+      "display_name": "RetroArch (melonDS)",
+      "system": "nds",
+      "format_family": "nds-raw-sram",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.sav"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["melonDS"],
+      "rom_extensions": [".nds"],
+      "rom_hash": "nds",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
     }
   ],
   "compatible_format_families": [

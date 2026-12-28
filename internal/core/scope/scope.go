@@ -39,6 +39,13 @@ var deniedNames = map[string]bool{
 	"dsp_coef.bin":      true,
 	"font_western.bin":  true,
 	"font_japanese.bin": true,
+	// Firmware, BIOS and NAND images of the DS and DSi (story 3.7); a
+	// bios7.bin is refused by isBIOSImage.
+	"firmware.bin":     true,
+	"dsi_firmware.bin": true,
+	"dsi_bios7.bin":    true,
+	"dsi_bios9.bin":    true,
+	"dsi_nand.bin":     true,
 }
 
 // deniedSegments are folder (or file) names whose content is never
@@ -100,9 +107,9 @@ var deniedExtensions = map[string]bool{
 }
 
 // saveStatePattern matches save state extensions: .state, .state1, .ss0 to
-// .ss9, .st0 to .st9 and .s00 to .s99 (Dolphin) (INV-1: save states are not
-// in-game saves).
-var saveStatePattern = regexp.MustCompile(`\.(state[0-9]*|ss[0-9]|st[0-9]|s[0-9]{2})$`)
+// .ss9, .st0 to .st9, .s00 to .s99 (Dolphin) and .ml0 to .ml9 (melonDS)
+// (INV-1: save states are not in-game saves).
+var saveStatePattern = regexp.MustCompile(`\.(state[0-9]*|ss[0-9]|st[0-9]|s[0-9]{2}|ml[0-9])$`)
 
 // Denied reports whether the relative path rel is on the global deny list.
 // The check ignores letter case and the dots and spaces that end a name:

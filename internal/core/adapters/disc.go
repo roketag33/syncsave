@@ -57,19 +57,19 @@ func discStrategy(s string) bool {
 }
 
 // SavesInFiles reports whether each Save of the Adapter is one file
-// (retroarch_rom, memory_card_file, dolphin_gci) rather than a folder.
+// (retroarch_rom, melonds_sav, memory_card_file, dolphin_gci) rather than a folder.
 func (a *Adapter) SavesInFiles() bool {
 	return a.VersionFile() != ""
 }
 
 // VersionFile returns the path, in a Version, of the only file of a Save of
-// one file: save.srm for retroarch_rom, card and the extension of its save
+// one file: save.srm for retroarch_rom and melonds_sav, card and the extension of its save
 // pattern for memory_card_file (card.ps2, card.raw), save.gci for
 // dolphin_gci; "" for an Adapter of save folders. Each Device writes the
 // file back under its own name.
 func (a *Adapter) VersionFile() string {
 	switch a.TranslationStrategy {
-	case StrategyRetroArchROM:
+	case StrategyRetroArchROM, StrategyMelonDS:
 		return version.FileName
 	case StrategyMemoryCardFile:
 		if len(a.SavePatterns) == 1 {

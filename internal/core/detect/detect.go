@@ -101,7 +101,7 @@ type Emulator struct {
 	// "" for any other emulator.
 	SavesDir string
 	// FileDirs are, for a memory_card_file or dolphin_gci Adapter (story
-	// 3.6), the folders of its save files that detection read, as found
+	// 3.6) or a melonds_sav one (story 3.7), the folders of its save files that detection read, as found
 	// (under a link): the Daemon undoes there what an interrupted write of a
 	// Save of one file left. Empty for any other emulator.
 	FileDirs []string
@@ -145,7 +145,11 @@ type Save struct {
 	// Ref is, for a save of one file, the reference read from its name
 	// (the TitleID it would have without a ROM); "" for a save folder.
 	Ref string
-	Key protocol.SaveKey
+	// Compressed: RetroArch compressed the file of a Save that another
+	// emulator reads too (story 3.7). That emulator would take the compressed
+	// bytes for a save: the Daemon holds it.
+	Compressed bool
+	Key        protocol.SaveKey
 }
 
 // SavesOf returns the saves of one profile.
@@ -198,6 +202,8 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 			emu, err = scanCardFiles(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		case adapters.StrategyDolphinGCI:
 			emu, err = scanGCI(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
+		case adapters.StrategyMelonDS:
+			emu, err = scanMelonDS(a, fr, env)
 		case adapters.StrategyPortFolder:
 			emu, err = scanPortFolder(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		default:

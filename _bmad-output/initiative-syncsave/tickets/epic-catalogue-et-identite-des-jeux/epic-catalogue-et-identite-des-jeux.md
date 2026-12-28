@@ -4,7 +4,7 @@ title: "Catalogue d'adaptateurs et identité des jeux"
 parent: initiative-syncsave
 covers: [E03, CAP-4]
 okrs: [OKR-5, OKR-6]
-invariants: [INV-1, INV-2, INV-3, INV-6, INV-9, INV-14, INV-16]
+invariants: [INV-1, INV-2, INV-3, INV-4, INV-5, INV-6, INV-7, INV-9, INV-14, INV-16]
 sources:
   - _bmad-output/initiative-syncsave/initiative-syncsave.md
   - _bmad-output/initiative-syncsave/prd-syncsave/prd-syncsave.md
@@ -42,7 +42,10 @@ Hérités de l'initiative ; texte complet dans [l'initiative](../../initiative-s
 - **INV-1 — Sauvegardes seulement** (hérité).
 - **INV-2 — Aucun contenu protégé** (hérité).
 - **INV-3 — Jamais d'écrasement non envoyé** (hérité).
+- **INV-4 — Conflit, deux versions** (hérité).
+- **INV-5 — Choix du joueur** (hérité).
 - **INV-6 — Jamais l'horloge** (hérité).
+- **INV-7 — Copie avant écriture** (hérité).
 - **INV-9 — Échec visible** (hérité).
 - **INV-14 — Aucun chemin à saisir** (hérité).
 - **INV-16 — Aucune horloge d'appareil** (hérité).
@@ -124,6 +127,20 @@ Hérités de l'initiative ; texte complet dans [l'initiative](../../initiative-s
 - **E03-REQ-56 — Appareil neuf :** WHEN le Démon démarre sur un appareil neuf, il doit trouver chaque émulateur installé de la liste de départ, sans chemin saisi.
 - **E03-REQ-57 — Emplacements par système :** Chaque Adaptateur de la liste de départ doit déclarer ses emplacements par défaut sous Windows et sous Linux, Flatpak et EmuDeck compris.
 
+### Nintendo DS (S7, S8)
+
+- **E03-REQ-58 — melonDS trouvé :** WHEN le Démon démarre, il doit trouver melonDS par ses réglages à un emplacement connu, sans chemin saisi.
+- **E03-REQ-59 — Dossier des réglages :** Le Démon doit lire les sauvegardes de melonDS dans le dossier choisi dans ses réglages, sinon à côté de chaque ROM.
+- **E03-REQ-60 — Empreinte d'une ROM DS :** Le Démon doit identifier un jeu DS par l'empreinte rcheevos de sa ROM, égale pour une ROM entière, réduite ou rangée dans une archive `.zip`.
+- **E03-REQ-61 — Rien d'autre que la sauvegarde :** IF un fichier `.sav` est à côté des ROM sans ROM DS du même nom, THEN le Démon doit le laisser de côté.
+- **E03-REQ-62 — Cœurs DS de RetroArch :** Le Démon doit relier les `.srm` du cœur melonDS DS et les `.sav` du cœur melonDS au même Jeu que melonDS.
+- **E03-REQ-63 — Octets inchangés :** WHEN une partie passe d'un de ces émulateurs à un autre, le Démon doit écrire les mêmes octets sous le nom local du fichier.
+- **E03-REQ-64 — Fichier inutilisable retenu :** IF un fichier de sauvegarde est vide, ou compressé par RetroArch alors qu'un autre émulateur lit ce jeu, THEN le Démon ne doit pas l'envoyer.
+- **E03-REQ-65 — Import demandé :** WHEN le joueur importe un `.dsv` pour un jeu DS, le Démon doit créer une nouvelle version de ce jeu avec la mémoire brute du fichier.
+- **E03-REQ-66 — Pied contrôlé :** IF la marque, la version ou la taille du pied ne correspondent pas au fichier, THEN le Démon doit refuser l'import et le dire.
+- **E03-REQ-67 — Taille connue :** IF la taille de la mémoire brute n'est pas une de celles de melonDS, THEN le Démon doit refuser l'import et le dire.
+- **E03-REQ-68 — Original intact :** Le Démon ne doit jamais modifier ni supprimer le `.dsv` importé.
+
 ## Story Coverage Matrix
 
 Ordre de construction : S1, S2, S3, S5, S6, S4 (une seule voie de code : catalogue, Cœur, Démon). L'identifiant 4 reste la story qui clôt la liste de départ, attendue par E04, E05, E06 et E10.
@@ -136,6 +153,8 @@ Ordre de construction : S1, S2, S3, S5, S6, S4 (une seule voie de code : catalog
 | **S5** (3.5) | Les sauvegardes RetroArch sont trouvées et reliées au bon jeu par leur ROM | E03-REQ-37 à E03-REQ-47 | INV-1, INV-2, INV-3, INV-6, INV-14 | OKR-6 |
 | **S6** (3.6) | Les sauvegardes de Dolphin, PCSX2 et PPSSPP sont trouvées seules | E03-REQ-48 à E03-REQ-52 | INV-1, INV-2, INV-14 | OKR-6 |
 | **S4** (3.4) | Les portages sont trouvés et toute la liste de départ l'est sur un appareil neuf | E03-REQ-53 à E03-REQ-57 | INV-1, INV-2, INV-14 | OKR-5, OKR-6 |
+| **S7** (3.7) | Une partie DS passe de melonDS à RetroArch et retour | E03-REQ-58 à E03-REQ-64 | INV-1, INV-2, INV-3, INV-4, INV-6, INV-9, INV-14 | OKR-6 |
+| **S8** (3.8) | Une partie de DeSmuME ou de DraStic reprend dans melonDS | E03-REQ-65 à E03-REQ-68 | INV-1, INV-3, INV-5, INV-6, INV-7 | OKR-6 |
 
 ## Done when
 
@@ -177,6 +196,7 @@ Ordre de construction : S1, S2, S3, S5, S6, S4 (une seule voie de code : catalog
 - Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Pas de `prd-epic` pour E03 : le PRD (notes « Saved for this epic »), l'architecture (AD-08 à AD-11, OQ-18, OQ-19) et l'UX (PARC-11, ECR-13, ECR-16, ECR-25) fixent le fonctionnement et les cas d'échec ; l'utilisateur a demandé une V1 prête sans lui.
 - Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Redécoupage en six stories, une seule voie de code. L'ancienne 3.4 (tous les émulateurs hors Switch) était trop large : RetroArch et l'empreinte des ROM passent dans la nouvelle 3.5, Dolphin, PCSX2 et PPSSPP dans la nouvelle 3.6 ; la 3.4 garde les trois portages et la recette sur appareil neuf de toute la liste, et se construit en dernier. Ainsi les dépendances de E04, E05, E06 et E10 sur « 3.4 » restent justes sans toucher ces epics. L'empreinte des ROM quitte la 3.3, qui garde le modèle à trois niveaux, les noms Switch et la confirmation ; la 3.5 y branche le second niveau.
 - Decision: 2026-12-08 [DÉCISION DÉLÉGUÉE] — Construction sans l'utilisateur : la 3.1 se construit et se teste avec une paire de clés générée dans les tests ; la génération de la clé réelle, l'ajout de sa clé publique au dépôt et la première publication restent des gestes du fondateur, hors construction (Done when). Tant que le dépôt n'a aucune clé publique de production, le Démon refuse tout catalogue distant et garde le catalogue embarqué, ce qui est sûr.
+- Decision: 2026-12-28 — Nintendo DS ajoutée à la demande de l'utilisateur, qui joue avec melonDS sur une Retroid Pocket : la 3.7 pose melonDS et les cœurs DS de RetroArch sur PC, la 3.8 cadre l'import d'un `.dsv` sans le construire, la 10.4 reprend l'adaptateur sur Android.
 - Assumption: [HYPOTHÈSE : le Démon interroge le Service au démarrage puis toutes les 24 heures, en horloge monotone (E03-REQ-07)] — rythme proposé, à confirmer par l'utilisateur.
 - Assumption: [HYPOTHÈSE : le Service vérifie la signature à la publication avec les mêmes clés publiques que le Démon, et sert le catalogue sous `/v1` aux Appareils enrôlés ; la publication passe par une commande d'administration du Service, comme l'enrôlement provisoire (E02-REQ-18)].
 - Assumption: [HYPOTHÈSE : un catalogue qui exige un Démon plus récent est refusé en entier ; le Démon ne lit pas seulement les Adaptateurs qu'il comprend (E03-REQ-10)]. Conséquence acceptée : un Démon ancien garde son catalogue courant jusqu'à sa mise à jour (AD-24).

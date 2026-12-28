@@ -211,6 +211,8 @@ func gameState(g daemon.GameResult) string {
 		s = "ignored"
 	case unknownCore(g):
 		s = "held: core unknown, not synchronised"
+	case compressedSave(g):
+		s = "held: compressed by RetroArch, not synchronised"
 	case duplicateSave(g):
 		s = "held: several save files of this game, not synchronised"
 	case g.Held:
@@ -247,8 +249,17 @@ func duplicateSave(g daemon.GameResult) bool {
 }
 
 // heldMessage reports whether a Game carries the message of a Save held
-// whatever the player confirms: an unknown core, or several save files.
-func heldMessage(g daemon.GameResult) bool { return unknownCore(g) || duplicateSave(g) }
+// whatever the player confirms: an unknown core, a compressed save, or
+// several save files.
+func heldMessage(g daemon.GameResult) bool {
+	return unknownCore(g) || compressedSave(g) || duplicateSave(g)
+}
+
+// compressedSave reports whether RetroArch compressed a save that another
+// emulator of this game cannot read so (story 3.7).
+func compressedSave(g daemon.GameResult) bool {
+	return g.Message != nil && g.Message.Key == daemon.MessageCompressedSave
+}
 
 // gameMessage is the English text of the message of a Game (AD-22):
 // catalog.unknown_title for a Game without a name, catalog.unknown_core for

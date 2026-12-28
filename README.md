@@ -19,7 +19,7 @@ Statut au 2026-12-22 : planification faite (documents en brouillon) ; toutes les
 
 - le site `syncsave.roketlab.duckdns.org` et sa liste d'attente, en trois langues ;
 - le Démon Go et la synchro Switch sur PC (Eden, Lichii, conflits qui gardent les deux versions) ;
-- le catalogue signé et la détection de RetroArch, Dolphin, PCSX2, PPSSPP, des forks de Ryujinx et des portages ;
+- le catalogue signé et la détection de RetroArch, melonDS, Dolphin, PCSX2, PPSSPP, des forks de Ryujinx et des portages ;
 - l'application de bureau Tauri pour Windows et Linux ;
 - le plugin Steam Deck en mode Jeu ;
 - le client des consoles muOS ;

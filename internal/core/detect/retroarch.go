@@ -71,8 +71,8 @@ type retroRoot struct {
 	// savesRel is its '/' path for the deny list.
 	saves, savesRel string
 	ok              bool
-	// flat are the save files directly in saves; folders maps each
-	// sub-folder (name on disk) to its save files.
+	// flat are the save files directly in saves, of every extension a core
+	// may use; folders maps each sub-folder (name on disk) to its save files.
 	flat    []string
 	folders map[string][]string
 	// entries maps the base name of a content to its playlist entries, in
@@ -150,11 +150,18 @@ func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, fr foundRoot, env E
 			continue
 		}
 		for _, name := range r.folders[f] {
+			if !savedBy(a, name) {
+				continue
+			}
 			cands = append(cands, candidate{dir: filepath.Join(r.saves, f), file: name, core: f, sorted: true})
 		}
 	}
 	for _, name := range r.flat {
-		core := r.coreOf(c, baseOf(name))
+		if !savedBy(a, name) {
+			// Another core writes this extension: not a save of this one.
+			continue
+		}
+		core := r.coreOf(c, name)
 		var mine bool
 		switch {
 		case core != "":
@@ -228,17 +235,19 @@ func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, fr foundRoot, env E
 			env.Logger.Warn("several save files of one game: they stay held until one is left", "adapter", a.ID, "title_id", title, "files", len(idx))
 		}
 	}
+	shared := sharedOutsideRetroArch(c, a)
 	for i, k := range all {
 		if skip[i] {
 			continue
 		}
 		emu.Saves = append(emu.Saves, Save{
-			ProfileID: adapters.RetroArchProfile,
-			TitleID:   k.title,
-			Dir:       k.cand.dir,
-			File:      k.cand.file,
-			ROMHash:   k.hash,
-			Ref:       refOf(baseOf(k.cand.file)),
+			ProfileID:  adapters.RetroArchProfile,
+			TitleID:    k.title,
+			Dir:        k.cand.dir,
+			File:       k.cand.file,
+			ROMHash:    k.hash,
+			Ref:        refOf(baseOf(k.cand.file)),
+			Compressed: shared && compressedSave(env.FS, filepath.Join(k.cand.dir, k.cand.file)),
 			Key: protocol.SaveKey{
 				System:       a.System,
 				TitleID:      k.title,
@@ -261,6 +270,39 @@ func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, fr foundRoot, env E
 		env.Logger.Warn("files skipped: they reach the deny list of the Core", "adapter", a.ID, "files", r.denied)
 	}
 	return emu, nil
+}
+
+// savedBy reports whether a retroarch_rom Adapter saves in files named as
+// name: RetroArch writes the .srm of most cores, a core that writes its save
+// itself uses .sav.
+func savedBy(a *adapters.Adapter, name string) bool {
+	return scope.Match(a.SavePatterns[0], name)
+}
+
+// sharedOutsideRetroArch reports whether an Adapter that is not of RetroArch
+// reads the saves of a: only RetroArch knows its compressed files.
+func sharedOutsideRetroArch(c *adapters.Catalog, a *adapters.Adapter) bool {
+	f := c.SaveFamily(a.FormatFamily)
+	return slices.ContainsFunc(c.Adapters, func(o adapters.Adapter) bool {
+		return o.TranslationStrategy != adapters.StrategyRetroArchROM && c.SaveFamily(o.FormatFamily) == f
+	})
+}
+
+// rzipMagic starts a save file RetroArch compressed (rzip_stream.c of
+// libretro-common); the version of the format and '#' follow.
+const rzipMagic = "#RZIPv"
+
+// compressedSave reports whether RetroArch compressed the save file p. A
+// file that cannot be read is not judged here: its measure fails.
+func compressedSave(fsys savefs.FS, p string) bool {
+	f, err := fsys.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, len(rzipMagic))
+	_, err = io.ReadFull(f, head)
+	return err == nil && string(head) == rzipMagic
 }
 
 // knownCore reports whether a retroarch_rom Adapter of c names the core.
@@ -370,9 +412,9 @@ func readRetroRoot(root, rootEnd, layout string, content []string, env Env) (*re
 }
 
 // saveFile reports whether a file directly in saves is a save file: it
-// matches the save pattern of RetroArch and is not denied.
+// matches a save pattern of RetroArch and is not denied.
 func (r *retroRoot) saveFile(name string) bool {
-	if !scope.Match(adapters.RetroArchSavePattern, name) {
+	if !retroSave(name) {
 		return false
 	}
 	if scope.Denied(path.Join(r.savesRel, name)) {
@@ -380,6 +422,12 @@ func (r *retroRoot) saveFile(name string) bool {
 		return false
 	}
 	return true
+}
+
+// retroSave reports whether RetroArch or one of its cores may have written
+// a file of this name as a save.
+func retroSave(name string) bool {
+	return scope.Match(adapters.RetroArchSavePattern, name) || scope.Match(adapters.RetroArchSavPattern, name)
 }
 
 // saveFiles lists the regular save files of a folder, sorted.
@@ -393,7 +441,7 @@ func saveFiles(fsys savefs.FS, dir string) ([]string, error) {
 	}
 	var out []string
 	for _, e := range entries {
-		if name := e.Name(); e.Type().IsRegular() && !strings.HasPrefix(name, ".") && scope.Match(adapters.RetroArchSavePattern, name) {
+		if name := e.Name(); e.Type().IsRegular() && !strings.HasPrefix(name, ".") && retroSave(name) {
 			out = append(out, name)
 		}
 	}
@@ -630,16 +678,17 @@ func baseOf(name string) string {
 	return strings.TrimSuffix(name, filepath.Ext(name))
 }
 
-// coreOf returns the core of the playlist entries of a base name, compared
-// in the form of adapters.NormalizeCore; entries that name no core (DETECT)
-// are left out. Several cores give the core of the first Adapter, in
+// coreOf returns the core of the playlist entries of a save file, by its
+// base name, compared in the form of adapters.NormalizeCore; entries that
+// name no core (DETECT) are left out, as are the cores that save in files of
+// another extension when one saves in files of this one. Several cores give the core of the first Adapter, in
 // catalogue order, among the Adapters that name them, when they all name
 // the same Save (their format families are equal or in one group of
 // compatible families: the Save is the same whichever runs the game); ""
 // otherwise, or when the entries name no core.
-func (r *retroRoot) coreOf(c *adapters.Catalog, base string) string {
+func (r *retroRoot) coreOf(c *adapters.Catalog, file string) string {
 	var cores []string
-	for _, e := range r.entries[base] {
+	for _, e := range r.entries[baseOf(file)] {
 		if e.core == "" {
 			continue
 		}
@@ -647,6 +696,15 @@ func (r *retroRoot) coreOf(c *adapters.Catalog, base string) string {
 		if !slices.ContainsFunc(cores, func(x string) bool { return adapters.NormalizeCore(x) == n }) {
 			cores = append(cores, e.core)
 		}
+	}
+	var writers []string
+	for _, core := range cores {
+		if i := coreOwner(c, core); i < 0 || savedBy(&c.Adapters[i], file) {
+			writers = append(writers, core)
+		}
+	}
+	if len(writers) > 0 {
+		cores = writers
 	}
 	switch len(cores) {
 	case 0:
@@ -711,8 +769,15 @@ func (r *retroRoot) romHash(base string, a *adapters.Adapter, env Env) string {
 	if len(a.ROMExtensions) == 0 {
 		return ""
 	}
-	hash := ""
-	for _, rr := range r.romCandidates(base, a.ROMExtensions) {
+	hash, _ := hashROMs(r.romCandidates(base, a.ROMExtensions), a, env)
+	return hash
+}
+
+// hashROMs returns the hash of the candidate ROMs of a save, "" when they
+// differ or when one cannot be read, and whether one of them is a ROM of the
+// Adapter.
+func hashROMs(roms []romRef, a *adapters.Adapter, env Env) (hash string, isROM bool) {
+	for _, rr := range roms {
 		h, err := rr.hash(a, env)
 		switch {
 		case errors.Is(err, romhash.ErrNoEntry):
@@ -720,14 +785,14 @@ func (r *retroRoot) romHash(base string, a *adapters.Adapter, env Env) string {
 			continue
 		case err != nil:
 			env.Logger.Warn("a ROM cannot be read: its save is identified by its name", "adapter", a.ID)
-			return ""
+			return "", true
 		case hash != "" && h != hash:
 			env.Logger.Warn("several ROMs of different content have the name of a save: it is identified by its name", "adapter", a.ID)
-			return ""
+			return "", true
 		}
-		hash = h
+		hash, isROM = h, true
 	}
-	return hash
+	return hash, isROM
 }
 
 // romCandidates returns the candidate ROMs of a base name: from its

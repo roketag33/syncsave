@@ -36,7 +36,7 @@ func TestSignThenCheck(t *testing.T) {
 	if !bytes.Equal(opened.Catalog, cat) || opened.KeyID != catalogsign.KeyID(pub) {
 		t.Errorf("opened = %s %q", opened.Catalog, opened.KeyID)
 	}
-	checked, err := catalogsign.Check(env, keys, "0.1.0-dev")
+	checked, err := catalogsign.Check(env, keys, "0.2.0-dev")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,9 +144,9 @@ func TestCheckRefusals(t *testing.T) {
 	sign := func(edits ...func(map[string]any)) []byte {
 		return catalogtest.Sign(t, catalogtest.Catalog(t, 2, edits...), priv)
 	}
-	_, err := catalogsign.Check(sign(func(m map[string]any) { m["format_version"] = 1 }), keys, "0.1.0")
+	_, err := catalogsign.Check(sign(func(m map[string]any) { m["format_version"] = 1 }), keys, "0.2.0")
 	wantCode(t, "format_version 1", err, catalogsign.CodeUnsupportedFormat)
-	_, err = catalogsign.Check(sign(func(m map[string]any) { m["min_daemon_version"] = "99.0.0" }), keys, "0.1.0-dev")
+	_, err = catalogsign.Check(sign(func(m map[string]any) { m["min_daemon_version"] = "99.0.0" }), keys, "0.2.0-dev")
 	wantCode(t, "newer Daemon", err, catalogsign.CodeDaemonTooOld)
 	// Without a Daemon version (the Service), the minimum is not compared.
 	if _, err := catalogsign.Check(sign(func(m map[string]any) { m["min_daemon_version"] = "99.0.0" }), keys, ""); err != nil {
@@ -164,11 +164,11 @@ func TestCheckRefusals(t *testing.T) {
 		"unknown field":      func(m map[string]any) { m["script"] = "rm -rf /" },
 	}
 	for name, edit := range refused {
-		_, err := catalogsign.Check(sign(edit), keys, "0.1.0")
+		_, err := catalogsign.Check(sign(edit), keys, "0.2.0")
 		wantCode(t, name, err, catalogsign.CodeInvalidCatalog)
 	}
 	// A signed body that is not even a JSON object.
-	_, err = catalogsign.Check(catalogtest.Sign(t, []byte(`[1, 2]`), priv), keys, "0.1.0")
+	_, err = catalogsign.Check(catalogtest.Sign(t, []byte(`[1, 2]`), priv), keys, "0.2.0")
 	wantCode(t, "not an object", err, catalogsign.CodeInvalidCatalog)
 }
 
@@ -225,7 +225,7 @@ func TestParseKeys(t *testing.T) {
 func TestEmbeddedCatalogueWouldBeAccepted(t *testing.T) {
 	pub, priv := catalogtest.NewKey(t)
 	env := catalogtest.Sign(t, catalogtest.Catalog(t, 1), priv)
-	checked, err := catalogsign.Check(env, catalogsign.NewKeySet(pub), "0.1.0")
+	checked, err := catalogsign.Check(env, catalogsign.NewKeySet(pub), "0.2.0")
 	if err != nil {
 		t.Fatal(err)
 	}

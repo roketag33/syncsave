@@ -27,6 +27,9 @@ const (
 	// RuleSNES skips the 512-byte copier header when the size is 512 more
 	// than a multiple of 8 KiB.
 	RuleSNES = "snes"
+	// RuleNDS hashes the header, the code and the icon of a Nintendo DS ROM
+	// (nds.go).
+	RuleNDS = "nds"
 )
 
 // MaxBytes bounds the content hashed, after a header: rcheevos reads at most
@@ -50,7 +53,7 @@ const (
 // Valid reports whether rule is one of the Rule constants.
 func Valid(rule string) bool {
 	switch rule {
-	case RulePlain, RuleNES, RuleSNES:
+	case RulePlain, RuleNES, RuleSNES, RuleNDS:
 		return true
 	}
 	return false
@@ -116,6 +119,9 @@ func hashReader(rule string, r io.Reader, size int64) (string, error) {
 // hashBody hashes r, whose total size is size, by rule, and counts the
 // bytes hashed.
 func hashBody(rule string, r io.Reader, size int64) (string, int64, error) {
+	if rule == RuleNDS {
+		return hashNDS(r)
+	}
 	h := md5.New()
 	limit := int64(MaxBytes)
 	var body int64

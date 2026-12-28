@@ -20,8 +20,11 @@ import (
 const FileName = "save.srm"
 
 // BuildFile returns the manifest of a Save of one file: dir/file, listed
-// under name. The manifest is empty when the file is absent, or when the
-// deny list of the Core refuses it (counted in Excluded, never opened). A
+// under name. The manifest is empty when the file is absent or holds no byte
+// (melonDS for Android creates an empty file before the first save, and an
+// emulator that truncates its file before it writes leaves one for a moment:
+// neither is a progress to send, story 3.7), or when the deny list of the
+// Core refuses it (counted in Excluded, never opened). A
 // file that is not regular, a symbolic link among them, fails with
 // ErrInvalidPath. Only the bytes of the file count: they are hashed as they
 // are, compressed or not (AD-10).
@@ -59,6 +62,9 @@ func BuildFileOn(fsys savefs.FS, dir, file, name string) (Manifest, error) {
 	sum, size, err := hashSameFile(fsys, p, info)
 	if err != nil {
 		return Manifest{}, err
+	}
+	if size == 0 {
+		return m, nil
 	}
 	f := File{Path: name, Size: size, SHA256: sum}
 	if name != file {

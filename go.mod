@@ -7,6 +7,7 @@ go 1.27.4
 ignore ./apps/desktop/node_modules
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/fergusstrange/embedded-postgres v1.34.0
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/google/uuid v1.6.0

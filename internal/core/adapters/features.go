@@ -1,6 +1,10 @@
 package adapters
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/roketag33/syncsave/internal/core/romhash"
+)
 
 // feature is a function of the catalogue that a Daemon reads only from some
 // version on: an older Daemon refuses a catalogue that uses it as a whole,
@@ -15,7 +19,8 @@ type feature struct {
 
 // featuresMinDaemon lists the features in a stable order. Assumption, to be
 // confirmed by the user: no Daemon was published before 0.1.0, as for
-// GameNamesMinDaemon, so each one asks 0.1.0.
+// GameNamesMinDaemon, so each one of that time asks 0.1.0; those of story
+// 3.7 (Nintendo DS) come after the published 0.1.0 and ask 0.2.0.
 var featuresMinDaemon = []feature{
 	{"translation_strategy " + StrategyRetroArchROM, "0.1.0", strategyIs(StrategyRetroArchROM)},
 	{"translation_strategy " + StrategyRyujinxIMKVDB, "0.1.0", strategyIs(StrategyRyujinxIMKVDB)},
@@ -29,6 +34,11 @@ var featuresMinDaemon = []feature{
 	{"firmware_roots", "0.1.0", func(a *Adapter) bool { return len(a.FirmwareRoots) > 0 }},
 	{"translation_strategy " + StrategyPortFolder, "0.1.0", strategyIs(StrategyPortFolder)},
 	{"key_family " + KeyFamilyPort, "0.1.0", familyIs(KeyFamilyPort)},
+	{"translation_strategy " + StrategyMelonDS, "0.2.0", strategyIs(StrategyMelonDS)},
+	{"rom_hash " + romhash.RuleNDS, "0.2.0", func(a *Adapter) bool { return a.ROMHash == romhash.RuleNDS }},
+	{"save_patterns " + RetroArchSavPattern + " of " + StrategyRetroArchROM, "0.2.0", func(a *Adapter) bool {
+		return a.TranslationStrategy == StrategyRetroArchROM && a.SavePatterns[0] == RetroArchSavPattern
+	}},
 }
 
 // firmwaresMinDaemon is the version from which a Daemon reads the firmwares

@@ -21,6 +21,15 @@ import (
 // ref.
 const MessageUnknownCore = "catalog.unknown_core"
 
+// MessageCompressedSave is the i18n key of the text shown for a save that
+// RetroArch compressed although another emulator of this game cannot read it
+// so (story 3.7): it stays held; its argument is ref.
+const MessageCompressedSave = "catalog.compressed_save"
+
+func compressedSave(ref string) *Message {
+	return &Message{Key: MessageCompressedSave, Args: map[string]string{"ref": ref}}
+}
+
 // unknownCore is the text of a Save of an unknown core.
 func unknownCore(ref string) *Message {
 	return &Message{Key: MessageUnknownCore, Args: map[string]string{"ref": ref}}
@@ -93,8 +102,8 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 	return env
 }
 
-// recordFiles records in st what detection found of each RetroArch save
-// file: the Adapter of its core when an Adapter names it, and the hash of
+// recordFiles records in st what detection found of each save file named by
+// the hash of its ROM (RetroArch, and melonDS since story 3.7): the Adapter of its core when an Adapter names it, and the hash of
 // its ROM when found. A file the detection found without either keeps what
 // was recorded of it, as does a file not detected this time that is still
 // on disk (an emulator not found, a root linked elsewhere); the record of a
@@ -105,7 +114,7 @@ func recordFiles(st *state.State, found detect.Result) {
 	now := map[string]state.RetroArchFile{}
 	for _, emu := range found.Emulators {
 		a := emu.Adapter
-		if a.TranslationStrategy != adapters.StrategyRetroArchROM {
+		if a.KeyFamily != adapters.KeyFamilyROMHash {
 			continue
 		}
 		for _, s := range emu.Saves {
