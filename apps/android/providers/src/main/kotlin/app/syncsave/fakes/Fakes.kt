@@ -18,6 +18,9 @@ class Behaviour {
     /** Names opened, by any mode, since the last reset. */
     val opened: MutableList<String> = Collections.synchronizedList(ArrayList())
 
+    /** Names created, renamed, deleted or opened to be written. */
+    val changed: MutableList<String> = Collections.synchronizedList(ArrayList())
+
     /** The next creation or renaming first finds its name taken. */
     @Volatile var collide = false
 
@@ -60,6 +63,7 @@ class Control : ContentProvider() {
                 root.deleteRecursively()
                 root.mkdirs()
                 b.opened.clear()
+                b.changed.clear()
                 b.collide = false
                 b.noRename = false
                 b.lie = false
@@ -75,6 +79,7 @@ class Control : ContentProvider() {
             "lie" -> b.lie = true
             "twoRoots" -> b.twoRoots = true
             "opened" -> out.putStringArrayList("names", ArrayList(b.opened))
+            "changed" -> out.putStringArrayList("names", ArrayList(b.changed))
             "names" -> out.putStringArrayList(
                 "names",
                 ArrayList(root.walkTopDown().filter { it != root }.map { it.toRelativeString(root) }.sorted().toList()),

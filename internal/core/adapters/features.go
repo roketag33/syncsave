@@ -77,5 +77,9 @@ func (c *Catalog) CheckFeaturesDaemon() error {
 		return fmt.Errorf("firmwares needs min_daemon_version %s or newer, this catalogue asks %s: an older Daemon refuses the whole catalogue as invalid",
 			firmwaresMinDaemon, c.MinDaemonVersion)
 	}
+	if len(c.AndroidApps) > 0 && !SupportsDaemon(androidAppsMinDaemon, c.MinDaemonVersion) {
+		return fmt.Errorf("android_apps needs min_daemon_version %s or newer, this catalogue asks %s: an older Daemon refuses the whole catalogue as invalid",
+			androidAppsMinDaemon, c.MinDaemonVersion)
+	}
 	return nil
 }

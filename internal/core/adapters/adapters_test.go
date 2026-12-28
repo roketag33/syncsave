@@ -383,7 +383,10 @@ func TestKeepsKeysOf(t *testing.T) {
 	if err := added.KeepsKeysOf(prev); err != nil {
 		t.Errorf("a new Adapter and a family added at the end of a group: %v", err)
 	}
-	removed := parse(func(m map[string]any) { m["adapters"] = m["adapters"].([]any)[1:] })
+	removed := parse(func(m map[string]any) {
+		m["adapters"] = m["adapters"].([]any)[1:]
+		delete(m, "android_apps")
+	})
 	if err := removed.KeepsKeysOf(prev); err != nil {
 		t.Errorf("an Adapter removed: %v", err)
 	}
@@ -399,6 +402,7 @@ func TestKeepsKeysOf(t *testing.T) {
 		"order": func(m map[string]any) {
 			as := m["adapters"].([]any)
 			m["adapters"] = []any{as[1], as[0]}
+			delete(m, "android_apps")
 		},
 		"new adapter first": func(m map[string]any) {
 			fork := map[string]any{}
@@ -416,6 +420,7 @@ func TestKeepsKeysOf(t *testing.T) {
 			fork["id"], fork["display_name"] = "sample-fork", "Sample Fork"
 			as := m["adapters"].([]any)
 			m["adapters"] = []any{as[0], fork, as[1]}
+			delete(m, "android_apps")
 		},
 		"profile pattern": func(m map[string]any) { first(m)["profile_pattern"] = "^[0-9A-Fa-f]{16,32}$" },
 		// A ROM of a dropped extension is no longer found (follow-up review

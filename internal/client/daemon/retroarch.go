@@ -1,6 +1,8 @@
 package daemon
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -12,6 +14,7 @@ import (
 	"github.com/roketag33/syncsave/internal/core/detect"
 	"github.com/roketag33/syncsave/internal/core/fsx"
 	"github.com/roketag33/syncsave/internal/core/romhash"
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
@@ -89,6 +92,15 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 			f, ok := pins[p]
 			return f.Adapter, f.ROMHash, ok
 		},
+		FS: savefs.Or(o.cfg.FS), ContentRoots: st.ContentRoots, FileID: o.cfg.FileID,
+	}
+	if o.cfg.HashROM != nil {
+		env.HashROM = o.cfg.HashROM
+	}
+	if !env.FS.Native() {
+		// An access withdrawn from one emulator leaves the others.
+		o.unread = map[string]bool{}
+		env.Failed = func(adapter string, _ error) { o.unread[adapter] = true }
 	}
 	// Story 6.1: the firmware is recognised again at each detection, by the
 	// markers of the catalogue in use; its id is logged, never a path.
@@ -110,7 +122,7 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 // file gone leaves. The next detection reads it back (detectEnv): a file
 // whose core or ROM is no longer known keeps its Adapter and its Game
 // (follow-up review of story 3.5). It holds no date (INV-6).
-func recordFiles(st *state.State, found detect.Result) {
+func recordFiles(fsys savefs.FS, st *state.State, found detect.Result) {
 	now := map[string]state.RetroArchFile{}
 	for _, emu := range found.Emulators {
 		a := emu.Adapter
@@ -135,7 +147,9 @@ func recordFiles(st *state.State, found detect.Result) {
 		if _, ok := now[f.Path]; ok {
 			continue
 		}
-		if _, err := os.Lstat(f.Path); err != nil {
+		// Through a documents provider, a folder that cannot be read says
+		// nothing of its files.
+		if _, err := fsys.Lstat(f.Path); err != nil && (fsys.Native() || errors.Is(err, fs.ErrNotExist)) {
 			continue
 		}
 		out = append(out, f)

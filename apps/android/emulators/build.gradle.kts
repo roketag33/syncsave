@@ -1,0 +1,35 @@
+plugins {
+    id("com.android.application")
+}
+
+// Stands for the emulators of the players in the tests of the application
+// (story 10.4): their packages, their names and, for those that have one, a
+// documents provider with their authority and their ids. Nothing of them is
+// copied; only the emulators of the CI receive these applications.
+android {
+    namespace = "app.syncsave.emulators"
+    compileSdk = 36
+    defaultConfig {
+        minSdk = 30
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0"
+    }
+    flavorDimensions += "emulator"
+    productFlavors {
+        for ((flavor, id) in listOf(
+            "melonds" to "me.magnum.melonds",
+            "retroplay" to "com.retroarch",
+            "retrosite" to "com.retroarch.aarch64",
+            "eden" to "dev.eden.eden_emulator",
+        )) create(flavor) {
+            dimension = "emulator"
+            applicationId = id
+        }
+    }
+    sourceSets.getByName("main").kotlin.srcDir("../providers/src/main/kotlin")
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+}

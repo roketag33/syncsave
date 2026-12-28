@@ -12,6 +12,7 @@ import (
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/detect"
 	"github.com/roketag33/syncsave/internal/core/identity"
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
@@ -260,7 +261,7 @@ func (o *Ops) identify(st *state.State, found detect.Result) detect.Result {
 	// ROM is found since, and the key of the hash of that ROM.
 	type move struct{ from, to bindingKey }
 	var moves []move
-	recordFiles(st, found)
+	recordFiles(savefs.Or(o.cfg.FS), st, found)
 	for i, emu := range found.Emulators {
 		saves := make([]detect.Save, 0, len(emu.Saves))
 		for _, x := range o.identities(st, emu) {

@@ -555,6 +555,15 @@ ECR-40 Appairage (console)
 
 `[HYPOTHÈSE 2026-12-22]` ECR-50 Bienvenue et compte (règles d'ECR-10 et ECR-40, sans saisie de clé). ECR-51 Accueil et jeux (ECR-41). ECR-52 Émulateurs et dossiers : liste des émulateurs installés, sélecteur d'Android ouvert au bon endroit, refus expliqué d'un mauvais dossier. ECR-53 Porte avant le jeu (ECR-42), avec « Fermez {émulateur} » et un raccourci vers sa fiche Android. ECR-54 Conflit (ECR-43). ECR-55 Détail et historique (ECR-44). ECR-56 Réglages, licence et appareil. Tout se fait à la manette seule et au doigt seul.
 
+`[HYPOTHÈSE 2026-12-28]` ECR-52, construit par la 10.4, tient en quatre écrans, avec une seule action principale chacun :
+
+1. **Émulateurs** : ceux qui sont installés ; les autres derrière « Un autre émulateur ».
+2. **Dossier** : lequel choisir pour cet émulateur, puis le sélecteur d'Android. Un mauvais dossier est refusé avec celui à choisir.
+3. **Jeux** : ceux à confirmer d'abord. L'action suit l'état : montrer ses jeux, autoriser de nouveau, relire, ou « C'est bon ». Avec plusieurs profils, la question vient ici, une fois.
+4. **Jeu** : pourquoi il est reconnu, à confirmer ou mis de côté.
+
+La lecture des jeux ne bloque aucun écran, se compte et s'arrête. Un accès perdu s'affiche « Échec », à l'accueil aussi.
+
 ## Parcours clés
 
 Protagonistes fictifs, sauf le fondateur (UJ-2). Chaque parcours cite les parcours du PRD par leur identifiant.

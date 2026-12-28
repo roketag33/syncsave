@@ -25,7 +25,7 @@ on:
         default: '["30/google_apis", "33/google_apis", "34/google_apis", "35/google_apis", "36/google_apis", "36/google_apis_ps16k"]'
       app_emulators:
         description: Emulators of the application
-        default: '["30/google_apis", "36/google_apis"]'
+        default: '["30/google_apis", "34/google_apis", "36/google_apis"]'
 
 permissions:
   contents: read
@@ -108,7 +108,7 @@ jobs:
           cd apps/android
           gradle --no-daemon --warning-mode all -PserviceUrl="$url" \
             -PversionCode="$GITHUB_RUN_NUMBER" -PversionName="0.1.0-dev.$GITHUB_RUN_NUMBER" \
-            :app:assembleDebug :app:assembleE2e :app:assembleE2eAndroidTest
+            :app:assembleDebug :app:assembleE2e :app:assembleE2eAndroidTest :emulators:assembleDebug
 
       - name: Check the application
         run: |
@@ -140,6 +140,7 @@ jobs:
             apps/android/app/build/outputs/apk/debug/app-debug.apk
             apps/android/app/build/outputs/apk/e2e/app-e2e.apk
             apps/android/app/build/outputs/apk/androidTest/e2e/app-e2e-androidTest.apk
+            apps/android/emulators/build/outputs/apk/*/debug/emulators-*-debug.apk
 
       - uses: actions/upload-artifact@v7
         with:
@@ -172,7 +173,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        emulator: ${{ fromJSON(inputs.app_emulators || '["30/google_apis", "36/google_apis"]') }}
+        emulator: ${{ fromJSON(inputs.app_emulators || '["30/google_apis", "34/google_apis", "36/google_apis"]') }}
     steps:
       - uses: actions/checkout@v7
 

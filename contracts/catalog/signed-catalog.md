@@ -148,3 +148,12 @@ Les Liaisons existantes, leurs bases et les dossiers de sauvegarde restent intac
 - `GET /v1/catalog` de l'API locale et `syncsave status` donnent la version en usage, son origine (`embedded` ou `received`) et le résultat du dernier contrôle (`last_check`), sans date (E03-REQ-16).
 - Chaque émulateur détecté porte sa méthode (`auto`, `manual`) et la version du catalogue en usage lors de sa dernière détection ou liaison, remise à jour à chaque détection (`detection_catalogs`, OKR-6, E03-REQ-18).
 - Les journaux nomment les codes et les identifiants d'Adaptateurs, jamais un chemin.
+
+## Applications Android (story 10.4)
+
+`android_apps` déclare les émulateurs d'un appareil Android : leurs paquets, les Adaptateurs qui lisent leurs sauvegardes et l'endroit où ouvrir le sélecteur de dossiers.
+
+- **Compatibilité.** Un Démon 0.1.0, déjà publié, refuse tout champ inconnu : un catalogue qui porte `android_apps` demande `min_daemon_version` 0.2.0. Ce Démon garde alors son catalogue courant avec le code `daemon_too_old` ; la story 3.7 (Nintendo DS) demandait déjà cette version. `catalog-tool sign` et `verify` le contrôlent.
+- Un Démon de PC lit ce champ et ne s'en sert pas.
+- Aucune racine Android n'entre dans `roots` : le joueur désigne le dossier, et le Cœur y cherche la disposition de l'Adaptateur, trois niveaux plus bas au plus.
+- Une application ajoutée par un catalogue reçu, mais inconnue du manifeste de l'application Android, n'est pas reconnue comme installée ; elle reste proposée sous « Un autre émulateur ».

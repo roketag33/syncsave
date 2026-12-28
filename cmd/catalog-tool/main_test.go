@@ -467,6 +467,7 @@ func TestFeaturesNeedANewerDaemon(t *testing.T) {
 			}
 			m["adapters"] = kept
 			delete(m, "compatible_format_families")
+			delete(m, "android_apps")
 		}
 	}
 	port := writeCatalog(t, dir, "port.json", catalogtest.Catalog(t, 2, portOnly("0.0.9")))

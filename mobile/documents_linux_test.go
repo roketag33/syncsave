@@ -40,7 +40,7 @@ func (d fakeDocuments) List(p string, into *Listing) error {
 		if err != nil {
 			return message(err)
 		}
-		into.Add(entries[i].Name(), entries[i].IsDir(), fi.Size())
+		into.Add(entries[i].Name(), entries[i].IsDir(), fi.Size(), fi.ModTime().UnixMilli())
 	}
 	return nil
 }
@@ -70,6 +70,8 @@ func (d fakeDocuments) Rename(from, to string) error {
 }
 
 func (d fakeDocuments) Delete(p string) error { return message(os.Remove(d.at(p))) }
+
+func (d fakeDocuments) Identify(p string) (string, error) { return d.at(p), nil }
 
 func fakeTarget(t *testing.T) *conform.Target {
 	d := fakeDocuments{root: t.TempDir()}
@@ -138,12 +140,13 @@ type listed []string
 
 func (l listed) List(_ string, into *Listing) error {
 	for _, n := range l {
-		into.Add(n, false, 0)
+		into.Add(n, false, 0, 0)
 	}
 	return nil
 }
-func (listed) OpenRead(string) (int32, error) { return -1, errors.New("unused") }
-func (listed) Create(string) (int32, error)   { return -1, errors.New("unused") }
-func (listed) CreateFolder(string) error      { return errors.New("unused") }
-func (listed) Rename(string, string) error    { return errors.New("unused") }
-func (listed) Delete(string) error            { return errors.New("unused") }
+func (listed) OpenRead(string) (int32, error)  { return -1, errors.New("unused") }
+func (listed) Create(string) (int32, error)    { return -1, errors.New("unused") }
+func (listed) CreateFolder(string) error       { return errors.New("unused") }
+func (listed) Rename(string, string) error     { return errors.New("unused") }
+func (listed) Delete(string) error             { return errors.New("unused") }
+func (listed) Identify(string) (string, error) { return "", errors.New("unused") }

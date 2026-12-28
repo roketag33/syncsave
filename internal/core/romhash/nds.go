@@ -114,11 +114,13 @@ func readNDS(r io.Reader, buf []byte) error {
 	return err
 }
 
-// skip leaves n bytes of r out, by a seek when r can.
+// skip leaves n bytes of r out, by a seek when r can: a file of a documents
+// provider may be a pipe, which refuses it.
 func skip(r io.Reader, n int64) error {
 	if s, ok := r.(io.Seeker); ok {
-		_, err := s.Seek(n, io.SeekCurrent)
-		return err
+		if _, err := s.Seek(n, io.SeekCurrent); err == nil {
+			return nil
+		}
 	}
 	_, err := io.CopyN(io.Discard, r, n)
 	if errors.Is(err, io.EOF) {

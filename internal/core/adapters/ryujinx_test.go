@@ -135,6 +135,7 @@ func TestParseRejectsIndexMistakes(t *testing.T) {
 func TestKeepsKeysOfRyujinx(t *testing.T) {
 	prev, err := Parse(mutate(t, func(m map[string]any) {
 		// The catalogue before story 3.2: the Adapters before the fork.
+		delete(m, "android_apps")
 		list := m["adapters"].([]any)
 		for i, a := range list {
 			if a.(map[string]any)["id"] == "ryujinx" {

@@ -58,6 +58,8 @@ type AppConfig struct {
 type App struct {
 	ops     *daemon.Ops
 	service string
+	folders *folders
+	roms    *romHashes
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -65,11 +67,14 @@ type App struct {
 
 // NewApp returns the operations of c.
 func NewApp(c *AppConfig) (*App, error) {
+	fsys := newFolders()
+	roms := newROMHashes(fsys, c.StateDir)
 	cfg := daemon.Config{
 		StateDir: c.StateDir, GOOS: runtime.GOOS, DefaultServerURL: c.ServiceURL,
 		ServiceTimeout: callLimit,
 		Hostname:       func() (string, error) { return c.DeviceName, nil },
 		BootID:         func() string { return c.BootID },
+		FS:             fsys, HashROM: roms.hash, FileID: fsys.identify,
 		// The updates of the application come with story 10.7.
 		ReleaseKeys: &releasesign.KeySet{},
 	}
@@ -87,7 +92,7 @@ func NewApp(c *AppConfig) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{ops: ops, service: strings.TrimRight(strings.TrimSpace(c.ServiceURL), "/")}, nil
+	return &App{ops: ops, folders: fsys, roms: roms, service: strings.TrimRight(strings.TrimSpace(c.ServiceURL), "/")}, nil
 }
 
 // call returns the context of one operation.
@@ -99,7 +104,8 @@ func (a *App) call() (context.Context, context.CancelFunc) {
 	return ctx, cancel
 }
 
-// Interrupt gives up the call to the Service in progress, if any.
+// Interrupt gives up the operation in progress, if any: a call to the
+// Service, or the reading of the folders.
 func (a *App) Interrupt() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -353,7 +359,7 @@ func Messages(lang string) (string, error) {
 	}
 	out := map[string]string{}
 	for _, key := range cat.Keys() {
-		for _, prefix := range []string{"account.", "android.", "console.", "language.", "legal.no_affiliation", "pairing.", "product."} {
+		for _, prefix := range []string{"account.", "android.", "catalog.", "console.", "language.", "legal.no_affiliation", "pairing.", "product."} {
 			if strings.HasPrefix(key, prefix) {
 				out[key] = cat.T(lang, key)
 			}

@@ -13,6 +13,7 @@ import (
 	"github.com/roketag33/syncsave/i18n"
 	"github.com/roketag33/syncsave/internal/client/servicetest"
 	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
@@ -116,6 +117,26 @@ func TestAppInterruptAndNoService(t *testing.T) {
 	}
 }
 
+// E10-REQ-19: the manifest declares every package of the catalogue, or
+// Android would hide them.
+func TestManifestDeclaresTheEmulators(t *testing.T) {
+	raw, err := os.ReadFile(filepath.FromSlash("../apps/android/app/src/main/AndroidManifest.xml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := adapters.Embedded()
+	if err != nil || len(c.AndroidApps) == 0 {
+		t.Fatalf("catalogue: %v", err)
+	}
+	for _, app := range c.AndroidApps {
+		for _, p := range app.Packages {
+			if !strings.Contains(string(raw), `<package android:name="`+p+`" />`) {
+				t.Errorf("%s is not in the manifest", p)
+			}
+		}
+	}
+}
+
 func TestQR(t *testing.T) {
 	q, err := NewQR("https://saves.example.net/account")
 	if err != nil || q.Size() < 21 || !q.Dark(0, 0) || q.Dark(7, 7) {
@@ -163,6 +184,19 @@ func TestAppTextsComeFromTheCatalogue(t *testing.T) {
 	// Those the Core names.
 	for _, k := range []string{ProblemOffline, ProblemNoService, ProblemTooMany, ProblemName, ProblemGeneric} {
 		named[k] = true
+	}
+	for _, k := range []string{ProblemFolder, ProblemWrongGames, ProblemStopped} {
+		named[k] = true
+	}
+	for _, app := range []string{"melonds", "retroarch", "eden", "added later"} {
+		for _, prefix := range []string{guidePrefix, wrongPrefix, emptyPrefix} {
+			named[textOf(prefix, app)] = true
+		}
+	}
+	for k := range named {
+		if messages[k] == "" {
+			t.Errorf("the catalogue does not hold %s", k)
+		}
 	}
 	for k := range messages {
 		if strings.HasPrefix(k, "android.") && !strings.HasPrefix(k, "android.licence.") && !named[k] {

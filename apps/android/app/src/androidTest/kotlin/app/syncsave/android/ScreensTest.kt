@@ -62,11 +62,12 @@ class ScreensTest(private val size: String, private val density: Int, private va
     }
 
     companion object {
-        // 5.5 inches in 1080p, 4.7 inches in 750p, 3.7 inches in 4:3, and a
+        // 5.5 inches in 1080p, 4.7 inches in 750p, 3.92 inches in 1240x1080
+        // (Retroid Pocket Classic), 3.7 inches in 4:3, and a
         // telephone held upright.
         @JvmStatic
         @Parameterized.Parameters(name = "{0} {2}")
-        fun cases() = listOf("1920x1080" to 400, "1334x750" to 320, "1280x960" to 400, "1080x2280" to 440)
+        fun cases() = listOf("1920x1080" to 400, "1334x750" to 320, "1240x1080" to 320, "1280x960" to 400, "1080x2280" to 440)
             .flatMap { (size, density) -> listOf("en", "fr", "es").map { arrayOf(size, density, it) } }
     }
 }

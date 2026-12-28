@@ -304,6 +304,7 @@ func TestKeepsKeysOfPorts(t *testing.T) {
 	// rest at the end.
 	for _, first := range []string{"ship-of-harkinian", "melonds"} {
 		older := parse(func(m map[string]any) {
+			delete(m, "android_apps")
 			all := m["adapters"].([]any)
 			for i, a := range all {
 				if a.(map[string]any)["id"] == first {

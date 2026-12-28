@@ -110,6 +110,15 @@ fun awaitText(text: String, seconds: Int = 15) {
 // The gamepad.
 
 fun press(key: Int) {
+    // On a slow runner, the window of a new activity takes the keys late: a
+    // press before that goes nowhere.
+    eventually("a window that takes the keys", 60) {
+        // "Pixel Launcher isn't responding", from a slow start of the emulator.
+        device.findObject(By.res("android", "aerr_wait"))?.let { box -> runCatching { box.click() } }
+        onMain {
+            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).any { it.hasWindowFocus() }
+        }.takeIf { it }
+    }
     val now = SystemClock.uptimeMillis()
     for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
         val event = KeyEvent(
@@ -145,6 +154,7 @@ private fun step(key: Int, seen: MutableList<Any>): Boolean {
 
 fun walk(button: String) {
     if (focused() == button) return
+    if (button.startsWith(GAME)) return walkGames(button)
     val seen = mutableListOf(focused())
     repeat(2) {
         for (vertical in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP)) {
@@ -158,6 +168,22 @@ fun walk(button: String) {
         }
     }
     throw AssertionError("the cross never reaches $button: $seen")
+}
+
+private const val GAME = "game-"
+
+/** The games are a column of their own: to the right of the buttons, or under
+ *  them on a screen held upright; then along it. */
+private fun walkGames(button: String) {
+    val index = { tag: Any -> "$tag".removePrefix(GAME).toInt() }
+    if (!"${focused()}".startsWith(GAME)) press(KeyEvent.KEYCODE_DPAD_RIGHT)
+    for (i in 1..6) if (!"${focused()}".startsWith(GAME)) press(KeyEvent.KEYCODE_DPAD_DOWN)
+    val seen = mutableListOf(focused())
+    while (seen.last() != button) {
+        assertTrue("the cross leaves the games, or stays: $seen", "${seen.last()}".startsWith(GAME) && seen.size < 40)
+        press(if (index(seen.last()) < index(button)) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP)
+        seen += focused()
+    }
 }
 
 /** Touches a button with the finger. */
