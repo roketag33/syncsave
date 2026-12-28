@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Plays the application of story 10.3 on the running emulator, against the
 # real Service on this host (internal/e2e/harness_test.go).
-# Usage: app.sh <folder of the APKs and of the test Service>.
+# Usage: app.sh <folder of the APKs and of the test Service> [<tests>], where
+# another list of tests than the whole one only serves to work on them.
 set -euo pipefail
 
 apks="$(cd "$1" && pwd)"
@@ -62,8 +63,14 @@ for tree in melonds-saves melonds-empty-saves melonds-apart-saves melonds-apart-
 done
 adb push trees /data/local/tmp/ >/dev/null
 
-for test in ClosureTest PlayTest ScreensTest FolderScreensTest AccountTest FoldersTest; do play "$test"; done
+all="ClosureTest PlayTest ScreensTest FolderScreensTest AccountTest FoldersTest"
+for test in ${2:-$all}; do play "$test"; done
 adb pull /sdcard/SyncSaveScreens/. screens/ >/dev/null || failed "no picture"
+
+if [ "${2:-$all}" != "$all" ]; then
+  echo "- INCOMPLETE: only $2" | tee -a "$summary"
+  exit "$status"
+fi
 
 # E10-REQ-12: another process, then another start of the system.
 adb shell am force-stop $package

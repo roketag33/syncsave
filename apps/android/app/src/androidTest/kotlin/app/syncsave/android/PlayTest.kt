@@ -163,7 +163,7 @@ class PlayTest {
         awaitText(text("console.global.ok"))
         assertEquals("the folder changed", before, others("Roms", DS_SAVE))
         assertEquals(emptyList<String>(), shell("ls -aR /sdcard/Roms").lines().filter { "syncsave" in it })
-        assertEquals(setOf("save.sav 8192"), host("archives").lines().toSet())
+        assertEquals(setOf("save.srm 8192"), host("archives").lines().toSet())
         assertTrue(java.io.File(app.stateDir, "state.json").readText().contains("first_sync_duration_ms"))
         report("melonDS : la partie du PC arrive avant l'ouverture, celle de la console repart au retour ; dossier des jeux intact, seules des sauvegardes envoyées")
     }
