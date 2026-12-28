@@ -243,9 +243,13 @@ class Art(context: Context, private val bitmap: Bitmap, private val maxWidth: In
 class QrView(context: Context, text: String, private val side: Int) : View(context) {
     private val code = QR(text)
     private val modules = code.size().toInt() + 8
-    private val module = max(1, side / modules)
+    private var module = 1
 
-    override fun onMeasure(widthSpec: Int, heightSpec: Int) = setMeasuredDimension(modules * module, modules * module)
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val room = if (MeasureSpec.getMode(widthSpec) == MeasureSpec.UNSPECIFIED) side else min(side, MeasureSpec.getSize(widthSpec))
+        module = max(1, room / modules)
+        setMeasuredDimension(modules * module, modules * module)
+    }
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(Color.WHITE)

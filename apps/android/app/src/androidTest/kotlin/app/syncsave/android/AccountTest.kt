@@ -1,18 +1,11 @@
 package app.syncsave.android
 
 import android.content.Intent
-import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
 import android.view.KeyEvent
-import androidx.test.platform.app.InstrumentationRegistry
 import app.syncsave.core.mobile.App
 import app.syncsave.core.mobile.AppConfig
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.DecodeHintType
-import com.google.zxing.RGBLuminanceSource
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -258,15 +251,5 @@ class AccountTest {
         // Private: no other user of the system reads it.
         assertEquals(0, android.system.Os.stat(app.stateDir.path).st_mode and 0x3f)
         assertFalse(shell("cat ${app.stateDir.path}/state.json").contains("player"))
-    }
-
-    private fun readQr(): String {
-        SystemClock.sleep(500)
-        val shot: Bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
-            .copy(Bitmap.Config.ARGB_8888, false)
-        val pixels = IntArray(shot.width * shot.height)
-        shot.getPixels(pixels, 0, shot.width, 0, 0, shot.width, shot.height)
-        val source = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(shot.width, shot.height, pixels)))
-        return QRCodeReader().decode(source, mapOf(DecodeHintType.TRY_HARDER to true)).text
     }
 }

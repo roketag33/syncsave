@@ -3,6 +3,7 @@ package app.syncsave.android
 import android.os.SystemClock
 import android.view.KeyEvent
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -28,6 +29,7 @@ class ScreensTest(private val size: String, private val density: Int, private va
         pad("join")
         await("a code") { it.code != null }
         picture("$shots-2-pairing")
+        assertEquals("http://127.0.0.1:8080/account", readQr())
         host("mode", "m" to "down")
         await("the failure") { it.problem != null }
         picture("$shots-3-offline")
@@ -42,8 +44,9 @@ class ScreensTest(private val size: String, private val density: Int, private va
         picture("$shots-6-name")
         press(KeyEvent.KEYCODE_BUTTON_B)
         pad("account")
-        await("the link") { it.link != null }
+        val link = await("the link") { it.link != null }.link
         picture("$shots-7-account")
+        assertEquals(link, readQr())
         press(KeyEvent.KEYCODE_BUTTON_B)
         pad("unpair")
         picture("$shots-8-unpair")

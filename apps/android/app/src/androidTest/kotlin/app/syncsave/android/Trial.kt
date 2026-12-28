@@ -1,6 +1,7 @@
 package app.syncsave.android
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
@@ -14,6 +15,11 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.RGBLuminanceSource
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -204,4 +210,15 @@ fun checkTexts(where: String) = onMain {
     }
     visit(root)
     assertTrue("$where: $bad", bad.isEmpty())
+}
+
+/** Reads the QR code on the screen, as a telephone does. */
+fun readQr(): String {
+    SystemClock.sleep(500)
+    val shot: Bitmap = instrumentation.uiAutomation.takeScreenshot()
+        .copy(Bitmap.Config.ARGB_8888, false)
+    val pixels = IntArray(shot.width * shot.height)
+    shot.getPixels(pixels, 0, shot.width, 0, 0, shot.width, shot.height)
+    val source = BinaryBitmap(HybridBinarizer(RGBLuminanceSource(shot.width, shot.height, pixels)))
+    return QRCodeReader().decode(source, mapOf(DecodeHintType.TRY_HARDER to true)).text
 }
