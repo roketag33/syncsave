@@ -47,3 +47,22 @@ func TestN3DSNames(t *testing.T) {
 		}
 	}
 }
+
+// A 3DS game never played on this computer receives its save: the folder of its
+// title is the one its emulator would create.
+func TestN3DSVacantSave(t *testing.T) {
+	const titles = "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000"
+	dir := t.TempDir()
+	env := envOf("windows", map[string]string{"APPDATA": dir})
+	env.Wanted = map[string]map[string]bool{"azahar": {"0017C100": true}}
+	root := filepath.Join(dir, "Azahar")
+	writeAll(t, root, map[string][]byte{"config/qt-config.ini": []byte("[Paths]\n")})
+	if e := emulator(t, detectWith(t, env), "azahar"); len(e.Saves) != 0 {
+		t.Errorf("an emulator that never ran a game: %+v", e.Saves)
+	}
+	writeAll(t, root, map[string][]byte{titles + "/0017c200/data/00000001/x": []byte("2")})
+	e := emulator(t, detectWith(t, env), "azahar")
+	if len(e.Saves) != 2 || !e.Saves[0].Vacant || e.Saves[0].Dir != filepath.Join(root, filepath.FromSlash(titles), "0017c100", "data") {
+		t.Errorf("%+v", e.Saves)
+	}
+}

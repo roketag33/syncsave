@@ -94,7 +94,7 @@ func addVacantFolder(emu *Emulator, rootEnd, profile, title, name string, env En
 		return
 	}
 	rel := strings.NewReplacer(adapters.ProfileSegment, profile, adapters.TitleSegment, name).Replace(a.SaveLayout)
-	if !vacantAt(env.FS, emu.Root, a.SaveLayout, rel) || scope.Denied(path.Join(rootEnd, rel)) {
+	if !vacantAt(env.FS, emu.Root, a, rel) || scope.Denied(path.Join(rootEnd, rel)) {
 		return
 	}
 	if a.AltSaveLayout != "" {
@@ -114,8 +114,12 @@ func addVacantFolder(emu *Emulator, rootEnd, profile, title, name string, env En
 // vacantAt reports whether nothing is at rel under root and the folder above
 // is there. The folders of a layout that a placeholder names are never links,
 // as when detection lists them.
-func vacantAt(fsys savefs.FS, root, layout, rel string) bool {
-	names, segs := strings.Split(rel, "/"), strings.Split(layout, "/")
+//
+// The emulators of the Nintendo 3DS create the folder of a title with the first
+// save of a game that is not installed (a cartridge), and list no title from it
+// alone: only the folder of the titles must be there.
+func vacantAt(fsys savefs.FS, root string, a *adapters.Adapter, rel string) bool {
+	names, segs := strings.Split(rel, "/"), strings.Split(a.SaveLayout, "/")
 	dir := root
 	for i, name := range names[:len(names)-1] {
 		dir = filepath.Join(dir, name)
@@ -123,7 +127,11 @@ func vacantAt(fsys savefs.FS, root, layout, rel string) bool {
 		if segs[i] == adapters.ProfileSegment || segs[i] == adapters.TitleSegment {
 			stat = fsys.Lstat
 		}
-		if fi, err := stat(dir); err != nil || !fi.IsDir() {
+		fi, err := stat(dir)
+		if errors.Is(err, fs.ErrNotExist) && a.System == systemN3DS && segs[i] == adapters.TitleSegment && i == len(names)-2 {
+			return true
+		}
+		if err != nil || !fi.IsDir() {
 			return false
 		}
 	}

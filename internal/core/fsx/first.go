@@ -21,7 +21,9 @@ var testHookBeforeFirst func()
 
 // ApplyFirst writes the Version of p.ArchivePath as the save folder p.Dir,
 // which must not exist: the game was never played on this device. The folder
-// that holds it must exist, no other one is created. Whatever is found at
+// that holds it is created when it is absent and the one above exists, as an
+// emulator does for the folder of a title, and removed again when nothing was
+// written; no other one is created. Whatever is found at
 // p.Dir, even an empty folder or a link, is left as it is (ErrLocalChanged).
 // The Version is extracted and verified in a sibling, and the rename that puts
 // it in place is the only step the emulator can see. p.ExpectID and p.VaultDir
@@ -31,11 +33,30 @@ func ApplyFirst(p Params) (Result, error) {
 	fsys := savefs.Or(p.FS)
 	dir := filepath.Clean(p.Dir)
 	parent, base := filepath.Dir(dir), filepath.Base(dir)
-	if info, err := fsys.Stat(parent); !fsys.Native() || parent == dir || err != nil || !info.IsDir() {
+	info, err := fsys.Stat(parent)
+	missing := errors.Is(err, fs.ErrNotExist)
+	if !fsys.Native() || parent == dir || (err != nil && !missing) || (err == nil && !info.IsDir()) {
 		return res, ErrAbsent
 	}
 	if err := checkRunning(p.IsRunning); err != nil {
 		return res, err
+	}
+	if missing {
+		above := filepath.Dir(parent)
+		if info, err := fsys.Stat(above); above == parent || err != nil || !info.IsDir() {
+			return res, ErrAbsent
+		}
+		if err := fsys.Mkdir(parent, 0o755); err != nil {
+			return res, fmt.Errorf("fsx: create the folder of the first save: %w", err)
+		}
+		defer func() {
+			if !res.Written {
+				_ = fsys.Remove(parent) // only when it is empty
+			}
+		}()
+		if err := syncDir(fsys, above); err != nil {
+			return res, err
+		}
 	}
 	rec, err := RecoverOn(fsys, dir, p.Patterns, p.TargetID)
 	res.Recovered = rec

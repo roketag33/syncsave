@@ -35,6 +35,15 @@ func firstWrites(t *testing.T) map[string]*firstWrite {
 	}
 	folder.recover = func(m *memFS) (Recovered, error) { return RecoverOn(m, folder.path, all, target) }
 
+	// The folder of the title is not there either (Nintendo 3DS).
+	deep := &firstWrite{home: folder.home, before: neighbour, after: under(title+"/data", files)}
+	maps.Copy(deep.after, neighbour)
+	deep.path = filepath.Join(deep.home, title, "data")
+	deep.apply = func(m *memFS, running func() (bool, error)) (Result, error) {
+		return ApplyFirst(Params{FS: m, Dir: deep.path, ArchivePath: archive, TargetID: target, Patterns: all, MaxSize: 1 << 20, IsRunning: running})
+	}
+	deep.recover = func(m *memFS) (Recovered, error) { return RecoverOn(m, deep.path, all, target) }
+
 	fileArchive, fileTarget := fileArchive(t, "progress")
 	other := map[string]string{"Other Game (Europe).srm": "other progress"}
 	file := &firstWrite{home: slash + "srm", before: other, after: map[string]string{"Snes9x/" + saveName: "progress"}}
@@ -48,7 +57,7 @@ func firstWrites(t *testing.T) map[string]*firstWrite {
 	file.recover = func(m *memFS) (Recovered, error) {
 		return RecoverFileOn(m, dir, saveName, version.FileName, fileTarget)
 	}
-	return map[string]*firstWrite{"folder": folder, "file": file}
+	return map[string]*firstWrite{"folder": folder, "deep": deep, "file": file}
 }
 
 func (w *firstWrite) device(t *testing.T) *memFS {
@@ -171,7 +180,7 @@ func newChildren(files map[string]string) map[string]bool {
 	return out
 }
 
-// An empty folder is not absent, the folder above is never created, and a
+// An empty folder is not absent, only the folder right above is created, and a
 // Version with a file out of the scope of the Adapter is not written.
 func TestFirstWriteRefusals(t *testing.T) {
 	archive, target := archiveOf(t, map[string]string{"save.bin": "progress"})
@@ -183,9 +192,15 @@ func TestFirstWriteRefusals(t *testing.T) {
 		t.Errorf("out of scope: %v", err)
 	}
 	far := p
-	far.Dir = filepath.Join(parent, "absent", "game")
+	far.Dir = filepath.Join(parent, "absent", "title", "game")
 	if _, err := ApplyFirst(far); !errors.Is(err, ErrAbsent) {
-		t.Errorf("no parent: %v", err)
+		t.Errorf("no folder two levels above: %v", err)
+	}
+	// The folder made for a write that did not happen goes away.
+	wrong := scoped
+	wrong.Dir = filepath.Join(parent, "title", "game")
+	if _, err := ApplyFirst(wrong); !errors.Is(err, ErrNotWritten) {
+		t.Errorf("out of scope, in a new title: %v", err)
 	}
 	if err := os.Mkdir(p.Dir, 0o755); err != nil {
 		t.Fatal(err)
