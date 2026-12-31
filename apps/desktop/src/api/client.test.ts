@@ -249,6 +249,11 @@ describe('typed client', () => {
     { name: 'updateCheck', run: (a) => a.updateCheck(), want: { method: 'POST', path: '/v1/update/check', options: { body: undefined } } },
     { name: 'updateApply', run: (a) => a.updateApply({}), want: { method: 'POST', path: '/v1/update/apply', options: { body: {} } } },
     {
+      name: 'updateSettings',
+      run: (a) => a.updateSettings({ automatic: false }),
+      want: { method: 'POST', path: '/v1/update/settings', options: { body: { automatic: false } } },
+    },
+    {
       name: 'startLaunch',
       run: (a) => a.startLaunch({ executable: 'eden.exe' }),
       want: { method: 'POST', path: '/v1/launches', options: { body: { executable: 'eden.exe' } } },
