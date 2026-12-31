@@ -45,6 +45,10 @@ export const routes = [
   { operationId: 'unpair', method: 'POST', path: '/v1/devices/unpair' },
   { operationId: 'catalog', method: 'GET', path: '/v1/catalog' },
   { operationId: 'games', method: 'GET', path: '/v1/games' },
+  { operationId: 'library', method: 'GET', path: '/v1/library' },
+  { operationId: 'putProfile', method: 'POST', path: '/v1/library/profiles' },
+  { operationId: 'useProfile', method: 'POST', path: '/v1/library/profile' },
+  { operationId: 'putPlaythrough', method: 'POST', path: '/v1/library/playthroughs' },
   { operationId: 'confirmGame', method: 'POST', path: '/v1/games/confirm' },
   { operationId: 'ignoreGame', method: 'POST', path: '/v1/games/ignore' },
   { operationId: 'unignoreGame', method: 'POST', path: '/v1/games/unignore' },
@@ -167,6 +171,18 @@ export function createLocalApi(t: CallTransport) {
     /** Games of the Saves of this device, without calling the Service */
     games: () =>
       t.call<Json200<'games'>>('GET', '/v1/games', {}),
+    /** Profiles of the account and playthroughs of the games of this device */
+    library: () =>
+      t.call<Json200<'library'>>('GET', '/v1/library', {}),
+    /** Create, name or archive a Profile */
+    putProfile: (body: JsonBody<'putProfile'>) =>
+      t.call<Json200<'putProfile'>>('POST', '/v1/library/profiles', { body }),
+    /** Choose the Profile of this Device */
+    useProfile: (body: JsonBody<'useProfile'>) =>
+      t.call<Json200<'useProfile'>>('POST', '/v1/library/profile', { body }),
+    /** Create, name, archive or open a Playthrough of a game */
+    putPlaythrough: (body: JsonBody<'putPlaythrough'>) =>
+      t.call<Json200<'putPlaythrough'>>('POST', '/v1/library/playthroughs', { body }),
     /** Confirm, and name, the Game of a Save */
     confirmGame: (body: JsonBody<'confirmGame'>) =>
       t.call<Json200<'confirmGame'>>('POST', '/v1/games/confirm', { body }),

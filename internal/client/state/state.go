@@ -46,6 +46,17 @@ type Binding struct {
 	// Awaited marks a Binding whose save was never on this device: the game is
 	// here, and its first save comes from the account.
 	Awaited bool `json:"awaited,omitempty"`
+	// SlotID is what follows the slot of the Adapter in the key of the Save
+	// this folder holds (AD-25, protocol.PlaythroughSlot): the Playthrough its
+	// content belongs to, "" for the main one. It follows the content of the
+	// folder, not the choice of the player: only a switch changes it.
+	SlotID string `json:"slot_id,omitempty"`
+	// Switch is the write of a switch begun: after a crash, the content tells
+	// whether it was done.
+	Switch *Switch `json:"switch,omitempty"`
+	// Place is where the save goes when a switch emptied it: detection finds
+	// nothing there until the game is played.
+	Place *Place `json:"place,omitempty"`
 	// LocalVersionID is the id of the content found by the last
 	// synchronisation; nil when no file was in scope.
 	LocalVersionID *string `json:"local_version_id,omitempty"`
@@ -65,6 +76,22 @@ type Binding struct {
 	// Vault lists the archives of the local Versions replaced in this
 	// folder, oldest first, relative to the state folder (INV-7).
 	Vault []string `json:"vault,omitempty"`
+}
+
+// Switch is a change of Playthrough whose write began: SlotID and VersionID
+// are those of the Save written, VersionID nil for one that starts empty.
+type Switch struct {
+	SlotID    string  `json:"slot_id"`
+	VersionID *string `json:"version_id"`
+	SizeBytes *int64  `json:"size_bytes,omitempty"`
+}
+
+// Place is the folder of a save of one file, the name of the file, and the
+// name of its game.
+type Place struct {
+	Dir  string `json:"dir"`
+	File string `json:"file"`
+	Name string `json:"name,omitempty"`
 }
 
 // SaveState is what the Daemon knows of a Save.
@@ -295,6 +322,10 @@ type State struct {
 	StorageChosen     bool `json:"storage_chosen,omitempty"`
 	FirstSyncReported bool `json:"first_sync_reported,omitempty"`
 
+	// Library is the one of the account as last read (AD-25), nil before; and
+	// LibraryProfile the Profile of this device, "" for the main one.
+	Library        *protocol.Library `json:"library,omitempty"`
+	LibraryProfile string            `json:"library_profile,omitempty"`
 	// AccountSaves comes with story 3.2: the keys of the Saves the Service
 	// holds for the Player, as the changes feed last gave them (a full list
 	// replaces them, a partial one adds to them), sorted. A Ryujinx fork

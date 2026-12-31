@@ -112,9 +112,8 @@ func (o *Ops) launchNeeded(st *state.State, found detect.Result, saves []StatusS
 		if cause == "" {
 			cause = CauseGameNotLaunched
 		}
-		family := o.cat.SaveFamily(a.FormatFamily)
 		for _, key := range st.AccountSaves {
-			if key.System != a.System || key.Slot != a.Slot || key.FormatFamily != family || !a.MatchTitle(key.TitleID) {
+			if key != o.keyWith(a, key.TitleID, o.chosenSlotID(st, a, key.TitleID)) || !a.MatchTitle(key.TitleID) {
 				continue
 			}
 			if slices.ContainsFunc(st.Bindings, func(b state.Binding) bool { return b.Adapter == a.ID && b.TitleID == key.TitleID }) {

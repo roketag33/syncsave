@@ -401,6 +401,10 @@ type work struct {
 	candidate bool
 	unstable  bool
 	failed    bool
+	// switching: the folder does not hold the active Playthrough of its game
+	// (library.go); name is the one of the game, when detection gave it.
+	switching bool
+	name      string
 	// cause explains the state: the failure, or unstable, emulator_running,
 	// fetch_unavailable.
 	cause string
@@ -481,6 +485,10 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 	// for every Save: its Head may have moved before the cursor.
 	unlisted := slices.ContainsFunc(st.Saves, func(sv state.SaveState) bool { return sv.SaveID == "" }) || !st.AccountSavesListed
 	online, reached, serviceCause := o.refresh(sctx, c, st, ws, unlisted)
+	if online && serviceCause == "" {
+		o.readLibrary(sctx, c, st)
+	}
+	o.markSwitches(st, ws)
 	o.fresh = online && serviceCause == ""
 	// Offline is a Service out of reach only: one that answers, even busy
 	// (503 too_many_uploads), is online (E04-REQ-16).
@@ -511,6 +519,11 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 		if err := o.flush(sctx, c, st, ws); err != nil {
 			return SyncResult{}, err
 		}
+	}
+	// The folders whose Playthrough is no longer the active one, now that what
+	// they hold is at the Service (AD-25).
+	if err := o.switchPlaythroughs(sctx, c, st, ws, md); err != nil {
+		return SyncResult{}, err
 	}
 	// 8. States; 9. archives no longer needed; 10. sessions.
 	res := o.settle(st, ws, serviceCause, md)
@@ -573,7 +586,7 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 			continue
 		}
 		w.a = a
-		w.key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
+		w.key = o.keyWith(a, b.TitleID, b.SlotID)
 		w.item.Key = w.key
 		g := game{a.System, b.TitleID, a.Slot}
 		if r, seen := refs[g]; !seen || order[a.ID] < r.order {
@@ -596,7 +609,7 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 			w.fail(absentFailure(found, w.b.Adapter))
 			continue
 		}
-		w.dir, w.file = sp.dir, sp.file
+		w.dir, w.file, w.name = sp.dir, sp.file, sp.name
 		o.measure(w)
 	}
 	return ws
@@ -1162,6 +1175,9 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 	fetched := map[string]string{} // Head -> cause of a failed download
 	for _, w := range ws {
 		b := w.b
+		if w.switching {
+			continue // switchPlaythroughs writes the Save of the active one
+		}
 		if w.failed || w.unstable {
 			// No write waits for a Binding that cannot take one now: the loop
 			// would otherwise try again at every turn.
@@ -1178,16 +1194,9 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 			continue
 		}
 		archive := o.archivePath(*head)
-		if _, err := os.Stat(archive); err != nil {
-			cause, tried := fetched[*head]
-			if !tried {
-				cause = o.fetch(ctx, c, st, *head, md)
-				fetched[*head] = cause
-			}
-			if cause != "" {
-				b.PendingWrite, w.cause = nil, cause
-				continue
-			}
+		if cause := o.fetchMissing(ctx, c, st, *head, md, fetched); cause != "" {
+			b.PendingWrite, w.cause = nil, cause
+			continue
 		}
 		if o.driven() {
 			if s, err := o.emulatorState(w.a); err != nil || s == EmulatorOpen {
@@ -1211,25 +1220,7 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 			b.PendingWrite, w.cause = nil, CauseFetchFailed
 			continue
 		}
-		vault := filepath.Join(o.cfg.StateDir, vaultDir, b.Adapter, b.ProfileID, b.TitleID)
-		var res fsx.Result
-		var err error
-		resume := o.gate.pause() // a write once begun ends (E10-REQ-36)
-		if w.file != "" {
-			// A Save of one file (RetroArch): the file is replaced, behind the
-			// link its folder may be (E03-REQ-47).
-			res, err = fsx.ApplyFile(fsx.FileParams{
-				FS: o.saveFS(), Dir: w.dir, File: w.file, Name: w.a.VersionFile(), ArchivePath: archive, TargetID: *head,
-				ExpectID: b.BaseVersionID, VaultDir: vault, MaxSize: maxVersionBytes, IsRunning: o.isRunning(w.a),
-			})
-		} else {
-			res, err = fsx.Apply(fsx.Params{
-				FS: o.saveFS(), Dir: w.dir, ArchivePath: archive, TargetID: *head, ExpectID: b.BaseVersionID,
-				Patterns: w.a.SavePatterns, VaultDir: vault,
-				MaxSize: maxVersionBytes, IsRunning: o.isRunning(w.a),
-			})
-		}
-		resume()
+		res, err := o.place(w, archive, head)
 		switch {
 		case err == nil:
 			o.recordVault(b, res.Vaulted)
@@ -1589,6 +1580,7 @@ func failHolders(ws []*work, e state.QueueEntry, cause string) {
 func (o *Ops) accepted(st *state.State, e state.QueueEntry, resp protocol.CommitResponse) {
 	sv := st.SaveOf(e.Key)
 	sv.ServiceHead = copyID(&resp.Head)
+	st.SetKnownHead(e.Key, &resp.Head)
 	if resp.SaveID != "" {
 		sv.SaveID = resp.SaveID
 	}
@@ -1746,6 +1738,10 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string, md mode) 
 		default:
 			s, cause = StateBehind, CauseHeadUnknown
 		}
+		if w.switching && s == StateUpToDate {
+			// What the folder holds is safe, but another progress is to come.
+			s, cause = StateBehind, w.cause
+		}
 		s, cause = withLicence(s, cause, licenceCause)
 		if md == modePrepare && w.source && w.a != nil && (s == StateUpToDate || s == StateBehind) &&
 			(!o.fresh || cause == CauseFetchFailed) {
@@ -1853,7 +1849,7 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 		var key protocol.SaveKey
 		if a, ok := o.cat.Lookup(b.Adapter); ok {
 			sb.DisplayName = a.DisplayName
-			key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
+			key = o.keyWith(a, b.TitleID, b.SlotID)
 			o.statusOf(&sb, b, a, found, st, key)
 			// The licence may have changed since the last synchronisation.
 			sb.State, sb.Cause = withLicence(sb.State, sb.Cause, res.Licence.Cause)

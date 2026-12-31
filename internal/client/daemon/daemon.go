@@ -112,6 +112,9 @@ type Executor interface {
 	// Resolve closes the Conflict that holds the Version ref with that
 	// Version as the Head (E02-REQ-50).
 	Resolve(ctx context.Context, ref string) (ResolveResult, error)
+	// ResolveKeepBoth is Resolve that gives each other Version a Playthrough
+	// of its own (AD-25, library.go).
+	ResolveKeepBoth(ctx context.Context, ref string) (ResolveResult, error)
 	// Later postpones the Conflict named by ref (a Version or a Conflict
 	// id), or every Conflict when ref is "" (E02-REQ-51, INV-18).
 	Later(ctx context.Context, ref string) (LaterResult, error)
@@ -149,6 +152,18 @@ type Executor interface {
 	// last accepted catalogue made the Daemon find and the last check
 	// (E03-REQ-16, E03-REQ-17).
 	Catalog(ctx context.Context) (CatalogResult, error)
+
+	// Operations of AD-25 (library.go).
+
+	// Library lists the Profiles of the account and the Playthroughs of the
+	// games of this device, without asking the Service.
+	Library(ctx context.Context) (LibraryResult, error)
+	// PutProfile creates a Profile, without an id, else names or archives it.
+	PutProfile(ctx context.Context, p protocol.Profile) (LibraryResult, error)
+	// UseProfile chooses the Profile of this device.
+	UseProfile(ctx context.Context, id string) (LibraryResult, error)
+	// PutPlaythrough creates, names, archives or opens a Playthrough.
+	PutPlaythrough(ctx context.Context, req PlaythroughRequest) (LibraryResult, error)
 
 	// Operations of story 3.3 (games.go).
 
@@ -800,7 +815,7 @@ func (o *Ops) recoverLeftovers(st *state.State, found detect.Result) bool {
 				default:
 					continue
 				}
-				key := protocol.SaveKey{System: a.System, TitleID: title, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
+				key := o.keyHeld(st, a, p.ProfileID, title)
 				target := ""
 				if h := knownHead(st, key, false); h != nil {
 					target = *h
@@ -942,7 +957,7 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 			// commit a false Conflict.
 			next = append(next, b)
 			if s, found := findSave(emu, b.ProfileID, b.TitleID); found {
-				addSave(s.Key, b)
+				addSave(o.keyWith(emu.Adapter, s.TitleID, b.SlotID), b)
 			}
 		case b.ProfileID != chosen:
 			// Another profile is chosen: drop the Binding; its base is kept
@@ -964,13 +979,13 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 			continue
 		}
 		for _, s := range emu.SavesOf(profile) {
-			b := state.Binding{Adapter: id, ProfileID: profile, TitleID: s.TitleID}
+			b := state.Binding{Adapter: id, ProfileID: profile, TitleID: s.TitleID, SlotID: o.chosenSlotID(st, emu.Adapter, s.TitleID)}
 			if prev, ok := previous[keyOf(b)]; ok {
 				b = prev // its base and what story 2.2 keeps of it
 			}
-			b.Awaited = s.Vacant
+			b.Awaited, b.Place = s.Vacant, nil
 			next = append(next, b)
-			addSave(s.Key, b)
+			addSave(o.keyWith(emu.Adapter, s.TitleID, b.SlotID), b)
 		}
 	}
 	slices.SortStableFunc(res.Saves, func(a, b SaveResult) int { return strings.Compare(a.Key.TitleID, b.Key.TitleID) })
@@ -1165,6 +1180,7 @@ func adopt(st *state.State, base, token, deviceID, playerID string) {
 		st.Storage = nil
 		// The Saves of the account were those of the former Player (story 3.2).
 		st.AccountSaves = nil
+		st.Library, st.LibraryProfile = nil, ""
 		st.AccountSavesListed = false
 		// The last known Heads were those of the former Player (story 8.3,
 		// follow-up review): an export without the Service must not read

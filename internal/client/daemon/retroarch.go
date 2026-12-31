@@ -16,7 +16,6 @@ import (
 	"github.com/roketag33/syncsave/internal/core/romhash"
 	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/version"
-	"github.com/roketag33/syncsave/internal/protocol"
 )
 
 // MessageUnknownCore is the i18n key of the text shown for a RetroArch Save
@@ -42,6 +41,8 @@ func unknownCore(ref string) *Message {
 // one file (RetroArch) the name of that file in the folder.
 type spot struct {
 	dir, file string
+	// name is the one of the game, "" when unknown.
+	name string
 }
 
 // spotOf returns the spot of the Save of a Binding in what detection found.
@@ -52,8 +53,12 @@ func spotOf(found detect.Result, b state.Binding) (spot, bool) {
 		}
 		for _, s := range emu.Saves {
 			if s.ProfileID == b.ProfileID && s.TitleID == b.TitleID {
-				return spot{dir: s.Dir, file: s.File}, true
+				return spot{dir: s.Dir, file: s.File, name: s.Name}, true
 			}
+		}
+		if p := b.Place; p != nil {
+			// Emptied by a change of Playthrough, and not played since.
+			return spot{dir: p.Dir, file: p.File, name: p.Name}, true
 		}
 	}
 	return spot{}, false
@@ -132,7 +137,7 @@ func (o *Ops) wanted(st *state.State) map[string]map[string]bool {
 			continue
 		}
 		for _, key := range st.AccountSaves {
-			if key.System != a.System || key.Slot != a.Slot || key.FormatFamily != o.cat.SaveFamily(a.FormatFamily) ||
+			if key != o.keyWith(a, key.TitleID, o.chosenSlotID(st, a, key.TitleID)) ||
 				had[bindingKey{adapter: a.ID, title: key.TitleID}] || st.Ignored(key.System, key.TitleID) {
 				continue
 			}
@@ -346,7 +351,7 @@ func (o *Ops) fileHead(st *state.State, found detect.Result, dir, name string) (
 			if s.File != name || s.Dir != dir {
 				continue
 			}
-			key := protocol.SaveKey{System: a.System, TitleID: s.TitleID, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
+			key := o.keyHeld(st, a, s.ProfileID, s.TitleID)
 			if h := knownHead(st, key, false); h != nil {
 				return a.ID, s.TitleID, *h
 			}

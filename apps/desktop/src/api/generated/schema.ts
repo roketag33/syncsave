@@ -670,6 +670,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Profiles of the account and playthroughs of the games of this device
+         * @description The library as last read (AD-25): the Profiles of the account, the one
+         *     of this Device, and for each game the Playthroughs of that Profile with
+         *     the active one. No call to the Service.
+         */
+        get: operations["library"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create, name or archive a Profile
+         * @description Creates a Profile without `id`, else names or archives it (AD-25).
+         *     Archiving hides it: no save is deleted. Creating one changes no save
+         *     folder. Needs the Service.
+         */
+        post: operations["putProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose the Profile of this Device
+         * @description Each game then opens the active Playthrough of that Profile (AD-25).
+         *     What a folder holds goes to the Service first, then to the vault
+         *     (INV-3, INV-7); a folder that cannot change now stays as it is, its
+         *     Binding is `behind`, and the next synchronisation tries again. Needs
+         *     the Service.
+         */
+        post: operations["useProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/playthroughs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create, name, archive or open a Playthrough of a game
+         * @description Without `id`, creates a Playthrough that starts from nothing, or from
+         *     the active one with `copy`; with `id` (`main` for the first one), names
+         *     or archives it. `use` makes it the active one on every Device of the
+         *     Profile (AD-25); the folders of this Device follow as for a change of
+         *     Profile. Needs the Service.
+         */
+        post: operations["putPlaythrough"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/games/confirm": {
         parameters: {
             query?: never;
@@ -1380,6 +1472,68 @@ export interface components {
         VersionRef: string;
         ResolveRequest: {
             version: components["schemas"]["VersionRef"];
+            /**
+             * @description Give each other Version of the Conflict a Playthrough of its own,
+             *     not active and named after its origin (AD-25).
+             */
+            keep_both?: boolean;
+        };
+        LibraryResult: {
+            profile: components["schemas"]["LibraryId"];
+            /** @description The Profiles that are not archived, the main one first; never null. */
+            profiles: components["schemas"]["LibraryProfile"][];
+            /** @description The games of this Device, sorted by system then title id; never null. */
+            games: components["schemas"]["LibraryGame"][];
+        };
+        /**
+         * @description Id of a Profile or of a Playthrough; `main` for the one that needs no creation.
+         * @example main
+         */
+        LibraryId: string;
+        LibraryProfile: {
+            id: components["schemas"]["LibraryId"];
+            /** @description Absent for the main Profile until the player names it. */
+            name?: string;
+        };
+        LibraryGame: {
+            system: string;
+            title_id: string;
+            /** @description An emulator of this Device that plays the game, to name the game in a request. */
+            adapter: string;
+            /** @description Those of the Profile of this Device that are not archived, the main one first; never null. */
+            playthroughs: components["schemas"]["LibraryPlaythrough"][];
+        };
+        LibraryPlaythrough: {
+            id: components["schemas"]["LibraryId"];
+            /** @description Absent for the main Playthrough until the player names it. */
+            name?: string;
+            /** @description The one every Device of the Profile opens. */
+            active: boolean;
+            /** @description A folder of this Device holds it now. */
+            here: boolean;
+            /** @description The account has a save of it. */
+            started: boolean;
+        };
+        LibraryProfileRequest: {
+            id?: components["schemas"]["LibraryId"];
+            name: string;
+            archived?: boolean;
+        };
+        UseProfileRequest: {
+            id: components["schemas"]["LibraryId"];
+        };
+        PlaythroughRequest: {
+            /** @example melonds */
+            adapter: string;
+            title_id: string;
+            id?: components["schemas"]["LibraryId"];
+            /** @description Needed to create, name or archive. */
+            name?: string;
+            archived?: boolean;
+            /** @description Start the new Playthrough from the active one. */
+            copy?: boolean;
+            /** @description Make it the active one. */
+            use?: boolean;
         };
         LaterRequest: {
             /**
@@ -3762,6 +3916,200 @@ export interface operations {
             401: components["responses"]["InvalidLocalToken"];
             403: components["responses"]["ForbiddenHost"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    library: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The library. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryResult"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    putProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description The library after the synchronisation that followed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryResult"];
+                };
+            };
+            /** @description `invalid_request`: no body, an unknown field, or a name that is empty, longer than 64 characters or holds an invisible character. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `unknown_profile`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_enrolled`, `too_many_profiles` or `main_profile` (the main Profile cannot be archived). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            503: components["responses"]["ServiceUnreachable"];
+        };
+    };
+    useProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description The library after the synchronisation that followed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryResult"];
+                };
+            };
+            /** @description `invalid_request`: no body, an unknown field or an empty `id`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `unknown_profile`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_enrolled`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            503: components["responses"]["ServiceUnreachable"];
+        };
+    };
+    putPlaythrough: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaythroughRequest"];
+            };
+        };
+        responses: {
+            /** @description The library after the synchronisation that followed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryResult"];
+                };
+            };
+            /** @description `invalid_request`: no body, an unknown field, no `adapter` or `title_id`, or an invalid name. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `unknown_game` (no save of this Device is that game), `unknown_adapter`, `unknown_profile` or `unknown_playthrough`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_enrolled`, `too_many_playthroughs` or `playthrough_not_played` (nothing to copy yet). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            503: components["responses"]["ServiceUnreachable"];
         };
     };
     confirmGame: {

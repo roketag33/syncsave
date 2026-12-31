@@ -116,6 +116,17 @@ Usage:
   syncsave games ignore <title-id> [--system S] leave a game to confirm aside on this device
   syncsave games unignore <title-id> [--system S]
                                                 synchronise an ignored game again
+  syncsave profiles                             list the profiles of the account; * is the one of this device
+  syncsave profiles add <name>                  create a profile
+  syncsave profiles use <id>                    open the games of a profile on this device ("main": the first one)
+  syncsave profiles rename|archive <id> <name>  name a profile, or hide it
+  syncsave playthroughs                         list the playthroughs of every game; * is the one that is open
+  syncsave playthroughs new|copy <emulator> <title-id> <name>
+                                                start another playthrough of a game, from nothing or from the open one
+  syncsave playthroughs use <emulator> <title-id> <id>
+                                                open a playthrough, on every device
+  syncsave playthroughs rename|archive <emulator> <title-id> <id> <name>
+                                                name a playthrough, or hide it
   syncsave export --out DIR                     write the last Version of every save of the account into DIR
   syncsave storage connect --url URL --user N   keep the saves in your WebDAV storage (app password on stdin)
   syncsave storage connect --nextcloud URL      connect your Nextcloud by approving SyncSave in a browser
@@ -249,6 +260,8 @@ func run(args []string, d deps) int {
 		return runAccount(args[0], args[1:], d)
 	case "games":
 		return runGames(args[1:], d)
+	case "profiles", "playthroughs":
+		return runLibrary(args[0], args[1:], d)
 	case "export":
 		return runExport(args[1:], d)
 	case "storage":
