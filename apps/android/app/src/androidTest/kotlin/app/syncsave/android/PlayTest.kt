@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.view.KeyEvent
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import app.syncsave.core.mobile.Mobile
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -106,22 +107,27 @@ class PlayTest {
     private fun forceStop(name: String) {
         eventually("the page of Android", 30) { device.currentPackageName?.takeIf { it.contains("settings") } }
         val stop = By.text(Pattern.compile("force stop", Pattern.CASE_INSENSITIVE)).enabled(true)
-        val ok = By.text(Pattern.compile("ok|force stop", Pattern.CASE_INSENSITIVE)).clickable(true)
+        // The dialog of Android 14 says neither that it can be clicked nor its id.
+        val ok = By.text(Pattern.compile("ok", Pattern.CASE_INSENSITIVE))
+        val start = SystemClock.elapsedRealtime()
+        val done = mutableListOf<String>()
+        val click = { what: String, button: BySelector ->
+            val r = runCatching { device.findObject(button)?.click() != null } // the screen may change under it
+            done += "$what at ${SystemClock.elapsedRealtime() - start} ms: ${r.exceptionOrNull() ?: r.getOrNull()}"
+            SystemClock.sleep(1_000)
+        }
         try {
-            eventually("the end of $name", 60) {
-                if (!stopped(name)) {
-                    runCatching { device.findObject(stop)?.click() }
-                    SystemClock.sleep(1_000)
-                    runCatching { device.findObject(ok)?.click() }
-                    SystemClock.sleep(1_000)
-                }
+            // The settings of Android, just started, are slow on a runner.
+            eventually("the end of $name", 120) {
+                if (!stopped(name)) click("ok", ok)
+                if (!stopped(name)) click("stop", stop)
                 true.takeIf { stopped(name) }
             }
         } catch (e: AssertionError) {
             shell("screencap -p /sdcard/SyncSaveScreens/failed-force-stop.png")
-            val seen = device.findObjects(By.text(Pattern.compile(".+"))).map { "${it.text} ${it.isEnabled}" }
-            throw AssertionError("on ${device.currentPackageName}: $seen", e)
+            throw AssertionError("on ${device.currentPackageName}: ${done.takeLast(8)}", e)
         }
+        report("page d'Android : $name arrêté en ${SystemClock.elapsedRealtime() - start} ms, ${done.size} gestes")
         eventually("SyncSave again", 30) {
             if (device.currentPackageName?.contains("settings") == true) device.pressBack()
             SystemClock.sleep(700)
