@@ -80,6 +80,8 @@ class BackgroundTest : WithThePc() {
         usageAccess(true)
         run()
         assertEquals("written on a game left", "level 4, on the console", saved("melonds", DS_SAVE))
+        // Under melonDS, SyncSave would come back to the front.
+        home()
         am("force-stop $MELON")
         run()
         assertEquals("level 5, on the PC", saved("melonds", DS_SAVE))
@@ -96,8 +98,8 @@ class BackgroundTest : WithThePc() {
         val path = host("path", "case" to "eden")
         startWithThePc("eden")
         fill("eden", "eden")
-        host("play", "case" to "eden", "words" to "level 1")
-        write("eden", path, progress("eden", "level 1"))
+        host("play", "case" to "eden", "words" to "level 1, on the PC")
+        write("eden", path, progress("eden", "level 1, on the PC"))
         link("eden")
         pad("done")
         val before = synced().folders[0].games.map { "${it.status} ${it.state} ${it.why}" }
