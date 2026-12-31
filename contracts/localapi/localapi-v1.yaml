@@ -2935,6 +2935,10 @@ components:
         of the save: no entry in the imkvdb index of a Ryujinx fork, or no
         certain place in Eden; nothing is written meanwhile, the index is
         never written).
+        With `behind`: `save_removed` (the Player deleted the save from this
+        device, whose disk is there; nothing failed nor waits, nothing is
+        written in its place, and the account keeps it). A save whose disk is
+        away stays `failed` with `save_absent`.
         Since story 3.2, with `failed`, for a Ryujinx fork:
         `save_index_unreadable`
         (the imkvdb index of the fork cannot be read or is truncated) and

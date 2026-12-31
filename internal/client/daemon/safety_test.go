@@ -79,7 +79,7 @@ func TestANewPlaythroughAfterADeletedSave(t *testing.T) {
 	if err := os.Remove(f.melonFile()); err != nil {
 		t.Fatal(err)
 	}
-	if it := f.sync()[melonItem]; it.Cause != daemon.CauseSaveAbsent {
+	if it := f.sync()[melonItem]; it.State != daemon.StateBehind || it.Cause != daemon.CauseSaveRemoved {
 		t.Errorf("a deleted save: %+v", it)
 	}
 	wantFile(t, f.melonFile(), nil)

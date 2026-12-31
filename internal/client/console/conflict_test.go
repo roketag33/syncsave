@@ -381,6 +381,14 @@ func TestHomeFailedShowsTheCause(t *testing.T) {
 	if m = app.Tick(ctx); m.Global != "console.global.ok" || m.Cause != "" {
 		t.Fatalf("after a success: global %q cause %q", m.Global, m.Cause)
 	}
+	// A save the player deleted from here is no failure, and does not hide the
+	// state of the emulator that still has it.
+	api.status.Saves[0].Bindings = []daemon.StatusBinding{
+		{Adapter: "retroarch-mgba", State: daemon.StateBehind, Cause: daemon.CauseSaveRemoved}, {Adapter: "mgba", State: daemon.StateUpToDate}}
+	clk.now += time.Minute
+	if m = app.Tick(ctx); m.Global != "console.global.ok" || m.Cause != "" || len(m.Games) != 1 || m.Games[0].StateKey != "state.ok" {
+		t.Fatalf("a deleted save: global %q cause %q games %+v", m.Global, m.Cause, m.Games)
+	}
 	// An unknown cause has the generic text.
 	api.status.Saves[0].Bindings[0] = daemon.StatusBinding{Adapter: "a", State: daemon.StateFailed, Cause: "something_new"}
 	clk.now += time.Minute

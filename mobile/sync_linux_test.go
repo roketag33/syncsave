@@ -791,6 +791,31 @@ func TestOneStatePerGame(t *testing.T) {
 	}
 }
 
+// A save the player deleted leaves the list without a failure; put back, it is
+// the same game, up to date.
+func TestADeletedSaveLeavesTheList(t *testing.T) {
+	p := newPair(t, "melonds", nil)
+	p.a.Sync(false)
+	kept := p.onConsole()
+	if err := os.Remove(p.file()); err != nil {
+		t.Fatal(err)
+	}
+	s := p.a.Sync(true)
+	if s.Problem != "" || strings.Contains(s.Linked, "android.state.failed") || strings.Contains(s.Linked, "android.state.to_receive") {
+		t.Errorf("after the deletion: %+v", s)
+	}
+	if _, err := os.Stat(p.file()); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the deleted save came back: %v", err)
+	}
+	write(t, p.file(), kept)
+	if found := p.a.Scan(); strings.Contains(found.Linked, "android.state.to_receive") {
+		t.Errorf("seen again, before the synchronisation: %s", found.Linked)
+	}
+	if g := p.game(p.a.Sync(true)); g.Label != "android.state.ok" {
+		t.Errorf("put back: %+v", g)
+	}
+}
+
 // noRename is RetroArch before October 2025.
 type noRename struct{ fakeDocuments }
 

@@ -19,6 +19,8 @@ import {
   versionB,
 } from '../test/fixtures';
 import {
+  type GameRow,
+  pillOf,
   buildRows,
   emptyActivity,
   formatActivity,
@@ -113,6 +115,30 @@ describe('buildRows', () => {
     expect(rows[0]?.emulatorRunning).toBe('Eden');
     const quiet = buildRows(statusOf([save(titleA, [binding('eden', 'behind')])]), t, 'fr');
     expect(quiet[0]?.emulatorRunning).toBeUndefined();
+  });
+
+  it('puts a save deleted from this device last, with a neutral pill', () => {
+    const removed = binding('eden', 'behind', { cause: 'save_removed' });
+    const rows = buildRows(
+      statusOf([
+        save(titleA, [removed]),
+        save(titleB, [binding('eden', 'up_to_date'), binding('lichii', 'behind', { cause: 'save_removed' })]),
+        keylessSave([binding('gone', 'failed', { cause: 'unknown_adapter' })]),
+      ]),
+      t,
+      'fr',
+    );
+    expect(rows.map((r) => [r.id, r.removed])).toEqual([
+      [`switch/${titleB}`, false],
+      [unknownRowId, false],
+      [`switch/${titleA}`, true],
+    ]);
+    expect(pillOf(rows[2] as GameRow)).toEqual({ labelKey: 'desktop.games.removed', icon: 'minus', tone: 'neutral' });
+    // Another emulator still has it: the row is the one of that emulator.
+    expect(rows[0]).toMatchObject({ state: 'up_to_date', emulators: ['Eden'] });
+    // A choice to make stays one.
+    const conflict = { versions: [{ version_id: versionA, adapter: 'eden' }] };
+    expect(buildRows(statusOf([save(titleA, [removed], { conflict })]), t, 'fr')[0]).toMatchObject({ state: 'conflict', removed: false });
   });
 
   it('sorts by displayed name, then title id, whatever the dates say (INV-16)', () => {

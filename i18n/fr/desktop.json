@@ -361,6 +361,8 @@
   "desktop.playthroughs.rename_label": "Nouveau nom de la partie",
   "desktop.games.not_launched": "Jamais lancé ici",
   "desktop.games.not_launched_body": "Lancez ce jeu une fois sur cet appareil : vous pourrez ensuite y reprendre votre partie.",
+  "desktop.games.removed": "Supprimée",
+  "desktop.games.removed_body": "Supprimée de cet appareil. Elle reste dans votre compte.",
   "desktop.games.missing": "Un jeu manque ?",
   "desktop.setup.pick_or_open": "Ou ouvrez-le une fois sur cet ordinateur : {product} le trouvera tout seul.",
   "desktop.setup.error.no_save": "Ce dossier ne contient encore aucune sauvegarde de cet émulateur. Si c'est le bon, elles arriveront quand vous jouerez.",

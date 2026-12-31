@@ -209,6 +209,17 @@ describe('a game that never ran on this device', () => {
   });
 });
 
+describe('a save deleted from this device', () => {
+  it('is no failure and no delay: the row says that the account keeps it', async () => {
+    const fake = new FakeTransport();
+    fake.status = statusOf([save(titleA, [binding('eden', 'behind', { cause: 'save_removed' })])]);
+    fake.games = [game(titleA, 'Synthetic Quest')];
+    render(<App transport={fake} lang="fr" />);
+    expect(await screen.findByText('Supprimée de cet appareil. Elle reste dans votre compte.')).toBeInTheDocument();
+    expect(await screen.findByText(t('desktop.status.ok'))).toBeInTheDocument();
+  });
+});
+
 describe('an emulator that was not found', () => {
   it('is shown by hand from the list of games, then its saves leave', async () => {
     const user = userEvent.setup();

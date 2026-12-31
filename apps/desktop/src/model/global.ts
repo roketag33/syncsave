@@ -67,7 +67,7 @@ export function globalState(input: GlobalInput): GlobalState {
   if (offline) {
     return { icon: 'offline', textKey: 'desktop.status.offline', animated: false, offline };
   }
-  const pending = input.rows.filter((r) => r.state === 'local_changes' || (r.state === 'behind' && !r.notLaunched)).length;
+  const pending = input.rows.filter((r) => r.state === 'local_changes' || (r.state === 'behind' && !r.notLaunched && !r.removed)).length;
   if (pending > 0) {
     return { icon: 'syncing', textKey: 'desktop.status.pending', textArgs: { n: pending }, animated: false, offline };
   }

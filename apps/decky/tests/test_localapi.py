@@ -332,6 +332,8 @@ class LocalApiTest(unittest.TestCase):
             # Followup review: the emulator is open, nothing is written until it closes.
             {"adapter": "pcsx2", "state": "behind", "cause": "emulator_running", "action": "fetch", "written": False},
             {"adapter": "cemu", "state": "behind", "cause": "fetch_unavailable", "action": "none", "written": False},
+            # A save the player deleted from this Deck counts nowhere.
+            {"adapter": "melonds", "state": "behind", "cause": "save_removed", "action": "none", "written": False},
         ]
         daemon = self.serve({
             ("POST", "/v1/purchases"): (200, {"url": buy, "expires_at": "2026-12-11T13:00:00Z"}),

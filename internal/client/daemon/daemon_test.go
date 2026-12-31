@@ -727,9 +727,8 @@ func TestPushAndConflict(t *testing.T) {
 }
 
 // E02-REQ-06, E02-REQ-07, INV-1, INV-2: keys and ROMs never leave the
-// device; a folder with nothing to send is up to date ("empty"); a
-// vanished folder fails with save_absent; the versions folder keeps only
-// the archive of the known Head.
+// device; a folder with nothing to send is up to date ("empty"), also once
+// the player deleted it; the versions folder keeps only the archive of the known Head.
 func TestPushScopeEmptyAndAbsent(t *testing.T) {
 	svc := servicetest.New(t)
 	f := newFixture(t)
@@ -754,7 +753,7 @@ func TestPushScopeEmptyAndAbsent(t *testing.T) {
 	if err := os.RemoveAll(onlyKeys); err != nil {
 		t.Fatal(err)
 	}
-	if it := f.push()["eden/"+synthtest.TitleB]; it.State != daemon.StateFailed || it.Cause != daemon.CauseSaveAbsent {
+	if it := f.push()["eden/"+synthtest.TitleB]; it.State != daemon.StateUpToDate || it.Cause != daemon.CauseEmpty {
 		t.Errorf("removed folder: %+v", it)
 	}
 	if _, err := os.Stat(onlyKeys); !errors.Is(err, fs.ErrNotExist) {

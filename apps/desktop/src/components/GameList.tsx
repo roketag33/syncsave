@@ -71,6 +71,7 @@ export function GameList({
                   )}
                   {openName(row) ? <span className="games__secondary">{openName(row)}</span> : null}
                   {row.notLaunched ? <span className="games__secondary">{t('desktop.games.not_launched_body')}</span> : null}
+                  {row.removed ? <span className="games__secondary">{t('desktop.games.removed_body')}</span> : null}
                   {row.emulatorRunning ? (
                     <span className="games__secondary">{t('desktop.games.emulator_running', { emulator: row.emulatorRunning })}</span>
                   ) : null}

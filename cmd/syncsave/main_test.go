@@ -837,6 +837,12 @@ func TestResolveLaterHistoryRestoreOutput(t *testing.T) {
 	if r := dv.runWith(f, "restore", "eden", synthtest.TitleA, "5e6f7a8b"); r.code != 1 || !strings.Contains(r.stdout, "failed (write_error)") {
 		t.Errorf("restore with a failed write (code %d):\n%s%s", r.code, r.stdout, r.stderr)
 	}
+	// A save the player deleted from this device is no failure.
+	f.restore.Sync.Items[0].State, f.restore.Sync.Items[0].Cause = daemon.StateBehind, daemon.CauseSaveRemoved
+	if r := dv.runWith(f, "restore", "eden", synthtest.TitleA, "5e6f7a8b"); r.code != 0 ||
+		!strings.Contains(r.stdout, "deleted from this device; it stays in the account") || !strings.Contains(r.stdout, " 0 behind") {
+		t.Errorf("restore of a deleted save (code %d):\n%s%s", r.code, r.stdout, r.stderr)
+	}
 
 	f.resolveErr = &daemon.OpError{Code: daemon.CodeConflictClosed, Message: "this conflict is already closed"}
 	r = dv.runWith(f, "resolve", "--take", "1a2b3c4d")

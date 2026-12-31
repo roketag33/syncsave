@@ -71,6 +71,8 @@ export interface GameRow {
   emulatorRunning?: string;
   /** The game never ran on this device: its save comes after the first launch. */
   notLaunched: boolean;
+  /** The player deleted its save from every emulator of this device: the account keeps it. */
+  removed: boolean;
   /** Bindings whose Adapter is no longer in the catalogue (no key). */
   keyless: boolean;
   bindings: StatusBinding[];
@@ -95,6 +97,11 @@ export function programName(displayName: string): string {
 
 function emulatorName(b: StatusBinding): string {
   return b.display_name && b.display_name.trim() !== '' ? programName(b.display_name) : b.adapter;
+}
+
+/** A save the player deleted from this device: nothing failed, nothing waits. */
+export function isRemoved(b: { state: StateCode; cause?: string }): boolean {
+  return b.state === 'behind' && b.cause === 'save_removed';
 }
 
 export function rowState(bindings: readonly StatusBinding[], conflict: boolean): StateCode {
@@ -136,8 +143,11 @@ export function buildRows(status: StatusResult, t: Translate, lang: string, name
   }
   const rows: GameRow[] = [];
   for (const [id, g] of groups) {
+    // An emulator the save was deleted from says nothing of the game, unless it is the only one.
+    const held = g.bindings.filter((b) => !isRemoved(b));
+    const shown = held.length > 0 ? held : g.bindings;
     const emulators: string[] = [];
-    for (const b of g.bindings) {
+    for (const b of shown) {
       const name = emulatorName(b);
       if (!emulators.includes(name)) emulators.push(name);
     }
@@ -148,9 +158,10 @@ export function buildRows(status: StatusResult, t: Translate, lang: string, name
       titleId: g.titleId,
       name: names.get(id) ?? t('desktop.games.unnamed', { title_id: g.titleId }),
       emulators,
-      state: rowState(g.bindings, g.conflict),
+      state: rowState(shown, g.conflict),
       emulatorRunning: running ? emulatorName(running) : undefined,
-      notLaunched: g.bindings.every((b) => b.state === 'behind' && b.cause === 'game_not_launched'),
+      notLaunched: shown.every((b) => b.state === 'behind' && b.cause === 'game_not_launched'),
+      removed: held.length === 0 && g.bindings.length > 0 && !g.conflict,
       keyless: false,
       bindings: g.bindings,
       saves: g.saves,
@@ -169,12 +180,14 @@ export function buildRows(status: StatusResult, t: Translate, lang: string, name
       emulators,
       state: 'failed',
       notLaunched: false,
+      removed: false,
       keyless: true,
       bindings: keyless,
       saves: [],
     });
   }
-  return rows;
+  // What is no longer here comes last.
+  return [...rows.filter((r) => !r.removed), ...rows.filter((r) => r.removed)];
 }
 
 /** What changes the "last activity" of a row: states, bases, pending writes. */
@@ -216,10 +229,13 @@ export function formatActivity(changedAt: number | undefined, now: number, t: Tr
 }
 
 export type PillTone = 'ok' | 'sync' | 'attention' | 'error' | 'neutral';
-export type PillIcon = 'check' | 'arrow-up' | 'arrow-down' | 'pages' | 'cloud-off' | 'clock' | 'triangle' | 'spinner';
+export type PillIcon = 'check' | 'arrow-up' | 'arrow-down' | 'pages' | 'cloud-off' | 'clock' | 'triangle' | 'spinner' | 'minus';
 
 /** The pill of a game that never ran on this device: nothing is late, nothing to do until the player plays. */
 const notLaunchedPill = { labelKey: 'desktop.games.not_launched', icon: 'clock', tone: 'neutral' } as const;
+
+/** The pill of a save deleted from this device. */
+const removedPill = { labelKey: 'desktop.games.removed', icon: 'minus', tone: 'neutral' } as const;
 
 /** The status pill of each state (EXPERIENCE, state vocabulary; DESIGN.md). */
 export const pills: Readonly<Record<StateCode | 'syncing', { labelKey: string; icon: PillIcon; tone: PillTone }>> = {
@@ -234,5 +250,6 @@ export const pills: Readonly<Record<StateCode | 'syncing', { labelKey: string; i
 };
 
 export function pillOf(row: GameRow): { labelKey: string; icon: PillIcon; tone: PillTone } {
+  if (row.removed) return removedPill;
   return row.notLaunched ? notLaunchedPill : pills[row.state];
 }

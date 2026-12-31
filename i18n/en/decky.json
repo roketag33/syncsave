@@ -43,6 +43,8 @@
   "decky.cause.storage_auth_failed": "Your storage refused the connection. Reconnect it on your PC.",
   "decky.cause.storage_refused": "Your storage refused the save (full or read-only).",
   "decky.cause.game_not_launched": "Launch the game once in the emulator so that it creates its save.",
+  "decky.cause.save_removed": "Deleted from this device. It stays in your account.",
+  "decky.removed": "Deleted",
   "decky.cause.other": "Syncing this save failed.",
   "decky.card.other_device": "another device",
   "decky.card.this_device_name": "this device",

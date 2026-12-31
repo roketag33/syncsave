@@ -14,6 +14,7 @@ import {
   knownUpdateCodes,
   requestProblem,
   requestProblemId,
+  stillWaits,
   updateCauseKey,
   updateProblem,
   updateProblemId,
@@ -138,6 +139,14 @@ describe('isSettled', () => {
       expect(isSettled(statusOf([save(titleA, [binding('eden', 'up_to_date'), binding('lichii', state)])])), state).toBe(false);
     }
     expect(isSettled(statusOf([save(titleA, [binding('eden', 'up_to_date')])], { queue_length: 1 }))).toBe(false);
+  });
+
+  it('a save deleted from this device is no problem, and nothing waits for it', () => {
+    const s = statusOf([save(titleA, [binding('eden', 'behind', { cause: 'save_removed' })])]);
+    expect(allProblems(buildRows(s, t, 'fr'), null)).toEqual([]);
+    expect(isSettled(s)).toBe(true);
+    expect(stillWaits(s)).toBe(false);
+    expect(stillWaits(statusOf([save(titleA, [binding('eden', 'behind')])]))).toBe(true);
   });
 });
 
