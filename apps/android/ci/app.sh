@@ -152,8 +152,12 @@ updates_itself() {
   # Android itself refuses the key of someone else, whoever asks.
   if adb install -r "$apks/other-key.apk"; then failed "an APK of another key was installed"; fi
   planned "after the update"
-  adb shell am kill $package
-  sleep 1
+  # Android ends a process at rest only: the one that planned just worked.
+  for _ in $(seq 30); do
+    adb shell am kill $package
+    if [ -z "$(adb shell pidof $package | tr -d '\r')" ]; then break; fi
+    sleep 1
+  done
   plays_alone "played after the update"
   # Whatever Android keeps of the jobs, SyncSave plans them again itself.
   adb shell cmd jobscheduler cancel $package || true
