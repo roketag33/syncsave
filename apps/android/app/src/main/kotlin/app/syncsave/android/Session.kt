@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
@@ -101,7 +102,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     /** Number of the last call: the answer of an older one is dropped. */
     @Volatile private var turn = 0
-    private var visible = false
+    @Volatile private var visible = false
     private var pairAtStart = false
     private var retry: () -> Unit = {}
     private val poll = Runnable { pollPairing() }
@@ -120,6 +121,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     private var failures = 0
     private val closure = Closure(context)
     private val folders = Folders(context, closure)
+    private val later = Later(context)
 
     /** The folders are to be read when nothing else goes on. */
     private var stale = false
@@ -159,6 +161,8 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         listener?.invoke(next)
     }
 
+    private fun core(): App = core ?: App(config()).also { it.watch(closure); core = it }
+
     /** Runs work on the Core, then its answer, unless the player left. */
     private fun <T> call(work: (App) -> T, answer: (T) -> Unit) {
         main.removeCallbacks(poll)
@@ -168,7 +172,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         if (model.scanning) show(model.copy(scanning = false))
         worker.execute {
             if (mine != turn) return@execute
-            val result = runCatching { work(core ?: App(config()).also { it.watch(closure); core = it }) }
+            val result = runCatching { work(core()) }
             main.post {
                 if (mine != turn) return@post
                 result.fold(answer) {
@@ -184,6 +188,56 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             }
         }
     }
+
+    // Without the interface (story 10.5).
+
+    @Volatile internal var inBackground = false
+        private set
+    internal val shows get() = visible
+
+    /** The synchronisations made without the interface, for the tests. */
+    @Volatile internal var backgroundRuns = 0
+        private set
+
+    val savesInBackground: Boolean get() = prefs.getBoolean("background", true)
+
+    fun saveInBackground(on: Boolean) {
+        prefs.edit().putBoolean("background", on).apply()
+        later.arrange(on && model.linked && folders.any())
+    }
+
+    /** Asked by Android: synchronises on the same thread as everything else,
+     *  unless the interface shows, which does it itself. done tells whether
+     *  something still waits to be sent. */
+    fun background(done: (Boolean) -> Unit) {
+        if (visible || !savesInBackground || !folders.any()) return done(false)
+        worker.execute {
+            var waits = false
+            if (!visible) {
+                inBackground = true
+                backgroundRuns++
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                runCatching {
+                    val core = core()
+                    if (!core.account().linked) return@runCatching
+                    val r = folders.background(core, playing)
+                    waits = r.offline || r.problem != null || r.linked.any(::unsent)
+                    if (r.problem == null && !visible) later.tell(r.linked.flatMap { it.games }.filter { it.state == "conflict" || it.state == "failed" }.map { it.name })
+                }.onFailure { waits = true }
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
+                inBackground = false
+            }
+            main.post { done(waits) }
+        }
+    }
+
+    /** Android takes its time back: what is being written ends. */
+    fun stopBackground() {
+        if (inBackground) core?.interrupt()
+    }
+
+    /** What only waits for the network or a quiet moment, not for a licence. */
+    private fun unsent(l: Linked) = l.games.any { it.state in UNSENT && it.why != "android.why.licence" }
 
     /** What waited for the call that just ended. */
     private fun next() {
@@ -204,6 +258,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             it.account() to folders.emulators(it)
         }) { (it, emulators) ->
             show(model.copy(emulators = emulators, folders = emulators.filter { e -> folders.linked(e.id) }.map { e -> Linked(e.id) }))
+            later.arrange(it.linked && folders.any() && savesInBackground)
             if (it.problem.isNotEmpty()) {
                 show(model.copy(busy = false, problem = it.problem))
             } else if (it.linked) {
@@ -243,6 +298,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     /** The activity shows: what waited goes on. */
     fun started(wasPairing: Boolean) {
         visible = true
+        later.opened()
         connection.watch()
         when (model.screen) {
             Screen.LOADING -> pairAtStart = wasPairing
@@ -254,6 +310,8 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     fun stopped() {
         visible = false
+        val left = due || stale || model.scanning || model.screen == Screen.GATE && model.busy || model.folders.any(::unsent)
+        if (left && savesInBackground && model.linked && folders.any()) later.soon()
         connection.rest()
         main.removeCallbacks(poll)
         main.removeCallbacks(again)
@@ -340,6 +398,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         call({ it.unpair() }) {
             if (it.problem.isEmpty()) {
                 prefs.edit().remove("name").apply()
+                later.arrange(false)
                 show(blank(Screen.WELCOME).copy(notice = "android.unpaired"))
             } else {
                 val offline = it.problem == "android.error.offline"
@@ -532,6 +591,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             playing = null
             return show(model.copy(problem = "android.gate.no_launch"))
         }
+        if (savesInBackground) later.afterPlay()
         val texts = Texts(context)
         val said = if (offline) texts["gate.offline"] else if (arrived.isNotEmpty()) texts["android.home.received", "games" to arrived] else return
         Toast.makeText(context, said, Toast.LENGTH_LONG).show()
@@ -616,6 +676,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                 show(model.copy(busy = false, problem = problem))
             } else {
                 val linked = model.folders.filter { it.id != emulator.id } + Linked(emulator.id)
+                later.arrange(savesInBackground)
                 stale = true
                 due = true // once the player is done
                 show(model.copy(screen = Screen.GAMES, busy = false, only = false, folders = linked.sortedBy { l -> model.emulators.indexOfFirst { it.id == l.id } }))
@@ -838,6 +899,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         /** A network just back is not ready at once, and tells it twice. */
         const val SETTLE = 500L
         const val MAX_NAME = 64
+        val UNSENT = setOf("local_changes", "upload_pending")
 
         /** The screens of one game. */
         val GAME_SCREENS = setOf(Screen.GAME, Screen.PLAYTHROUGH)

@@ -270,7 +270,7 @@ func (o *Ops) switchPlaythroughs(ctx context.Context, c *service.Client, st *sta
 		return !slices.ContainsFunc(saves.Saves, func(si protocol.SaveInfo) bool { return si.Key == key && si.Head != nil })
 	}
 	for _, w := range ws {
-		if !w.switching {
+		if !w.switching || w.aside {
 			continue
 		}
 		b := w.b

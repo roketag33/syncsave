@@ -3,6 +3,7 @@ package mobile
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
@@ -81,6 +82,23 @@ func (a *App) Sync(asked bool) *Synced {
 			return a.ops.Sync(ctx)
 		}
 		return a.ops.CatchUp(ctx)
+	}, true)
+}
+
+// Background is Sync without the interface (story 10.5). aside are the
+// emulators at rest, separated by commas: their folders are not read, for
+// that would wake them, and their games stay as they are.
+func (a *App) Background(aside string) *Synced {
+	var ids []string
+	for _, app := range strings.Split(aside, ",") {
+		if app != "" {
+			a.folders.mount(app, RoleSaves, nil)
+			a.folders.mount(app, RoleGames, nil)
+			ids = append(ids, a.adaptersOf(app)...)
+		}
+	}
+	return a.synced(func(ctx context.Context) (daemon.SyncResult, error) {
+		return a.ops.CatchUpWithout(ctx, ids)
 	}, true)
 }
 

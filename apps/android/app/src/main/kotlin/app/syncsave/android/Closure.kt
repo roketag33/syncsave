@@ -24,6 +24,10 @@ class Closure(private val context: Context) : Emulators {
     private var emulators = emptyMap<String, Emulator>()
     private val proven = HashMap<String, Long>()
 
+    /** SyncSave runs without its interface: anybody may open an emulator at any
+     *  moment, so the only proof is the stopped flag, read each time. */
+    @Volatile var background = false
+
     @Synchronized
     fun top(isTop: Boolean) {
         top = isTop
@@ -41,10 +45,14 @@ class Closure(private val context: Context) : Emulators {
     @Synchronized
     override fun state(app: String): Long {
         val e = emulators[app]
+        if (background) return if (e != null && isAtRest(e)) Mobile.EmulatorStopped else Mobile.EmulatorOpen
         // An emulator that Android does not show may run all the same.
         if (!top || e == null || e.packages.isEmpty()) return Mobile.EmulatorOpen
         return e.packages.minOf { prove(e, it) }
     }
+
+    /** Android stopped every package of it, and none was opened since. */
+    fun isAtRest(e: Emulator) = e.packages.isNotEmpty() && e.packages.all(::isStopped)
 
     /** The package the player has to close, null when every one is closed. */
     @Synchronized

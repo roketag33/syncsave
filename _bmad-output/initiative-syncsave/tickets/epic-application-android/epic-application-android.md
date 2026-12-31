@@ -201,14 +201,14 @@ Synchro avant et après le jeu (story 10.2) :
 
 Arrière-plan (story 10.5) :
 
-- **E10-REQ-47 — Envoi après la partie :** WHEN le joueur quitte l'émulateur de jeu lancé par « Jouer », l'application doit envoyer la nouvelle version sans être rouverte.
-- **E10-REQ-48 — Notification de session :** WHILE une session est suivie, l'application doit afficher une notification avec une action pour l'arrêter.
-- **E10-REQ-49 — Limite d'Android :** IF Android arrête le suivi, THEN l'application doit planifier l'envoi par un travail différé.
+- **E10-REQ-47 — Envoi après la partie :** WHEN le joueur a joué depuis « Jouer » ou ailleurs, l'application doit envoyer la nouvelle version sans être rouverte, au prochain travail d'Android.
+- **E10-REQ-48 — Rien d'ouvert pendant une partie :** L'application ne doit garder ni service au premier plan ni notification permanente : des travaux brefs d'Android font l'envoi. `[HYPOTHÈSE 2026-12-31, remplace la notification de session]`
+- **E10-REQ-49 — Limite d'Android :** IF Android arrête un travail, THEN l'application doit le reprendre plus tard ; une écriture commencée finit.
 - **E10-REQ-50 — Rattrapage :** WHEN le réseau revient, l'application doit envoyer les versions en attente par un travail différé.
-- **E10-REQ-51 — Partie lancée ailleurs :** WHEN un travail périodique trouve une sauvegarde changée et stable, l'application doit l'envoyer.
-- **E10-REQ-52 — Aucune écriture en fond :** WHILE l'application est en arrière-plan, elle ne doit écrire aucune Version reçue. `[HYPOTHÈSE]`
+- **E10-REQ-51 — Partie lancée ailleurs :** WHEN un travail périodique trouve une sauvegarde changée et stable, l'application doit l'envoyer. Elle ne lit pas le dossier d'un émulateur qui le sert lui-même tant qu'Android le dit arrêté : le lire le réveillerait. Une fois par jour, elle le lit quand même. `[HYPOTHÈSE 2026-12-31]`
+- **E10-REQ-52 — Écriture en fond :** WHILE l'interface est fermée, l'application ne doit écrire une Version reçue que si Android dit l'émulateur arrêté, relu juste avant l'écriture ; jamais sur la seule preuve d'un jeu quitté. `[HYPOTHÈSE 2026-12-31]`
 - **E10-REQ-53 — Accès à l'usage facultatif :** WHERE le joueur accorde l'accès à l'usage, l'application doit s'en servir seulement pour les émulateurs de jeu reliés.
-- **E10-REQ-54 — Échec en fond visible :** IF un envoi échoue en arrière-plan, THEN l'application doit le montrer par une notification et à l'ouverture. (INV-9)
+- **E10-REQ-54 — Échec en fond visible :** IF un envoi échoue ou un choix attend, THEN l'application doit le montrer à l'ouverture, et par une notification si le joueur l'a déjà permise ; elle ne la demande pas. (INV-9) `[HYPOTHÈSE 2026-12-31]`
 - **E10-REQ-55 — Session comptée :** WHERE le joueur a donné son accord, l'application doit compter ses sessions sans intervention. (OKR-3, INV-19)
 
 Conflits, historique et export (story 10.6) :
@@ -242,7 +242,7 @@ Distribution (story 10.7) :
 | **10.3** | L'application s'installe et relie la console au compte | E10-REQ-01 à 18 | OKR-5 | affinée |
 | **10.4** | Les sauvegardes des émulateurs de jeu sont trouvées dans un dossier autorisé | E10-REQ-19 à 34 | OKR-5 | construite |
 | **10.2** | Une partie du PC reprend sur Android, et l'inverse | E10-REQ-35 à 46 | OKR-5 | construite, essai sur console à faire |
-| **10.5** | L'envoi part et se rattrape sans ouvrir SyncSave | E10-REQ-47 à 55 | OKR-3 | entrée prévue |
+| **10.5** | L'envoi part et se rattrape sans ouvrir SyncSave | E10-REQ-47 à 55 | OKR-3 | construite, sauf E10-REQ-55 |
 | **10.6** | Conflits, historique et export sur la console | E10-REQ-56 à 63 | OKR-3 | entrée prévue |
 | **10.7** | Téléchargement et mise à jour de l'APK signé | E10-REQ-64 à 72 | OKR-5 | entrée prévue |
 

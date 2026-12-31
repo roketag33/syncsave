@@ -63,7 +63,7 @@ for tree in melonds-saves melonds-empty-saves melonds-apart-saves melonds-apart-
 done
 adb push trees /data/local/tmp/ >/dev/null
 
-all="ClosureTest PlayTest ScreensTest FolderScreensTest AccountTest FoldersTest"
+all="ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest FoldersTest"
 for test in ${2:-$all}; do play "$test"; done
 adb pull /sdcard/SyncSaveScreens/. screens/ >/dev/null || failed "no picture"
 
@@ -75,11 +75,45 @@ fi
 # E10-REQ-12: another process, then another start of the system.
 adb shell am force-stop $package
 play AfterKillTest
+
+# Story 10.5: a game played while SyncSave has no process leaves by the job of
+# Android, before and after another start of the system, never opened.
+control=http://127.0.0.1:8090
+encoded() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
+plays_alone() {
+  if [ -n "$(adb shell pidof $package | tr -d '\r')" ]; then failed "$1: SyncSave still runs"; fi
+  curl -sf "$control/progress?case=melonds&words=$(encoded "$1")" -o progress.sav
+  adb push progress.sav "/sdcard/Roms/nds/Comet Quest.sav" >/dev/null
+  adb shell cmd jobscheduler run -f $package 1
+  for _ in $(seq 60); do
+    if [ "$(curl -s "$control/played")" = "$1" ]; then
+      if adb shell dumpsys activity activities | grep -q "ResumedActivity.*$package/"; then failed "$1: the interface opened"; fi
+      echo "- $1: sent by the job, SyncSave never opened" | tee -a "$summary"
+      return
+    fi
+    sleep 1
+  done
+  adb shell dumpsys jobscheduler $package | head -80 || true
+  failed "$1: not sent"
+}
+curl -sf "$control/play?case=melonds&words=$(encoded "comet at level 3")"
+adb shell am start -W -n $package/app.syncsave.android.MainActivity
+sleep 8
+adb shell input keyevent KEYCODE_HOME
+sleep 5
+adb shell am kill $package
+sleep 2
+plays_alone "played after the end of the process"
+
 adb reboot
 sleep 10
 wait_for_device
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard || true
+sleep 20
+adb shell am kill $package
+sleep 2
+plays_alone "played after a start of the system"
 play AfterKillTest
 
 # E10-REQ-01: the application listens on no port.

@@ -106,6 +106,10 @@ class Folders(private val context: Context, private val closure: Closure) {
     private val prefs = context.getSharedPreferences("folders", Context.MODE_PRIVATE)
     private val open = HashMap<String, SafDocuments>()
 
+    /** Which emulators had nothing left to send or receive after the last
+     *  synchronisation, and how many runs left them aside since. */
+    private val rest = context.getSharedPreferences("background", Context.MODE_PRIVATE)
+
     private fun key(app: String, role: String) = "$app.$role"
     private fun tree(app: String, role: String): Uri? = prefs.getString(key(app, role), null)?.let(Uri::parse)
 
@@ -248,13 +252,43 @@ class Folders(private val context: Context, private val closure: Closure) {
     /** Runs a synchronisation of the Core. */
     fun sync(core: App, run: (App) -> Synced) = read(core) { val r = run(it); Triple(r.linked, r.problem, r.offline) }
 
-    private fun read(core: App, run: (App) -> Triple<String, String, Boolean>): Reading {
+    /** Synchronises without the interface (story 10.5). playing was opened from
+     *  here, and may have been closed since. */
+    fun background(core: App, playing: String?): Reading {
+        val aside = emulators(core).filter { it.id != playing && sleeps(it) }.map { it.id }.toSet()
+        closure.background = true
+        try {
+            return read(core, aside) { val r = it.background(aside.joinToString(",")); Triple(r.linked, r.problem, r.offline) }
+        } finally {
+            closure.background = false
+        }
+    }
+
+    /** Whether to leave alone an emulator that serves its own folder: reading
+     *  it would start its process. Android stopped it and nothing waited there.
+     *  A game played then stopped by hand in between shows nowhere: the folder
+     *  is read once a day all the same. */
+    private fun sleeps(e: Emulator): Boolean {
+        val tree = tree(e.id, Mobile.RoleSaves) ?: return false
+        return tree.authority != SHARED_STORAGE && closure.isAtRest(e) && rest.getInt(e.id, ASIDE_AT_MOST) < ASIDE_AT_MOST
+    }
+
+    private fun note(linked: List<Linked>, aside: Set<String>, offline: Boolean) {
+        val edit = rest.edit()
+        for (l in linked) {
+            val quiet = !offline && l.failure == null && l.profiles.isEmpty() && l.games.all { it.state == "" || it.state == "up_to_date" }
+            if (l.id in aside) edit.putInt(l.id, rest.getInt(l.id, 0) + 1) else if (quiet) edit.putInt(l.id, 0) else edit.remove(l.id)
+        }
+        edit.commit()
+    }
+
+    private fun read(core: App, aside: Set<String> = emptySet(), run: (App) -> Triple<String, String, Boolean>): Reading {
         val emulators = emulators(core)
         // Before any access to a folder, which may wake its emulator.
         closure.read(emulators.filter { linked(it.id) })
         val given = context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.toSet()
         for (e in emulators) for (role in listOf(Mobile.RoleSaves, Mobile.RoleGames)) {
-            core.mount(e.id, role, tree(e.id, role)?.takeIf { it in given }?.let(::documents))
+            core.mount(e.id, role, tree(e.id, role)?.takeIf { it in given && e.id !in aside }?.let(::documents))
         }
         val (json, problem, offline) = try {
             run(core)
@@ -286,7 +320,8 @@ class Folders(private val context: Context, private val closure: Closure) {
                 }.sortedWith(compareBy({ ORDER.indexOf(it.status) }, { it.name.lowercase() })),
             )
         }
-        return Reading(emulators, linked, null, offline)
+        note(linked, aside, offline)
+        return Reading(emulators, linked.filter { it.id !in aside }, null, offline)
     }
 
     /** Lets the providers go: holding one keeps its emulator alive. */
@@ -295,6 +330,9 @@ class Folders(private val context: Context, private val closure: Closure) {
     private companion object {
         /** What asks for the player comes first. */
         val ORDER = listOf("confirm", "blocked", "known", "ignored")
+
+        /** The runs of a day, one every quarter of an hour. */
+        const val ASIDE_AT_MOST = 96
 
         /** The usual folders of the games, whatever their case, and those of
          *  a system when it is not its name in the catalogue. */

@@ -444,6 +444,9 @@ type Ops struct {
 	// unread holds the adapters whose folders the last detection could not
 	// read (story 10.4).
 	unread map[string]bool
+	// aside holds the adapters whose folders this run must not read
+	// (CatchUpWithout).
+	aside map[string]bool
 	// gate is the one of the prepare in progress through a driver, else nil;
 	// waited is the longest stability window this run waited, in seconds
 	// (driven.go).
