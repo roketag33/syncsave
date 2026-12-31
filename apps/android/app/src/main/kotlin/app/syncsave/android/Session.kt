@@ -199,6 +199,13 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     @Volatile internal var backgroundRuns = 0
         private set
 
+    /** Waits for what the Core does now, for the tests: another session on the
+     *  same state starts after it, never beside it. */
+    internal fun awaitCore(seconds: Long) {
+        core?.interrupt()
+        worker.submit {}.get(seconds, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
     val savesInBackground: Boolean get() = prefs.getBoolean("background", true)
 
     fun saveInBackground(on: Boolean) {
