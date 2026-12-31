@@ -67,7 +67,8 @@ for tree in melonds-saves melonds-empty-saves melonds-apart-saves melonds-apart-
 done
 adb push trees /data/local/tmp/ >/dev/null
 
-all="ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest FoldersTest UpdateTest"
+# FoldersTest leaves the console linked, for what follows.
+all="ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest"
 control=http://127.0.0.1:8090
 # Android 11 ends SyncSave when it gives this one (UpdateTest).
 if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ]; then

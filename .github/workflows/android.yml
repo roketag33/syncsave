@@ -28,7 +28,7 @@ on:
         default: '["30/google_apis", "34/google_apis", "36/google_apis"]'
       app_tests:
         description: Tests of the application, to work on some of them
-        default: ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest FoldersTest UpdateTest
+        default: ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest
 
 permissions:
   contents: read
