@@ -43,6 +43,8 @@
   "decky.cause.storage_auth_failed": "Tu almacenamiento rechazó la conexión. Vuelve a conectarlo en tu PC.",
   "decky.cause.storage_refused": "Tu almacenamiento rechazó la partida (lleno o de solo lectura).",
   "decky.cause.game_not_launched": "Inicia el juego una vez en el emulador para que cree su partida.",
+  "decky.cause.save_removed": "Eliminada de este dispositivo. Sigue en tu cuenta.",
+  "decky.removed": "Eliminada",
   "decky.cause.other": "No se pudo sincronizar esta partida.",
   "decky.card.other_device": "otro dispositivo",
   "decky.card.this_device_name": "este dispositivo",

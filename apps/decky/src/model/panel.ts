@@ -4,7 +4,7 @@
 // (n)" entry. Nothing is ordered by a date of the Device (INV-16).
 import type { SaveKey, StatusResult, StatusSave } from '../backend';
 import type { Translate } from '../i18n';
-import { causeKey, globalState, saveState, stateLooks, type GlobalState, type StateCode, type Tone } from './states';
+import { causeKey, globalState, isRemoved, removedLook, saveState, stateLooks, type GlobalState, type StateCode, type Tone } from './states';
 
 /** How many recent games the panel lists (E05-REQ-34). */
 export const recentCount = 5;
@@ -21,6 +21,8 @@ export interface GameLine {
   tone: Tone;
   /** The text of the cause of a failed Save (E05-REQ-38). */
   cause?: string;
+  /** Its save was deleted from this Deck: the line comes last. */
+  removed: boolean;
   /** What the history needs; absent for Bindings of an Adapter left out of the catalogue. */
   key?: SaveKey;
   adapter?: string;
@@ -41,8 +43,11 @@ function keyId(key: SaveKey): string {
 
 function lineOf(save: StatusSave, index: number, t: Translate): GameLine {
   const bindings = Array.isArray(save.bindings) ? save.bindings : [];
-  const state = save.key ? saveState(bindings, Boolean(save.conflict)) : 'failed';
-  const look = stateLooks[state];
+  // An emulator the save was deleted from says nothing of the game, unless it is the only one.
+  const held = bindings.filter((b) => !isRemoved(b));
+  const removed = bindings.length > 0 && held.length === 0 && !save.conflict;
+  const state = save.key ? saveState(removed ? bindings : held, Boolean(save.conflict)) : 'failed';
+  const look = removed ? removedLook : stateLooks[state];
   const first = bindings[0];
   const displayName = bindings.find((b) => typeof b.display_name === 'string' && b.display_name.trim() !== '')?.display_name;
   let name: string;
@@ -57,7 +62,9 @@ function lineOf(save: StatusSave, index: number, t: Translate): GameLine {
   if (state === 'failed') {
     const failed = bindings.find((b) => b.state === 'failed');
     cause = t(causeKey(save.key ? failed?.cause : (failed?.cause ?? 'unknown_adapter')));
-  } else if (state === 'behind' && bindings.every((b) => b.cause === 'game_not_launched')) {
+  } else if (removed) {
+    cause = t(causeKey('save_removed'));
+  } else if (state === 'behind' && held.every((b) => b.cause === 'game_not_launched')) {
     cause = t(causeKey('game_not_launched'));
   }
   return {
@@ -69,9 +76,14 @@ function lineOf(save: StatusSave, index: number, t: Translate): GameLine {
     stateLabel: t(look.labelKey),
     tone: look.tone,
     cause,
+    removed,
     key: save.key,
     adapter: save.key ? first?.adapter : undefined,
   };
+}
+
+function removedLast(lines: readonly GameLine[]): GameLine[] {
+  return [...lines.filter((l) => !l.removed), ...lines.filter((l) => l.removed)];
 }
 
 /**
@@ -89,11 +101,11 @@ export function recentLines(status: StatusResult, all: readonly GameLine[]): Gam
     if (!adapter) continue;
     saves.forEach((save, j) => {
       const line = all[j];
-      if (!line || out.length >= recentCount || out.includes(line)) return;
+      if (!line || line.removed || out.length >= recentCount || out.includes(line)) return;
       if ((save.bindings ?? []).some((b) => b.adapter === adapter)) out.push(line);
     });
   }
-  for (const line of all) {
+  for (const line of removedLast(all)) {
     if (out.length >= recentCount) break;
     if (!out.includes(line)) out.push(line);
   }
@@ -105,7 +117,7 @@ export function buildPanel(status: StatusResult, openConflicts: number, syncing:
   return {
     global: globalState(status, openConflicts, syncing, t),
     recent: recentLines(status, all),
-    all,
+    all: removedLast(all),
     toDecide: openConflicts > 0 ? t('decky.panel.to_decide', { n: openConflicts }) : undefined,
     enrolled: status.enrolled === true,
   };

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -42,7 +43,10 @@ var States = []string{StateUpToDate, StateLocalChanges, StateBehind, StateConfli
 // (invalid_device_token, sync_disabled, a refused archive...) are causes as
 // well.
 const (
-	CauseSaveAbsent         = "save_absent"
+	CauseSaveAbsent = "save_absent"
+	// CauseSaveRemoved explains behind: the player deleted the save from this
+	// device, whose disk is there (removed.go). Nothing failed nor waits.
+	CauseSaveRemoved        = "save_removed"
 	CauseFamilyIncompatible = "format_family_incompatible"
 	CauseUnstable           = "unstable"
 	CauseShrinkUnconfirmed  = "shrink_unconfirmed"
@@ -415,10 +419,13 @@ type work struct {
 	file   string // the file in dir of a Save of one file (RetroArch); "" for a folder
 	vacant bool   // the save does not exist yet: its first write creates it (vacant.go)
 	gone   bool   // the save was at b.At, whose disk is there, and is not any more: the player deleted it
-	m      version.Manifest
-	local  *string
-	size   int64
-	source bool
+	// removed: the save was deleted, or its folder never held any (removed.go);
+	// it stays set when another Playthrough takes the place.
+	removed bool
+	m       version.Manifest
+	local   *string
+	size    int64
+	source  bool
 	// aside: its folder is not read in this run; the Binding stays as it is.
 	aside bool
 	// candidate: stable new content that this run may send.
@@ -618,7 +625,8 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 		if !ok {
 			cause, message := absentFailure(found, w.b.Adapter)
 			w.fail(cause, message)
-			w.gone = cause == CauseSaveAbsent && w.b.At != nil && o.sameDisk(w.b.At)
+			w.gone = o.deleted(found, w.b)
+			w.removed = w.gone || o.neverHeld(found, w.b)
 			continue
 		}
 		if at := w.b.At; at != nil && o.elsewhere(at, sp) {
@@ -1616,7 +1624,7 @@ func classify(err error) (sendOutcome, string) {
 // Version.
 func failHolders(ws []*work, e state.QueueEntry, cause string) {
 	for _, w := range ws {
-		if w.failed || w.a == nil {
+		if w.failed && !w.onlyRemoved() || w.a == nil {
 			continue
 		}
 		if (w.b.Adapter == e.Adapter && w.b.ProfileID == e.ProfileID && w.b.TitleID == e.TitleID) || sameID(w.local, &e.VersionID) {
@@ -1773,6 +1781,14 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string, md mode) 
 		head := knownHead(st, w.key, o.fresh)
 		var s, cause string
 		switch {
+		case w.onlyRemoved():
+			s, cause = o.removedState(st, *b, w.a, w.key)
+			w.item.Error = ""
+			if s == StateUploadPending && serviceCause != "" {
+				// What was played before the deletion could not be sent.
+				s, cause = StateFailed, serviceCause
+				w.item.Error = "the Service answered with an error (" + serviceCause + ")"
+			}
 		case w.failed:
 			s, cause = StateFailed, w.cause
 		case serviceCause != "":
@@ -1788,6 +1804,9 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string, md mode) 
 			s = StateLocalChanges
 		case head != nil && !sameID(head, b.BaseVersionID):
 			s, cause = StateBehind, w.cause
+		case w.local == nil && b.BaseVersionID != nil && w.removed:
+			// Another Playthrough could not take the place yet.
+			s, cause = StateBehind, cmp.Or(w.cause, CauseSaveRemoved)
 		case w.local == nil && b.BaseVersionID != nil:
 			// The folder holds no file any more: the deletion is never sent.
 			s, cause = StateFailed, CauseShrinkUnconfirmed
@@ -1804,7 +1823,7 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string, md mode) 
 			s, cause = StateBehind, w.cause
 		}
 		s, cause = withLicence(s, cause, licenceCause)
-		if md == modePrepare && w.source && w.a != nil && (s == StateUpToDate || s == StateBehind) &&
+		if md == modePrepare && w.source && w.a != nil && (s == StateUpToDate || s == StateBehind) && cause != CauseSaveRemoved &&
 			(!o.fresh || cause == CauseFetchFailed) {
 			s, cause = StateUnverified, CauseOffline
 		}
@@ -1951,7 +1970,15 @@ func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, 
 	sv := saveState(st, key)
 	sp, ok := spotOf(found, b)
 	if !ok {
-		sb.State, sb.Cause = StateFailed, absentCause(found, b.Adapter)
+		if !o.deleted(found, &b) && !o.neverHeld(found, &b) {
+			sb.State, sb.Cause = StateFailed, absentCause(found, b.Adapter)
+			return
+		}
+		s, cause := o.removedState(st, b, a, key)
+		if s == StateUploadPending && b.State == StateFailed && b.Cause != CauseSaveAbsent {
+			return // why the last synchronisation could not send it
+		}
+		sb.State, sb.Cause = s, cause
 		return
 	}
 	m, err := manifestOf(o.saveFS(), sp, a)

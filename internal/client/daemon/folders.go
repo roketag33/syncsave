@@ -200,6 +200,10 @@ func (o *Ops) describeFolder(st *state.State, emu detect.Emulator, e *FolderEmul
 				// A change of Playthrough waits for the emulator too, even towards
 				// one without a Version.
 				fg.State, fg.Cause, fg.Pending = b.State, b.Cause, b.PendingWrite != nil || b.Cause == CauseEmulatorRunning
+				if b.Cause == CauseSaveRemoved {
+					// It is back: the next synchronisation tells its state.
+					fg.State, fg.Cause = "", ""
+				}
 				// The Save of the Playthrough that the folder holds.
 				key := o.keyWith(emu.Adapter, b.TitleID, b.SlotID)
 				fg.Key = &key

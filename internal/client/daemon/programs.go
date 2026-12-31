@@ -1,6 +1,9 @@
 package daemon
 
 import (
+	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 
 	"github.com/roketag33/syncsave/internal/client/state"
@@ -15,7 +18,8 @@ import (
 
 // learnPrograms records in st the folder of the executable of each running
 // emulator that may be portable, and reports whether one is new. Each start of
-// an emulator is asked once.
+// an emulator is asked once. A folder the player showed stands for the program
+// as long as it is there: moved, the program is followed where it runs.
 func (o *Ops) learnPrograms(st *state.State, running map[string]bool) bool {
 	changed := false
 	for id := range running {
@@ -23,8 +27,14 @@ func (o *Ops) learnPrograms(st *state.State, running map[string]bool) bool {
 			continue
 		}
 		a, ok := o.cat.Lookup(id)
-		if !ok || len(a.Portable) == 0 || st.ManualRoots[id] != "" {
+		if !ok || len(a.Portable) == 0 {
 			continue
+		}
+		shown := st.ManualRoots[id]
+		if shown != "" {
+			if _, err := os.Stat(shown); !errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
 		}
 		dir := ""
 		for _, name := range a.Processes[o.cfg.GOOS] {
@@ -32,8 +42,13 @@ func (o *Ops) learnPrograms(st *state.State, running map[string]bool) bool {
 				break
 			}
 		}
-		if dir == "" || dir == st.Programs[id] {
+		if dir == "" || dir == st.Programs[id] && shown == "" {
 			continue
+		}
+		for i := range o.cat.Adapters {
+			if same := &o.cat.Adapters[i]; shown != "" && same.Program() == a.Program() {
+				delete(st.ManualRoots, same.ID)
+			}
 		}
 		if st.Programs == nil {
 			st.Programs = map[string]string{}

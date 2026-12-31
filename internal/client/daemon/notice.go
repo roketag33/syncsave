@@ -92,9 +92,11 @@ func (o *Ops) note(st *state.State) {
 		case StateLocalChanges, StateBehind, StateUploadPending, StateUnverified:
 			// What waits for the end of the game is told apart: it is sent then,
 			// and lasts as long as the player plays.
-			if b.Cause == CauseEmulatorRunning {
+			switch b.Cause {
+			case CauseSaveRemoved:
+			case CauseEmulatorRunning:
 				held = true
-			} else {
+			default:
 				waits = true
 			}
 		}

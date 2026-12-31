@@ -515,8 +515,8 @@ func TestAbsentSaveIsNotPropagated(t *testing.T) {
 	synthtest.SwitchSave(t, f.appdata, "eden", synthtest.ProfileA, titleC, map[string]string{"save.bin": "game C"})
 	f.play("eden", synthtest.TitleA, "eden progress")
 	items := f.finish("eden")
-	if it := items["lichii/"+synthtest.TitleA]; it.State != daemon.StateFailed || it.Cause != daemon.CauseSaveAbsent || it.Written {
-		t.Errorf("lichii/A: %+v, want failed (save_absent)", it)
+	if it := items["lichii/"+synthtest.TitleA]; it.State != daemon.StateBehind || it.Cause != daemon.CauseSaveRemoved || it.Written {
+		t.Errorf("lichii/A: %+v, want behind (save_removed)", it)
 	}
 	if _, ok := items["lichii/"+titleC]; ok {
 		t.Error("a Binding of Lichii appeared for a game it never saved")
@@ -733,7 +733,7 @@ func TestStatusReportsStates(t *testing.T) {
 		"eden/" + synthtest.TitleA:   {daemon.StateUpToDate, ""},
 		"lichii/" + synthtest.TitleA: {daemon.StateUpToDate, ""},
 		"lichii/" + synthtest.TitleB: {daemon.StateLocalChanges, ""},
-		"eden/" + synthtest.TitleB:   {daemon.StateFailed, daemon.CauseSaveAbsent},
+		"eden/" + synthtest.TitleB:   {daemon.StateBehind, daemon.CauseSaveRemoved},
 	} {
 		if b := got[k]; b.State != want[0] || b.Cause != want[1] {
 			t.Errorf("%s: %+v, want %v", k, b, want)

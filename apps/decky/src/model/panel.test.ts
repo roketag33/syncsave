@@ -33,6 +33,25 @@ describe('panel', () => {
     expect(view.recent.map((l) => l.key?.title_id)).toEqual(['GAME05', 'GAME07', 'GAME01', 'GAME02', 'GAME03']);
   });
 
+  it('a save deleted from this Deck comes last, without a failure nor a wait', () => {
+    const save = (title: string, ...bindings: { adapter: string; state: string; cause?: string }[]) => ({
+      key: { system: 'nds', title_id: title, format_family: 'f', slot: '' },
+      bindings,
+    });
+    const gone = { adapter: 'melonds', state: 'behind', cause: 'save_removed' };
+    const view = buildPanel(
+      { enrolled: true, sessions: [{ adapter: 'melonds' }], saves: [save('A', gone), save('B', gone, { adapter: 'x', state: 'up_to_date' })] },
+      0,
+      false,
+      en,
+    );
+    expect(view.global.code).toBe('ok');
+    expect(view.all.map((l) => l.key?.title_id)).toEqual(['B', 'A']);
+    expect(view.recent.map((l) => l.key?.title_id)).toEqual(['B', 'A']);
+    expect(view.all[0]).toMatchObject({ state: 'up_to_date', removed: false, cause: undefined });
+    expect(view.all[1]).toMatchObject({ tone: 'neutral', stateLabel: 'Deleted', cause: 'Deleted from this device. It stays in your account.' });
+  });
+
   it('E05-REQ-37: "To decide (2)" with two open Conflicts, then nothing', () => {
     expect(buildPanel(sevenSaves(), 2, false, en).toDecide).toBe('To decide (2)');
     expect(buildPanel(sevenSaves(), 0, false, en).toDecide).toBeUndefined();

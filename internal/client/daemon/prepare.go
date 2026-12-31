@@ -380,7 +380,7 @@ func (o *Ops) openSessions(st *state.State, only []string, res SyncResult, start
 func (o *Ops) openSession(st *state.State, key string, members []string, res SyncResult, start time.Duration) {
 	has := func(states ...string) bool {
 		for _, it := range res.Items {
-			if slices.Contains(members, it.Adapter) && slices.Contains(states, it.State) {
+			if slices.Contains(members, it.Adapter) && slices.Contains(states, it.State) && it.Cause != CauseSaveRemoved {
 				return true
 			}
 		}

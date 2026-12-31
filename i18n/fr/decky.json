@@ -43,6 +43,8 @@
   "decky.cause.storage_auth_failed": "Votre stockage a refusé la connexion. Reconnectez-le sur votre PC.",
   "decky.cause.storage_refused": "Votre stockage a refusé la sauvegarde (plein ou en lecture seule).",
   "decky.cause.game_not_launched": "Lancez le jeu une fois dans l'émulateur pour qu'il crée sa sauvegarde.",
+  "decky.cause.save_removed": "Supprimée de cet appareil. Elle reste dans votre compte.",
+  "decky.removed": "Supprimée",
   "decky.cause.other": "La synchro de cette sauvegarde a échoué.",
   "decky.card.other_device": "un autre appareil",
   "decky.card.this_device_name": "cet appareil",
