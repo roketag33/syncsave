@@ -18,6 +18,8 @@ const (
 const (
 	NameSourceCatalog = "catalog"
 	NameSourcePlayer  = "player"
+	// NameSourceDevice: read on this device, in what the emulator keeps.
+	NameSourceDevice = "device"
 )
 
 // Ref names a Save the same way on every Device of a Player: its system and
@@ -40,6 +42,10 @@ type Evidence struct {
 	// shared memory card (story 3.6): it names no Game, so it is never to
 	// confirm; its level stays the one of its evidence.
 	Container bool
+	// DeviceName is the name this device keeps of the Game, "" for none: it
+	// names the Game when neither the player nor the catalogue does, and is
+	// no evidence of its identity.
+	DeviceName string
 }
 
 // Binding is a Game the player confirmed for a Ref, with the name the player
@@ -62,9 +68,10 @@ type Identity struct {
 	GameID string
 	// Level is one of the Level constants.
 	Level string
-	// Name is empty when neither the player nor the catalogue names it.
+	// Name is empty when neither the player, the catalogue nor this device
+	// names it.
 	Name string
-	// NameSource is NameSourceCatalog, NameSourcePlayer or empty.
+	// NameSource is one of the NameSource constants, or empty.
 	NameSource string
 	// ToConfirm is true when the player should confirm or name the Game.
 	ToConfirm bool
@@ -94,6 +101,9 @@ func Resolve(e Evidence, names Names, confirmed *Binding) Identity {
 		if name, ok := names.Name(e.KeyFamily, id.GameID); ok && name != "" {
 			id.Name, id.NameSource = name, NameSourceCatalog
 		}
+	}
+	if id.Name == "" && e.DeviceName != "" {
+		id.Name, id.NameSource = e.DeviceName, NameSourceDevice
 	}
 	id.ToConfirm = !e.Container && (id.Held || (id.Name == "" && confirmed == nil))
 	return id

@@ -54,6 +54,20 @@ func TestResolveNames(t *testing.T) {
 		t.Fatalf("catalogue name: %+v", got)
 	}
 
+	named := ev
+	named.DeviceName = "Device Name"
+	if got := identity.Resolve(named, catalog, nil); got.Name != "Catalogue Name" {
+		t.Fatalf("the device name hides the one of the catalogue: %+v", got)
+	}
+	if got := identity.Resolve(named, nil, nil); got.Name != "Device Name" || got.NameSource != identity.NameSourceDevice || got.ToConfirm {
+		t.Fatalf("device name: %+v", got)
+	}
+	// A name is no evidence: a Game only proposed stays held (INV-1).
+	proposed := identity.Evidence{Ref: ref, KeyFamily: family, Proposed: "lost", DeviceName: "Device Name"}
+	if got := identity.Resolve(proposed, nil, nil); !got.Held || !got.ToConfirm || got.Name != "Device Name" {
+		t.Fatalf("proposed game with a device name: %+v", got)
+	}
+
 	got = identity.Resolve(ev, catalog, &identity.Binding{Ref: ref, GameID: "0400000000AB1000", Name: "Player Name"})
 	if got.Name != "Player Name" || got.NameSource != identity.NameSourcePlayer {
 		t.Fatalf("player name: %+v", got)

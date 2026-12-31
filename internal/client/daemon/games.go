@@ -68,7 +68,7 @@ type GameResult struct {
 	// Level is internal_id, rom_hash, confirmed or proposed.
 	Level string `json:"level"`
 	Name  string `json:"name,omitempty"`
-	// NameSource is catalog or player, empty without a name.
+	// NameSource is catalog, player or device, empty without a name.
 	NameSource string `json:"name_source,omitempty"`
 	// Status is identified, to_confirm or ignored.
 	Status string `json:"status"`
@@ -158,7 +158,7 @@ const (
 // when its ROM is not found; any other key family only proposes its
 // reference.
 func (o *Ops) evidence(a *adapters.Adapter, s detect.Save) identity.Evidence {
-	ev := identity.Evidence{Ref: identity.Ref{System: a.System, Ref: s.TitleID}, KeyFamily: a.KeyFamily}
+	ev := identity.Evidence{Ref: identity.Ref{System: a.System, Ref: s.TitleID}, KeyFamily: a.KeyFamily, DeviceName: s.Name}
 	switch {
 	case a.KeyFamily == adapters.KeyFamilySwitchTitleID, a.KeyFamily == adapters.KeyFamilyDiscSerial, a.KeyFamily == adapters.KeyFamilyPort:
 		// A disc serial read from the path is an internal id (story 3.6), as
@@ -177,6 +177,33 @@ func (o *Ops) evidence(a *adapters.Adapter, s detect.Save) identity.Evidence {
 		ev.InternalID, ev.ROMHash, ev.Proposed, ev.Container = "", "", s.TitleID, false
 	}
 	return ev
+}
+
+// keepNames records the names detection read for the Switch games, and gives
+// back a recorded one to a Save whose name is no longer found: the logs of an
+// emulator are replaced after a few games. The other names are in the save or
+// in its file name, so they are always found again.
+func keepNames(st *state.State, found detect.Result) {
+	for _, emu := range found.Emulators {
+		if emu.Adapter.KeyFamily != adapters.KeyFamilySwitchTitleID {
+			continue
+		}
+		system := emu.Adapter.System
+		for i := range emu.Saves {
+			s := &emu.Saves[i]
+			if s.Name == "" {
+				s.Name = st.DeviceNames[system][s.TitleID]
+				continue
+			}
+			if st.DeviceNames == nil {
+				st.DeviceNames = map[string]map[string]string{}
+			}
+			if st.DeviceNames[system] == nil {
+				st.DeviceNames[system] = map[string]string{}
+			}
+			st.DeviceNames[system][s.TitleID] = s.Name
+		}
+	}
 }
 
 // confirmedOf returns the confirmed binding of a reference, or nil.

@@ -3,6 +3,7 @@ package daemon_test
 import (
 	"context"
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -142,6 +143,38 @@ func TestGamesNamesFromTheCatalogue(t *testing.T) {
 	}
 	if n := svc.Calls(http.MethodGet, "/v1/game-bindings"); n != 0 {
 		t.Errorf("Games called the Service %d times", n)
+	}
+}
+
+// A game that an emulator of this device names is identified, without a
+// question; its name stays once the log that gave it is gone, and goes behind
+// the one of the catalogue and of the player.
+func TestGamesNamesFromTheDevice(t *testing.T) {
+	f := newFixtureWith(t, namedCatalog(t, map[string]string{synthtest.TitleA: "Invented Quest"}))
+	synthtest.EdenAndLichii(t, f.appdata)
+	log := filepath.Join(f.appdata, "eden", "log", "eden_log.txt")
+	if err := os.MkdirAll(filepath.Dir(log), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	lines := "BootGame: Booting game: " + synthtest.TitleA + " | Logged Quest | 1.0\nBootGame: Booting game: " + synthtest.TitleB + " | Logged Kart | 1.0\n"
+	if err := os.WriteFile(log, []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f.enroll(servicetest.New(t))
+	f.scan()
+	f.sync()
+	if err := os.Remove(log); err != nil {
+		t.Fatal(err)
+	}
+	g := f.games()
+	if a := g[synthtest.TitleA]; a.Name != "Invented Quest" || a.NameSource != "catalog" {
+		t.Errorf("TitleA = %+v", a)
+	}
+	if b := g[synthtest.TitleB]; b.Name != "Logged Kart" || b.NameSource != "device" || b.Status != daemon.GameIdentified || b.Message != nil || b.Held {
+		t.Errorf("TitleB = %+v", b)
+	}
+	if b := f.confirmGame(daemon.GameRequest{Ref: synthtest.TitleB, Name: "Synthetic Kart"}); b.Name != "Synthetic Kart" || b.NameSource != "player" {
+		t.Errorf("named TitleB = %+v", b)
 	}
 }
 

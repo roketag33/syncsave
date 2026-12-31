@@ -93,6 +93,7 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 			return f.Adapter, f.ROMHash, ok
 		},
 		FS: savefs.Or(o.cfg.FS), ContentRoots: st.ContentRoots, FileID: o.cfg.FileID,
+		Names: &o.names,
 	}
 	if o.cfg.HashROM != nil {
 		env.HashROM = o.cfg.HashROM

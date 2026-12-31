@@ -86,6 +86,9 @@ type Env struct {
 	// whose ROM is no longer found or read keeps that hash (follow-up review
 	// of story 3.5); nil records nothing.
 	Pinned func(path string) (adapter, romHash string, ok bool)
+	// Names keeps the names read in the files of the emulators from one
+	// detection to the next; nil reads them each time.
+	Names *NameCache
 }
 
 // Result lists the emulators found, in catalogue order.
@@ -163,6 +166,9 @@ type Save struct {
 	// bytes for a save: the Daemon holds it.
 	Compressed bool
 	Key        protocol.SaveKey
+	// Name is the name this device keeps of the game (names.go); "" when it
+	// keeps none. It never identifies the game.
+	Name string
 }
 
 // SavesOf returns the saves of one profile.
@@ -188,6 +194,9 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 	env.FS = savefs.Or(env.FS)
 	if env.HashROM == nil {
 		env.HashROM = func(rule, p string) (string, error) { return romhash.FileOn(env.FS, rule, p) }
+	}
+	if env.Names == nil {
+		env.Names = &NameCache{}
 	}
 	var res Result
 	// The Adapters of RetroArch share their root: it is read once.
@@ -229,6 +238,7 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 	}
 	isolatePortSaves(env.FS, res.Emulators, env.Logger)
 	dropSharedFiles(res.Emulators, env)
+	nameSaves(res.Emulators, env)
 	return res, nil
 }
 

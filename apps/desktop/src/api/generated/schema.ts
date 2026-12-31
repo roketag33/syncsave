@@ -2180,10 +2180,14 @@ export interface components {
              * @enum {string}
              */
             level: "internal_id" | "rom_hash" | "confirmed" | "proposed";
-            /** @description Name of the Game; absent when neither the catalogue nor the player names it. */
+            /** @description Name of the Game; absent when neither the player, the catalogue nor this device names it. */
             name?: string;
-            /** @enum {string} */
-            name_source?: "catalog" | "player";
+            /**
+             * @description Who names the Game: the signed catalogue, the player, or this
+             *     device, which reads the name in the files of the emulator.
+             * @enum {string}
+             */
+            name_source?: "catalog" | "player" | "device";
             /**
              * @description `ignored` wins over the others.
              * @enum {string}

@@ -464,6 +464,8 @@ type Ops struct {
 	// leave: a Save held, ignored or bound to another Game since, as the
 	// last detection found them (identify, games.go).
 	held map[bindingKey]bool
+	// names keeps the names read in the files of the emulators.
+	names detect.NameCache
 
 	// storageLogin is the Nextcloud login in progress (story 8.1), in
 	// memory only, as join.
@@ -734,7 +736,12 @@ func (o *Ops) detect(st *state.State) (detect.Result, error) {
 // detectRaw detects the emulators and their Saves before the identity of
 // the Saves applies (games.go): held and ignored Saves included.
 func (o *Ops) detectRaw(st *state.State) (detect.Result, error) {
-	return detect.Detect(o.cat, o.detectEnv(st))
+	found, err := detect.Detect(o.cat, o.detectEnv(st))
+	if err != nil {
+		return found, err
+	}
+	keepNames(st, found)
+	return found, nil
 }
 
 // detectRecovered detects the emulators after putting back the save folders

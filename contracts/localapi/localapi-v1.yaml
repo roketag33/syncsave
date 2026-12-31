@@ -3616,10 +3616,13 @@ components:
             stronger level: it only names the Game.
         name:
           type: string
-          description: Name of the Game; absent when neither the catalogue nor the player names it.
+          description: Name of the Game; absent when neither the player, the catalogue nor this device names it.
         name_source:
           type: string
-          enum: [catalog, player]
+          enum: [catalog, player, device]
+          description: |
+            Who names the Game: the signed catalogue, the player, or this
+            device, which reads the name in the files of the emulator.
         status:
           type: string
           enum: [identified, to_confirm, ignored]

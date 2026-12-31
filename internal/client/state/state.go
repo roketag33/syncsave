@@ -235,6 +235,10 @@ type State struct {
 	// IgnoredGames are the Saves the player ignored on this Device: neither
 	// sent nor written (INV-1). Ignoring is never sent to the Service.
 	IgnoredGames []GameRef `json:"ignored_games,omitempty"`
+	// DeviceNames maps a system, then the id of a Game, to the name this
+	// device last read for it in the files of an emulator: a log that names
+	// it is replaced after a few games. It is never sent.
+	DeviceNames map[string]map[string]string `json:"device_names,omitempty"`
 
 	// LicenceToken, LastServiceTime and LicenceRefusal come with story 7.2.
 	// LicenceToken is the last licence token of this Device that verified

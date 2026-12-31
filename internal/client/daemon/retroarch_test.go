@@ -190,8 +190,8 @@ func TestRetroArchSameROMUnderTwoNames(t *testing.T) {
 }
 
 // E03-REQ-41, INV-1: a save whose ROM is not found is held: neither bound
-// nor sent, until the player confirms it; confirmed, it goes under its
-// reference read from its name.
+// nor sent, until the player confirms it; the name of its file is proposed.
+// Confirmed, it goes under its reference read from its name.
 func TestRetroArchWithoutROMIsHeld(t *testing.T) {
 	svc := servicetest.New(t)
 	f := newFixture(t)
@@ -207,7 +207,7 @@ func TestRetroArchWithoutROMIsHeld(t *testing.T) {
 	}
 	g := f.games()["lost-game-japan"]
 	if !g.Held || g.Status != daemon.GameToConfirm || g.Level != "proposed" || g.Key != nil ||
-		g.Message == nil || g.Message.Key != daemon.MessageUnknownTitle || g.Message.Args["titleid"] != "lost-game-japan" {
+		g.Name != "Lost Game" || g.NameSource != "device" || g.Message != nil {
 		t.Fatalf("game without its ROM: %+v", g)
 	}
 	f.confirmGame(daemon.GameRequest{Ref: "lost-game-japan", Name: "Lost Game"})
