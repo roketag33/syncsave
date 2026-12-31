@@ -60,6 +60,13 @@ type Env struct {
 	// ManualRoots maps an adapter id to a root folder linked by hand. A
 	// manual root takes precedence over the default locations.
 	ManualRoots map[string]string
+	// Programs maps an adapter id to the folder of its executable, once the
+	// device saw it run: a portable emulator keeps its data there
+	// (adapters.Adapter.Portable).
+	Programs map[string]string
+	// Kept tells whether the device already follows the save of a game in an
+	// emulator: one no longer made keeps it then. Nil: it follows none.
+	Kept func(adapter, title string) bool
 	// ContentRoots maps an adapter id to the folders of its ROMs, when they
 	// are not where its saves are: read for the hash of a ROM only, never for
 	// a save (story 10.4).
@@ -86,6 +93,14 @@ type Env struct {
 	// whose ROM is no longer found or read keeps that hash (follow-up review
 	// of story 3.5); nil records nothing.
 	Pinned func(path string) (adapter, romHash string, ok bool)
+	// Wanted holds, by Adapter id, the title ids of the Saves of the account
+	// this device may receive: one of them that has no save here is returned
+	// with the place its save will take (Save.Vacant), when that place is
+	// certain. nil looks for none.
+	Wanted map[string]map[string]bool
+	// Names keeps the names read in the files of the emulators from one
+	// detection to the next; nil reads them each time.
+	Names *NameCache
 }
 
 // Result lists the emulators found, in catalogue order.
@@ -123,6 +138,14 @@ type Emulator struct {
 	// profile, no Save and no Parent (E03-REQ-25). "" otherwise, an absent
 	// index included.
 	IndexFailure string
+	// LeftOut is, for an emulator no longer made (adapters.Adapter.Retired), the
+	// number of its saves that are not in Saves: another emulator of this device
+	// has these games, and nothing shows that the player still uses this one.
+	LeftOut int
+	// Unplaced are, for Eden and its forks, the games that the account has a
+	// save of (Env.Wanted) and the emulator shows, sorted, while the place of
+	// their save is not certain: the emulator creates it at the first launch.
+	Unplaced []string
 }
 
 // Parent is a folder of an emulator that holds save folders.
@@ -163,6 +186,14 @@ type Save struct {
 	// bytes for a save: the Daemon holds it.
 	Compressed bool
 	Key        protocol.SaveKey
+	// Vacant: the save was never on this device, which has its place: Dir for a
+	// save folder, else Dir and File, the name the emulator will give (for a
+	// GCI file, a stand-in: GCIFile gives the name). It does not exist yet, nor
+	// does perhaps the folder of a file.
+	Vacant bool
+	// Name is the name this device keeps of the game (names.go); "" when it
+	// keeps none. It never identifies the game.
+	Name string
 }
 
 // SavesOf returns the saves of one profile.
@@ -189,6 +220,9 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 	if env.HashROM == nil {
 		env.HashROM = func(rule, p string) (string, error) { return romhash.FileOn(env.FS, rule, p) }
 	}
+	if env.Names == nil {
+		env.Names = &NameCache{}
+	}
 	var res Result
 	// The Adapters of RetroArch share their root: it is read once.
 	roots := map[string]*retroRoot{}
@@ -213,10 +247,20 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 			emu, err = scanGCI(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		case adapters.StrategyMelonDS:
 			emu, err = scanMelonDS(a, fr, env)
+		case adapters.StrategyROMSave:
+			emu, err = scanROMFiles(a, fr, env)
 		case adapters.StrategyPortFolder:
 			emu, err = scanPortFolder(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		default:
 			emu, err = scanLayouts(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
+		}
+		if err == nil {
+			switch a.TranslationStrategy {
+			case adapters.StrategyEdenProfileUUID, adapters.StrategyTitleFolder, adapters.StrategyPortFolder:
+				addVacantFolders(c, &emu, fr.end, env)
+			case adapters.StrategyDolphinGCI:
+				addVacantGCI(&emu, fr.end, env)
+			}
 		}
 		if err != nil {
 			if env.Failed != nil {
@@ -227,9 +271,37 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 		}
 		res.Emulators = append(res.Emulators, emu)
 	}
+	leaveRetired(c, res.Emulators, env)
 	isolatePortSaves(env.FS, res.Emulators, env.Logger)
 	dropSharedFiles(res.Emulators, env)
+	nameSaves(res.Emulators, env)
 	return res, nil
+}
+
+// leaveRetired leaves out, from the emulators no longer made, the saves of the
+// games that another emulator of this device has: what most players left behind,
+// which would ask for a choice per game. They stay as soon as anything shows
+// that the emulator is in use: the player linked it by hand, the device saw it
+// run, or it follows that save already.
+func leaveRetired(c *adapters.Catalog, emus []Emulator, env Env) {
+	for i := range emus {
+		old := &emus[i]
+		if !old.Adapter.Retired || old.Method == MethodManual || env.Programs[old.Adapter.ID] != "" {
+			continue
+		}
+		all := len(old.Saves)
+		old.Saves = slices.DeleteFunc(slices.Clone(old.Saves), func(s Save) bool {
+			if env.Kept != nil && env.Kept(old.Adapter.ID, s.TitleID) {
+				return false
+			}
+			return slices.ContainsFunc(emus, func(e Emulator) bool {
+				return !e.Adapter.Retired && e.Adapter.System == old.Adapter.System &&
+					c.SaveFamily(e.Adapter.FormatFamily) == c.SaveFamily(old.Adapter.FormatFamily) &&
+					slices.ContainsFunc(e.Saves, func(x Save) bool { return !x.Vacant && x.TitleID == s.TitleID })
+			})
+		})
+		old.LeftOut = all - len(old.Saves)
+	}
 }
 
 // dropSharedFiles leaves each save file to the first Adapter that found it.
@@ -288,7 +360,54 @@ func Firmware(c *adapters.Catalog, env Env) string {
 	return ""
 }
 
-// findRoot returns the root of an Adapter: a root linked by hand, else the
+// portableRoot returns the folder of the data that an emulator keeps beside its
+// executable, in dir; false when none is there.
+func portableRoot(fsys savefs.FS, a *adapters.Adapter, dir string) (string, bool) {
+	for _, sub := range a.Portable {
+		if root := filepath.Join(dir, filepath.FromSlash(sub)); holdsData(fsys, a, root) {
+			return root, true
+		}
+	}
+	return "", false
+}
+
+// holdsData reports whether root is a folder of data of the emulator: the first
+// folder of its layout is there, or its settings.
+func holdsData(fsys savefs.FS, a *adapters.Adapter, root string) bool {
+	if first, _, _ := strings.Cut(a.SaveLayout, "/"); first != "." {
+		return isDir(fsys, filepath.Join(root, first))
+	}
+	if a.TranslationStrategy == adapters.StrategyMelonDS {
+		_, found, _ := readMelonSettings(fsys, root)
+		return found
+	}
+	return slices.ContainsFunc(slices.Concat(a.SaveFolderSettings, a.ROMFolderSettings), func(s string) bool {
+		file, _, _ := strings.Cut(s, ":")
+		return isRegular(fsys, filepath.Join(root, filepath.FromSlash(file)))
+	})
+}
+
+// RootIn returns the root of an emulator in a folder the player showed on a
+// computer: its data, those it keeps beside its executable there, or the only
+// ones under it; else the folder itself.
+func RootIn(fsys savefs.FS, a *adapters.Adapter, dir string) string {
+	fsys = savefs.Or(fsys)
+	if holdsData(fsys, a, dir) {
+		return dir
+	}
+	if root, ok := portableRoot(fsys, a, dir); ok {
+		return root
+	}
+	if a.SaveLayout != "." && a.TranslationStrategy != adapters.StrategyROMSave {
+		if root, err := Locate(fsys, a, dir); err == nil {
+			return root
+		}
+	}
+	return dir
+}
+
+// findRoot returns the root of an Adapter: a root linked by hand, else the one
+// beside the executable the device saw run, else the
 // first existing root of the firmware of the device (E06-REQ-08), else the
 // first existing root of its OS.
 func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
@@ -300,6 +419,11 @@ func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 		}
 		// A manual root that no longer exists never hides the default
 		// locations (INV-14).
+	}
+	if dir := env.Programs[a.ID]; dir != "" {
+		if root, ok := portableRoot(env.FS, a, dir); ok {
+			return foundRoot{root: root, end: filepath.ToSlash(filepath.Base(root)), method: MethodAuto, layout: a.SaveLayout, content: env.ContentRoots[a.ID]}, true
+		}
 	}
 	for _, fr := range a.FirmwareRootsOf(env.Firmware) {
 		expanded, ok := adapters.ExpandRoot(fr.Root, env.Getenv)
@@ -327,7 +451,7 @@ func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 		root := filepath.Clean(filepath.FromSlash(expanded))
 		if isDir(env.FS, root) {
 			_, end, _ := strings.Cut(tpl, "}/")
-			return foundRoot{root: root, end: end, method: MethodAuto, layout: a.SaveLayout}, true
+			return foundRoot{root: root, end: end, method: MethodAuto, layout: a.SaveLayout, content: env.ContentRoots[a.ID]}, true
 		}
 	}
 	return foundRoot{}, false

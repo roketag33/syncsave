@@ -110,12 +110,24 @@
                 { "required": ["authority", "root"], "properties": { "storage": false } }
               ]
             }
-          }
-        }
+          },
+          "left_screens": {
+            "description": "Activities that a game shows again only by being left (story 10.2). With game_screens, they let the application see, with the usage access of Android, that a game was left; an activity named in neither list counts as a game that may be open.",
+            "$ref": "#/$defs/androidScreens"
+          },
+          "game_screens": { "description": "Activities that hold a game.", "$ref": "#/$defs/androidScreens" }
+        },
+        "dependentRequired": { "left_screens": ["game_screens"], "game_screens": ["left_screens"] }
       }
     }
   },
   "$defs": {
+    "androidScreens": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$" }
+    },
     "adapter": {
       "type": "object",
       "additionalProperties": false,
@@ -134,8 +146,8 @@
           "enum": ["switch-title-id", "rom-hash", "disc-serial", "memory-card", "port"]
         },
         "translation_strategy": {
-          "description": "eden_profile_uuid: save folders under profile and TitleID folders; retroarch_rom: one save file per ROM (story 3.5); ryujinx_imkvdb: save folders named by a SaveDataId that the read-only imkvdb index of the fork ties to a TitleID and a profile (story 3.2); title_folder: one save folder per id under a fixed path (PPSSPP, Wii, PCSX2 folder card); memory_card_file: the memory card files of one folder (PCSX2 .ps2, GameCube .raw), each written whole; dolphin_gci: one GCI file per game in the folders of the memory cards of Dolphin (story 3.6). The strategies of story 3.6 have no profile folder: their profile_pattern accepts device. port_folder: the save folder of a PC port or recompilation, one Save of the Game of its Adapter, profile device (story 3.4). melonds_sav: one .sav file per ROM, in the folder the settings of melonDS name, else beside its DS ROM; the root is the folder of these settings (melonDS.toml or melonDS.ini, or its folder portable) or, linked by hand without them, a folder of saves or ROMs (story 3.7). A Daemon that does not know a strategy refuses the catalogue.",
-          "enum": ["eden_profile_uuid", "retroarch_rom", "ryujinx_imkvdb", "title_folder", "memory_card_file", "dolphin_gci", "port_folder", "melonds_sav"]
+          "description": "eden_profile_uuid: save folders under profile and TitleID folders; retroarch_rom: one save file per ROM (story 3.5); ryujinx_imkvdb: save folders named by a SaveDataId that the read-only imkvdb index of the fork ties to a TitleID and a profile (story 3.2); title_folder: one save folder per id under a fixed path (PPSSPP, Wii, PCSX2 folder card); memory_card_file: the memory card files of one folder (PCSX2 .ps2, GameCube .raw), each written whole; dolphin_gci: one GCI file per game in the folders of the memory cards of Dolphin (story 3.6). The strategies of story 3.6 have no profile folder: their profile_pattern accepts device. port_folder: the save folder of a PC port or recompilation, one Save of the Game of its Adapter, profile device (story 3.4). melonds_sav: one .sav file per ROM, in the folder the settings of melonDS name, else beside its DS ROM; the root is the folder of these settings (melonDS.toml or melonDS.ini, or its folder portable) or, linked by hand without them, a folder of saves or ROMs (story 3.7). rom_sav: one save file per ROM, the name of the ROM then the end that save_patterns gives, in the folder save_layout names under the root, or, linked by hand, in a folder of saves or ROMs; for the emulators whose settings are not read. A Daemon that does not know a strategy refuses the catalogue.",
+          "enum": ["eden_profile_uuid", "retroarch_rom", "ryujinx_imkvdb", "title_folder", "memory_card_file", "dolphin_gci", "port_folder", "melonds_sav", "rom_sav"]
         },
         "slot": { "type": "string", "pattern": "^[a-z0-9_-]{1,32}$" },
         "roots": {
@@ -182,14 +194,36 @@
           "items": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[^/\\\\{}\\s]([^/\\\\{}]*[^/\\\\{}\\s])?$" }
         },
         "rom_extensions": {
-          "description": "retroarch_rom and melonds_sav only: extensions of the ROMs of these cores or of this emulator, searched in its folders of ROMs. Each one must be on the deny list of the Core (INV-2).",
+          "description": "retroarch_rom, melonds_sav and rom_sav only: extensions of the ROMs of these cores or of this emulator, searched in its folders of ROMs. Each one must be on the deny list of the Core (INV-2).",
           "type": "array",
           "uniqueItems": true,
           "items": { "type": "string", "pattern": "^\\.[a-z0-9]{1,8}$" }
         },
         "rom_hash": {
-          "description": "retroarch_rom and melonds_sav only: the hash rule of the ROMs (rcheevos rules): plain, nes (iNES and FDS header skipped), snes (512-byte copier header skipped) or nds (header, code and icon of a Nintendo DS ROM, story 3.7).",
-          "enum": ["plain", "nes", "snes", "nds"]
+          "description": "retroarch_rom, melonds_sav and rom_sav only: the hash rule of the ROMs (rcheevos rules): plain, nes (iNES and FDS header skipped), snes (512-byte copier header skipped), nds (header, code and icon of a Nintendo DS ROM, story 3.7), n64 (the content in the byte order of the console) or name (the name of the ROM without its extension, letter case aside, for the consoles whose games are discs: the content of an image differs from one format to another).",
+          "enum": ["plain", "nes", "snes", "nds", "n64", "name"]
+        },
+        "save_folder_settings": {
+          "description": "rom_sav only: where the settings of the emulator name the folder of its saves, as \"<file under the root>:<section>/<key>\" of an INI file, in lower case after the file; the first one set counts. Without a value, the saves are in the folder save_layout names, or beside the ROMs when it is \".\".",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[0-9A-Za-z._-]+(/[0-9A-Za-z._-]+)*:[^/:A-Z]+/[^:A-Z]+$" }
+        },
+        "rom_folder_settings": {
+          "description": "rom_sav only: where the settings of the emulator name the folders of its ROMs, or ROMs it opened, written as save_folder_settings. They are read for their hash and never sent (INV-2).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[0-9A-Za-z._-]+(/[0-9A-Za-z._-]+)*:[^/:A-Z]+/[^:A-Z]+$" }
+        },
+        "portable": {
+          "description": "The folders where the emulator keeps its data beside its own executable, \".\" for the one of the executable: tried in this order once the device saw from where the emulator starts, and when the player shows the folder of the emulator.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^(\\.|[^/{}]+(/[^/{}]+)*)$" }
+        },
+        "retired": {
+          "description": "The emulator is no longer made and others took its players with a copy of its saves: the save of a game that one of them, of the same system and Save family, has on the device is left out, unless the emulator is still in use there: linked by hand, seen running, or that save already synchronised.",
+          "const": true
         },
         "firmware_roots": {
           "description": "retroarch_rom only (story 6.1, E06-REQ-08): roots proper to a firmware of firmwares, by its id, tried before the roots of its OS on a device that runs it. root is a root template, save_layout the folder of the save files under it (as save_layout of retroarch_rom), content the folders of the ROMs, read only for their hash and never sent (INV-2). The Core also checks that the firmware is declared and that the root, joined to its save_layout, stays off the deny list.",
@@ -238,7 +272,9 @@
               "save_layout": { "pattern": "^[^/{}]+(/[^/{}]+)*$" },
               "title_pattern": { "const": "^[0-9A-Za-z._-]{1,64}$" },
               "save_patterns": { "enum": [["*.srm"], ["*.sav"]] },
-              "alt_save_layout": false
+              "alt_save_layout": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false
             }
           }
         },
@@ -254,6 +290,27 @@
               "save_layout": { "const": "." },
               "title_pattern": { "const": "^[0-9A-Za-z._-]{1,64}$" },
               "save_patterns": { "const": ["*.sav"] },
+              "rom_extensions": { "minItems": 1 },
+              "alt_save_layout": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
+              "core_names": false,
+              "firmware_roots": false
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "translation_strategy": { "const": "rom_sav" } },
+            "required": ["translation_strategy"]
+          },
+          "then": {
+            "required": ["rom_hash", "rom_extensions"],
+            "properties": {
+              "key_family": { "const": "rom-hash" },
+              "save_layout": { "pattern": "^(\\.|[^/{}]+(/[^/{}]+)*)$" },
+              "title_pattern": { "const": "^[0-9A-Za-z._-]{1,64}$" },
+              "save_patterns": { "maxItems": 1, "items": { "pattern": "^\\*[0-9A-Za-z_-]{0,8}\\.[a-z0-9]{1,8}$" } },
               "rom_extensions": { "minItems": 1 },
               "alt_save_layout": false,
               "core_names": false,
@@ -274,6 +331,8 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "firmware_roots": false
             }
           }
@@ -291,6 +350,8 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "firmware_roots": false
             }
           }
@@ -308,6 +369,8 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "firmware_roots": false
             }
           }
@@ -329,6 +392,8 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "firmware_roots": false
             }
           }
@@ -348,6 +413,8 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "firmware_roots": false
             }
           }
@@ -369,6 +436,8 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "firmware_roots": false
             }
           },

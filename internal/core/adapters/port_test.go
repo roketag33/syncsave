@@ -81,6 +81,9 @@ func TestEmbeddedPorts(t *testing.T) {
 func missingSystems(c *Catalog) []string {
 	var out []string
 	for _, a := range c.Adapters {
+		if len(a.RootTemplates("android")) > 0 {
+			continue // an emulator of Android only
+		}
 		for _, goos := range []string{"windows", "linux"} {
 			if len(a.RootTemplates(goos)) == 0 {
 				out = append(out, a.ID+" ("+goos+")")

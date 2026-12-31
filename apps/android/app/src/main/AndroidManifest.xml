@@ -1,9 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The network is the only permission (E10-REQ-05). The state holds the
+<!-- The network and whether there is one, which Android gives without a
+     question, and the usage access: the player gives it, or not, in the
+     settings of Android. It shows the screens of the emulators, so that
+     SyncSave sees by itself that a game was left (E10-REQ-37). No access to
+     every file (E10-REQ-05). The state holds the
      device token: nothing of this application enters a backup
      (E10-REQ-13). -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- The regular job of story 10.5 is kept when the console starts again.
+         Android gives it without a question. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Never asked for: the player may give it in the settings of Android, to
+         be told of a save that needs a choice. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
     <uses-feature
         android:name="android.hardware.touchscreen"
         android:required="false" />
@@ -21,6 +36,19 @@
         <package android:name="dev.eden.eden_emulator" />
         <package android:name="dev.eden.eden_emulator.nightly" />
         <package android:name="dev.legacy.eden_emulator" />
+        <package android:name="org.dolphinemu.dolphinemu" />
+        <package android:name="org.ppsspp.ppssppgold" />
+        <package android:name="org.ppsspp.ppsspp" />
+        <package android:name="org.ppsspp.ppsspplegacy" />
+        <package android:name="org.azahar_emu.azahar" />
+        <package android:name="io.github.lime3ds.android" />
+        <package android:name="org.citra.emu" />
+        <package android:name="info.cemu.cemu" />
+        <package android:name="dev.eglantine.eglantine_emulator" />
+        <package android:name="org.citron.citron_emu" />
+        <package android:name="org.citron.citron_emu.ea" />
+        <package android:name="com.explusalpha.Snes9xPlus" />
+        <package android:name="com.explusalpha.GbaEmu" />
     </queries>
     <application
         android:name=".SyncSaveApp"
@@ -41,5 +69,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".SyncJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

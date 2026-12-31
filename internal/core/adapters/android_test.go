@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,8 +30,13 @@ func TestEmbeddedCatalogDeclaresAndroid(t *testing.T) {
 		}
 	}
 	for _, a := range c.Adapters {
-		if a.Roots["android"] != nil {
+		// Only what exists nowhere else has one: a catalogue wants a root, and
+		// the player shows the folder on Android anyway.
+		if a.Roots["android"] != nil && len(a.Roots) > 1 {
 			t.Errorf("%s has a root for Android", a.ID)
+		}
+		if a.Roots["android"] != nil && !slices.ContainsFunc(c.AndroidApps, func(app AndroidApp) bool { return slices.Contains(app.Adapters, a.ID) }) {
+			t.Errorf("%s is of no application", a.ID)
 		}
 	}
 }
@@ -67,6 +73,9 @@ func TestAndroidAppsRefused(t *testing.T) {
 		"absolute":              {start(map[string]any{"storage": "/sdcard"}), false},
 		"root without provider": {start(map[string]any{"root": "root"}), true},
 		"two places":            {start(map[string]any{"storage": ".", "authority": "a.b", "root": "r"}), true},
+		"screens alone":         {func(a map[string]any) { delete(a, "game_screens") }, true},
+		"screen in both lists":  {func(a map[string]any) { a["game_screens"] = a["left_screens"] }, false},
+		"not a screen":          {func(a map[string]any) { a["game_screens"] = []any{"Game"} }, true},
 		"other placeholder":     {start(map[string]any{"authority": "{app}.user", "root": "r"}), false},
 	} {
 		raw := at(c.change)
@@ -84,6 +93,7 @@ func TestAndroidAppsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Adapters = c.Adapters[:1]
+	c.Adapters[0].Portable = nil
 	if err := c.CheckFeaturesDaemon(); err == nil || !strings.Contains(err.Error(), "android_apps") {
 		t.Errorf("android_apps at 0.1.0: %v", err)
 	}

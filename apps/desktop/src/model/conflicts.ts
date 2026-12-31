@@ -232,7 +232,9 @@ function rowOf(id: CardRowId, v: ConflictVersions, ctx: CardContext): CardRow {
 /**
  * The cards of the Versions, in their order. With compare, a line is marked
  * "differs" when two cards show different known values for it [HYPOTHÈSE :
- * an unknown value never counts as a difference].
+ * an unknown value never counts as a difference]. The lines that help no
+ * choice are left out: a value that no card knows, and the emulator when each
+ * card already has its name.
  */
 export function buildCards(
   versions: readonly ConflictVersions[],
@@ -253,6 +255,8 @@ export function buildCards(
       const known = cards.map((c) => c.rows[i]).filter((r): r is CardRow => r !== undefined && r.known);
       if (new Set(known.map((r) => r.value)).size > 1) for (const r of known) r.differs = true;
     });
+    const useful = rows.map((id, i) => cards.some((c) => c.rows[i]?.known) && !(id === 'emulator' && allThisDevice));
+    for (const c of cards) c.rows = c.rows.filter((_, i) => useful[i]);
   }
   return cards;
 }

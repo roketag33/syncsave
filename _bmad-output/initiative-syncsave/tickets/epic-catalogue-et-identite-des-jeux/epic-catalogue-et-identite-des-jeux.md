@@ -89,6 +89,8 @@ Hérités de l'initiative ; texte complet dans [l'initiative](../../initiative-s
 
 - **E03-REQ-28 — Trois niveaux :** Le Démon doit identifier un Jeu par son identifiant interne, sinon par l'empreinte normalisée de sa ROM, sinon par une liaison confirmée.
 - **E03-REQ-29 — Nom par TitleID :** WHEN le Démon trouve une Sauvegarde Switch dont le TitleID figure au catalogue de noms, il doit exposer le nom du Jeu.
+- **E03-REQ-29b — Nom lu sur l'appareil (2026-12-31) :** WHERE ni le joueur ni le catalogue ne nomme un Jeu, le Démon doit prendre le nom que l'émulateur en garde : liste des jeux de Lichii, journal d'Eden et de ses forks, commentaire d'un fichier GCI, nom du fichier d'une ROM. Ce nom ne prouve aucune identité (E03-REQ-32) et n'est jamais envoyé.
+- **E03-REQ-29c — Jeu jamais lancé ici (2026-12-31) :** WHERE un jeu reconnu à l'empreinte de sa ROM est sur l'Appareil sans sauvegarde, et que le compte en a une, le Démon doit l'écrire là où l'émulateur la cherchera, dès la première synchro. Construit pour melonDS. Une sauvegarde supprimée sur l'Appareil ne revient pas (INV-3 inchangé : rien n'est remplacé).
 - **E03-REQ-30 — TitleID inconnu :** IF le TitleID d'une Sauvegarde Switch est absent du catalogue de noms, THEN le Démon doit exposer le TitleID et marquer le Jeu « à confirmer ».
 - **E03-REQ-31 — Noms à distance :** Le Démon doit lire le catalogue de noms dans le catalogue signé en usage.
 - **E03-REQ-32 — Identité proposée retenue :** IF l'identité d'un Jeu reste seulement proposée, THEN le Démon ne doit pas envoyer sa Sauvegarde avant la confirmation du joueur.

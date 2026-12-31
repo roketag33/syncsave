@@ -42,7 +42,8 @@ type ConflictEntry struct {
 // received it and its size. A field this device does not know is null.
 type ConflictVersions struct {
 	VersionID string `json:"version_id"`
-	// ThisDevice is true for a Version sent by (or waiting on) this device.
+	// ThisDevice is true for a Version sent by (or waiting on) this device; in a
+	// Conflict, also for the one that a folder of this device holds.
 	ThisDevice bool `json:"this_device"`
 	// Adapter is the emulator of this device that holds the Version, ""
 	// when none does.
@@ -148,7 +149,11 @@ func (o *Ops) Conflicts(ctx context.Context) (ConflictsResult, error) {
 			known := sv != nil && strings.EqualFold(sv.ServiceConflictID, cf.ConflictID)
 			e := ConflictEntry{Key: si.Key, ConflictID: cf.ConflictID, Postponed: postponed(st, si.Key), KnownHere: known, Versions: []ConflictVersions{}}
 			for _, v := range cf.Versions {
-				e.Versions = append(e.Versions, o.describe(st, si.Key, v))
+				cv := o.describe(st, si.Key, v)
+				// The side of this device is the one its folder holds, whoever
+				// sent the same content first.
+				cv.ThisDevice = cv.ThisDevice || cv.Adapter != ""
+				e.Versions = append(e.Versions, cv)
 			}
 			res.Conflicts = append(res.Conflicts, e)
 		}
@@ -224,7 +229,7 @@ func (o *Ops) keyOfBinding(b state.Binding) (protocol.SaveKey, bool) {
 	if !ok {
 		return protocol.SaveKey{}, false
 	}
-	return protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}, true
+	return o.keyWith(a, b.TitleID, b.SlotID), true
 }
 
 // holderOf returns the Adapter of a stored Binding of the Save that holds
@@ -321,6 +326,17 @@ func restoreBlobError(err error) error {
 // in the queue, the choice is refused (unsent_version): the Service does
 // not know that Version yet.
 func (o *Ops) Resolve(ctx context.Context, ref string) (ResolveResult, error) {
+	return o.resolve(ctx, ref, false)
+}
+
+// ResolveKeepBoth is Resolve that loses nothing from sight: each Version that
+// is not chosen becomes the first one of a new Playthrough of the game, named
+// after its origin and not active (AD-25).
+func (o *Ops) ResolveKeepBoth(ctx context.Context, ref string) (ResolveResult, error) {
+	return o.resolve(ctx, ref, true)
+}
+
+func (o *Ops) resolve(ctx context.Context, ref string, keep bool) (ResolveResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	prefix, err := parseRef(ref)
@@ -370,6 +386,15 @@ func (o *Ops) Resolve(ctx context.Context, ref string) (ResolveResult, error) {
 		// A Version held by the identity of its Game is not sent by syncsave
 		// sync: the message names what the player must do (games.go).
 		return ResolveResult{}, o.unsentVersion(st, si.Key)
+	}
+	if keep {
+		err := o.keepOthers(ctx, c, st, out, si.Key, cf, id)
+		if serr := o.save(st); serr != nil {
+			return ResolveResult{}, serr
+		}
+		if err != nil {
+			return ResolveResult{}, err
+		}
 	}
 	resp, err := c.Resolve(ctx, cf.ConflictID, protocol.ResolveRequest{VersionID: id, BaseVersionID: copyID(si.Head)})
 	if service.IsCode(err, protocol.CodeHeadChanged) {
@@ -555,15 +580,14 @@ func isUUID(s string) bool {
 	return true
 }
 
-// saveKey returns the Save key of a game of an emulator, with the canonical
-// title id.
+// saveKey returns the key of a game of an emulator, with the canonical title
+// id: the one of its main Playthrough.
 func (o *Ops) saveKey(adapter, titleID string) (protocol.SaveKey, string, error) {
 	a, ok := o.cat.Lookup(adapter)
 	if !ok {
 		return protocol.SaveKey{}, "", o.unknownAdapter(adapter)
 	}
-	title := a.CanonicalTitle(strings.TrimSpace(titleID))
-	key := protocol.SaveKey{System: a.System, TitleID: title, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
+	key := o.keyWith(a, a.CanonicalTitle(strings.TrimSpace(titleID)), "")
 	if err := key.Validate(); err != nil {
 		return protocol.SaveKey{}, "", opErr(CodeInvalidRequest, "%q is not a game id of %s", titleID, a.DisplayName)
 	}
@@ -602,6 +626,14 @@ func (o *Ops) history(ctx context.Context, c *service.Client, st *state.State, k
 	return h, nil
 }
 
+// openKey is the key of the active Playthrough of the game of a main key: the
+// one whose history the player sees and restores (AD-25).
+func (o *Ops) openKey(st *state.State, key protocol.SaveKey) protocol.SaveKey {
+	profile := profileOf(st)
+	key.Slot = protocol.PlaythroughSlot(key.Slot, profile, activePlaythrough(st.Library, profile, key))
+	return key
+}
+
 // History lists the Versions the Service keeps for the Save of a game
 // (E02-REQ-53, AD-04), newest reception first.
 func (o *Ops) History(ctx context.Context, adapter, titleID string) (HistoryResult, error) {
@@ -615,6 +647,7 @@ func (o *Ops) History(ctx context.Context, adapter, titleID string) (HistoryResu
 	if err != nil {
 		return HistoryResult{}, err
 	}
+	key = o.openKey(st, key)
 	c, err := o.client(st)
 	if err != nil {
 		return HistoryResult{}, err
@@ -652,6 +685,7 @@ func (o *Ops) Restore(ctx context.Context, adapter, titleID, ref string) (Restor
 	if err != nil {
 		return RestoreResult{}, err
 	}
+	key = o.openKey(st, key)
 	c, err := o.client(st)
 	if err != nil {
 		return RestoreResult{}, err

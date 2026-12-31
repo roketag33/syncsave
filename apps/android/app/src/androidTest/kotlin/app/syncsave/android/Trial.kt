@@ -91,8 +91,17 @@ fun fresh(language: String = "en") {
         ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).forEach { it.finishAndRemoveTask() }
     }
     SystemClock.sleep(500)
+    // The test before may have left a synchronisation that waits for a save to
+    // stand still: it would write its state over the one of this test. An answer
+    // may start another one.
+    repeat(3) {
+        app.session.awaitCore(60)
+        SystemClock.sleep(200)
+    }
     app.stateDir.deleteRecursively()
     onMain {
+        // Folders another test linked would start a synchronisation.
+        for (kept in listOf("folders", "background")) app.getSharedPreferences(kept, 0).edit().clear().commit()
         app.getSharedPreferences("settings", 0).edit().clear().putString("language", language).commit()
         app.startSession()
     }

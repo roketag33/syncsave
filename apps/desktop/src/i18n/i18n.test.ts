@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { knownCauses, knownUpdateCodes, updateCauseKey } from '../model/problems';
 import { pills } from '../model/games';
 import { resolveErrorCodes, resolveErrorKey, restoreErrorCodes, restoreErrorKey, rowLabelKeys } from '../model/conflicts';
-import { setupErrorCodes, setupErrorKey } from '../components/Onboarding';
+import { setupErrorCodes, setupErrorKey } from '../components/setupErrors';
 import { deviceErrorCodes, deviceErrorKey, deviceTypeKey, deviceTypes } from '../components/DevicesView';
 import { licenceKeyErrorCodes, licenceKeyErrorKey } from '../components/LicenceKeyForm';
 import { exportErrorCodes, exportErrorKey, licenceBodyKeys } from '../components/LicencePaused';

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/roketag33/syncsave/i18n"
+	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/client/servicetest"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
@@ -89,6 +90,27 @@ func TestAppJoin(t *testing.T) {
 	a.CancelJoin()
 	if p := a.PollJoin(); p.Code != "" || p.Linked || p.Problem != "" {
 		t.Errorf("after the cancel: %+v", p)
+	}
+}
+
+// E10-REQ-21: the application finds the folder of the games by the system of
+// the emulator, or the one above when it plays many.
+func TestSystemsOfTheEmulators(t *testing.T) {
+	a, _ := newApp(t, servicetest.New(t).URL)
+	raw, err := a.Emulators()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var apps []appView
+	if err := json.Unmarshal([]byte(raw), &apps); err != nil {
+		t.Fatal(err)
+	}
+	systems := map[string][]string{}
+	for _, app := range apps {
+		systems[app.ID] = app.Systems
+	}
+	if s := systems["melonds"]; len(s) != 1 || s[0] != "nds" || len(systems["retroarch"]) < 2 {
+		t.Errorf("systems: %v", systems)
 	}
 }
 
@@ -185,12 +207,22 @@ func TestAppTextsComeFromTheCatalogue(t *testing.T) {
 	for _, k := range []string{ProblemOffline, ProblemNoService, ProblemTooMany, ProblemName, ProblemGeneric} {
 		named[k] = true
 	}
-	for _, k := range []string{ProblemFolder, ProblemWrongGames, ProblemStopped} {
+	for _, k := range []string{ProblemFolder, ProblemWrongGames, ProblemStopped, ProblemTooManyProfiles, ProblemTooManyPlaythroughs, ProblemNothingToCopy, ProblemCopyLater, ProblemConflictClosed, ProblemUnsent} {
 		named[k] = true
 	}
 	for _, app := range []string{"melonds", "retroarch", "eden", "added later"} {
 		for _, prefix := range []string{guidePrefix, wrongPrefix, emptyPrefix} {
 			named[textOf(prefix, app)] = true
+		}
+	}
+	for _, app := range []string{"melonds", "retroarch"} {
+		for _, st := range daemon.States {
+			for _, cause := range []string{"", daemon.CauseEmpty, protocol.CodeLicenceTrialEnded, daemon.CauseWriteError, daemon.CauseShrinkUnconfirmed, daemon.CauseReadError, daemon.CauseGameNotLaunched} {
+				for _, pending := range []bool{false, true} {
+					label, why := stateTexts(app, st, cause, pending)
+					named[label], named[why] = true, true
+				}
+			}
 		}
 	}
 	for k := range named {

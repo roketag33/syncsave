@@ -31,6 +31,12 @@ const (
 	// RuleNDS hashes the header, the code and the icon of a Nintendo DS ROM
 	// (nds.go).
 	RuleNDS = "nds"
+	// RuleN64 hashes the whole content in the byte order of the Nintendo 64
+	// (disc.go).
+	RuleN64 = "n64"
+	// RuleName hashes the name of the ROM, not its content: for the consoles
+	// whose games are discs (disc.go).
+	RuleName = "name"
 )
 
 // MaxBytes bounds the content hashed, after a header: rcheevos reads at most
@@ -54,14 +60,14 @@ const (
 // Valid reports whether rule is one of the Rule constants.
 func Valid(rule string) bool {
 	switch rule {
-	case RulePlain, RuleNES, RuleSNES, RuleNDS:
+	case RulePlain, RuleNES, RuleSNES, RuleNDS, RuleN64, RuleName:
 		return true
 	}
 	return false
 }
 
 // Sum returns the hash of a ROM content by rule, as 32 lower-case hex
-// digits; "" when the rule is unknown.
+// digits; "" when the rule is unknown or needs more than a content.
 func Sum(rule string, data []byte) string {
 	sum, err := hashReader(rule, bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -83,6 +89,9 @@ func File(rule, path string) (string, error) { return FileOn(savefs.Host{}, rule
 func FileOn(fsys savefs.FS, rule, path string) (string, error) {
 	if !Valid(rule) {
 		return "", fmt.Errorf("%w: %q", ErrUnknownRule, rule)
+	}
+	if rule == RuleName {
+		return NameHash(nameOf(path)), nil
 	}
 	f, err := fsys.Open(path)
 	if err != nil {
@@ -152,6 +161,12 @@ func hashBody(rule string, r io.Reader, size int64) (string, int64, error) {
 	var body int64
 	switch rule {
 	case RulePlain:
+	case RuleN64:
+		swapped, err := n64Reader(r)
+		if err != nil {
+			return "", 0, err
+		}
+		r = swapped
 	case RuleNES:
 		head := make([]byte, nesHeaderBytes)
 		n, err := io.ReadFull(r, head)

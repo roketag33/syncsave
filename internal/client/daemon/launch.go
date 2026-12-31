@@ -87,6 +87,14 @@ type LaunchState struct {
 // LaunchesResult lists the launches that wait for a choice.
 type LaunchesResult struct {
 	Launches []LaunchState `json:"launches"`
+	// Attention changes each time something concerns the player: a choice to
+	// make, a save that fails, a licence. It has no other meaning. The desktop
+	// application compares it while its window is closed: reading it costs
+	// nothing, where a status measures every save.
+	Attention string `json:"attention"`
+	// Playing: an emulator runs. The application then opens no window, even
+	// hidden, but for a game that waits.
+	Playing bool `json:"playing"`
 }
 
 // launch is a launch that waits for a choice, in memory.
@@ -223,7 +231,7 @@ func (o *Ops) Launches(_ context.Context) (LaunchesResult, error) {
 		}
 		return strings.Compare(a.id, b.id)
 	})
-	out := LaunchesResult{Launches: make([]LaunchState, 0, len(ls))}
+	out := LaunchesResult{Launches: make([]LaunchState, 0, len(ls)), Attention: o.notice.mark(now), Playing: o.notice.plays()}
 	for _, l := range ls {
 		out.Launches = append(out.Launches, stateOfLaunch(l))
 	}

@@ -45,7 +45,7 @@ func TestParseRejectsMelonDSMistakes(t *testing.T) {
 		"layout":            func(m map[string]any) { melon(m)["save_layout"] = "saves" },
 		"save pattern":      func(m map[string]any) { melon(m)["save_patterns"] = []any{"*"} },
 		"title pattern":     func(m map[string]any) { melon(m)["title_pattern"] = "^.*$" },
-		"unknown rule":      func(m map[string]any) { melon(m)["rom_hash"] = "n64" },
+		"unknown rule":      func(m map[string]any) { melon(m)["rom_hash"] = "md5" },
 		"no rule":           func(m map[string]any) { delete(melon(m), "rom_hash") },
 		"no ROM extension":  func(m map[string]any) { delete(melon(m), "rom_extensions") },
 		"core names":        func(m map[string]any) { melon(m)["core_names"] = []any{"melonDS X"} },

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
@@ -60,6 +61,12 @@ type appView struct {
 		Permission string `json:"permission"`
 	} `json:"starts"`
 	Packages []string `json:"packages"`
+	// LeftScreens and GameScreens are its activities (adapters.AndroidApp).
+	LeftScreens []string `json:"left_screens"`
+	GameScreens []string `json:"game_screens"`
+	// Systems are the systems it plays, whose names the folders of the games
+	// often take.
+	Systems []string `json:"systems"`
 	// NamedByGame: its games are recognised by the hash of their ROM.
 	NamedByGame bool `json:"named_by_game"`
 }
@@ -70,6 +77,7 @@ func (a *App) Emulators() (string, error) {
 	out := []appView{}
 	for _, app := range a.ops.AndroidApps() {
 		v := appView{ID: app.ID, Name: app.Name, Packages: app.Packages,
+			LeftScreens: append([]string{}, app.LeftScreens...), GameScreens: append([]string{}, app.GameScreens...),
 			Guide: textOf(guidePrefix, app.ID), Empty: textOf(emptyPrefix, app.ID)}
 		for _, s := range app.Starts {
 			v.Starts = append(v.Starts, struct {
@@ -78,6 +86,11 @@ func (a *App) Emulators() (string, error) {
 				Root       string `json:"root"`
 				Permission string `json:"permission"`
 			}{s.Storage, s.Authority, s.Root, s.Permission})
+		}
+		for _, id := range app.Adapters {
+			if ad, ok := a.ops.Adapter(id); ok && !slices.Contains(v.Systems, ad.System) {
+				v.Systems = append(v.Systems, ad.System)
+			}
 		}
 		if ad, ok := a.ops.Adapter(app.Adapters[0]); ok {
 			v.NamedByGame = ad.KeyFamily == adapters.KeyFamilyROMHash
@@ -127,10 +140,6 @@ func (a *App) Choose(app, role string, d Documents) string {
 	if !ok || d == nil {
 		return ProblemGeneric
 	}
-	ad, ok := a.ops.Adapter(e.Adapters[0])
-	if !ok {
-		return ProblemGeneric
-	}
 	old := a.folders.mount(app, role, d)
 	at := mountOf(app, role)
 	var err error
@@ -140,7 +149,7 @@ func (a *App) Choose(app, role string, d Documents) string {
 		}
 	} else {
 		var root string
-		if root, err = detect.Locate(a.folders, ad, at); err == nil {
+		if root, err = a.locate(e, at); err == nil {
 			err = a.ops.LinkFolders(ctx, e.Adapters, root, !sameFolder(old, d))
 		}
 	}
@@ -157,6 +166,30 @@ func (a *App) Choose(app, role string, d Documents) string {
 		return textOf(wrongPrefix, app)
 	}
 	return ProblemFolder
+}
+
+// locate finds the root of an emulator in the folder at: the one of the first
+// of its Adapters whose layout is there. PPSSPP keeps its saves under the folder
+// PSP of the one it was given, or in that one itself when it has this name.
+func (a *App) locate(e adapters.AndroidApp, at string) (string, error) {
+	err := error(detect.ErrNoLayout)
+	tried := map[string]bool{}
+	for _, id := range e.Adapters {
+		ad, ok := a.ops.Adapter(id)
+		if !ok {
+			continue
+		}
+		first, _, _ := strings.Cut(ad.SaveLayout, "/")
+		if tried[first] {
+			continue
+		}
+		tried[first] = true
+		var root string
+		if root, err = detect.Locate(a.folders, ad, at); !errors.Is(err, detect.ErrNoLayout) {
+			return root, err
+		}
+	}
+	return "", err
 }
 
 // sameFolder reports whether two accesses lead to one folder; false when
@@ -212,6 +245,19 @@ type gameView struct {
 	// Message and Args explain a blocked game.
 	Message string            `json:"message,omitempty"`
 	Args    map[string]string `json:"args,omitempty"`
+	// State is one of the seven states, "" before the first synchronisation;
+	// Label names it and Why explains it, as message keys (E10-REQ-45).
+	State string `json:"state,omitempty"`
+	Label string `json:"label,omitempty"`
+	Why   string `json:"why,omitempty"`
+	// Pending: a received Version waits for the emulator to be closed.
+	// Arrived: this synchronisation wrote one.
+	Pending bool `json:"pending,omitempty"`
+	Arrived bool `json:"arrived,omitempty"`
+	// Title names the game for its playthroughs, "" while it is held; they are
+	// more than one only once the player started another (AD-25).
+	Title        string                      `json:"title,omitempty"`
+	Playthroughs []daemon.LibraryPlaythrough `json:"playthroughs,omitempty"`
 	// Key is the key of the Save, "" while it is held; Paths are its files
 	// in the authorised folders.
 	Key   string   `json:"key,omitempty"`
@@ -231,16 +277,32 @@ type Scanned struct {
 func (a *App) Scan() *Scanned {
 	ctx, done := a.work()
 	defer done()
+	linked, problem := a.linked(ctx, daemon.SyncResult{})
+	return &Scanned{Linked: linked, Problem: problem}
+}
+
+// linked describes the emulators linked as JSON, after a synchronisation that
+// gave res; or it returns the message key of the failure.
+func (a *App) linked(ctx context.Context, res daemon.SyncResult) (string, string) {
 	found, err := a.ops.ScanFolders(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
-			return &Scanned{Problem: ProblemStopped}
+			return "", ProblemStopped
 		}
-		return &Scanned{Problem: ProblemGeneric}
+		return "", ProblemGeneric
 	}
 	byID := map[string]daemon.FolderEmulator{}
 	for _, f := range found {
 		byID[f.Adapter] = f
+	}
+	played := map[string][]daemon.LibraryPlaythrough{}
+	if lib, err := a.ops.Library(ctx); err == nil {
+		for _, g := range lib.Games {
+			// A memory card of several games starts no playthrough.
+			if !g.Shared {
+				played[g.System+"/"+g.TitleID+"/"+g.FormatFamily] = g.Playthroughs
+			}
+		}
 	}
 	out := []linkedView{}
 	for _, app := range a.ops.AndroidApps() {
@@ -261,6 +323,18 @@ func (a *App) Scan() *Scanned {
 			}
 			for _, g := range f.Games {
 				gv := viewOf(id, g)
+				if gv.Status == gameKnown && g.State != "" {
+					gv.State, gv.Pending = g.State, g.Pending
+					gv.Label, gv.Why = stateTexts(app.ID, g.State, g.Cause, g.Pending)
+				}
+				gv.Arrived = slices.ContainsFunc(res.Items, func(it daemon.SyncItem) bool {
+					return it.Written && it.Adapter == id && g.Key != nil && it.Key.TitleID == g.Key.TitleID
+				})
+				if gv.Status == gameKnown && g.Key != nil {
+					if gv.Playthroughs = played[g.Key.System+"/"+g.Key.TitleID+"/"+g.Key.FormatFamily]; gv.Playthroughs != nil {
+						gv.Title = g.Key.TitleID
+					}
+				}
 				ad, _ := a.ops.Adapter(id)
 				if gv.Status == gameConfirm && ad != nil && ad.KeyFamily == adapters.KeyFamilyROMHash {
 					v.NeedsGames = true
@@ -274,9 +348,9 @@ func (a *App) Scan() *Scanned {
 	}
 	raw, err := json.Marshal(out)
 	if err != nil {
-		return &Scanned{Problem: ProblemGeneric}
+		return "", ProblemGeneric
 	}
-	return &Scanned{Linked: string(raw)}
+	return string(raw), ""
 }
 
 func viewOf(adapter string, g daemon.FolderGame) gameView {

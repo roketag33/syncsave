@@ -444,7 +444,7 @@ func TestNoOverwriteUnsentLichiiChange(t *testing.T) {
 
 // E02-REQ-32: a family neither equal nor declared compatible is never
 // synchronised; declared compatible, both name one Save.
-func TestIncompatibleFamilyFails(t *testing.T) {
+func TestIncompatibleFamiliesStayApart(t *testing.T) {
 	catalogue := func(compatible bool) *adapters.Catalog {
 		c, err := adapters.Embedded()
 		if err != nil {
@@ -473,13 +473,14 @@ func TestIncompatibleFamilyFails(t *testing.T) {
 		if it := items["eden/"+title]; !sent(it) {
 			t.Errorf("eden/%s: %+v", title, it)
 		}
-		if it := items["lichii/"+title]; it.State != daemon.StateFailed || it.Cause != daemon.CauseFamilyIncompatible || it.Written {
+		// A Save of its own: sent, and never written from the other one.
+		if it := items["lichii/"+title]; !sent(it) || it.Key.FormatFamily != "switch-lichii-fs" || it.Written {
 			t.Errorf("lichii/%s: %+v", title, it)
 		}
 	}
 	sameTree(t, before, snapshot(t, f.dir("lichii", synthtest.TitleA)))
-	if svc.Puts() != 2 {
-		t.Errorf("%d archives, want Eden's 2 only", svc.Puts())
+	if svc.Puts() != 4 {
+		t.Errorf("%d archives, want 2 of each emulator", svc.Puts())
 	}
 
 	svc2 := servicetest.New(t)
@@ -619,7 +620,7 @@ func TestShrinkNeedsConfirmation(t *testing.T) {
 	if _, err := f.ops.ConfirmShrink(context.Background(), "eden", synthtest.TitleB); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownSave {
 		t.Errorf("confirm an unknown save: %v", err)
 	}
-	if _, err := f.ops.ConfirmShrink(context.Background(), "yuzu", synthtest.TitleA); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
+	if _, err := f.ops.ConfirmShrink(context.Background(), "no-such-emulator", synthtest.TitleA); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
 		t.Errorf("confirm for an unknown emulator: %v", err)
 	}
 }

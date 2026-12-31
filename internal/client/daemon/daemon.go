@@ -112,6 +112,9 @@ type Executor interface {
 	// Resolve closes the Conflict that holds the Version ref with that
 	// Version as the Head (E02-REQ-50).
 	Resolve(ctx context.Context, ref string) (ResolveResult, error)
+	// ResolveKeepBoth is Resolve that gives each other Version a Playthrough
+	// of its own (AD-25, library.go).
+	ResolveKeepBoth(ctx context.Context, ref string) (ResolveResult, error)
 	// Later postpones the Conflict named by ref (a Version or a Conflict
 	// id), or every Conflict when ref is "" (E02-REQ-51, INV-18).
 	Later(ctx context.Context, ref string) (LaterResult, error)
@@ -149,6 +152,18 @@ type Executor interface {
 	// last accepted catalogue made the Daemon find and the last check
 	// (E03-REQ-16, E03-REQ-17).
 	Catalog(ctx context.Context) (CatalogResult, error)
+
+	// Operations of AD-25 (library.go).
+
+	// Library lists the Profiles of the account and the Playthroughs of the
+	// games of this device, without asking the Service.
+	Library(ctx context.Context) (LibraryResult, error)
+	// PutProfile creates a Profile, without an id, else names or archives it.
+	PutProfile(ctx context.Context, p protocol.Profile) (LibraryResult, error)
+	// UseProfile chooses the Profile of this device.
+	UseProfile(ctx context.Context, id string) (LibraryResult, error)
+	// PutPlaythrough creates, names, archives or opens a Playthrough.
+	PutPlaythrough(ctx context.Context, req PlaythroughRequest) (LibraryResult, error)
 
 	// Operations of story 3.3 (games.go).
 
@@ -220,6 +235,9 @@ type EmulatorResult struct {
 	Profiles []string `json:"profiles"`
 	// Profile is the chosen profile, empty when none is chosen.
 	Profile string `json:"profile"`
+	// LeftOut is the number of saves of an emulator no longer made that another
+	// emulator of this device replaces; linking its folder takes them back.
+	LeftOut int `json:"left_out,omitempty"`
 }
 
 // SaveResult is a Save and its Bindings on this device.
@@ -281,9 +299,16 @@ type Config struct {
 	CatalogClock Clock
 	// FS reads the folders of the emulators; nil means the file system of the
 	// device. On Android it holds the folders the player authorised (story
-	// 10.4). With a driver that is not Native, nothing is written in them:
-	// the interrupted writes are undone with the first write (story 10.2).
+	// 10.4), and a driver that is not Native (driven.go).
 	FS savefs.FS
+	// SaveFS measures and writes the saves themselves; nil means FS. On
+	// Android, FS keeps the listings of one operation, which a write must
+	// never rely on (story 10.2).
+	SaveFS savefs.FS
+	// Emulator tells whether the emulator of an Adapter is closed, when the
+	// save folders are reached through a driver: Processes then says nothing.
+	// nil, or an error, counts as open: nothing is written (E10-REQ-37).
+	Emulator func(adapter string) (EmulatorState, error)
 	// HashROM and FileID are those of detect.Env; nil means the cache of
 	// ROM hashes of the process, and no FileID.
 	HashROM func(rule, path string) (string, error)
@@ -308,6 +333,11 @@ type Config struct {
 	// Processes lists the running executables in lower case; it defaults
 	// to procs.Running. An error counts as "an emulator may run".
 	Processes func() (map[string]bool, error)
+	// ProgramFolder is the folder of the executable of a running process, ""
+	// when unknown; it defaults to procs.Folder.
+	ProgramFolder func(name string) string
+	// Volume names the disk of a folder; it defaults to fsx.Volume.
+	Volume func(dir string) string
 	// GateTimeout bounds every call to the Service of a prepare (the gate,
 	// E02-REQ-44); 0 means 10 s.
 	GateTimeout time.Duration
@@ -416,6 +446,14 @@ type Ops struct {
 	// unread holds the adapters whose folders the last detection could not
 	// read (story 10.4).
 	unread map[string]bool
+	// aside holds the adapters whose folders this run must not read
+	// (CatchUpWithout).
+	aside map[string]bool
+	// gate is the one of the prepare in progress through a driver, else nil;
+	// waited is the longest stability window this run waited, in seconds
+	// (driven.go).
+	gate   *gate
+	waited int
 
 	// marks holds, by Version id, the monotonic time at which the emulator
 	// closed, for the Versions that Finish queued in this process (OKR-4).
@@ -464,6 +502,8 @@ type Ops struct {
 	// leave: a Save held, ignored or bound to another Game since, as the
 	// last detection found them (identify, games.go).
 	held map[bindingKey]bool
+	// names keeps the names read in the files of the emulators.
+	names detect.NameCache
 
 	// storageLogin is the Nextcloud login in progress (story 8.1), in
 	// memory only, as join.
@@ -494,6 +534,8 @@ type Ops struct {
 	// under mu, is the last refused update check or apply (INV-9).
 	updateMu      sync.Mutex
 	updateFailure *UpdateFailure
+	// notice is what the application compares while its window is closed.
+	notice notice
 	// updateDownload is the download of an update in progress (story 5.4).
 	updateDownload atomic.Pointer[updateDownload]
 
@@ -590,6 +632,15 @@ func New(cfg Config) (*Ops, error) {
 	}
 	if cfg.Processes == nil {
 		cfg.Processes = procs.Running
+		if cfg.ProgramFolder == nil {
+			cfg.ProgramFolder = procs.Folder
+		}
+	}
+	if cfg.ProgramFolder == nil {
+		cfg.ProgramFolder = func(string) string { return "" }
+	}
+	if cfg.Volume == nil {
+		cfg.Volume = fsx.Volume
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
@@ -691,6 +742,9 @@ func New(cfg Config) (*Ops, error) {
 		}
 	}
 	o.loadCatalog()
+	if st, err := state.Load(cfg.StateDir); err == nil {
+		o.note(st)
+	}
 	return o, nil
 }
 
@@ -734,7 +788,12 @@ func (o *Ops) detect(st *state.State) (detect.Result, error) {
 // detectRaw detects the emulators and their Saves before the identity of
 // the Saves applies (games.go): held and ignored Saves included.
 func (o *Ops) detectRaw(st *state.State) (detect.Result, error) {
-	return detect.Detect(o.cat, o.detectEnv(st))
+	found, err := detect.Detect(o.cat, o.detectEnv(st))
+	if err != nil {
+		return found, err
+	}
+	keepNames(st, found)
+	return found, nil
 }
 
 // detectRecovered detects the emulators after putting back the save folders
@@ -742,7 +801,7 @@ func (o *Ops) detectRaw(st *state.State) (detect.Result, error) {
 // operation reports such a folder absent.
 func (o *Ops) detectRecovered(st *state.State) (detect.Result, error) {
 	found, err := o.detect(st)
-	if err != nil || !savefs.Or(o.cfg.FS).Native() {
+	if err != nil {
 		return found, err
 	}
 	if o.recoverLeftovers(st, found) {
@@ -764,7 +823,7 @@ func (o *Ops) recoverLeftovers(st *state.State, found detect.Result) bool {
 	for _, emu := range found.Emulators {
 		a := emu.Adapter
 		for _, p := range emu.Parents {
-			names, err := fsx.Leftovers(p.Dir)
+			names, err := fsx.LeftoversOn(savefs.Or(o.cfg.FS), p.Dir)
 			if err != nil {
 				o.cfg.Logger.Warn("the leftovers of an interrupted write cannot be listed", "adapter", a.ID)
 				continue
@@ -781,12 +840,12 @@ func (o *Ops) recoverLeftovers(st *state.State, found detect.Result) bool {
 				default:
 					continue
 				}
-				key := protocol.SaveKey{System: a.System, TitleID: title, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
+				key := o.keyHeld(st, a, p.ProfileID, title)
 				target := ""
 				if h := knownHead(st, key, false); h != nil {
 					target = *h
 				}
-				rec, err := fsx.Recover(filepath.Join(p.Dir, name), a.SavePatterns, target)
+				rec, err := fsx.RecoverOn(o.saveFS(), filepath.Join(p.Dir, name), a.SavePatterns, target)
 				o.logRecovered(a.ID, title, rec)
 				if err != nil {
 					o.cfg.Logger.Warn("an interrupted write could not be undone", "adapter", a.ID, "title_id", title)
@@ -817,7 +876,11 @@ func (o *Ops) save(st *state.State) error {
 			st.LastServiceTime = licence.FormatTime(t)
 		}
 	}
-	return state.Save(o.cfg.StateDir, st)
+	if err := state.Save(o.cfg.StateDir, st); err != nil {
+		return err
+	}
+	o.note(st)
+	return nil
 }
 
 // Scan finds the emulators, keeps the chosen profiles and binds the save
@@ -881,7 +944,7 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 		}
 		res.Emulators = append(res.Emulators, EmulatorResult{
 			Adapter: id, DisplayName: emu.Adapter.DisplayName, Method: string(emu.Method),
-			Root: emu.Root, Profiles: append([]string{}, emu.Profiles...), Profile: profile,
+			Root: emu.Root, Profiles: append([]string{}, emu.Profiles...), Profile: profile, LeftOut: emu.LeftOut,
 		})
 	}
 
@@ -923,13 +986,15 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 			// commit a false Conflict.
 			next = append(next, b)
 			if s, found := findSave(emu, b.ProfileID, b.TitleID); found {
-				addSave(s.Key, b)
+				addSave(o.keyWith(emu.Adapter, s.TitleID, b.SlotID), b)
 			}
 		case b.ProfileID != chosen:
 			// Another profile is chosen: drop the Binding; its base is kept
 			// in KeptBases below.
 		default:
-			if _, found := findSave(emu, b.ProfileID, b.TitleID); !found {
+			// An awaited save whose game left this device was never here: there
+			// is nothing to report.
+			if _, found := findSave(emu, b.ProfileID, b.TitleID); !found && !b.Awaited {
 				// Save folder gone: keep the Binding; push reports it absent.
 				next = append(next, b)
 			}
@@ -944,11 +1009,19 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 		}
 		for _, s := range emu.SavesOf(profile) {
 			b := state.Binding{Adapter: id, ProfileID: profile, TitleID: s.TitleID}
+			// What a folder found now holds is no Playthrough begun elsewhere: it
+			// is of the main one, until its content says otherwise (recognise).
+			// A save to receive is the one of the active Playthrough.
+			b.SlotID, b.Found = slotID(profileOf(st), protocol.MainID), !s.Vacant
+			if s.Vacant {
+				b.SlotID = o.chosenSlotID(st, emu.Adapter, s.TitleID)
+			}
 			if prev, ok := previous[keyOf(b)]; ok {
 				b = prev // its base and what story 2.2 keeps of it
 			}
+			b.Awaited, b.Place = s.Vacant, nil
 			next = append(next, b)
-			addSave(s.Key, b)
+			addSave(o.keyWith(emu.Adapter, s.TitleID, b.SlotID), b)
 		}
 	}
 	slices.SortStableFunc(res.Saves, func(a, b SaveResult) int { return strings.Compare(a.Key.TitleID, b.Key.TitleID) })
@@ -1070,7 +1143,7 @@ func (o *Ops) Link(_ context.Context, adapter, path string) (ScanResult, error) 
 	if err != nil {
 		return ScanResult{}, err
 	}
-	st.ManualRoots[a.ID] = filepath.Clean(path)
+	o.linkByHand(st, a, path)
 	return o.scanAndSave(st)
 }
 
@@ -1143,6 +1216,7 @@ func adopt(st *state.State, base, token, deviceID, playerID string) {
 		st.Storage = nil
 		// The Saves of the account were those of the former Player (story 3.2).
 		st.AccountSaves = nil
+		st.Library, st.LibraryProfile = nil, ""
 		st.AccountSavesListed = false
 		// The last known Heads were those of the former Player (story 8.3,
 		// follow-up review): an export without the Service must not read

@@ -40,11 +40,14 @@ export function ConflictDialog({
   onLater: () => void;
   /** Closes without postponing anything. */
   onClose: () => void;
-  onResolve: (versionId: string) => Promise<Outcome<unknown>>;
+  /** keepBoth: the version not chosen becomes a playthrough of its own. */
+  onResolve: (versionId: string, keepBoth: boolean) => Promise<Outcome<unknown>>;
 }) {
   const titleId = useId();
   const bodyId = useId();
   const cards = useMemo(() => buildCards(entry.versions, { t, lang, names }), [entry.versions, t, lang, names]);
+  // Two emulators of this device: "you played on two devices" would be false.
+  const sameDevice = entry.versions.length > 1 && entry.versions.every((v) => v.this_device);
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,12 +89,12 @@ export function ConflictDialog({
     group?.querySelectorAll<HTMLInputElement>('input[type="radio"]')[target]?.focus();
   };
 
-  const submit = async () => {
+  const submit = async (keepBoth: boolean) => {
     if (selected === null || busy || offline || unsent || closed) return;
     setBusy(true);
     setError(null);
     setChanged(false);
-    const outcome = await onResolve(selected);
+    const outcome = await onResolve(selected, keepBoth);
     // On success the dialog closes.
     if (!outcome.ok) {
       setError(outcome.code);
@@ -112,7 +115,7 @@ export function ConflictDialog({
       <h2 id={titleId} className="modal__title">
         {t('conflict.title', { game: gameLabel(gameNames, entry.key, t) })}
       </h2>
-      <p id={bodyId}>{t('conflict.body')}</p>
+      <p id={bodyId}>{t(sameDevice ? 'desktop.conflict.body_same_device' : 'conflict.body')}</p>
       {offline ? <p className="modal__note">{t('desktop.conflict.offline')}</p> : null}
       {unsent && !offline ? <p className="modal__note">{t('desktop.conflict.unsent_first')}</p> : null}
       {changed ? (
@@ -148,9 +151,17 @@ export function ConflictDialog({
         </button>
         <button
           type="button"
+          className="button button--secondary"
+          disabled={selected === null || offline || busy || unsent || closed}
+          onClick={() => void submit(true)}
+        >
+          {t('desktop.conflict.keep_both')}
+        </button>
+        <button
+          type="button"
           className="button button--primary"
           disabled={selected === null || offline || busy || unsent || closed}
-          onClick={() => void submit()}
+          onClick={() => void submit(false)}
         >
           {t('conflict.continue')}
         </button>

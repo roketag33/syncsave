@@ -4,6 +4,7 @@ import android.os.SystemClock
 import android.view.KeyEvent
 import app.syncsave.core.mobile.Mobile
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -17,10 +18,16 @@ class FolderScreensTest(private val size: String, private val density: Int, priv
         shell("wm density reset")
     }
 
+    private fun asConsole() {
+        shell("wm size $size")
+        shell("wm density $density")
+        SystemClock.sleep(2_000)
+    }
+
     @Test
     fun everyScreen() {
         freshFolders(language)
-        install("melonds", "retrosite")
+        install("melonds")
         store("melonds-apart", "saves", "Saves")
         store("melonds-apart", "games", "Roms")
         pad("start")
@@ -28,16 +35,23 @@ class FolderScreensTest(private val size: String, private val density: Int, priv
         // The answer of the Service draws the screen again: a press at that
         // moment would be lost.
         await("the licence") { it.licence.startsWith("android.licence.trial") }
+        // What a player with one emulator sees first.
+        val shots = "$size-$language-folders"
+        asConsole()
+        openFolder("melonds")
+        picture("$shots-0-only-emulator")
+        press(KeyEvent.KEYCODE_BUTTON_B)
+        awaitScreen(Screen.HOME)
+        restore()
+        SystemClock.sleep(2_000)
+        install("retrosite")
         // The picker at the size of the emulator; then the size of a console.
-        pad("find")
-        pad("emulator-melonds")
+        openFolder("melonds")
         pad("pick")
+        openStorage()
         pickFolder("Saves")
         awaitGames("melonds")
-        shell("wm size $size")
-        shell("wm density $density")
-        SystemClock.sleep(2_000)
-        val shots = "$size-$language-folders"
+        asConsole()
         picture("$shots-4-to-confirm")
         pad("show")
         picture("$shots-5-games-folder")
@@ -49,11 +63,10 @@ class FolderScreensTest(private val size: String, private val density: Int, priv
         press(KeyEvent.KEYCODE_BUTTON_B)
         press(KeyEvent.KEYCODE_BUTTON_B)
         picture("$shots-1-home")
-        pad("find")
-        picture("$shots-2-emulators")
-        pad("emulator-retroarch")
+        openFolder("retroarch")
         picture("$shots-3-folder")
-        press(KeyEvent.KEYCODE_BUTTON_B)
+        pad("others")
+        picture("$shots-2-emulators")
         press(KeyEvent.KEYCODE_BUTTON_B)
         withdraw("melonds", "saves")
         pad("app-melonds")
@@ -73,6 +86,41 @@ class FolderScreensTest(private val size: String, private val density: Int, priv
         // The cross goes down the whole list.
         pad("game-9")
         picture("$shots-c-blocked")
+        press(KeyEvent.KEYCODE_BUTTON_B)
+
+        // The states of the games, and the screens before a game (ECR-53).
+        val known = blocked.copy(status = "known", message = "", key = "k")
+        val states = listOf(
+            known.copy(name = "Star Runner", state = "failed", label = "android.state.failed", why = "android.why.write"),
+            known.copy(name = "Lost Island", state = "conflict", label = "android.state.conflict", why = "android.why.conflict"),
+            known.copy(name = "Comet Quest", state = "behind", label = "android.state.to_receive", why = "android.why.to_close", pending = true),
+            known.copy(name = "Pocket Park", state = "upload_pending", label = "android.state.waiting", why = "android.why.to_send"),
+            known.copy(name = "Night Garden", state = "up_to_date", label = "android.state.ok", why = "android.why.ok"),
+        )
+        onMain { app.session.preview(Linked("melonds", true, games = states)) }
+        picture("$shots-d-states")
+        pad("game-1")
+        picture("$shots-e-conflict-game")
+        for ((name, shown) in listOf("f-home-attention" to states, "g-home-pending" to states.drop(2), "h-home-ok" to states.takeLast(1))) {
+            onMain {
+                app.session.preview(Linked("melonds", true, games = shown))
+                app.session.preview(Screen.HOME)
+            }
+            picture("$shots-$name")
+        }
+        val gate = Gate("melonds", play = true, games = "Comet Quest")
+        for ((name, step) in listOf(
+            "i-gate-fetch" to gate,
+            "j-gate-close" to gate.copy(step = Step.CLOSE),
+            "k-gate-offer" to gate.copy(step = Step.CLOSE, asked = true, offer = true),
+            "l-gate-conflict" to gate.copy(step = Step.CONFLICT),
+            "m-gate-failed" to gate.copy(step = Step.FAILED, why = "android.why.write_retroarch"),
+        )) {
+            onMain { app.session.preview(Screen.GATE, step) }
+            // The focus is on what to do, even after another step.
+            assertEquals(mapOf(Step.CLOSE to "close", Step.CONFLICT to "here", Step.FAILED to "retry")[step.step] ?: "back", focused())
+            picture("$shots-$name")
+        }
     }
 
     companion object {

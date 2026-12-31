@@ -156,4 +156,5 @@ Les Liaisons existantes, leurs bases et les dossiers de sauvegarde restent intac
 - **Compatibilité.** Un Démon 0.1.0, déjà publié, refuse tout champ inconnu : un catalogue qui porte `android_apps` demande `min_daemon_version` 0.2.0. Ce Démon garde alors son catalogue courant avec le code `daemon_too_old` ; la story 3.7 (Nintendo DS) demandait déjà cette version. `catalog-tool sign` et `verify` le contrôlent.
 - Un Démon de PC lit ce champ et ne s'en sert pas.
 - Aucune racine Android n'entre dans `roots` : le joueur désigne le dossier, et le Cœur y cherche la disposition de l'Adaptateur, trois niveaux plus bas au plus.
+- `left_screens` et `game_screens` (story 10.2, facultatifs, toujours ensemble) nomment les écrans de l'émulateur : ceux qui ne reviennent qu'une fois le jeu quitté, et ceux qui tiennent un jeu. L'application s'en sert, avec l'accès à l'usage, pour savoir qu'un jeu est quitté. Un écran absent des deux listes compte comme un jeu ouvert.
 - Une application ajoutée par un catalogue reçu, mais inconnue du manifeste de l'application Android, n'est pas reconnue comme installée ; elle reste proposée sous « Un autre émulateur ».

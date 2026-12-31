@@ -230,6 +230,14 @@ sequenceDiagram
   - Le Démon ne propage jamais seul une suppression : des fichiers disparus localement ne sont jamais un changement local à envoyer. Seule une action du joueur crée une pierre tombale `[HYPOTHÈSE : pas de suppression automatique au MVP]`.
   - Une Sauvegarde absente localement n'a pas d'état propre parmi les sept du PRD `[DÉCISION DÉLÉGUÉE 2026-12-07 : alignement sur le PRD]`. SI une Tête existe et que le dossier de la Liaison existe encore, ALORS elle s'affiche « En retard » et la récupération la restaure. SI le dossier de la Liaison a disparu, ALORS elle s'affiche « Échec » et le Démon ne recrée pas le dossier (AD-08) `[HYPOTHÈSE : la raison affichée et son code sont fixés par E02]`.
   - Sur Android, le Cœur écrit à travers un pilote SAF, avec le même coffre, le même voisin temporaire et le même échange (spike 10.1). Il relit ce qu'il a écrit avant l'échange, et garde l'ancien contenu jusqu'à ce que le nouveau soit vu en place. Le voisin d'un fichier seul est un fichier. Il refuse d'écrire un dossier de sauvegarde qui contient un fichier de la liste de refus. Il n'écrit que si la fermeture de l'émulateur est établie, lue avant tout accès au dossier, car une lecture par SAF efface `FLAG_STOPPED` ; sinon il demande au joueur de le fermer. Aucune Version reçue n'est écrite en arrière-plan `[HYPOTHÈSE 2026-12-22]`.
+  - Construit par la story 10.2, sur Android :
+    - La fermeture tient par `FLAG_STOPPED` ou, avec l'accès à l'usage, par l'ordre des écrans de l'émulateur depuis le démarrage : aucun écran, ou une liste de jeux qui suit directement un jeu. Les noms viennent du catalogue (`left_screens`, `game_screens`) ; un écran inconnu compte comme un jeu ouvert. Tous les paquets installés de l'émulateur sont regardés.
+    - La preuve ne vaut que tant que SyncSave est l'application au premier plan (`onTopResumedActivityChanged`). Le Cœur la redemande avant l'écriture, avant la dernière mesure et juste après elle.
+    - Si le processus de l'émulateur peut encore tourner, le Cœur attend une durée de stabilité avant d'écrire, puis mesure de nouveau.
+    - Le pilote refuse toute opération qui ne porte pas sur la sauvegarde visée ou ses voisins temporaires (`mobile/writes.go`), quoi que le Cœur demande.
+    - Une écriture commencée finit, même si le joueur quitte l'écran ; la limite de 10 s ne compte que l'attente du Service.
+    - Un dossier remplacé par un autre oublie les bases de ses Liaisons : un contenu différent ouvre un Conflit. Les Versions en attente de l'ancien dossier partent quand même.
+    - Une écriture coupée se répare à l'ouverture suivante, sans preuve de fermeture : la réparation remet seulement en place un fichier absent `[HYPOTHÈSE 2026-12-28]`.
 - **Why :** un chemin mal détecté ressemble à une suppression ; la propager effacerait la progression sur tous les Appareils.
 
 ### AD-08 — Identité canonique et Liaisons locales
@@ -450,6 +458,23 @@ sequenceDiagram
   - Le plugin Decky s'installe à la main depuis le fichier publié par le Service (genre `decky`, story 4.7) ; la boutique Decky reste possible plus tard `[HYPOTHÈSE]`. Le Démon du Deck se met à jour depuis le panneau, sur un geste du joueur, ou par un plugin plus récent ; il n'est jamais remplacé par un plus ancien (story 5.4).
 - **Why :** les versions publiées d'un dépôt GitHub privé ne sont pas téléchargeables par les joueurs.
 
+### AD-25 — Profils et parties : un emplacement de plus par partie
+- **Binds :** E02, E04, E07, E10. Demandé par l'utilisateur le 2026-12-31 (plusieurs sauvegardes par jeu et par profil), confié sans autre question `[DÉCISION DÉLÉGUÉE 2026-12-31]`.
+- **Prevents :** une seconde partie rangée dans l'historique de la première, donc élaguée ou écrasée ; un changement de partie qui efface une progression non envoyée ; un choix à refaire sur chaque Appareil.
+- **Mots :** un **Profil** est une personne du compte. Une **Partie** (*playthrough* dans le code) est une progression d'un Jeu, dans un Profil. Chaque Partie est une Sauvegarde à part entière au sens d'AD-08 : ses Versions, sa Tête, son historique, ses Conflits.
+- **Rule :**
+  - Le Profil et la Partie d'origine s'appellent `main`, existent sans être créés et gardent la clé d'avant : rien ne migre, et un client plus ancien continue sur eux.
+  - Les autres ont un identifiant de 8 signes `[a-z2-7]`, tiré au hasard par le client, unique dans le compte, Profils et Parties confondus. L'emplacement de la clé devient `<emplacement>_<identifiant>` : celui de la Partie, ou celui du Profil pour la Partie `main` de ce Profil. Un Adaptateur n'a donc ni `_` dans son emplacement, ni plus de 23 signes.
+  - Le Service garde la **Bibliothèque** du compte : Profils (nom, archivé), Parties (Profil, clé d'origine, nom, archivée) et, par Profil et par Jeu, la Partie active. Elle a une révision qui croît. Le client crée les identifiants : une écriture répétée ne crée rien de plus. La dernière écriture gagne, dans l'ordre du Service (INV-16). Archiver cache, sans supprimer aucune Version.
+  - Une seule Partie est active par Profil et par Jeu, et ce choix suit le compte : la Partie reprise sur un Appareil est celle que les autres ouvrent. L'Appareil choisit seulement son Profil.
+  - Chaque Liaison sait quelle Partie son dossier contient. Ce que l'émulateur y écrit va toujours à cette Partie-là, même si le compte en a activé une autre entre-temps.
+  - **Changer de Partie** ne se fait que si l'émulateur est fermé, que le contenu local est la base de la Liaison (déjà envoyé, sans Conflit ouvert) et que la Tête visée est sur l'Appareil. Le contenu remplacé va au coffre (INV-7), puis la Tête visée est écrite par le même chemin qu'une réception (AD-07). Une Partie sans Version vide l'emplacement local, après le coffre : le jeu commence une nouvelle partie. Sinon la Liaison garde sa Partie, le dit, et réessaie à la synchro suivante (INV-3).
+  - **Garder les deux**, dans un Conflit : la version choisie devient la Tête, l'autre devient la première Version d'une nouvelle Partie, inactive, nommée d'après son origine. Une Version entre dans la nouvelle Partie avant que le Conflit se ferme.
+- **Simplicité, à l'écran :** tant qu'un compte n'a qu'un Profil et un Jeu qu'une Partie, aucun de ces deux mots n'apparaît hors de l'action qui en crée une deuxième.
+- **Bornes** `[HYPOTHÈSE]` **:** 8 Profils par compte, 20 Parties par Jeu et par Profil, non archivés. Les Profils font partie de l'essai et de la licence : il n'existe pas de version gratuite dont les séparer.
+- **Reporté :** un profil d'émulateur (utilisateur Eden) par Profil SyncSave ; le choix de la Partie à l'écran de lancement d'une console.
+- **Why :** l'emplacement est déjà dans la clé, dans l'unicité du Service, dans l'historique et dans le flux : une Partie de plus n'ajoute ni table de Versions ni règle de Conflit.
+
 ### Réponses aux questions techniques du PRD
 
 `[DÉCISION DÉLÉGUÉE 2026-12-07]` Les réponses ci-dessous sont retenues (registre : AD-13, AD-15, AD-10 et les spikes nommés). Les spikes restent à faire par leur epic.
@@ -651,6 +676,9 @@ erDiagram
   JOUEUR ||--|| CONNEXION_STOCKAGE : "utilise"
   JOUEUR ||--o{ SAUVEGARDE : "possède"
   JOUEUR ||--o{ LIAISON_JEU_CONFIRMEE : "confirme"
+  JOUEUR ||--o{ PROFIL : "distingue"
+  PROFIL ||--o{ PARTIE : "joue"
+  PARTIE ||--|| SAUVEGARDE : "est rangée dans"
   SAUVEGARDE ||--|{ VERSION : "garde"
   SAUVEGARDE ||--o| VERSION : "a pour Tête"
   VERSION ||--o| VERSION : "a pour parente"

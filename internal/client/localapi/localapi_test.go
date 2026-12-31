@@ -102,7 +102,7 @@ func TestLocalAPIToken(t *testing.T) {
 	}
 
 	var opErr *daemon.OpError
-	if _, err := c.Link(context.Background(), "yuzu", t.TempDir()); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
+	if _, err := c.Link(context.Background(), "no-such-emulator", t.TempDir()); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
 		t.Errorf("operation error through the API: %v", err)
 	}
 	if _, err := c.Push(context.Background()); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
@@ -114,7 +114,7 @@ func TestLocalAPIToken(t *testing.T) {
 	if _, err := c.Finish(context.Background(), "eden"); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
 		t.Errorf("finish without enrolment: %v", err)
 	}
-	if _, err := c.Finish(context.Background(), "yuzu"); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
+	if _, err := c.Finish(context.Background(), "no-such-emulator"); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
 		t.Errorf("finish of an unknown emulator: %v", err)
 	}
 
@@ -188,7 +188,7 @@ func TestLocalAPIErrorsAreProblems(t *testing.T) {
 		{http.MethodGet, "/v1/scan", "", "", http.StatusMethodNotAllowed, localapi.CodeMethodNotAllowed},
 		{http.MethodPost, "/v1/links", "{", "", http.StatusBadRequest, daemon.CodeInvalidRequest},
 		{http.MethodPost, "/v1/links", `{"adapter":"eden","path":"/x","extra":1}`, "", http.StatusBadRequest, daemon.CodeInvalidRequest},
-		{http.MethodPost, "/v1/links", `{"adapter":"yuzu","path":"/x"}`, "", http.StatusBadRequest, daemon.CodeUnknownAdapter},
+		{http.MethodPost, "/v1/links", `{"adapter":"no-such-emulator","path":"/x"}`, "", http.StatusBadRequest, daemon.CodeUnknownAdapter},
 		{http.MethodPost, "/v1/links", `{"adapter":"eden","path":"` + strings.Repeat("a", 70<<10) + `"}`, "", http.StatusRequestEntityTooLarge, localapi.CodeRequestTooLarge},
 		{http.MethodPost, "/v1/profiles", `{"adapter":"eden","profile":"nope"}`, "", http.StatusBadRequest, daemon.CodeUnknownProfile},
 		{http.MethodGet, "/v1/saves", "", "", http.StatusConflict, daemon.CodeNotEnrolled},
@@ -196,7 +196,7 @@ func TestLocalAPIErrorsAreProblems(t *testing.T) {
 		{http.MethodGet, "/v1/sync", "", "", http.StatusMethodNotAllowed, localapi.CodeMethodNotAllowed},
 		{http.MethodPost, "/v1/finish", "", "", http.StatusConflict, daemon.CodeNotEnrolled},
 		{http.MethodPost, "/v1/finish", `{"adapter":"eden"}`, "", http.StatusConflict, daemon.CodeNotEnrolled},
-		{http.MethodPost, "/v1/finish", `{"adapter":"yuzu"}`, "", http.StatusBadRequest, daemon.CodeUnknownAdapter},
+		{http.MethodPost, "/v1/finish", `{"adapter":"no-such-emulator"}`, "", http.StatusBadRequest, daemon.CodeUnknownAdapter},
 		{http.MethodPost, "/v1/finish", `{"emulator":"eden"}`, "", http.StatusBadRequest, daemon.CodeInvalidRequest},
 		{http.MethodPost, "/v1/status", "", "", http.StatusMethodNotAllowed, localapi.CodeMethodNotAllowed},
 		{http.MethodPost, "/v1/confirmations", "", "", http.StatusBadRequest, daemon.CodeInvalidRequest},

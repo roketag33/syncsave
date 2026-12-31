@@ -10,7 +10,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from './App';
 import { DaemonUnreachableError, LocalApiError } from './api/transport';
-import { countdown, emulatorChoices, stepOf } from './components/Onboarding';
+import { emulatorChoices, emulatorFamilies } from './components/EmulatorPicker';
+import { countdown, stepOf } from './components/Onboarding';
 import { createTranslator, storageKey } from './i18n';
 import {
   accountLinkUrl,
@@ -343,31 +344,98 @@ describe('detection (ECR-12, ECR-13, ECR-25)', () => {
     expectNoSecretField();
   });
 
-  it('asks about a game to confirm: an unknown TitleID has no "Yes"; another game is named; a game is ignored', async () => {
+  it('asks nothing about a game whose save is not held; without a name, the player may give one', async () => {
     const user = userEvent.setup();
     const fake = pendingDevice();
     fake.onScan = async () => scanResult(['eden']);
-    fake.games = [game(titleA), game(titleB, 'Proposed Quest', { status: 'to_confirm' })];
+    fake.games = [game(titleA), game(titleB, 'Second Quest', { name_source: 'device' })];
+    start(fake);
+    const rows = await screen.findAllByTestId('found-game');
+    expect(rows).toHaveLength(2);
+    expect(screen.queryByTestId('confirm-row')).toBeNull();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    const unnamed = rows.find((r) => r.dataset.ref === titleA.toUpperCase()) as HTMLElement;
+    const named = rows.find((r) => r.dataset.ref === titleB.toUpperCase()) as HTMLElement;
+    expect(named).toHaveTextContent('Second Quest');
+    expect(within(named).queryByRole('button')).toBeNull();
+    await user.click(within(unnamed).getByRole('button', { name: t('desktop.setup.give_name') }));
+    await user.type(within(unnamed).getByLabelText(t('desktop.setup.confirm_other_name')), ' Named Quest ');
+    await user.click(within(unnamed).getByRole('button', { name: t('desktop.setup.confirm_send') }));
+    await waitFor(() =>
+      expect(fake.callsTo('POST', '/v1/games/confirm').map((c) => c.options.body)).toEqual([
+        { system: 'switch', ref: titleA.toUpperCase(), name: 'Named Quest' },
+      ]),
+    );
+  });
+
+  it('asks about a held game: the name proposed, another one, or none, and lets the player leave it aside', async () => {
+    const user = userEvent.setup();
+    const fake = pendingDevice();
+    fake.onScan = async () => scanResult(['eden']);
+    fake.games = [game(titleA, undefined, { held: true }), game(titleB, 'Proposed Quest', { status: 'to_confirm', held: true })];
     start(fake);
     const rows = await screen.findAllByTestId('confirm-row');
     expect(rows).toHaveLength(2);
+    expect(screen.queryByTestId('found-game')).toBeNull();
     const unknown = rows.find((r) => r.dataset.ref === titleA.toUpperCase()) as HTMLElement;
     const proposed = rows.find((r) => r.dataset.ref === titleB.toUpperCase()) as HTMLElement;
-    expect(unknown).toHaveTextContent(t('catalog.unknown_title', { titleid: titleA.toUpperCase() }));
-    expect(within(unknown).queryByRole('button', { name: t('desktop.setup.confirm_yes') })).toBeNull();
+    expect(proposed).toHaveTextContent(t('desktop.setup.is_it', { name: 'Proposed Quest' }));
     await user.click(within(proposed).getByRole('button', { name: t('desktop.setup.confirm_yes') }));
     await waitFor(() =>
       expect(fake.callsTo('POST', '/v1/games/confirm').map((c) => c.options.body)).toEqual([{ system: 'switch', ref: titleB.toUpperCase() }]),
     );
-    await user.click(within(unknown).getByRole('button', { name: t('desktop.setup.confirm_other') }));
+    // Without a name there is nothing to say yes to: the field is there at once.
+    expect(unknown).toHaveTextContent(t('desktop.setup.which_game', { ref: titleA.toUpperCase() }));
+    expect(within(unknown).queryByRole('button', { name: t('desktop.setup.confirm_yes') })).toBeNull();
+    expect(within(unknown).queryByRole('button', { name: t('desktop.setup.confirm_other') })).toBeNull();
     await user.type(within(unknown).getByLabelText(t('desktop.setup.confirm_other_name')), 'Named Quest');
     await user.click(within(unknown).getByRole('button', { name: t('desktop.setup.confirm_send') }));
     await waitFor(() => expect(fake.callsTo('POST', '/v1/games/confirm')).toHaveLength(2));
     expect(fake.callsTo('POST', '/v1/games/confirm')[1]?.options.body).toEqual({ system: 'switch', ref: titleA.toUpperCase(), name: 'Named Quest' });
+    await user.click(within(proposed).getByRole('button', { name: t('desktop.setup.confirm_other') }));
+    expect(within(proposed).getByLabelText(t('desktop.setup.confirm_other_name'))).toBeInTheDocument();
     await user.click(within(unknown).getByRole('button', { name: t('desktop.setup.confirm_ignore') }));
     await waitFor(() =>
       expect(fake.callsTo('POST', '/v1/games/ignore').map((c) => c.options.body)).toEqual([{ system: 'switch', ref: titleA.toUpperCase() }]),
     );
+  });
+
+  it('tells why a save is held when no answer can release it', async () => {
+    const fake = pendingDevice();
+    fake.onScan = async () => scanResult(['eden']);
+    fake.games = [game(titleA, 'Twice Quest', { status: 'to_confirm', held: true, message: { key: 'catalog.duplicate_save', args: { ref: 'twice' } } })];
+    start(fake);
+    const row = await screen.findByTestId('confirm-row');
+    expect(row).toHaveTextContent(t('catalog.duplicate_save', { ref: 'twice' }));
+    expect(within(row).getAllByRole('button')).toHaveLength(1);
+    expect(within(row).getByRole('button', { name: t('desktop.setup.confirm_ignore') })).toBeInTheDocument();
+  });
+
+  it('counts an emulator once, whatever the kinds of saves it has', () => {
+    expect(
+      emulatorFamilies([
+        { adapter: 'eden', display_name: 'Eden' },
+        { adapter: 'dolphin-gc', display_name: 'Dolphin (GameCube, GCI)' },
+        { adapter: 'dolphin-wii', display_name: 'Dolphin (Wii)' },
+      ]),
+    ).toEqual([
+      { name: 'Eden', adapters: ['eden'] },
+      { name: 'Dolphin', adapters: ['dolphin-gc', 'dolphin-wii'] },
+    ]);
+  });
+
+  it('says which saves of an emulator no longer made are left aside, and takes them on demand', async () => {
+    const user = userEvent.setup();
+    const fake = pendingDevice();
+    const found = scanResult(['eden', 'yuzu']);
+    fake.onScan = async () => ({ ...found, emulators: found.emulators.map((e) => (e.adapter === 'yuzu' ? { ...e, left_out: 3 } : e)) });
+    start(fake);
+    const line = await screen.findByTestId('detection-left-out');
+    expect(line).toHaveTextContent(t('desktop.setup.left_out', { name: 'yuzu', n: 3 }));
+    fake.onLink = async () => found;
+    await user.click(within(line).getByRole('button', { name: t('desktop.setup.left_out_use') }));
+    await waitFor(() => expect(fake.callsTo('POST', '/v1/links').map((c) => c.options.body)).toEqual([{ adapter: 'yuzu', path: '/synthetic/yuzu' }]));
+    await waitFor(() => expect(screen.queryByTestId('detection-left-out')).toBeNull());
   });
 
   it('without an emulator found, links the folder the native picker gives; a cancelled picker does nothing', async () => {
@@ -611,10 +679,17 @@ describe('helpers', () => {
     expect(countdown(-5)).toBe('0:00');
   });
 
-  it('offers the emulators of the catalogue, then those received', () => {
+  it('offers one line per program that a PC runs, by name, those received included', () => {
     const list = emulatorChoices([{ adapter: 'new-emu', display_name: 'New Emu' }, { adapter: 'eden', display_name: 'Other' }]);
-    expect(list[0]).toEqual({ adapter: 'eden', name: 'Eden' });
-    expect(list.at(-1)).toEqual({ adapter: 'new-emu', name: 'New Emu' });
-    expect(list.filter((e) => e.adapter === 'eden')).toHaveLength(1);
+    const names = list.map((e) => e.name);
+    expect(names).toEqual([...names].sort((x, y) => x.localeCompare(y)));
+    expect(new Set(names).size).toBe(names.length);
+    expect(list).toContainEqual({ adapter: 'eden', name: 'Eden' });
+    expect(list).toContainEqual({ adapter: 'new-emu', name: 'New Emu' });
+    expect(list).toContainEqual({ adapter: 'dolphin-gc', name: 'Dolphin' });
+    expect(names.filter((n) => n.startsWith('RetroArch'))).toEqual(['RetroArch']);
+    // Android only.
+    expect(names).not.toContain('GBA.emu');
+    expect(names).not.toContain('Other');
   });
 });

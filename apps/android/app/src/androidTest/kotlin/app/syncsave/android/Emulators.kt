@@ -11,6 +11,7 @@ import androidx.test.uiautomator.Until
 import app.syncsave.core.mobile.Mobile
 import app.syncsave.core.mobile.Save
 import app.syncsave.saf.SafDocuments
+import org.junit.Assert.assertEquals
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -39,7 +40,6 @@ fun uninstall(vararg emulators: String) = emulators.forEach { shell("pm uninstal
 fun freshFolders(language: String = "en") {
     uninstall(*PACKAGES.keys.toTypedArray())
     for (folder in listOf("Roms", "Saves", "RetroArch")) shell("rm -rf $STORAGE/$folder")
-    onMain { app.getSharedPreferences("folders", 0).edit().clear().commit() }
     fresh(language)
 }
 
@@ -73,7 +73,7 @@ fun fill(emulator: String, case: String) {
     })
 }
 
-private fun control(emulator: String, method: String, extras: Bundle? = null): Bundle =
+fun control(emulator: String, method: String, extras: Bundle? = null): Bundle =
     app.contentResolver.acquireUnstableContentProviderClient("${PACKAGES[emulator]}.control")!!.use {
         it.call(method, if (emulator == "eden") "folders" else "files", extras)!!
     }
@@ -108,6 +108,17 @@ fun pickFolder(vararg path: String) {
     await("the answer", 30) { !it.busy }
 }
 
+/** Goes back to the top of the storage, for a folder away from the DS games
+ *  the picker opened on. */
+fun openStorage() {
+    val picker = eventually("the picker", 30) { device.currentPackageName?.takeIf { it.contains("documentsui") } }
+    for (folder in listOf("more", "nds")) {
+        eventually("the folder $folder", 20) { device.findObject(By.pkg(picker).text(folder)) }
+        device.pressBack()
+        SystemClock.sleep(1_000)
+    }
+}
+
 /** Goes to another place in the menu of the picker, as the player does for an
  *  SD card or an emulator. */
 fun openRoot(title: String) {
@@ -119,6 +130,16 @@ fun openRoot(title: String) {
         device.findObject(By.res(Pattern.compile(".*:id/roots_list")))?.findObject(By.text(title))
     }.click()
     SystemClock.sleep(1_000)
+}
+
+/** From the home screen to the folder of an emulator: the only one there is
+ *  to link comes without a question. */
+fun openFolder(emulator: String) {
+    pad("find")
+    val m = await("the emulators") { (it.screen == Screen.EMULATORS || it.screen == Screen.FOLDER) && !it.busy }
+    if (m.screen == Screen.EMULATORS) pad("emulator-$emulator")
+    assertEquals(emulator, onMain { app.session.model.app })
+    assertEquals("pick", focused())
 }
 
 fun awaitGames(id: String): Linked {

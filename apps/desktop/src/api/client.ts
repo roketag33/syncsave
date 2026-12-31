@@ -19,6 +19,11 @@ export type HistoryResult = components['schemas']['HistoryResult'];
 export type HistoryEntry = components['schemas']['HistoryEntry'];
 export type ResolveResult = components['schemas']['ResolveResult'];
 export type RestoreResult = components['schemas']['RestoreResult'];
+export type LibraryResult = components['schemas']['LibraryResult'];
+export type LibraryGame = components['schemas']['LibraryGame'];
+export type LibraryPlaythrough = components['schemas']['LibraryPlaythrough'];
+export type LibraryProfile = components['schemas']['LibraryProfile'];
+export type ScanResult = components['schemas']['ScanResult'];
 export type LaunchState = components['schemas']['LaunchState'];
 export type LaunchesResult = components['schemas']['LaunchesResult'];
 

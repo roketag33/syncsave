@@ -1229,6 +1229,184 @@ paths:
           $ref: '#/components/responses/ForbiddenHost'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/library:
+    get:
+      operationId: library
+      summary: Profiles of the account and playthroughs of the games of this device
+      description: |
+        The library as last read (AD-25): the Profiles of the account, the one
+        of this Device, and for each game the Playthroughs of that Profile with
+        the active one. No call to the Service.
+      responses:
+        '200':
+          description: The library.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryResult'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/library/profiles:
+    post:
+      operationId: putProfile
+      summary: Create, name or archive a Profile
+      description: |
+        Creates a Profile without `id`, else names or archives it (AD-25).
+        Archiving hides it: no save is deleted. Creating one changes no save
+        folder. Needs the Service.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LibraryProfileRequest'
+      responses:
+        '200':
+          description: The library after the synchronisation that followed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryResult'
+        '400':
+          description: '`invalid_request`: no body, an unknown field, or a name that is empty, longer than 64 characters or holds an invisible character.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`unknown_profile`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '409':
+          description: '`not_enrolled`, `too_many_profiles` or `main_profile` (the main Profile cannot be archived).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
+  /v1/library/profile:
+    post:
+      operationId: useProfile
+      summary: Choose the Profile of this Device
+      description: |
+        Each game then opens the active Playthrough of that Profile (AD-25).
+        What a folder holds goes to the Service first, then to the vault
+        (INV-3, INV-7); a folder that cannot change now stays as it is, its
+        Binding is `behind`, and the next synchronisation tries again. Needs
+        the Service.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UseProfileRequest'
+      responses:
+        '200':
+          description: The library after the synchronisation that followed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryResult'
+        '400':
+          description: '`invalid_request`: no body, an unknown field or an empty `id`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`unknown_profile`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '409':
+          description: '`not_enrolled`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
+  /v1/library/playthroughs:
+    post:
+      operationId: putPlaythrough
+      summary: Create, name, archive or open a Playthrough of a game
+      description: |
+        Without `id`, creates a Playthrough that starts from nothing, or from
+        the active one with `copy`; with `id` (`main` for the first one), names
+        or archives it. `use` makes it the active one on every Device of the
+        Profile (AD-25); the folders of this Device follow as for a change of
+        Profile. Needs the Service.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaythroughRequest'
+      responses:
+        '200':
+          description: The library after the synchronisation that followed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LibraryResult'
+        '400':
+          description: '`invalid_request`: no body, an unknown field, no `adapter` or `title_id`, or an invalid name.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`unknown_game` (no save of this Device is that game), `unknown_adapter`, `unknown_profile` or `unknown_playthrough`.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '409':
+          description: '`not_enrolled`, `too_many_playthroughs` or `playthrough_not_played` (nothing to copy yet), `emulator_open` or `playthrough_not_sent` (a copy waits until the last progress is saved and sent) or `shared_card` (a memory card of several games starts no playthrough).'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '502':
+          $ref: '#/components/responses/ServiceError'
+        '503':
+          $ref: '#/components/responses/ServiceUnreachable'
   /v1/games/confirm:
     post:
       operationId: confirmGame
@@ -2430,6 +2608,13 @@ components:
         profile:
           type: string
           description: Chosen profile; empty when none is chosen.
+        left_out:
+          type: integer
+          minimum: 1
+          description: |
+            Saves of an emulator no longer made that another emulator of this
+            Device replaces: they are not followed, unless the player links the
+            folder of this one by hand. Absent when none.
     SaveResult:
       type: object
       required: [key, bindings]
@@ -2518,6 +2703,127 @@ components:
       properties:
         version:
           $ref: '#/components/schemas/VersionRef'
+        keep_both:
+          type: boolean
+          description: |
+            Give each other Version of the Conflict a Playthrough of its own,
+            not active and named after its origin (AD-25).
+    LibraryResult:
+      type: object
+      required: [profile, profiles, games]
+      properties:
+        profile:
+          $ref: '#/components/schemas/LibraryId'
+        profiles:
+          type: array
+          description: The Profiles that are not archived, the main one first; never null.
+          items:
+            $ref: '#/components/schemas/LibraryProfile'
+        games:
+          type: array
+          description: The games of this Device, sorted by system then title id; never null.
+          items:
+            $ref: '#/components/schemas/LibraryGame'
+    LibraryId:
+      type: string
+      description: Id of a Profile or of a Playthrough; `main` for the one that needs no creation.
+      pattern: '^(main|[a-z2-7]{8})$'
+      examples: [main]
+    LibraryProfile:
+      type: object
+      required: [id]
+      properties:
+        id:
+          $ref: '#/components/schemas/LibraryId'
+        name:
+          type: string
+          description: Absent for the main Profile until the player names it.
+    LibraryGame:
+      type: object
+      required: [system, title_id, adapter, format_family, playthroughs]
+      properties:
+        system:
+          type: string
+        title_id:
+          type: string
+        adapter:
+          type: string
+          description: An emulator of this Device that plays the game, to name the game in a request.
+        format_family:
+          type: string
+          description: The family of the Save; two emulators that do not share their saves have each their own playthroughs.
+        shared:
+          type: boolean
+          description: A memory card of several games, which starts no playthrough; absent otherwise.
+        playthroughs:
+          type: array
+          description: Those of the Profile of this Device that are not archived, the main one first; never null.
+          items:
+            $ref: '#/components/schemas/LibraryPlaythrough'
+    LibraryPlaythrough:
+      type: object
+      required: [id, active, here, started]
+      properties:
+        id:
+          $ref: '#/components/schemas/LibraryId'
+        name:
+          type: string
+          description: Absent for the main Playthrough until the player names it.
+        active:
+          type: boolean
+          description: The one every Device of the Profile opens.
+        here:
+          type: boolean
+          description: A folder of this Device holds it now.
+        started:
+          type: boolean
+          description: The account has a save of it.
+    LibraryProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        id:
+          $ref: '#/components/schemas/LibraryId'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        archived:
+          type: boolean
+    UseProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id:
+          $ref: '#/components/schemas/LibraryId'
+    PlaythroughRequest:
+      type: object
+      additionalProperties: false
+      required: [adapter, title_id]
+      properties:
+        adapter:
+          type: string
+          minLength: 1
+          examples: [melonds]
+        title_id:
+          type: string
+          minLength: 1
+        id:
+          $ref: '#/components/schemas/LibraryId'
+        name:
+          type: string
+          maxLength: 64
+          description: Needed to create, name or archive.
+        archived:
+          type: boolean
+        copy:
+          type: boolean
+          description: Start the new Playthrough from the active one.
+        use:
+          type: boolean
+          description: Make it the active one.
     LaterRequest:
       type: object
       additionalProperties: false
@@ -2585,11 +2891,13 @@ components:
         Since story 8.4, with `failed`: `storage_changed` (the storage of the
         Player was replaced again while the Daemon took the new one; the
         Version stays queued and the next sync reads the credential again).
+        With `behind`: `game_not_launched` (a Save of the account waits for
+        the first launch of its game on this device, which creates the place
+        of the save: no entry in the imkvdb index of a Ryujinx fork, or no
+        certain place in Eden; nothing is written meanwhile, the index is
+        never written).
         Since story 3.2, with `failed`, for a Ryujinx fork:
-        `game_not_launched` (a Save of the account has no entry in the
-        imkvdb index of the fork on this device: the player launches the
-        game once in the fork, which creates its save; nothing is written
-        meanwhile, the index is never written), `save_index_unreadable`
+        `save_index_unreadable`
         (the imkvdb index of the fork cannot be read or is truncated) and
         `save_index_unknown_format` (the index is not of a known format);
         with the last two, nothing is sent nor written for the fork.
@@ -3616,10 +3924,13 @@ components:
             stronger level: it only names the Game.
         name:
           type: string
-          description: Name of the Game; absent when neither the catalogue nor the player names it.
+          description: Name of the Game; absent when neither the player, the catalogue nor this device names it.
         name_source:
           type: string
-          enum: [catalog, player]
+          enum: [catalog, player, device]
+          description: |
+            Who names the Game: the signed catalogue, the player, or this
+            device, which reads the name in the files of the emulator.
         status:
           type: string
           enum: [identified, to_confirm, ignored]
@@ -3850,8 +4161,21 @@ components:
             $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
     LaunchesResult:
       type: object
-      required: [launches]
+      required: [launches, attention, playing]
       properties:
+        attention:
+          type: string
+          description: |
+            Changes each time something concerns the player (a choice to make, a
+            save that fails or waits for minutes, a licence, an update), and has
+            no other meaning. The desktop application compares it while its
+            window is closed; unlike GET /v1/status, it measures no save. Empty
+            when unknown.
+        playing:
+          type: boolean
+          description: |
+            An emulator runs: the desktop application then opens no window, even
+            hidden, but for a launch that waits.
         launches:
           type: array
           description: The waiting launches, oldest first.

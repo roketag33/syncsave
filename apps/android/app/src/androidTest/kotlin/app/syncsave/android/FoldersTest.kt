@@ -1,5 +1,6 @@
 package app.syncsave.android
 
+import android.provider.DocumentsContract
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,10 +23,7 @@ class FoldersTest {
     }
 
     private fun openPicker(emulator: String) {
-        pad("find")
-        await("the emulators") { it.screen == Screen.EMULATORS && !it.busy }
-        pad("emulator-$emulator")
-        assertEquals("pick", focused())
+        openFolder(emulator)
         pad("pick")
     }
 
@@ -46,6 +44,41 @@ class FoldersTest {
         pad("others")
         awaitText("RetroArch")
         report("émulateurs installés proposés : melonDS et Eden ; RetroArch, absent, sous « Un autre émulateur »")
+
+        // Only one: no question, and a way to another one.
+        uninstall("eden")
+        press(KeyEvent.KEYCODE_BUTTON_B)
+        awaitScreen(Screen.HOME)
+        openFolder("melonds")
+        awaitText(text("android.guide.melonds"))
+        press(KeyEvent.KEYCODE_BUTTON_B)
+        awaitScreen(Screen.HOME)
+        openFolder("melonds")
+        pad("others")
+        awaitText(text("android.emulators.title"))
+        awaitText("RetroArch")
+        press(KeyEvent.KEYCODE_BUTTON_B)
+        awaitScreen(Screen.HOME)
+        report("un seul émulateur installé : son dossier vient sans question, les autres restent à un bouton")
+    }
+
+    /** E10-REQ-21: the picker opens on the folder of the games, named as it
+     *  is on the console, and the player only accepts it. */
+    @Test
+    fun a_thePickerOpensOnTheGames() {
+        startLinked()
+        install("melonds")
+        store("melonds", "saves", "Roms")
+        val before = state("Roms")
+        openFolder("melonds")
+        awaitText(text("android.folder.ready", "folder" to "nds"))
+        pad("pick")
+        pickFolder()
+        val games = awaitGames("melonds")
+        assertEquals("primary:Roms/nds", DocumentsContract.getTreeDocumentId(treeUri("melonds", "saves")))
+        assertEquals(3, games.games.count { it.status == "known" })
+        assertEquals("the folder changed", before, state("Roms"))
+        report("le sélecteur s'ouvre sur Roms/nds : deux appuis suffisent")
     }
 
     /** E10-REQ-21 to 26, 30, 34, with the factory setting of melonDS: the
@@ -57,12 +90,15 @@ class FoldersTest {
         store("melonds", "saves", "Roms")
         val before = state("Roms")
         openPicker("melonds")
+        openStorage()
         pickFolder("Music")
         awaitText(text("android.wrong.melonds"))
         assertEquals("retry", focused())
         assertNull(onMain { app.session.model.linkedApp })
         // The folder above the one of the DS games is right too.
+        awaitText(text("android.folder.ready", "folder" to "nds"))
         pad("retry")
+        openStorage()
         pickFolder("Roms")
         val games = awaitGames("melonds")
         assertEquals(Screen.GAMES, onMain { app.session.model.screen })
@@ -72,9 +108,25 @@ class FoldersTest {
         awaitText("Comet Quest")
         pad("done")
         awaitScreen(Screen.HOME)
-        assertEquals("app-melonds", focused())
+        assertEquals("play-melonds", focused())
         assertEquals("the folder changed", before, state("Roms"))
         report("melonDS, réglage d'usine : ${games.games.size} jeux reliés aux mêmes Sauvegardes que le Démon Linux ; dossier intact")
+    }
+
+    /** A folder of games that holds none is not proposed twice. */
+    @Test
+    fun b_theFolderFoundIsEmpty() {
+        startLinked()
+        install("melonds")
+        store("melonds-apart", "saves", "Saves")
+        shell("mkdir -p /sdcard/Roms/nds")
+        openPicker("melonds")
+        pickFolder()
+        awaitText(text("android.wrong.melonds"))
+        awaitText(text("android.folder.how"))
+        pad("retry")
+        pickFolder("Saves")
+        assertEquals(3, awaitGames("melonds").games.size)
     }
 
     /** E10-REQ-27, 28: a folder of saves of its own, then the games. */
@@ -86,13 +138,14 @@ class FoldersTest {
         store("melonds-apart", "games", "Roms")
         val before = state("Roms") + state("Saves")
         openPicker("melonds")
+        openStorage()
         pickFolder("Saves")
         val alone = awaitGames("melonds")
         assertTrue(alone.needsGames && alone.games.size == 3 && alone.games.all { it.status == "confirm" && it.key.isEmpty() })
         assertEquals("show", focused())
         pad("show")
         pad("pick")
-        pickFolder("Roms")
+        pickFolder() // on the DS games
         val games = await("the games recognised", 60) { m -> !m.scanning && m.folders[0].games.count { it.status == "known" } == 2 }.folders[0]
         assertEquals(pcSaves("melonds-apart"), lines(games))
 
@@ -125,7 +178,8 @@ class FoldersTest {
         awaitGames("retroarch")
         pad("show")
         pad("pick")
-        pickFolder("Roms")
+        pickFolder() // on Roms: RetroArch plays many systems
+        assertEquals("primary:Roms", DocumentsContract.getTreeDocumentId(treeUri("retroarch", "games")))
         val site = await("the games recognised", 60) { m -> !m.scanning && m.folders[0].games.isNotEmpty() && m.folders[0].games.all { it.status == "known" } }.folders[0]
         assertEquals(pcSaves("retroarch"), lines(site))
 
@@ -195,7 +249,7 @@ class FoldersTest {
         install("melonds")
         store("melonds", "saves", "Roms")
         openPicker("melonds")
-        pickFolder("Roms")
+        pickFolder()
         awaitGames("melonds")
         onMain {
             app.session.scan()
@@ -220,7 +274,7 @@ class FoldersTest {
         awaitScreen(Screen.HOME)
         await("the licence") { it.licence.startsWith("android.licence.trial") }
         openPicker("melonds")
-        pickFolder("Roms")
+        pickFolder()
         assertEquals(3, awaitGames("melonds").games.size)
     }
 }

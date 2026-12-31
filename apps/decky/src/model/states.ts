@@ -114,7 +114,8 @@ const globalLooks: Readonly<Record<GlobalCode, { key: string; icon: string; tone
 export function globalState(status: StatusResult, openConflicts: number, syncing: boolean, t: Translate): GlobalState {
   const states = new Set<StateCode>();
   for (const save of status.saves ?? []) {
-    for (const b of save.bindings ?? []) if (isStateCode(b.state)) states.add(b.state);
+    // A game that never ran here is not late: it waits for the player.
+    for (const b of save.bindings ?? []) if (isStateCode(b.state) && b.cause !== 'game_not_launched') states.add(b.state);
     if (save.conflict) states.add('conflict');
   }
   let code: GlobalCode = 'ok';

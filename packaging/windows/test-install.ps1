@@ -354,7 +354,7 @@ Step "application $($apps[0].Name) and Daemon ($version) installed for the user"
 # --- 3. Start with the session ---------------------------------------------
 
 $run = Get-RunValue
-$expectedRun = '"' + $appExe + '"'
+$expectedRun = '"' + $appExe + '" --background'
 if ($null -eq $run) {
     Fail "no Run value $runValue under HKCU"
 }

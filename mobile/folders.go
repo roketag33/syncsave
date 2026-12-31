@@ -27,10 +27,9 @@ const (
 	RoleGames = "games"
 )
 
-// folders is the driver of the Core over the folders the player authorised
-// (story 10.4): the one of an emulator and a role is "/<emulator>/<role>". It
-// only reads: every other operation fails, so that nothing is written at an
-// emulator before story 10.2 (E10-REQ-34).
+// folders is the driver of the detection over the folders the player
+// authorised (story 10.4): the one of an emulator and a role is
+// "/<emulator>/<role>". It only reads (E10-REQ-34); saveFiles writes.
 //
 // The listings are kept from begin to the next one: detection asks for the
 // same folder many times, and a provider answers slowly.
@@ -79,26 +78,34 @@ func (f *folders) begin(ctx context.Context) {
 	f.ctx, f.listings = ctx, map[string]listing{}
 }
 
-// resolve returns the documents that hold name and its path in them.
+// resolve returns the documents that hold name and its path in them, while
+// the operation goes on.
 func (f *folders) resolve(name string) (Documents, string, context.Context, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.ctx.Err(); err != nil {
 		return nil, "", nil, err
 	}
+	d, _, rest, err := f.at(name)
+	return d, rest, f.ctx, err
+}
+
+// at returns the documents that hold name, their role and the path of name in
+// them. f.mu is held.
+func (f *folders) at(name string) (d Documents, role, rest string, err error) {
 	parts := strings.SplitN(strings.TrimPrefix(path.Clean(name), "/"), "/", 3)
 	if len(parts) < 2 {
-		return nil, "", nil, errNotAuthorised
+		return nil, "", "", errNotAuthorised
 	}
 	d, ok := f.mounts[mountOf(parts[0], parts[1])]
 	if !ok {
-		return nil, "", nil, errNotAuthorised
+		return nil, "", "", errNotAuthorised
 	}
-	rest := "/"
+	rest = "/"
 	if len(parts) == 3 {
 		rest += parts[2]
 	}
-	return d, rest, f.ctx, nil
+	return d, parts[1], rest, nil
 }
 
 func (f *folders) Native() bool { return false }

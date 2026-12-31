@@ -39,8 +39,27 @@ import {
 } from '../model/games';
 import type { Translate } from '../i18n';
 import { rememberNotTaken, restoreKeptInConflict } from '../model/history';
-import { initialNotifyState, nextNotifications, type NotifyState } from '../model/notifications';
-import { allProblems, isSettled, requestProblemId } from '../model/problems';
+import { initialNotifyState, nextNotifications, recall, remember, stoppedNotifyMs, type NotifyState } from '../model/notifications';
+import { allProblems, isSettled, requestProblemId, stillWaits, toldSignature } from '../model/problems';
+
+/** Where the window that goes keeps what it told, for the next one (rest mode of the shell). */
+export const notifyStorageKey = 'syncsave.notify_state';
+
+function readNotify(): string | null {
+  try {
+    return localStorage.getItem(notifyStorageKey);
+  } catch {
+    return null;
+  }
+}
+
+function writeNotify(value: string): void {
+  try {
+    localStorage.setItem(notifyStorageKey, value);
+  } catch {
+    // Not kept: the next window tells nothing of what it finds open.
+  }
+}
 
 /** Where the end of the trial already told is kept (ECR-23): one notification per end. */
 export const trialNotifiedStorageKey = 'syncsave.notified_trial';
@@ -67,6 +86,11 @@ const keyOnly = (key: string) => key;
 
 export const pollVisibleMs = 2_000;
 export const pollHiddenMs = 30_000;
+/**
+ * The window stays while something waits, until the mark of GET /v1/launches
+ * counts it (5 minutes): the notification area is then right when it ends.
+ */
+export const waitsRestMs = 6 * 60_000;
 /** Upper bound of the adaptive interval. */
 export const pollMaxMs = 60_000;
 /** The next poll waits at least this many times the last answer took. */
@@ -165,8 +189,11 @@ export interface DaemonActions {
   loadConflicts(): Promise<void>;
   /** Postpones one Conflict (INV-18); it stays open. */
   later(entry: ConflictEntry): Promise<void>;
-  /** Keeps one Version of the Conflict; the Daemon writes it (INV-7). */
-  resolve(entry: ConflictEntry, versionId: string): Promise<Outcome<ResolveResult>>;
+  /**
+   * Keeps one Version of the Conflict; the Daemon writes it (INV-7). With
+   * keepBoth, each other one becomes a playthrough of its own (AD-25).
+   */
+  resolve(entry: ConflictEntry, versionId: string, keepBoth?: boolean): Promise<Outcome<ResolveResult>>;
   history(adapter: string, titleId: string): Promise<HistoryResult>;
   restore(target: RestoreTarget): Promise<Outcome<RestoreResult>>;
   /** Shows an information toast. */
@@ -183,13 +210,19 @@ export function errorCode(err: unknown): string {
 /**
  * translate, when given, turns the system notifications of each status
  * (ECR-23, model/notifications.ts) into texts of the window's language;
- * without it no notification is shown.
+ * without it no notification is shown. follow, when given, ends each poll
+ * with a read of its own (it never rejects). background: this window was opened
+ * hidden, to tell what happened since the last one went. onQuiet is called after
+ * a status with nothing left to tell, with the last mark of GET /v1/launches.
  */
 export function useDaemon(
   api: LocalApi,
   transport: Transport,
   now: () => number = monotonic,
   translate?: Translate,
+  follow?: (status: StatusResult) => Promise<void>,
+  background = false,
+  onQuiet?: (mark: string) => void,
 ): [DaemonView, DaemonActions] {
   const [view, setView] = useState<DaemonView>({
     status: null,
@@ -243,6 +276,8 @@ export function useDaemon(
   const conflictsRef = useRef<ConflictsResult | null>(null);
   /** The launches already seen: the window shows itself once for each. */
   const seenLaunches = useRef(new Set<string>());
+  /** The mark of the last GET /v1/launches; null before it. */
+  const mark = useRef<string | null>(null);
   /** A GET /v1/launches in flight outside a poll. */
   const launchesInFlight = useRef<Promise<void> | null>(null);
 
@@ -379,7 +414,9 @@ export function useDaemon(
   const readLaunches = useCallback(async () => {
     let launches: LaunchState[];
     try {
-      launches = ((await api.launches()).launches ?? []).filter((l) => l.waiting);
+      const read = await api.launches();
+      mark.current = read.attention ?? '';
+      launches = (read.launches ?? []).filter((l) => l.waiting);
     } catch {
       launches = [];
     }
@@ -453,6 +490,7 @@ export function useDaemon(
         await refreshNames(status);
         if (mounted.current) await followConflicts(status);
         if (mounted.current) await readLaunches();
+        if (mounted.current) await follow?.(status);
       }
     } catch (err) {
       if (err instanceof DaemonUnreachableError) {
@@ -470,7 +508,7 @@ export function useDaemon(
       finish();
       if (mounted.current) schedule();
     }
-  }, [api, now, schedule, refreshNames, followConflicts, readLaunches]);
+  }, [api, now, schedule, refreshNames, followConflicts, readLaunches, follow]);
 
   useEffect(() => {
     pollRef.current = () => void poll();
@@ -498,18 +536,48 @@ export function useDaemon(
     translateRef.current = translate;
   }, [translate]);
   const notifyState = useRef<NotifyState | null>(null);
+  const waitsSince = useRef<number | null>(null);
+  const lastTold = useRef('');
+  const quietRef = useRef(onQuiet);
+  useEffect(() => {
+    quietRef.current = onQuiet;
+  }, [onQuiet]);
   const { status: notifyStatus, statusAt: notifyAt, requestError: notifyRequestError } = view;
   useEffect(() => {
     const tr = translateRef.current;
     if (notifyStatus === null || tr === undefined) return;
-    const prev = notifyState.current ?? initialNotifyState(readTrialTold());
+    const prev = notifyState.current ?? (background ? recall(readNotify(), readTrialTold()) : initialNotifyState(readTrialTold()));
     const rows = buildRows(notifyStatus, keyOnly, 'en');
     const problems = allProblems(rows, notifyRequestError, notifyStatus.update_failure).length;
     const { state, notifications } = nextNotifications(prev, { status: notifyStatus, problems }, notifyAt);
     notifyState.current = state;
     if (state.trialTold !== prev.trialTold) writeTrialTold(state.trialTold);
     for (const n of notifications) void transport.notify(tr('product.name'), tr(n.bodyKey, n.args)).catch(() => undefined);
-  }, [notifyStatus, notifyAt, notifyRequestError, transport]);
+    if (stillWaits(notifyStatus)) waitsSince.current ??= notifyAt;
+    else waitsSince.current = null;
+    const waited = waitsSince.current === null || notifyAt - waitsSince.current >= waitsRestMs;
+    // The mark was read after the previous status: it stands for this one when
+    // nothing changed in between.
+    const told = toldSignature(notifyStatus);
+    const same = told === lastTold.current;
+    lastTold.current = told;
+    // A problem not told yet keeps the window: it is told once it lasts.
+    if (mark.current !== null && same && waited && (state.problemsSince === null || state.problemsTold)) {
+      writeNotify(remember(state));
+      quietRef.current?.(mark.current);
+    }
+  }, [notifyStatus, notifyAt, notifyRequestError, transport, background]);
+
+  // A Daemon that stays silent: nothing is saved, and nobody sees the window.
+  const { unreachable } = view;
+  useEffect(() => {
+    if (!unreachable) return;
+    const told = setTimeout(() => {
+      const tr = translateRef.current;
+      if (tr !== undefined) void transport.notify(tr('product.name'), tr('desktop.notify.stopped')).catch(() => undefined);
+    }, stoppedNotifyMs);
+    return () => clearTimeout(told);
+  }, [unreachable, transport]);
 
   /** A stopped Daemon met by a request: the stopped screen shows at once. */
   const markUnreachable = useCallback(() => {
@@ -615,13 +683,15 @@ export function useDaemon(
   );
 
   const resolve = useCallback(
-    async (entry: ConflictEntry, versionId: string): Promise<Outcome<ResolveResult>> => {
+    async (entry: ConflictEntry, versionId: string, keepBoth = false): Promise<Outcome<ResolveResult>> => {
       try {
-        const value = await api.resolve({ version: versionId });
-        rememberNotTaken(
-          entry.key,
-          entry.versions.filter((v) => v.version_id !== versionId).map((v) => v.version_id),
-        );
+        const value = await api.resolve(keepBoth ? { version: versionId, keep_both: true } : { version: versionId });
+        if (!keepBoth) {
+          rememberNotTaken(
+            entry.key,
+            entry.versions.filter((v) => v.version_id !== versionId).map((v) => v.version_id),
+          );
+        }
         // The read of the launches after that of the Conflicts, one at a time.
         void loadConflicts().then(refreshLaunches);
         if (mounted.current) schedule(0);

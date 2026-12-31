@@ -36,6 +36,7 @@ import (
 	"github.com/roketag33/syncsave/internal/core/imkvdb"
 	"github.com/roketag33/syncsave/internal/core/romhash"
 	"github.com/roketag33/syncsave/internal/core/scope"
+	"github.com/roketag33/syncsave/internal/protocol"
 )
 
 // FormatVersion is the only catalogue format this Core reads.
@@ -97,7 +98,7 @@ var (
 	knownStrategies = map[string]bool{
 		StrategyEdenProfileUUID: true, StrategyRetroArchROM: true, StrategyRyujinxIMKVDB: true,
 		StrategyTitleFolder: true, StrategyMemoryCardFile: true, StrategyDolphinGCI: true,
-		StrategyPortFolder: true, StrategyMelonDS: true,
+		StrategyPortFolder: true, StrategyMelonDS: true, StrategyROMSave: true,
 	}
 
 	romExtensionPattern = regexp.MustCompile(`^\.[a-z0-9]{1,8}$`)
@@ -153,20 +154,34 @@ type FirmwareRoot struct {
 	Content    []string `json:"content,omitempty"`
 }
 
-// RetroArchGroup names every retroarch_rom Adapter at once in prepare and
+// RetroArchGroup names every Adapter of RetroArch at once in prepare and
 // finish (story 6.1): the hook of a firmware launches RetroArch without
 // knowing which core runs.
 const RetroArchGroup = "retroarch"
 
+// InRetroArch reports whether the emulator is a core of RetroArch: a
+// retroarch_rom Adapter, or one of a core that keeps folders of its own, whose
+// id starts with "retroarch-".
+func (a *Adapter) InRetroArch() bool {
+	return a.TranslationStrategy == StrategyRetroArchROM || strings.HasPrefix(a.ID, RetroArchGroup+"-")
+}
+
+// Program is the name of the emulator as the player knows it: "Dolphin" for
+// "Dolphin (Wii)". The Adapters of one program read one folder.
+func (a *Adapter) Program() string {
+	name, _, _ := strings.Cut(a.DisplayName, " (")
+	return name
+}
+
 // Group returns the Adapters that name resolves to for prepare and finish:
-// RetroArchGroup gives every retroarch_rom Adapter (a superset of the
+// RetroArchGroup gives every Adapter of RetroArch (a superset of the
 // Adapter of that id, the generic one), any other name the Adapter of that
 // id; nil when none.
 func (c *Catalog) Group(name string) []*Adapter {
 	if name == RetroArchGroup {
 		var out []*Adapter
 		for i := range c.Adapters {
-			if c.Adapters[i].TranslationStrategy == StrategyRetroArchROM {
+			if c.Adapters[i].InRetroArch() {
 				out = append(out, &c.Adapters[i])
 			}
 		}
@@ -219,6 +234,22 @@ type Adapter struct {
 	ROMExtensions []string `json:"rom_extensions,omitempty"`
 	// ROMHash is the rule of package romhash for these ROMs.
 	ROMHash string `json:"rom_hash,omitempty"`
+	// SaveFolderSettings and ROMFolderSettings are for rom_sav only (romsav.go):
+	// where the settings of the emulator name the folder of its saves and the
+	// folders, or the files, of its ROMs, as "<file under the root>:<section>/<key>"
+	// of an INI file, in lower case.
+	SaveFolderSettings []string `json:"save_folder_settings,omitempty"`
+	ROMFolderSettings  []string `json:"rom_folder_settings,omitempty"`
+	// Portable are the folders where the emulator keeps its data beside its own
+	// executable, "." for the one of the executable: tried, in this order, once
+	// the device saw from where the emulator starts (detect.Env.Programs).
+	Portable []string `json:"portable,omitempty"`
+	// Retired: the emulator is no longer made, and others took its players
+	// with a copy of its saves. The save of a game that one of them, of the same
+	// system and Save family, has on the device is left out: it is what the
+	// player left behind, not another progress to decide on, as long as nothing
+	// shows that the emulator is still in use (detect.Emulator.LeftOut).
+	Retired bool `json:"retired,omitempty"`
 	// FirmwareRoots are, by firmware id, roots tried before the roots of
 	// the OS of that firmware (story 6.1, E06-REQ-08); retroarch_rom only.
 	FirmwareRoots map[string][]FirmwareRoot `json:"firmware_roots,omitempty"`
@@ -492,7 +523,7 @@ func (a *Adapter) validate() error {
 		return fmt.Errorf("key_family %q is unknown to this Daemon", a.KeyFamily)
 	case !knownStrategies[a.TranslationStrategy]:
 		return fmt.Errorf("translation_strategy %q is unknown to this Daemon", a.TranslationStrategy)
-	case !slotPattern.MatchString(a.Slot):
+	case !slotPattern.MatchString(a.Slot), !protocol.ValidBaseSlot(a.Slot):
 		return fmt.Errorf("slot %q is invalid", a.Slot)
 	case a.StabilitySeconds < 0 || a.StabilitySeconds > 3600:
 		return errors.New("stability_seconds must be between 0 and 3600")
@@ -512,11 +543,21 @@ func (a *Adapter) validate() error {
 		err = validatePortLayout(a.SaveLayout)
 	case StrategyMelonDS:
 		err = validateMelonDSLayout(a.SaveLayout)
+	case StrategyROMSave:
+		err = validateROMSaveLayout(a.SaveLayout)
 	default:
 		err = validateLayout(a.SaveLayout)
 	}
 	if err != nil {
 		return err
+	}
+	for _, dir := range a.Portable {
+		if dir == "." {
+			continue
+		}
+		if err := validateFolder(dir); err != nil {
+			return fmt.Errorf("portable: %w", err)
+		}
 	}
 	if a.AltSaveLayout != "" {
 		if a.TranslationStrategy != StrategyEdenProfileUUID {
@@ -546,6 +587,9 @@ func (a *Adapter) validate() error {
 		return err
 	}
 	if err := a.validateMelonDSFields(); err != nil {
+		return err
+	}
+	if err := a.validateROMSaveFields(); err != nil {
 		return err
 	}
 	if err := a.validateDiscFields(); err != nil {
@@ -683,7 +727,7 @@ func validateFolder(layout string) error {
 		return fmt.Errorf("save_layout %q must be a relative '/' path", layout)
 	}
 	if strings.ContainsAny(layout, "{}") {
-		return fmt.Errorf("save_layout %q of %s takes no placeholder", layout, StrategyRetroArchROM)
+		return fmt.Errorf("save_layout %q takes no placeholder", layout)
 	}
 	for _, seg := range strings.Split(layout, "/") {
 		switch {
@@ -742,15 +786,17 @@ func (a *Adapter) validateIndexFields() error {
 // folder name and every ROM extension is on the deny list of the Core
 // (INV-2: a ROM never enters a Version).
 func (a *Adapter) validateROMFields() error {
-	if a.TranslationStrategy == StrategyMelonDS {
-		return nil // validateMelonDSFields
+	if a.TranslationStrategy == StrategyMelonDS || a.TranslationStrategy == StrategyROMSave {
+		return nil // validateMelonDSFields, validateROMSaveFields
 	}
 	if a.TranslationStrategy != StrategyRetroArchROM {
 		switch {
 		case a.KeyFamily == KeyFamilyROMHash:
-			return fmt.Errorf("key_family %q needs translation_strategy %q or %q", KeyFamilyROMHash, StrategyRetroArchROM, StrategyMelonDS)
+			return fmt.Errorf("key_family %q needs translation_strategy %q, %q or %q", KeyFamilyROMHash, StrategyRetroArchROM, StrategyMelonDS, StrategyROMSave)
 		case len(a.CoreNames) > 0 || len(a.ROMExtensions) > 0 || a.ROMHash != "":
 			return fmt.Errorf("core_names, rom_extensions and rom_hash need translation_strategy %q", StrategyRetroArchROM)
+		case len(a.SaveFolderSettings) > 0 || len(a.ROMFolderSettings) > 0:
+			return fmt.Errorf("save_folder_settings and rom_folder_settings need translation_strategy %q", StrategyROMSave)
 		}
 		return nil
 	}

@@ -1,6 +1,7 @@
 package daemon_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -19,6 +20,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/catalogsign"
+	"github.com/roketag33/syncsave/internal/core/fsx"
 	"github.com/roketag33/syncsave/internal/core/licence"
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
@@ -32,6 +34,8 @@ type fixture struct {
 	cat      *adapters.Catalog
 	clock    *fakeClock
 	procs    *fakeProcs
+	// disk names the disk of every folder; "" for the real one.
+	disk string
 	// serviceTimeout and logger go to the next reopen (0 and nil: the
 	// defaults).
 	serviceTimeout time.Duration
@@ -119,9 +123,19 @@ type fakeProcs struct {
 	mu      sync.Mutex
 	running map[string]bool
 	err     error
+	// onList, when set, runs at each reading of the list: a test does there
+	// what an emulator does between two steps of a write.
+	onList func()
+	// folders are the folders of the executables, by the name of the process.
+	folders map[string]string
 }
 
+func (p *fakeProcs) folder(name string) string { return p.folders[strings.ToLower(name)] }
+
 func (p *fakeProcs) list() (map[string]bool, error) {
+	if p.onList != nil {
+		p.onList()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.err != nil {
@@ -195,7 +209,7 @@ func (f *fixture) reopen() {
 		SleepClock: sleepClock,
 		StateDir:   f.stateDir, GOOS: goos, Getenv: getenv,
 		BootTime: f.bootTime, BootID: f.bootID,
-		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list,
+		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list, ProgramFolder: f.procs.folder, Volume: f.volumeOf,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
@@ -237,6 +251,8 @@ func (f *fixture) idOf(emulator, title string) string {
 }
 
 // binding returns the stored Binding of an emulator for a title.
+func (f *fixture) volumeOf(dir string) string { return cmp.Or(f.disk, fsx.Volume(dir)) }
+
 func (f *fixture) binding(adapter, title string) state.Binding {
 	f.t.Helper()
 	for _, b := range f.state().Bindings {
@@ -477,7 +493,7 @@ func TestScanSeveralProfiles(t *testing.T) {
 	if _, err := f.ops.SetProfile(context.Background(), "lichii", synthtest.ProfileA); !errors.As(err, &opErr) || opErr.Code != daemon.CodeEmulatorNotFound {
 		t.Errorf("emulator not found: %v", err)
 	}
-	if _, err := f.ops.SetProfile(context.Background(), "yuzu", synthtest.ProfileA); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
+	if _, err := f.ops.SetProfile(context.Background(), "no-such-emulator", synthtest.ProfileA); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
 		t.Errorf("unknown adapter: %v", err)
 	}
 }
@@ -568,7 +584,7 @@ func TestLinkRecordsManualDetection(t *testing.T) {
 
 	var opErr *daemon.OpError
 	for _, c := range []struct{ adapter, path, code string }{
-		{"yuzu", portable, daemon.CodeUnknownAdapter},
+		{"no-such-emulator", portable, daemon.CodeUnknownAdapter},
 		{"lichii", "relative/lichii", daemon.CodeInvalidPath},
 		{"lichii", filepath.Join(portable, "missing"), daemon.CodeInvalidPath},
 	} {
@@ -590,7 +606,7 @@ func TestPushRequiresEnrolment(t *testing.T) {
 	if _, err := f.ops.Finish(context.Background(), ""); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
 		t.Errorf("finish: %v", err)
 	}
-	if _, err := f.ops.Finish(context.Background(), "yuzu"); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
+	if _, err := f.ops.Finish(context.Background(), "no-such-emulator"); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
 		t.Errorf("finish of an unknown emulator: %v", err)
 	}
 	if _, err := f.ops.Saves(context.Background()); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {

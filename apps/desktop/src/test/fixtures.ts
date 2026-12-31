@@ -6,6 +6,7 @@ import type {
   ConflictVersions,
   HistoryEntry,
   LaunchState,
+  LibraryResult,
   SaveKey,
   StateCode,
   StatusBinding,
@@ -177,6 +178,9 @@ export class FakeTransport implements Transport {
   /** Whether a sync reaches the Service: then GET /v1/setup says first_sync_done, as the Daemon would. */
   syncReaches = true;
   onConfirm: (body: unknown) => Promise<unknown> = async (body) => body;
+  /** What GET /v1/library answers, and what a change of it gives (AD-25). */
+  library: LibraryResult = { profile: 'main', profiles: [{ id: 'main' }], games: [] };
+  onLibrary: (path: string, body: unknown) => Promise<LibraryResult> = async () => this.library;
   /**
    * What GET /v1/conflicts answers; when null, one entry without Versions
    * for each Save the status says is in conflict.
@@ -336,6 +340,13 @@ export class FakeTransport implements Transport {
       case 'GET /v1/status':
         if (this.statusFailure) throw this.statusFailure;
         return structuredClone(this.status) as T;
+      case 'GET /v1/library':
+        return structuredClone(this.library) as T;
+      case 'POST /v1/library/profiles':
+      case 'POST /v1/library/profile':
+      case 'POST /v1/library/playthroughs':
+        this.library = await this.onLibrary(path, options.body);
+        return structuredClone(this.library) as T;
       case 'GET /v1/games':
         return { games: structuredClone(this.games) } as T;
       case 'POST /v1/sync': {
@@ -358,7 +369,7 @@ export class FakeTransport implements Transport {
         return (await this.onRestore(options.body)) as T;
       case 'GET /v1/launches':
         if (this.launchesFailure) throw this.launchesFailure;
-        return { launches: structuredClone(this.launches) } as T;
+        return { launches: structuredClone(this.launches), attention: this.attention, playing: false } as T;
       case 'POST /v1/launches/release':
         return (await this.onReleaseLaunch(options.body)) as T;
       case 'GET /v1/setup':
@@ -473,6 +484,16 @@ export class FakeTransport implements Transport {
     document.title = title;
   }
 
+  /** The mark of GET /v1/launches. */
+  attention = 'quiet';
+  /** The marks the application rested with. */
+  rests: string[] = [];
+  async startedInBackground(): Promise<boolean> {
+    return false;
+  }
+  async rest(mark: string): Promise<void> {
+    this.rests.push(mark);
+  }
   async showWindow(): Promise<void> {
     this.windowShown++;
   }

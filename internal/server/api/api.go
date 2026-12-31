@@ -18,6 +18,9 @@
 // a storage of their own uploads no archive to the Service: a commit then
 // declares the archive written to that storage.
 //
+// The library routes (AD-25) keep the Profiles of a Player, the Playthroughs
+// of each Game and the active one, shared by all their Devices.
+//
 // The routes are described by contracts/openapi/syncsave-v1.yaml.
 package api
 
@@ -106,6 +109,10 @@ type Options struct {
 	// GameBindings keeps the confirmed game bindings of the Players (story
 	// 3.3). Nil: GET and PUT /v1/game-bindings answer 503 sync_disabled.
 	GameBindings GameBindingStore
+	// Library keeps the Profiles and the Playthroughs of the Players
+	// (AD-25). Nil uses Store when it has these methods; otherwise the
+	// routes of /v1/library answer 503 sync_disabled.
+	Library LibraryStore
 
 	// LicenceKey signs the licence tokens of GET /v1/licence (AD-15); it is
 	// read from a Docker secret. Nil: GET /v1/licence answers 503
@@ -180,6 +187,10 @@ var routes = []Route{
 	{http.MethodGet, "/v1/catalog"},
 	{http.MethodGet, "/v1/game-bindings"},
 	{http.MethodPut, "/v1/game-bindings"},
+	{http.MethodGet, "/v1/library"},
+	{http.MethodPut, "/v1/library/profiles"},
+	{http.MethodPut, "/v1/library/playthroughs"},
+	{http.MethodPut, "/v1/library/active"},
 	{http.MethodGet, "/v1/licence"},
 	{http.MethodGet, "/v1/storage"},
 	{http.MethodPut, "/v1/storage"},
@@ -232,6 +243,8 @@ type server struct {
 	catalogs CatalogStore
 	// games serves /v1/game-bindings; nil when none is configured.
 	games GameBindingStore
+	// library serves /v1/library; nil disables its routes.
+	library LibraryStore
 	// licenceKey signs GET /v1/licence; nil when none is configured.
 	licenceKey ed25519.PrivateKey
 	// storage keeps the storages of the Players and sealer seals their
@@ -297,6 +310,12 @@ func New(opts Options) (http.Handler, error) {
 			s.accountWeb = aw
 		}
 	}
+	s.library = opts.Library
+	if s.library == nil {
+		if lib, ok := opts.Store.(LibraryStore); ok {
+			s.library = lib
+		}
+	}
 	s.keys = opts.KeyAttempts
 	if s.keys == nil {
 		s.keys = web.NewAttemptLimiter(web.MaxWrongAttemptsPerHour, s.now)
@@ -326,6 +345,10 @@ func New(opts Options) (http.Handler, error) {
 		{http.MethodGet, "/v1/catalog"}:                             s.handleCatalog,
 		{http.MethodGet, "/v1/game-bindings"}:                       s.handleGetGameBindings,
 		{http.MethodPut, "/v1/game-bindings"}:                       s.handlePutGameBinding,
+		{http.MethodGet, "/v1/library"}:                             s.handleGetLibrary,
+		{http.MethodPut, "/v1/library/profiles"}:                    s.handlePutProfile,
+		{http.MethodPut, "/v1/library/playthroughs"}:                s.handlePutPlaythrough,
+		{http.MethodPut, "/v1/library/active"}:                      s.handlePutActive,
 		{http.MethodGet, "/v1/licence"}:                             s.handleLicence,
 		{http.MethodGet, "/v1/storage"}:                             s.handleGetStorage,
 		{http.MethodPut, "/v1/storage"}:                             s.handlePutStorage,

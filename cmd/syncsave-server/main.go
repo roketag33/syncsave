@@ -325,6 +325,7 @@ func serve(logOut io.Writer) int {
 		TrustedProxies:  cfg.TrustedProxies,
 		Catalogs:        st,
 		GameBindings:    st,
+		Library:         st,
 		LicenceKey:      licenceKey,
 		Storage:         st,
 		Sealer:          sealer,

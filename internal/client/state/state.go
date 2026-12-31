@@ -16,9 +16,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/protocol"
 )
@@ -43,6 +45,31 @@ type Binding struct {
 	// (INV-9); Cause explains it, always set for "failed".
 	State string `json:"state,omitempty"`
 	Cause string `json:"cause,omitempty"`
+	// Awaited marks a Binding whose save was never on this device: the game is
+	// here, and its first save comes from the account.
+	Awaited bool `json:"awaited,omitempty"`
+	// SlotID is what follows the slot of the Adapter in the key of the Save
+	// this folder holds (AD-25, protocol.PlaythroughSlot): the Playthrough its
+	// content belongs to, "" for the main one. It follows the content of the
+	// folder, not the choice of the player: only a switch changes it.
+	SlotID string `json:"slot_id,omitempty"`
+	// Switch is the write of a switch begun: after a crash, the content tells
+	// whether it was done.
+	Switch *Switch `json:"switch,omitempty"`
+	// Place is where the save goes when a switch emptied it: detection finds
+	// nothing there until the game is played.
+	Place *Place `json:"place,omitempty"`
+	// At is where the save was at the last synchronisation. Elsewhere, the save
+	// is another one: its content is compared with the account from the start,
+	// never taken for what became of the base.
+	At *Place `json:"at,omitempty"`
+	// Found: the save was found where it is, or its folder moved: no switch put
+	// it there, and its content alone tells its Playthrough.
+	Found bool `json:"found,omitempty"`
+	// Blind: a switch opened the Playthrough without seeing the save it
+	// replaced, which was not there any more. Until the game runs, a content
+	// that comes next may be that save, back.
+	Blind bool `json:"blind,omitempty"`
 	// LocalVersionID is the id of the content found by the last
 	// synchronisation; nil when no file was in scope.
 	LocalVersionID *string `json:"local_version_id,omitempty"`
@@ -62,6 +89,27 @@ type Binding struct {
 	// Vault lists the archives of the local Versions replaced in this
 	// folder, oldest first, relative to the state folder (INV-7).
 	Vault []string `json:"vault,omitempty"`
+}
+
+// Switch is a change of Playthrough whose write began: SlotID and VersionID
+// are those of the Save written, VersionID nil for one that starts empty.
+type Switch struct {
+	SlotID    string  `json:"slot_id"`
+	VersionID *string `json:"version_id"`
+	SizeBytes *int64  `json:"size_bytes,omitempty"`
+	// Held: the vault cannot tell afterwards whether this write was done: it
+	// had the content to replace already, or that content was not there.
+	Held bool `json:"held,omitempty"`
+}
+
+// Place is the folder of a save of one file, the name of the file, and the
+// name of its game.
+type Place struct {
+	Dir  string `json:"dir"`
+	File string `json:"file"`
+	Name string `json:"name,omitempty"`
+	// Volume is the disk that held the save (fsx.Volume), "" when unknown.
+	Volume string `json:"volume,omitempty"`
 }
 
 // SaveState is what the Daemon knows of a Save.
@@ -121,6 +169,10 @@ type QueueEntry struct {
 	// player bound the Save to another Game (story 3.3). Empty in a
 	// state.json written before it existed.
 	Ref string `json:"ref,omitempty"`
+	// Detached marks a Version of a folder the player replaced by another one
+	// (story 10.2): it still leaves, but its Binding, which now names the
+	// save of the new folder, does not hold it.
+	Detached bool `json:"detached,omitempty"`
 }
 
 // UploadDelay is the time between an emulator closing and the Service
@@ -235,6 +287,14 @@ type State struct {
 	// IgnoredGames are the Saves the player ignored on this Device: neither
 	// sent nor written (INV-1). Ignoring is never sent to the Service.
 	IgnoredGames []GameRef `json:"ignored_games,omitempty"`
+	// Programs maps an adapter id to the folder of the executable of its
+	// emulator, once this device saw it run: a portable one keeps its data there.
+	// It is never sent.
+	Programs map[string]string `json:"programs,omitempty"`
+	// DeviceNames maps a system, then the id of a Game, to the name this
+	// device last read for it in the files of an emulator: a log that names
+	// it is replaced after a few games. It is never sent.
+	DeviceNames map[string]map[string]string `json:"device_names,omitempty"`
 
 	// LicenceToken, LastServiceTime and LicenceRefusal come with story 7.2.
 	// LicenceToken is the last licence token of this Device that verified
@@ -284,6 +344,10 @@ type State struct {
 	StorageChosen     bool `json:"storage_chosen,omitempty"`
 	FirstSyncReported bool `json:"first_sync_reported,omitempty"`
 
+	// Library is the one of the account as last read (AD-25), nil before; and
+	// LibraryProfile the Profile of this device, "" for the main one.
+	Library        *protocol.Library `json:"library,omitempty"`
+	LibraryProfile string            `json:"library_profile,omitempty"`
 	// AccountSaves comes with story 3.2: the keys of the Saves the Service
 	// holds for the Player, as the changes feed last gave them (a full list
 	// replaces them, a partial one adds to them), sorted. A Ryujinx fork
@@ -514,6 +578,17 @@ func Save(dir string, s *State) error {
 	return WriteFileAtomic(filepath.Join(dir, FileName), raw)
 }
 
+// replace renames name to path. Windows refuses it while another program reads
+// path, an antivirus for instance, which takes a moment: it is tried again.
+func replace(name, path string) error {
+	err := os.Rename(name, path)
+	for try := 0; err != nil && runtime.GOOS == "windows" && errors.Is(err, fs.ErrPermission) && try < 20; try++ {
+		time.Sleep(25 * time.Millisecond)
+		err = os.Rename(name, path)
+	}
+	return err
+}
+
 // WriteFileAtomic writes data to path through a temporary sibling and a
 // rename. os.CreateTemp creates the file with mode 0600.
 func WriteFileAtomic(path string, data []byte) error {
@@ -538,7 +613,7 @@ func WriteFileAtomic(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(name, path); err != nil {
+	if err := replace(name, path); err != nil {
 		return err
 	}
 	ok = true

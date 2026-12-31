@@ -204,7 +204,7 @@ describe('the Conflict dialog (E04-REQ-40 to E04-REQ-44)', () => {
     expect(fake.callsTo('POST', '/v1/resolutions')).toHaveLength(0);
   });
 
-  it('shows every line of each card and marks in words only those that differ', async () => {
+  it('shows the lines a card knows and marks in words only those that differ', async () => {
     const user = userEvent.setup();
     const dialog = await openDialog(user, conflictFake());
     const cards = within(dialog).getAllByTestId('version-card');
@@ -213,15 +213,14 @@ describe('the Conflict dialog (E04-REQ-40 to E04-REQ-44)', () => {
         'emulator',
         'session',
         'upload',
-        'saved',
         'size',
-        'files',
       ]);
       const differs = [...card.querySelectorAll('[data-differs="true"]')];
       expect(differs.map((r) => r.getAttribute('data-row'))).toEqual(['session', 'size']);
       for (const row of differs) expect(row).toHaveTextContent(t('desktop.card.differs'));
-      expect(card).toHaveTextContent(t('desktop.card.saved_unknown'));
-      expect(card).toHaveTextContent(t('desktop.card.files_unknown'));
+      // No card knows these two: they help no choice.
+      expect(card).not.toHaveTextContent(t('desktop.card.saved_unknown'));
+      expect(card).not.toHaveTextContent(t('desktop.card.files_unknown'));
     }
     expect(cards[0]).toHaveTextContent('Eden');
     expect(cards[1]).toHaveTextContent(t('desktop.card.emulator_unknown'));
@@ -283,6 +282,8 @@ describe('the Conflict dialog (E04-REQ-40 to E04-REQ-44)', () => {
     await user.keyboard('{Enter}');
     expect(fake.callsTo('POST', '/v1/resolutions')).toHaveLength(0);
     await user.tab();
+    await user.tab();
+    expect(within(dialog).getByRole('button', { name: t('desktop.conflict.keep_both') })).toHaveFocus();
     await user.tab();
     expect(continueButton(dialog)).toHaveFocus();
 
@@ -831,6 +832,27 @@ describe('follow-up review of story 4.2', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveAccessibleDescription(t('conflict.body'));
     expect(dialog.querySelector('label dl, label div, label dt, label dd')).toBeNull();
+  });
+
+  it('says two emulators, not two devices, when both versions are of this device', async () => {
+    const user = userEvent.setup();
+    const fake = conflictFake();
+    fake.status = statusOf([save(titleA, [binding('eden', 'conflict'), binding('lichii', 'conflict')])]);
+    fake.conflicts = {
+      conflicts: [
+        conflictEntry(titleA, [
+          conflictVersion({ version_id: versionA, this_device: true, adapter: 'eden', size_bytes: 1024 }),
+          conflictVersion({ version_id: versionB, this_device: true, adapter: 'lichii', size_bytes: 4096 }),
+        ]),
+      ],
+      offline: false,
+    };
+    const dialog = await openDialog(user, fake);
+    expect(dialog).toHaveAccessibleDescription(t('desktop.conflict.body_same_device'));
+    const cards = within(dialog).getAllByTestId('version-card');
+    expect(cards[0]).toHaveTextContent(t('desktop.card.emulator_here', { emulator: 'Eden' }));
+    // The name of the card says it already.
+    expect(cards[0]?.querySelector('[data-row="emulator"]')).toBeNull();
   });
 
   it('announces inside the open dialog a toast that comes meanwhile', async () => {

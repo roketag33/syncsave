@@ -253,7 +253,7 @@ func (o *Ops) Sync(ctx context.Context) (SyncResult, error) {
 	if err := o.markManualSessions(); err != nil {
 		return SyncResult{}, err
 	}
-	return o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
+	return o.runAll(ctx)
 }
 
 // CatchUp is Sync when the Daemon starts the run by itself, when it starts
@@ -262,7 +262,79 @@ func (o *Ops) Sync(ctx context.Context) (SyncResult, error) {
 func (o *Ops) CatchUp(ctx context.Context) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
+	return o.runAll(ctx)
+}
+
+// CatchUpWithout is CatchUp while the folders of the adapters aside must not
+// be read, for reading them would wake an emulator at rest (E10-REQ-51): their
+// Bindings stay as they are, and nothing is written there. The driver of the
+// folders refuses them as well.
+func (o *Ops) CatchUpWithout(ctx context.Context, aside []string) (SyncResult, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.aside = map[string]bool{}
+	for _, id := range aside {
+		o.aside[id] = true
+	}
+	defer func() { o.aside = nil }()
+	return o.runAll(ctx)
+}
+
+// runAll synchronises every Binding. When the run taught this device a Save of
+// the account for a game it has and never played, it goes on at once with it:
+// the first synchronisation of a new device brings its saves, not the next one.
+func (o *Ops) runAll(ctx context.Context) (SyncResult, error) {
+	before := o.wantedNow()
+	res, err := o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
+	if err != nil {
+		return res, err
+	}
+	more, err := o.awaitsMore(before)
+	if err != nil || !more {
+		// What this run did stands; the next one looks again.
+		return res, nil
+	}
+	again, err := o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
+	if err != nil {
+		return res, nil
+	}
+	first := map[bindingKey]SyncItem{}
+	for _, it := range res.Items {
+		first[bindingKey{it.Adapter, it.ProfileID, it.Key.TitleID}] = it
+	}
+	for i := range again.Items {
+		it := &again.Items[i]
+		// The state is the last one; what was done is what either run did.
+		if was, ok := first[bindingKey{it.Adapter, it.ProfileID, it.Key.TitleID}]; ok && (it.Action == ActionNone || it.Action == ActionNothing) {
+			it.Action, it.Written = was.Action, was.Written
+		}
+	}
+	return again, nil
+}
+
+// awaitsMore reports whether a game of this device has a Save in the account
+// that no Binding waits for yet. Those of before, wanted when the run started,
+// were looked for by its own detection.
+func (o *Ops) awaitsMore(before map[string]map[string]bool) (bool, error) {
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil || !wantsMore(before, o.wanted(st)) {
+		return false, err
+	}
+	found, err := o.detect(st)
+	if err != nil {
+		return false, err
+	}
+	for _, emu := range found.Emulators {
+		profile := chooseProfile(st, emu)
+		for _, s := range emu.Saves {
+			if s.Vacant && s.ProfileID == profile && !slices.ContainsFunc(st.Bindings, func(b state.Binding) bool {
+				return keyOf(b) == bindingKey{emu.Adapter.ID, profile, s.TitleID}
+			}) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // markManualSessions marks every open session as one during which the
@@ -338,14 +410,22 @@ type work struct {
 	key    protocol.SaveKey
 	dir    string
 	file   string // the file in dir of a Save of one file (RetroArch); "" for a folder
+	vacant bool   // the save does not exist yet: its first write creates it (vacant.go)
+	gone   bool   // the save was at b.At, whose disk is there, and is not any more: the player deleted it
 	m      version.Manifest
 	local  *string
 	size   int64
 	source bool
+	// aside: its folder is not read in this run; the Binding stays as it is.
+	aside bool
 	// candidate: stable new content that this run may send.
 	candidate bool
 	unstable  bool
 	failed    bool
+	// switching: the folder does not hold the active Playthrough of its game
+	// (library.go); name is the one of the game, when detection gave it.
+	switching bool
+	name      string
 	// cause explains the state: the failure, or unstable, emulator_running,
 	// fetch_unavailable.
 	cause string
@@ -379,10 +459,14 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 	// The gate: one time limit for every call to the Service of a prepare
 	// (changes, downloads, queue).
 	sctx := ctx
-	if md == modePrepare {
+	if md == modePrepare && !o.driven() {
 		var cancel context.CancelFunc
 		sctx, cancel = context.WithTimeout(ctx, o.cfg.GateTimeout)
 		defer cancel()
+	}
+	o.gate, o.waited = nil, 0
+	if o.driven() {
+		o.restoreKnown(st)
 	}
 	// 1. Undo what a crash during a write left, detect and bind again, as
 	// scan does, without asking anything.
@@ -396,8 +480,21 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 			return SyncResult{}, err
 		}
 	}
+	if o.driven() {
+		// A detection cut short tells nothing of the saves.
+		if err := ctx.Err(); err != nil {
+			return SyncResult{}, err
+		}
+	}
 	o.bind(st, found)
 	ws := o.collect(st, found, only)
+	if md == modePrepare && o.driven() {
+		// The limit is the one of the network: the folders were read first.
+		var cancel context.CancelFunc
+		sctx, o.gate, cancel = newGate(ctx, o.cfg.GateTimeout)
+		defer cancel()
+		defer func() { o.gate = nil }()
+	}
 	for _, w := range ws {
 		if w.a != nil {
 			st.SaveOf(w.key)
@@ -409,7 +506,12 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 	// for every Save: its Head may have moved before the cursor.
 	unlisted := slices.ContainsFunc(st.Saves, func(sv state.SaveState) bool { return sv.SaveID == "" }) || !st.AccountSavesListed
 	online, reached, serviceCause := o.refresh(sctx, c, st, ws, unlisted)
+	if online && serviceCause == "" {
+		o.readLibrary(sctx, c, st)
+	}
 	o.fresh = online && serviceCause == ""
+	o.recognise(sctx, c, st, ws)
+	o.markSwitches(st, ws)
 	// Offline is a Service out of reach only: one that answers, even busy
 	// (503 too_many_uploads), is online (E04-REQ-16).
 	o.offline = !reached
@@ -439,6 +541,11 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 		if err := o.flush(sctx, c, st, ws); err != nil {
 			return SyncResult{}, err
 		}
+	}
+	// The folders whose Playthrough is no longer the active one, now that what
+	// they hold is at the Service (AD-25).
+	if err := o.switchPlaythroughs(sctx, c, st, ws, md); err != nil {
+		return SyncResult{}, err
 	}
 	// 8. States; 9. archives no longer needed; 10. sessions.
 	res := o.settle(st, ws, serviceCause, md)
@@ -479,16 +586,6 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 // collect builds the work of every Binding: its Save key, its folder and
 // its manifest, or the reason it cannot take part.
 func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*work {
-	type game struct{ system, title, slot string }
-	type reference struct {
-		family string
-		order  int
-	}
-	order := map[string]int{}
-	for i, a := range o.cat.Adapters {
-		order[a.ID] = i
-	}
-	refs := map[game]reference{}
 	ws := make([]*work, 0, len(st.Bindings))
 	for i := range st.Bindings {
 		b := &st.Bindings[i]
@@ -501,31 +598,49 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 			continue
 		}
 		w.a = a
-		w.key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
+		w.key = o.keyWith(a, b.TitleID, b.SlotID)
 		w.item.Key = w.key
-		g := game{a.System, b.TitleID, a.Slot}
-		if r, seen := refs[g]; !seen || order[a.ID] < r.order {
-			refs[g] = reference{family: w.key.FormatFamily, order: order[a.ID]}
-		}
 	}
 	for _, w := range ws {
 		if w.failed {
 			continue
 		}
-		// E02-REQ-32: in one game, a family neither equal nor declared
-		// compatible with the family of the first Binding in catalogue
-		// order is never synchronised with it.
-		if refs[game{w.a.System, w.b.TitleID, w.a.Slot}].family != w.key.FormatFamily {
-			w.fail(CauseFamilyIncompatible, "the save format of this emulator is not compatible with the other emulators of this game")
+		if o.aside[w.b.Adapter] {
+			w.failed, w.aside = true, true
 			continue
 		}
+		// E02-REQ-32: two families that are not compatible are two Saves of
+		// one game, each on its own: the family is in the key.
 		sp, ok := spotOf(found, *w.b)
 		if !ok {
-			w.fail(absentFailure(found, w.b.Adapter))
+			cause, message := absentFailure(found, w.b.Adapter)
+			w.fail(cause, message)
+			w.gone = cause == CauseSaveAbsent && w.b.At != nil && o.sameDisk(w.b.At)
 			continue
 		}
-		w.dir, w.file = sp.dir, sp.file
-		o.measure(w)
+		if at := w.b.At; at != nil && o.elsewhere(at, sp) {
+			startAgain(st, w.b)
+		}
+		if sp.vacant && w.b.BaseVersionID != nil && !o.sameDisk(w.b.At) {
+			// The disk of the save is away: what is there now is not its place.
+			w.fail(CauseSaveAbsent, "the disk of this save is not there; nothing is sent nor written for it")
+			continue
+		}
+		w.dir, w.file, w.name, w.vacant = sp.dir, sp.file, sp.name, sp.vacant
+		if !o.measure(w) {
+			continue
+		}
+		if w.b.Blind && sameID(w.local, w.b.BaseVersionID) && o.runs(w.a) {
+			// The game goes on from what the switch left: what comes next is its own.
+			w.b.Blind = false
+		}
+		if w.local == nil {
+			continue
+		}
+		if w.b.Blind && w.b.BaseVersionID != nil && !sameID(w.local, w.b.BaseVersionID) {
+			startAgain(st, w.b)
+		}
+		o.ofMain(st, w)
 	}
 	return ws
 }
@@ -533,7 +648,7 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 // measure builds the manifest of the folder of w; it reports false when w
 // failed.
 func (o *Ops) measure(w *work) bool {
-	m, err := manifestOf(spot{dir: w.dir, file: w.file}, w.a)
+	m, err := manifestOf(o.saveFS(), spot{dir: w.dir, file: w.file, vacant: w.vacant}, w.a)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		w.fail(CauseSaveAbsent, "the save folder is not on this device; nothing is sent nor written for it")
@@ -553,6 +668,15 @@ func (o *Ops) measure(w *work) bool {
 		w.fail(CauseNonPortablePath, "a file name of this save cannot be written on every system")
 		return false
 	}
+	at := state.Place{Dir: w.dir, File: w.file, Name: w.name}
+	switch old := w.b.At; {
+	case o.driven():
+	case len(m.Files) > 0:
+		at.Volume = o.cfg.Volume(w.dir)
+	case old != nil && old.Dir == at.Dir && old.File == at.File:
+		at.Volume = old.Volume
+	}
+	w.b.At = &at
 	w.m, w.size, w.local = m, m.SizeBytes(), nil
 	w.item.ExcludedFiles = m.Excluded()
 	if len(m.Files) > 0 {
@@ -816,6 +940,9 @@ func holder(ws []*work, key protocol.SaveKey, id string) string {
 // (E02-REQ-49, E02-REQ-56). The run of an emulator the loop saw start
 // (modeStarted) is treated as modePoll.
 func (o *Ops) stabilize(ctx context.Context, st *state.State, ws []*work, md mode) error {
+	if o.driven() {
+		return o.stabilizeDriven(ctx, st, ws, md)
+	}
 	var cands []*work
 	for _, w := range ws {
 		if !isCandidate(st, w) {
@@ -998,7 +1125,7 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return err
 		}
-		if err := fsx.WriteArchiveFile(path, w.dir, w.m); err != nil {
+		if err := fsx.WriteArchiveFileOn(o.saveFS(), path, w.dir, w.m); err != nil {
 			if errors.Is(err, version.ErrChanged) {
 				w.unstable, w.cause, w.candidate = true, CauseUnstable, false
 				return nil
@@ -1022,7 +1149,7 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 	// bound that Save to this Game, then to another one) is not replaced:
 	// it waits apart (INV-3).
 	if i := slices.IndexFunc(st.Queue, func(e state.QueueEntry) bool {
-		return e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID &&
+		return !e.Detached && e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID &&
 			(e.Ref == "" || e.Ref == entry.Ref)
 	}); i >= 0 {
 		old := st.Queue[i]
@@ -1051,6 +1178,12 @@ func (o *Ops) archivePath(id string) string {
 // isRunning returns the check of the emulator of a: nil when the catalogue
 // declares no process for this system.
 func (o *Ops) isRunning(a *adapters.Adapter) func() (bool, error) {
+	if o.driven() {
+		return func() (bool, error) {
+			s, err := o.emulatorState(a)
+			return s == EmulatorOpen, err
+		}
+	}
 	names := a.Processes[o.cfg.GOOS]
 	if len(names) == 0 {
 		return nil
@@ -1069,6 +1202,16 @@ func (o *Ops) isRunning(a *adapters.Adapter) func() (bool, error) {
 	}
 }
 
+// runs reports whether the emulator of a is seen running now.
+func (o *Ops) runs(a *adapters.Adapter) bool {
+	running := o.isRunning(a)
+	if running == nil {
+		return false
+	}
+	yes, err := running()
+	return err == nil && yes
+}
+
 // propagate writes the known Head of each Save into its Bindings that
 // still hold their base (E02-REQ-24 to E02-REQ-28): never over a local
 // change, never over a Version of the queue that the Service will not take
@@ -1081,6 +1224,12 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 	fetched := map[string]string{} // Head -> cause of a failed download
 	for _, w := range ws {
 		b := w.b
+		if w.aside {
+			continue
+		}
+		if w.switching {
+			continue // switchPlaythroughs writes the Save of the active one
+		}
 		if w.failed || w.unstable {
 			// No write waits for a Binding that cannot take one now: the loop
 			// would otherwise try again at every turn.
@@ -1097,18 +1246,23 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 			continue
 		}
 		archive := o.archivePath(*head)
-		if _, err := os.Stat(archive); err != nil {
-			cause, tried := fetched[*head]
-			if !tried {
-				cause = o.fetch(ctx, c, st, *head, md)
-				fetched[*head] = cause
+		if cause := o.fetchMissing(ctx, c, st, *head, md, fetched); cause != "" {
+			b.PendingWrite, w.cause = nil, cause
+			continue
+		}
+		if o.driven() {
+			if s, err := o.emulatorState(w.a); err != nil || s == EmulatorOpen {
+				// Asked before the wait: the player closes it first.
+				b.PendingWrite, w.cause = copyID(head), CauseEmulatorRunning
+				w.item.Action = ActionFetch
+				continue
 			}
-			if cause != "" {
-				b.PendingWrite, w.cause = nil, cause
+			if err := o.quietBeforeWrite(ctx, w); err != nil {
+				b.PendingWrite, w.cause = nil, CauseFetchFailed
 				continue
 			}
 		}
-		if md == modePrepare && ctx.Err() != nil {
+		if (md == modePrepare || o.driven()) && ctx.Err() != nil {
 			// Story 4.3, INV-3, E04-REQ-100: a prepare past its gate, or
 			// whose caller left (syncsave run gave up waiting for a busy
 			// Daemon), writes nothing: the game may have started on the save
@@ -1118,28 +1272,18 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 			b.PendingWrite, w.cause = nil, CauseFetchFailed
 			continue
 		}
-		vault := filepath.Join(o.cfg.StateDir, vaultDir, b.Adapter, b.ProfileID, b.TitleID)
-		var res fsx.Result
-		var err error
-		if w.file != "" {
-			// A Save of one file (RetroArch): the file is replaced, behind the
-			// link its folder may be (E03-REQ-47).
-			res, err = fsx.ApplyFile(fsx.FileParams{
-				Dir: w.dir, File: w.file, Name: w.a.VersionFile(), ArchivePath: archive, TargetID: *head,
-				ExpectID: b.BaseVersionID, VaultDir: vault, MaxSize: maxVersionBytes, IsRunning: o.isRunning(w.a),
-			})
-		} else {
-			res, err = fsx.Apply(fsx.Params{
-				Dir: w.dir, ArchivePath: archive, TargetID: *head, ExpectID: b.BaseVersionID,
-				Patterns: w.a.SavePatterns, VaultDir: vault,
-				MaxSize: maxVersionBytes, IsRunning: o.isRunning(w.a),
-			})
-		}
+		res, err := o.place(w, archive, head)
 		switch {
 		case err == nil:
 			o.recordVault(b, res.Vaulted)
 			b.PendingWrite = nil
 			if !o.measure(w) {
+				continue
+			}
+			if o.driven() && !sameID(w.local, head) {
+				// Something else is in place already: it does not continue the
+				// Version received, so the base stays, and the next
+				// synchronisation opens a Conflict (INV-3, INV-4).
 				continue
 			}
 			b.BaseVersionID, b.BaseSizeBytes = copyID(head), ptrInt(w.size)
@@ -1488,6 +1632,7 @@ func failHolders(ws []*work, e state.QueueEntry, cause string) {
 func (o *Ops) accepted(st *state.State, e state.QueueEntry, resp protocol.CommitResponse) {
 	sv := st.SaveOf(e.Key)
 	sv.ServiceHead = copyID(&resp.Head)
+	st.SetKnownHead(e.Key, &resp.Head)
 	if resp.SaveID != "" {
 		sv.SaveID = resp.SaveID
 	}
@@ -1545,7 +1690,7 @@ func (o *Ops) conflicted(st *state.State, ws []*work, e state.QueueEntry, p prot
 		if sameID(b.BaseVersionID, &e.VersionID) {
 			b.BaseVersionID, b.BaseSizeBytes = copyID(e.BaseVersionID), copyInt(e.BaseSizeBytes)
 		}
-		if b.Adapter == e.Adapter && b.ProfileID == e.ProfileID && b.TitleID == e.TitleID {
+		if !e.Detached && b.Adapter == e.Adapter && b.ProfileID == e.ProfileID && b.TitleID == e.TitleID {
 			b.ConflictID, b.ConflictVersionID = p.ConflictID, nil
 			if side {
 				b.ConflictVersionID = copyID(&e.VersionID)
@@ -1615,6 +1760,12 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string, md mode) 
 	licenceCause := o.uploadCause(st)
 	for _, w := range ws {
 		b := w.b
+		if w.aside {
+			it := w.item
+			it.State, it.Cause = b.State, b.Cause
+			res.Items = append(res.Items, it)
+			continue
+		}
 		sv := saveState(st, w.key)
 		head := knownHead(st, w.key, o.fresh)
 		var s, cause string
@@ -1644,6 +1795,10 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string, md mode) 
 			s = StateUpToDate
 		default:
 			s, cause = StateBehind, CauseHeadUnknown
+		}
+		if w.switching && s == StateUpToDate {
+			// What the folder holds is safe, but another progress is to come.
+			s, cause = StateBehind, w.cause
 		}
 		s, cause = withLicence(s, cause, licenceCause)
 		if md == modePrepare && w.source && w.a != nil && (s == StateUpToDate || s == StateBehind) &&
@@ -1752,7 +1907,7 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 		var key protocol.SaveKey
 		if a, ok := o.cat.Lookup(b.Adapter); ok {
 			sb.DisplayName = a.DisplayName
-			key = protocol.SaveKey{System: a.System, TitleID: b.TitleID, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
+			key = o.keyWith(a, b.TitleID, b.SlotID)
 			o.statusOf(&sb, b, a, found, st, key)
 			// The licence may have changed since the last synchronisation.
 			sb.State, sb.Cause = withLicence(sb.State, sb.Cause, res.Licence.Cause)
@@ -1795,7 +1950,7 @@ func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, 
 		sb.State, sb.Cause = StateFailed, absentCause(found, b.Adapter)
 		return
 	}
-	m, err := manifestOf(sp, a)
+	m, err := manifestOf(o.saveFS(), sp, a)
 	if err != nil {
 		if sb.State == "" {
 			sb.State, sb.Cause = StateFailed, CauseReadError
@@ -1858,7 +2013,7 @@ func (o *Ops) ConfirmShrink(_ context.Context, adapter, titleID string) (Confirm
 		if !ok {
 			return ConfirmResult{}, opErr(CodeUnknownSave, "the save %s of %s is not on this device", title, a.DisplayName)
 		}
-		m, err := manifestOf(sp, a)
+		m, err := manifestOf(o.saveFS(), sp, a)
 		if err != nil {
 			return ConfirmResult{}, err
 		}
@@ -1917,6 +2072,11 @@ func (o *Ops) Tick(ctx context.Context) error {
 				}
 			}
 		}
+		if o.learnPrograms(st, running) {
+			if err := o.save(st); err != nil {
+				return err
+			}
+		}
 		var closed, started []string
 		for id := range o.running {
 			if !running[id] {
@@ -1935,6 +2095,11 @@ func (o *Ops) Tick(ctx context.Context) error {
 			}
 		}
 		o.running = running
+		// The end of a game counts once its save is dealt with.
+		if len(running) > 0 {
+			o.notice.play(true)
+		}
+		defer func() { o.notice.play(len(o.running) > 0) }()
 		for id := range running {
 			o.seen[id] = now
 		}

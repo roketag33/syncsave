@@ -16,14 +16,36 @@ import (
 // does. replaced tells that another folder took the place of the one linked
 // before under the same path: the Games recorded for its files
 // (recordFiles) are forgotten, since a file of the same name may be of
-// another Game.
+// another Game, and so are the bases of its Saves: a different content opens
+// a Conflict instead of passing for what follows them (story 10.2, INV-17).
+// Its Versions that wait to be sent still leave (INV-3).
 func (o *Ops) LinkFolders(_ context.Context, ids []string, root string, replaced bool) error {
 	return o.link(ids, func(st *state.State, id string) {
 		st.ManualRoots[id] = root
 		if replaced {
 			st.RetroArchFiles = slices.DeleteFunc(st.RetroArchFiles, func(f state.RetroArchFile) bool { return f.Adapter == id })
+			forgetBases(st, id)
 		}
 	})
+}
+
+// forgetBases makes the Bindings of an Adapter those of a folder never
+// synchronised; only the vault of each one stays.
+func forgetBases(st *state.State, id string) {
+	of := func(b state.Binding) bool { return b.Adapter == id }
+	st.KeptBases = slices.DeleteFunc(st.KeptBases, of)
+	st.Bindings = slices.DeleteFunc(st.Bindings, func(b state.Binding) bool { return of(b) && len(b.Vault) == 0 })
+	for i := range st.Bindings {
+		if b := &st.Bindings[i]; of(*b) {
+			startAgain(st, b)
+			b.At = nil
+		}
+	}
+	for i := range st.Queue {
+		if st.Queue[i].Adapter == id {
+			st.Queue[i].Detached = true
+		}
+	}
 }
 
 // LinkContent links the folders of their ROMs, read for their hash only.
@@ -96,6 +118,10 @@ type FolderGame struct {
 	Files []string
 	// Paths are the saves of this Game, a file or a folder.
 	Paths []string
+	// State and Cause are those of the last synchronisation, "" before the
+	// first one; Pending: a received Version waits for the emulator to close.
+	State, Cause string
+	Pending      bool
 	// Nameless: the Save is held only because its ROM is not found.
 	Nameless bool
 }
@@ -155,10 +181,11 @@ func (o *Ops) describeFolder(st *state.State, emu detect.Emulator, e *FolderEmul
 			held[x.ev.Ref.Ref] = true
 		}
 	}
+	emptied := o.emptied(st, emu)
 	for _, g := range o.games(st, detect.Result{Emulators: []detect.Emulator{emu}}) {
 		fg := FolderGame{GameResult: g.res, Nameless: held[g.res.Ref]}
-		for _, s := range emu.SavesOf(e.Profile) {
-			if s.TitleID != g.res.Ref {
+		for _, s := range append(emu.SavesOf(e.Profile), emptied...) {
+			if s.TitleID != g.res.Ref || s.ProfileID != e.Profile {
 				continue
 			}
 			fg.Paths = append(fg.Paths, filepath.Join(s.Dir, s.File))
@@ -166,6 +193,46 @@ func (o *Ops) describeFolder(st *state.State, emu detect.Emulator, e *FolderEmul
 				fg.Files = append(fg.Files, strings.TrimSuffix(s.File, filepath.Ext(s.File)))
 			}
 		}
+		if g.res.Key != nil {
+			k := bindingKey{emu.Adapter.ID, e.Profile, g.res.Key.TitleID}
+			if i := slices.IndexFunc(st.Bindings, func(b state.Binding) bool { return keyOf(b) == k }); i >= 0 {
+				b := st.Bindings[i]
+				// A change of Playthrough waits for the emulator too, even towards
+				// one without a Version.
+				fg.State, fg.Cause, fg.Pending = b.State, b.Cause, b.PendingWrite != nil || b.Cause == CauseEmulatorRunning
+				// The Save of the Playthrough that the folder holds.
+				key := o.keyWith(emu.Adapter, b.TitleID, b.SlotID)
+				fg.Key = &key
+			}
+		}
 		e.Games = append(e.Games, fg)
 	}
+}
+
+// Play fetches the Heads before a game in an emulator of Android, whose
+// Adapters are ids: it is Prepare, by the emulator the player touches.
+// AfterPlay is Finish, when the player comes back.
+func (o *Ops) Play(ctx context.Context, app string, ids []string) (SyncResult, error) {
+	return o.around(ctx, app, ids, modePrepare)
+}
+
+// AfterPlay sends what the player saved in the emulator app.
+func (o *Ops) AfterPlay(ctx context.Context, app string, ids []string) (SyncResult, error) {
+	return o.around(ctx, app, ids, modeFinish)
+}
+
+func (o *Ops) around(ctx context.Context, app string, ids []string, md mode) (SyncResult, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.sessionName = groupName(app, ids)
+	defer func() { o.sessionName = "" }()
+	return o.run(ctx, ids, md, o.cfg.Clock.Now())
+}
+
+// Offline reports whether the last synchronisation of this process could not
+// reach the Service.
+func (o *Ops) Offline() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.offline
 }

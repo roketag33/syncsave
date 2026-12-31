@@ -76,9 +76,16 @@ func TestE2ENewDeviceFindsTheWholeStartingList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The emulators added at the end of 2026 are not on this device, but the
+	// cores of RetroArch, which is; detect/more_test.go finds them.
 	var allIDs []string
-	for _, a := range cat.Adapters {
-		allIDs = append(allIDs, a.ID)
+	added := false
+	for i := range cat.Adapters {
+		a := &cat.Adapters[i]
+		added = added || a.ID == "eglantine"
+		if !added || a.InRetroArch() {
+			allIDs = append(allIDs, a.ID)
+		}
 	}
 
 	systems := []struct {

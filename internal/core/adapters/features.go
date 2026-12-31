@@ -35,7 +35,12 @@ var featuresMinDaemon = []feature{
 	{"translation_strategy " + StrategyPortFolder, "0.1.0", strategyIs(StrategyPortFolder)},
 	{"key_family " + KeyFamilyPort, "0.1.0", familyIs(KeyFamilyPort)},
 	{"translation_strategy " + StrategyMelonDS, "0.2.0", strategyIs(StrategyMelonDS)},
+	{"translation_strategy " + StrategyROMSave, "0.2.0", strategyIs(StrategyROMSave)},
+	{"portable", "0.2.0", func(a *Adapter) bool { return len(a.Portable) > 0 }},
+	{"retired", "0.2.0", func(a *Adapter) bool { return a.Retired }},
 	{"rom_hash " + romhash.RuleNDS, "0.2.0", func(a *Adapter) bool { return a.ROMHash == romhash.RuleNDS }},
+	{"rom_hash " + romhash.RuleN64, "0.2.0", func(a *Adapter) bool { return a.ROMHash == romhash.RuleN64 }},
+	{"rom_hash " + romhash.RuleName, "0.2.0", func(a *Adapter) bool { return a.ROMHash == romhash.RuleName }},
 	{"save_patterns " + RetroArchSavPattern + " of " + StrategyRetroArchROM, "0.2.0", func(a *Adapter) bool {
 		return a.TranslationStrategy == StrategyRetroArchROM && a.SavePatterns[0] == RetroArchSavPattern
 	}},

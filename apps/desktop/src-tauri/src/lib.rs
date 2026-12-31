@@ -13,22 +13,28 @@ pub mod http;
 pub mod links;
 pub mod notify;
 pub mod redact;
+pub mod rest;
 pub mod routes;
 pub mod tray;
 
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use serde::Serialize;
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, Runtime, State, Window, WindowEvent};
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, Runtime, State, WebviewWindowBuilder, Window,
+    WindowEvent,
+};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::autostart::AutostartState;
 use crate::daemon::{lock, DaemonState, RelayResponse, Supervisor};
 use crate::redact::log_line;
+use crate::rest::{Rest, Wake};
 use crate::tray::{icon_bytes, window_mode, TrayModel, WindowMode};
 
 /// Id of the tray icon.
@@ -64,6 +70,15 @@ struct TrayState(Mutex<Option<TrayModel>>);
 
 /// What closing the main window does, decided once at setup.
 struct ModeState(WindowMode);
+
+/// Whether closing the main window hides it: the tray icon brings it back.
+fn hides<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<ModeState>()
+        .is_some_and(|mode| mode.0 == WindowMode::Hide)
+}
+
+/// One window is opened at a time.
+struct Opening(Mutex<()>);
 
 /// Runs blocking work (sockets, files, processes) off the async runtime.
 async fn run_blocking<T, F>(work: F) -> Result<T, CommandError>
@@ -168,6 +183,46 @@ async fn pick_folder() -> Option<String> {
 #[tauri::command]
 fn show_window(app: AppHandle) {
     show_main(&app);
+}
+
+/// What a new web view starts with: whether its window is hidden, opened to
+/// tell what happened since the last one, and the tray action to run, if any.
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+struct Start {
+    background: bool,
+    action: Option<String>,
+}
+
+/// Tells a new web view why it was opened; the action is given once.
+#[tauri::command]
+fn started(rest: State<'_, Rest>) -> Start {
+    Start {
+        background: rest.quiet(),
+        action: rest.take(),
+    }
+}
+
+/// The web view has nothing left to do nor to tell: its window goes when it
+/// has been hidden long enough and the tray icon can bring it back. `mark` is
+/// the `attention` of `GET /v1/launches` it saw last. Resolves to whether the
+/// window goes.
+#[tauri::command]
+async fn rest(app: AppHandle, mark: String) -> bool {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return false;
+    };
+    if !hides(&app) || window.is_visible().unwrap_or(true) {
+        return false;
+    }
+    if !app.state::<Rest>().may(Instant::now(), mark) {
+        return false;
+    }
+    if window.destroy().is_err() {
+        log_line("could not close the hidden window", "");
+        app.state::<Rest>().hidden(Instant::now(), false);
+        return false;
+    }
+    true
 }
 
 /// Opens a link the Daemon gave (the account space, the purchase page) in
@@ -302,11 +357,8 @@ fn build_tray<R: Runtime>(app: &AppHandle<R>) -> bool {
 fn handle_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
     let id: &str = event.id().as_ref();
     match id {
-        "sync_now" => emit_action(app, "sync_now"),
-        "conflicts" => {
-            show_main(app);
-            emit_action(app, "conflicts");
-        }
+        "sync_now" => sync_now(app),
+        "conflicts" => open_with(app, "conflicts"),
         "open" => open_main(app),
         "quit" => quit_app(app),
         // The state line is informative only.
@@ -338,7 +390,12 @@ fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             .map(|state| state.0)
             .unwrap_or(WindowMode::Minimize);
         let done = match mode {
-            WindowMode::Hide => window.hide(),
+            WindowMode::Hide => {
+                if let Some(rest) = window.try_state::<Rest>() {
+                    rest.hidden(Instant::now(), false);
+                }
+                window.hide()
+            }
             WindowMode::Minimize => window.minimize(),
         };
         if done.is_err() {
@@ -353,21 +410,150 @@ fn emit_action<R: Runtime>(app: &AppHandle<R>, action: &str) {
     }
 }
 
-/// Shows, restores and focuses the main window.
+/// Shows, restores and focuses the main window; opens it when the application
+/// is at rest.
 fn show_main<R: Runtime>(app: &AppHandle<R>) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
-        log_line("the main window is missing", "");
+        open_window(app, true);
         return;
     };
+    if let Some(rest) = app.try_state::<Rest>() {
+        rest.shown();
+    }
     let steps = [window.show(), window.unminimize(), window.set_focus()];
     if steps.iter().any(Result::is_err) {
         log_line("could not bring the main window forward", "");
     }
 }
 
+/// Opens the main window again, shown or hidden. On a thread of its own: on
+/// Windows, building a window from an event of the main thread waits for ever.
+fn open_window<R: Runtime>(app: &AppHandle<R>, visible: bool) {
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("window-open".to_owned())
+        .spawn(move || {
+            let opening = app.state::<Opening>();
+            let _one_at_a_time = lock(&opening.0);
+            if app.get_webview_window(MAIN_WINDOW).is_some() {
+                if visible {
+                    show_main(&app);
+                }
+                return;
+            }
+            let rest = app.state::<Rest>();
+            rest.opening(!visible);
+            let Some(config) = app.config().app.windows.first() else {
+                return;
+            };
+            let built = WebviewWindowBuilder::from_config(&app, config)
+                .and_then(|builder| builder.visible(visible).build());
+            match built {
+                Ok(window) if visible => {
+                    rest.shown();
+                    let _ = window.set_focus();
+                }
+                Ok(_) => rest.hidden(Instant::now(), true),
+                Err(_) => log_line("could not open the main window", ""),
+            }
+        });
+    if spawned.is_err() {
+        log_line("could not start the thread of the window", "");
+    }
+}
+
 fn open_main<R: Runtime>(app: &AppHandle<R>) {
+    open_with(app, "open");
+}
+
+/// Shows the window for a tray action: the one that is there gets it now, a new
+/// one when it starts.
+fn open_with<R: Runtime>(app: &AppHandle<R>, action: &str) {
+    if app.get_webview_window(MAIN_WINDOW).is_none() {
+        if let Some(rest) = app.try_state::<Rest>() {
+            rest.keep(action);
+        }
+        open_window(app, true);
+        return;
+    }
     show_main(app);
-    emit_action(app, "open");
+    emit_action(app, action);
+}
+
+/// "Sync now" from the tray: the web view does it and shows it; without one,
+/// the shell asks the Daemon itself.
+fn sync_now<R: Runtime>(app: &AppHandle<R>) {
+    if app.get_webview_window(MAIN_WINDOW).is_some() {
+        emit_action(app, "sync_now");
+        return;
+    }
+    let supervisor = Arc::clone(app.state::<Arc<Supervisor>>().inner());
+    let spawned = std::thread::Builder::new()
+        .name("tray-sync".to_owned())
+        .spawn(move || {
+            // A failure is in the marks of the Daemon: the window tells it.
+            let _ = supervisor.relay("POST", "/v1/sync", None);
+        });
+    if spawned.is_err() {
+        log_line("could not start the synchronisation thread", "");
+    }
+}
+
+/// While nobody sees the window, there or not, looks at the Daemon: one that
+/// stopped starts again, whatever the web view does. Without a window, tells
+/// what concerns the player as well.
+fn watch_at_rest(app: AppHandle, supervisor: Arc<Supervisor>) {
+    let spawned = std::thread::Builder::new()
+        .name("rest-watch".to_owned())
+        .spawn(move || {
+            let mut mute = 0;
+            loop {
+                std::thread::sleep(rest::WATCH_EVERY);
+                let window = app.get_webview_window(MAIN_WINDOW);
+                if window
+                    .as_ref()
+                    .is_some_and(|w| w.is_visible().unwrap_or(true))
+                {
+                    mute = 0;
+                    continue;
+                }
+                // No mark and no window: one that failed to open.
+                let mark = app.state::<Rest>().mark().unwrap_or_default();
+                let wake = match supervisor.relay("GET", "/v1/launches", None) {
+                    Ok(answer) if answer.status == 200 => {
+                        mute = 0;
+                        rest::wakes(&answer.body, &mark)
+                    }
+                    // It answers, late or something else: it runs.
+                    Ok(_) | Err(daemon::RelayError::Timeout) => {
+                        mute = 0;
+                        Wake::Stay
+                    }
+                    Err(_) => {
+                        mute += 1;
+                        let now = if rest::is_mute(mute) {
+                            supervisor.restart()
+                        } else {
+                            supervisor.ensure()
+                        };
+                        match now.state {
+                            daemon::ConnState::Connected => Wake::Stay,
+                            // It does not start: a window tells it.
+                            daemon::ConnState::Unreachable => Wake::Look,
+                        }
+                    }
+                };
+                // A web view that is there tells it itself.
+                match wake {
+                    Wake::Show if window.is_none() => show_main(&app),
+                    Wake::Look if window.is_none() => open_window(&app, false),
+                    _ => {}
+                }
+            }
+        });
+    if spawned.is_err() {
+        log_line("could not start the watch of the application at rest", "");
+    }
 }
 
 /// Stops a Daemon the app launched (never one it only connected to), then
@@ -406,12 +592,15 @@ pub fn run() {
     let supervisor = Arc::new(Supervisor::from_env());
     let at_setup = Arc::clone(&supervisor);
     let at_exit = Arc::clone(&supervisor);
+    let at_watch = Arc::clone(&supervisor);
     // The single-instance plugin comes first: a second launch of the app
     // shows and focuses the running window, then exits (two shells would
     // fight over the tray and the Daemon).
     let built = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            show_main(app);
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if !rest::in_background(args) {
+                show_main(app);
+            }
         }))
         // Called from the commands below only: the web view gets no opener nor
         // notification permission (capabilities/default.json).
@@ -419,6 +608,8 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(supervisor)
         .manage(TrayState(Mutex::new(None)))
+        .manage(Rest::default())
+        .manage(Opening(Mutex::new(())))
         .invoke_handler(tauri::generate_handler![
             local_api,
             daemon_state,
@@ -427,6 +618,8 @@ pub fn run() {
             quit_in_window,
             quit,
             show_window,
+            started,
+            rest,
             pick_folder,
             open_url,
             show_notification,
@@ -445,6 +638,24 @@ pub fn run() {
             let desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
             let mode = window_mode(tray_built, desktop.as_deref(), no_tray.as_deref());
             app.manage(ModeState(mode));
+            // A start with the session shows nothing; without a tray, the
+            // window is in the task bar.
+            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                let background = rest::in_background(std::env::args());
+                let done = match (background, mode) {
+                    (false, _) => window.show(),
+                    (true, WindowMode::Hide) => {
+                        // What is open since the last time is told.
+                        app.state::<Rest>().hidden(Instant::now(), true);
+                        Ok(())
+                    }
+                    (true, WindowMode::Minimize) => window.minimize().and_then(|()| window.show()),
+                };
+                if done.is_err() {
+                    log_line("could not show the main window", "");
+                }
+            }
+            watch_at_rest(app.handle().clone(), Arc::clone(&at_watch));
             // Reach or launch the Daemon without blocking the window.
             let spawned = std::thread::Builder::new()
                 .name("daemon-ensure".to_owned())
@@ -458,11 +669,15 @@ pub fn run() {
         })
         .build(tauri::generate_context!());
     match built {
-        Ok(app) => app.run(move |_app, event| {
+        Ok(app) => app.run(move |app, event| match event {
+            // With a tray icon, the application stays without its window; only
+            // Quit, which gives a code, ends it.
+            RunEvent::ExitRequested {
+                api, code: None, ..
+            } if hides(app) => api.prevent_exit(),
             // A Daemon the app launched stops with it.
-            if let RunEvent::Exit = event {
-                at_exit.kill_if_launched();
-            }
+            RunEvent::Exit => at_exit.kill_if_launched(),
+            _ => {}
         }),
         Err(_) => {
             log_line("the application could not start", "");

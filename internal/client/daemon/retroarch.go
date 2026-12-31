@@ -16,7 +16,6 @@ import (
 	"github.com/roketag33/syncsave/internal/core/romhash"
 	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/version"
-	"github.com/roketag33/syncsave/internal/protocol"
 )
 
 // MessageUnknownCore is the i18n key of the text shown for a RetroArch Save
@@ -39,9 +38,13 @@ func unknownCore(ref string) *Message {
 }
 
 // spot is where a Save lives on this device: its folder, and for a Save of
-// one file (RetroArch) the name of that file in the folder.
+// one file (RetroArch) the name of that file in the folder. vacant: nothing is
+// there yet, the first save of the game will be (detect.Save.Vacant).
 type spot struct {
 	dir, file string
+	// name is the one of the game, "" when unknown.
+	name   string
+	vacant bool
 }
 
 // spotOf returns the spot of the Save of a Binding in what detection found.
@@ -52,8 +55,12 @@ func spotOf(found detect.Result, b state.Binding) (spot, bool) {
 		}
 		for _, s := range emu.Saves {
 			if s.ProfileID == b.ProfileID && s.TitleID == b.TitleID {
-				return spot{dir: s.Dir, file: s.File}, true
+				return spot{dir: s.Dir, file: s.File, name: s.Name, vacant: s.Vacant}, true
 			}
+		}
+		if p := b.Place; p != nil {
+			// Emptied by a change of Playthrough, and not played since.
+			return spot{dir: p.Dir, file: p.File, name: p.Name, vacant: true}, true
 		}
 	}
 	return spot{}, false
@@ -62,12 +69,17 @@ func spotOf(found detect.Result, b state.Binding) (spot, bool) {
 // manifestOf builds the manifest of a Save: the one file of a Save of one
 // file, under its canonical name in a Version (a.VersionFile: save.srm,
 // card.ps2, save.gci...), or the files of a save folder that the patterns of
-// its Adapter accept.
-func manifestOf(sp spot, a *adapters.Adapter) (version.Manifest, error) {
+// its Adapter accept. A vacant Save has no file, nor a folder perhaps.
+func manifestOf(fsys savefs.FS, sp spot, a *adapters.Adapter) (m version.Manifest, err error) {
 	if sp.file != "" {
-		return version.BuildFile(sp.dir, sp.file, a.VersionFile())
+		m, err = version.BuildFileOn(fsys, sp.dir, sp.file, a.VersionFile())
+	} else {
+		m, err = version.BuildOn(fsys, sp.dir, a.SavePatterns)
 	}
-	return version.Build(sp.dir, a.SavePatterns)
+	if sp.vacant && errors.Is(err, fs.ErrNotExist) {
+		return version.Manifest{Format: version.Format, Files: []version.File{}}, nil
+	}
+	return m, err
 }
 
 // romCacheMax bounds the cache of ROM hashes: past it, the cache starts
@@ -92,7 +104,10 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 			f, ok := pins[p]
 			return f.Adapter, f.ROMHash, ok
 		},
-		FS: savefs.Or(o.cfg.FS), ContentRoots: st.ContentRoots, FileID: o.cfg.FileID,
+		FS: savefs.Or(o.cfg.FS), ContentRoots: st.ContentRoots, Programs: st.Programs, FileID: o.cfg.FileID,
+		Names: &o.names, Wanted: o.wanted(st), Kept: func(adapter, title string) bool {
+			return slices.ContainsFunc(st.Bindings, func(b state.Binding) bool { return b.Adapter == adapter && b.TitleID == title && !b.Awaited })
+		},
 	}
 	if o.cfg.HashROM != nil {
 		env.HashROM = o.cfg.HashROM
@@ -130,7 +145,10 @@ func recordFiles(fsys savefs.FS, st *state.State, found detect.Result) {
 			continue
 		}
 		for _, s := range emu.Saves {
-			if s.File == "" {
+			// The place RetroArch will give to a save is recorded before the
+			// save: once written, it stays with the Adapter that found it even
+			// if only the default core of a playlist told which one.
+			if s.File == "" || (s.Vacant && a.TranslationStrategy != adapters.StrategyRetroArchROM) {
 				continue
 			}
 			f := state.RetroArchFile{Path: filepath.Join(s.Dir, s.File), ROMHash: s.ROMHash}
@@ -250,7 +268,7 @@ func (o *Ops) recoverFiles(st *state.State, found detect.Result) bool {
 			if saves == "" {
 				saves = filepath.Join(emu.Root, filepath.FromSlash(a.SaveLayout))
 			}
-			dirs = savesFolders(saves)
+			dirs = savesFolders(savefs.Or(o.cfg.FS), saves)
 		case a.SavesInFiles():
 			dirs = emu.FileDirs
 		default:
@@ -261,7 +279,7 @@ func (o *Ops) recoverFiles(st *state.State, found detect.Result) bool {
 				continue
 			}
 			seen[dir] = true
-			names, err := fsx.FileLeftovers(dir)
+			names, err := fsx.FileLeftoversOn(savefs.Or(o.cfg.FS), dir)
 			if err != nil {
 				o.cfg.Logger.Warn("the leftovers of an interrupted write cannot be listed", "adapter", a.ID)
 				continue
@@ -274,7 +292,7 @@ func (o *Ops) recoverFiles(st *state.State, found detect.Result) bool {
 				} else if oa, ok := o.cat.Lookup(owner); ok && oa.VersionFile() != "" {
 					inVersion = oa.VersionFile()
 				}
-				rec, err := fsx.RecoverFile(dir, name, inVersion, target)
+				rec, err := fsx.RecoverFileOn(o.saveFS(), dir, name, inVersion, target)
 				o.logRecovered(owner, title, rec)
 				if err != nil {
 					o.cfg.Logger.Warn("an interrupted write could not be undone", "adapter", owner, "title_id", title)
@@ -288,9 +306,9 @@ func (o *Ops) recoverFiles(st *state.State, found detect.Result) bool {
 
 // savesFolders returns the saves folder of RetroArch and its folders per
 // core (a link to a folder included), hidden folders left out.
-func savesFolders(saves string) []string {
+func savesFolders(fsys savefs.FS, saves string) []string {
 	out := []string{saves}
-	entries, err := os.ReadDir(saves)
+	entries, err := fsys.ReadDir(saves)
 	if err != nil {
 		return out
 	}
@@ -299,7 +317,7 @@ func savesFolders(saves string) []string {
 			continue
 		}
 		p := filepath.Join(saves, e.Name())
-		if info, err := os.Stat(p); err == nil && info.IsDir() {
+		if info, err := fsys.Stat(p); err == nil && info.IsDir() {
 			out = append(out, p)
 		}
 	}
@@ -315,7 +333,7 @@ func (o *Ops) fileHead(st *state.State, found detect.Result, dir, name string) (
 			if s.File != name || s.Dir != dir {
 				continue
 			}
-			key := protocol.SaveKey{System: a.System, TitleID: s.TitleID, FormatFamily: o.cat.SaveFamily(a.FormatFamily), Slot: a.Slot}
+			key := o.keyHeld(st, a, s.ProfileID, s.TitleID)
 			if h := knownHead(st, key, false); h != nil {
 				return a.ID, s.TitleID, *h
 			}

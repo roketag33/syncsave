@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/romhash"
 	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/protocol"
@@ -29,12 +30,20 @@ func testROM(text string) []byte {
 }
 
 // retroIDs are the Adapters of RetroArch in the embedded catalogue, in
-// catalogue order.
-var retroIDs = []string{
-	"retroarch-snes9x", "retroarch-bsnes", "retroarch-fceumm", "retroarch-nestopia",
-	"retroarch-mgba", "retroarch-gambatte", "retroarch-genesis-plus-gx", "retroarch",
-	"retroarch-melondsds", "retroarch-melonds",
-}
+// catalogue order, but the retired ones, which another core replaces.
+var retroIDs = func() []string {
+	c, err := adapters.Embedded()
+	if err != nil {
+		panic(err)
+	}
+	var out []string
+	for _, a := range c.Adapters {
+		if a.ID == adapters.RetroArchGroup || strings.HasPrefix(a.ID, adapters.RetroArchGroup+"-") {
+			out = append(out, a.ID)
+		}
+	}
+	return out
+}()
 
 func writeAll(t *testing.T, root string, files map[string][]byte) {
 	t.Helper()
@@ -149,7 +158,7 @@ func TestRetroArchFoundOnEachSystem(t *testing.T) {
 			continue
 		}
 		for _, e := range res.Emulators {
-			if e.Method != MethodAuto || e.Root != root || !slices.Equal(e.Profiles, []string{"retroarch"}) || len(e.Parents) != 0 {
+			if e.Method != MethodAuto || e.Root != root || !slices.Contains([]string{"retroarch", "device"}, strings.Join(e.Profiles, " ")) || len(e.Parents) != 0 {
 				t.Errorf("%s: %s method %s, root %q, profiles %v, parents %v", c.name, e.Adapter.ID, e.Method, e.Root, e.Profiles, e.Parents)
 			}
 		}
@@ -278,7 +287,7 @@ func TestRetroArchPlaylist(t *testing.T) {
 		// Only core_name, equal to the library name.
 		"playlists/Nintendo - NES.lpl": playlist(t, [3]string{filepath.Join(elsewhere, "nes.nes"), "Nestopia", "DETECT"}),
 		"playlists/Nintendo - N64.lpl": playlist(t,
-			[3]string{filepath.Join(elsewhere, "n64.z64"), "Nintendo - Nintendo 64 (Mupen64Plus-Next)", corePath("mupen64plus_next")}),
+			[3]string{filepath.Join(elsewhere, "n64.z64"), "Nintendo - Nintendo 64 (Invented)", corePath("invented_n64")}),
 		"playlists/Sega - Mega Drive.lpl": playlist(t,
 			[3]string{filepath.Join(elsewhere, "sonic.md"), "Sega - MS/GG/MD/CD (Genesis Plus GX)", corePath("genesis_plus_gx")}),
 		"playlists/Nintendo - Game Boy.lpl": playlist(t,
@@ -394,7 +403,7 @@ func TestRetroArchWithoutROMAndRegions(t *testing.T) {
 		"saves/Snes9x/Invented Game (USA).srm":    []byte("usa"),
 		"saves/Snes9x/Invented Game (Europe).srm": []byte("europe"),
 		"saves/Snes9x/Lost Game (Japan).srm":      []byte("no rom"),
-		"saves/Mupen64Plus-Next/Other.srm":        []byte("n64"),
+		"saves/Invented N64/Other.srm":            []byte("n64"),
 		"saves/Flat Game.srm":                     []byte("no playlist"),
 	})
 	res := detectWith(t, envOf("linux", map[string]string{"XDG_CONFIG_HOME": dir}))

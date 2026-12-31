@@ -2,12 +2,12 @@
 // history of each of its Saves as the local API gives it (INV-8, INV-16):
 // the Head is marked "Current version", the Versions not taken in a
 // Conflict decided here come first, and any other Version can be restored.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HistoryEntry, HistoryResult } from '../api/client';
 import { errorCode } from '../hooks/useDaemon';
 import type { Translate } from '../i18n';
 import { buildCards, historyRows, saveKeyId } from '../model/conflicts';
-import { pills, type GameRow, type RowSave } from '../model/games';
+import { pillOf, type GameRow, type RowSave } from '../model/games';
 import { historyItems, notTakenFor, restoreBlocked } from '../model/history';
 import { StatusPill } from './StatusPill';
 import { VersionCard } from './VersionCard';
@@ -103,6 +103,7 @@ export function GameDetail({
   history,
   onBack,
   onRestore,
+  playthroughs = null,
 }: {
   row: GameRow;
   t: Translate;
@@ -113,6 +114,8 @@ export function GameDetail({
   history: (adapter: string, titleId: string) => Promise<HistoryResult>;
   onBack: () => void;
   onRestore: (save: RowSave, entry: HistoryEntry) => void;
+  /** The playthroughs of the game (AD-25); the history is the one of the current playthrough. */
+  playthroughs?: ReactNode;
 }) {
   // The last answer of each Save stays shown until the next one arrives: a
   // read after a restoration never replaces the list by "Loading", so the
@@ -149,7 +152,7 @@ export function GameDetail({
     };
   }, [savesKey, reload, history]);
 
-  const pill = pills[row.state];
+  const pill = pillOf(row);
   return (
     <section className="game-detail" aria-labelledby="game-detail-title" data-testid="game-detail">
       <div className="problems__head">
@@ -164,6 +167,7 @@ export function GameDetail({
         <span className="games__emulators">{row.emulators.join(', ')}</span>
         <StatusPill icon={pill.icon} tone={pill.tone} label={t(pill.labelKey)} />
       </p>
+      {playthroughs}
       <h3>{t('desktop.history.title')}</h3>
       {row.saves.map((save) => (
         <div key={saveKeyId(save.key)} className="history" data-testid="history">

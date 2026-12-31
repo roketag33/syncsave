@@ -107,17 +107,17 @@ func TestCapAt64MiB(t *testing.T) {
 }
 
 func TestUnknownRule(t *testing.T) {
-	if Valid("n64") || !Valid(RulePlain) || !Valid(RuleNES) || !Valid(RuleSNES) {
+	if Valid("md5") || !Valid(RulePlain) || !Valid(RuleNES) || !Valid(RuleSNES) {
 		t.Error("Valid does not know the rules")
 	}
-	if got := Sum("n64", []byte("abc")); got != "" {
+	if got := Sum("md5", []byte("abc")); got != "" {
 		t.Errorf("Sum with an unknown rule = %q", got)
 	}
 	path := filepath.Join(t.TempDir(), "rom.bin")
 	if err := os.WriteFile(path, []byte("abc"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := File("n64", path); !errors.Is(err, ErrUnknownRule) {
+	if _, err := File("md5", path); !errors.Is(err, ErrUnknownRule) {
 		t.Errorf("File with an unknown rule: %v", err)
 	}
 	if _, err := File(RulePlain, filepath.Join(t.TempDir(), "absent.gb")); !errors.Is(err, os.ErrNotExist) {

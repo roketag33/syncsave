@@ -43,6 +43,10 @@ class ScreensTest(private val size: String, private val density: Int, private va
         pad("name")
         picture("$shots-6-name")
         press(KeyEvent.KEYCODE_BUTTON_B)
+        pad("players")
+        await("who plays") { it.screen == Screen.PLAYERS && !it.busy && it.players.isNotEmpty() }
+        picture("$shots-6b-players")
+        press(KeyEvent.KEYCODE_BUTTON_B)
         pad("account")
         val link = await("the link") { it.link != null }.link
         picture("$shots-7-account")

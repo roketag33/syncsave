@@ -3,7 +3,8 @@ plugins {
 }
 
 // Stands for the emulators of the players in the tests of the application
-// (story 10.4): their packages, their names and, for those that have one, a
+// (stories 10.4 and 10.2): their packages, their names, for melonDS the names
+// of its screens, and, for those that have one, a
 // documents provider with their authority and their ids. Nothing of them is
 // copied; only the emulators of the CI receive these applications.
 android {

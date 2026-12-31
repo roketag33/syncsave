@@ -87,6 +87,8 @@ func Cases() map[string]Case {
 	return map[string]Case{
 		// The factory setting of melonDS: each save beside its game.
 		"melonds": {Saves: beside},
+		// The same, with a game opened once and never saved.
+		"melonds-empty": {Saves: with(beside, Tree{SavePath("melonds"): {}})},
 		// A folder of saves chosen in melonDS.
 		"melonds-apart": {
 			Saves: Tree{
@@ -112,6 +114,31 @@ func Cases() map[string]Case {
 		})},
 	}
 }
+
+// SavePath is the file, in the folder of the saves of a case, that the trials
+// play on both sides.
+func SavePath(name string) string {
+	app, _, _ := strings.Cut(name, "-")
+	return map[string]string{
+		"melonds": "nds/Comet Quest.sav", "retroarch": "saves/Snes9x/Star Runner.srm",
+		"eden": "nand/user/save/0000000000000000/" + synthtest.ProfileA + "/" + synthtest.TitleA + "/save.bin",
+	}[app]
+}
+
+// Progress is the content of that file for a progress told in words, and
+// ReadProgress tells it back.
+func Progress(name, words string) []byte {
+	switch app, _, _ := strings.Cut(name, "-"); app {
+	case "melonds":
+		return synthtest.NDSSave(words)
+	case "retroarch":
+		return filled(words, 8192)
+	}
+	return []byte(words)
+}
+
+// ReadProgress returns the words of a content of Progress.
+func ReadProgress(data []byte) string { return string(bytes.TrimRight(data, "\x00\xff")) }
 
 // Write writes a tree under dir.
 func (t Tree) Write(dir string) error {
@@ -144,21 +171,19 @@ func (t Tree) Zip() ([]byte, error) {
 	return buf.Bytes(), err
 }
 
-// PCSaves returns, for each save that the Daemon of a Linux PC binds in the
-// same folders, "<path in the folder of the saves>|<key>|<Version id>",
-// sorted. profile is the one chosen, "" when there is only one.
-func PCSaves(t testing.TB, name, profile string) ([]string, error) {
-	t.Helper()
+// Install puts the folders of a case in the home of a Linux PC, with the
+// settings of its emulator. It returns the folder of its saves, and the
+// environment of a Daemon there.
+func Install(name, home string) (saves string, getenv func(string) string, err error) {
 	c := Cases()[name]
-	home := t.TempDir()
 	app, _, _ := strings.Cut(name, "-")
 	root := map[string]string{"melonds": "Saves", "retroarch": ".config/retroarch", "eden": ".local/share/eden"}[app]
 	saves, games := filepath.Join(home, filepath.FromSlash(root)), filepath.Join(home, "Roms")
 	if err := c.Saves.Write(saves); err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	if err := c.Games.Write(games); err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	switch app {
 	case "melonds":
@@ -167,19 +192,31 @@ func PCSaves(t testing.TB, name, profile string) ([]string, error) {
 			set = synthtest.MelonDS(filepath.Join(saves, "DS"), filepath.Join(games, "nds"))
 		}
 		if err := (Tree{"melonDS.toml": set}).Write(filepath.Join(home, ".config", "melonDS")); err != nil {
-			return nil, err
+			return "", nil, err
 		}
 	case "retroarch":
 		cfg := "rgui_browser_directory = \"" + games + "\"\n"
 		if err := (Tree{"retroarch.cfg": []byte(cfg)}).Write(saves); err != nil {
-			return nil, err
+			return "", nil, err
 		}
 	}
-	getenv := func(k string) string {
+	return saves, func(k string) string {
 		if k == "HOME" {
 			return home
 		}
 		return ""
+	}, nil
+}
+
+// PCSaves returns, for each save that the Daemon of a Linux PC binds in the
+// same folders, "<path in the folder of the saves>|<key>|<Version id>",
+// sorted. profile is the one chosen, "" when there is only one.
+func PCSaves(t testing.TB, name, profile string) ([]string, error) {
+	t.Helper()
+	app, _, _ := strings.Cut(name, "-")
+	saves, getenv, err := Install(name, t.TempDir())
+	if err != nil {
+		return nil, err
 	}
 	ops, err := daemon.New(daemon.Config{
 		StateDir: t.TempDir(), GOOS: "linux", Getenv: getenv,

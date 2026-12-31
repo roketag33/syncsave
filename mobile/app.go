@@ -25,6 +25,11 @@ import (
 // Service that never answers leaves the screen usable within 10 s.
 const callLimit = 9 * time.Second
 
+// gateLimit bounds the wait for the Service before a game: the game opens
+// within 10 s (E10-REQ-36). The folders are read before and after that wait,
+// which takes about 2 s on a slow device, and the emulator then opens.
+const gateLimit = 6 * time.Second
+
 // Problems shown to the player: keys of the message catalogue.
 const (
 	ProblemOffline   = "android.error.offline"
@@ -46,6 +51,8 @@ type AppConfig struct {
 	DeviceName string
 	// BootID changes at each start of the device.
 	BootID string
+	// clock replaces the monotonic clock of the process, for tests.
+	clock daemon.Clock
 	// LicenceKeys replaces the trusted licence keys, for the test build
 	// only; "" means the embedded ones.
 	LicenceKeys string
@@ -60,6 +67,7 @@ type App struct {
 	service string
 	folders *folders
 	roms    *romHashes
+	watch   *watch
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -67,7 +75,7 @@ type App struct {
 
 // NewApp returns the operations of c.
 func NewApp(c *AppConfig) (*App, error) {
-	fsys := newFolders()
+	fsys, closed := newFolders(), &watch{}
 	roms := newROMHashes(fsys, c.StateDir)
 	cfg := daemon.Config{
 		StateDir: c.StateDir, GOOS: runtime.GOOS, DefaultServerURL: c.ServiceURL,
@@ -75,6 +83,7 @@ func NewApp(c *AppConfig) (*App, error) {
 		Hostname:       func() (string, error) { return c.DeviceName, nil },
 		BootID:         func() string { return c.BootID },
 		FS:             fsys, HashROM: roms.hash, FileID: fsys.identify,
+		Clock: c.clock, SaveFS: saveFiles{fsys}, Emulator: closed.state, GateTimeout: gateLimit,
 		// The updates of the application come with story 10.7.
 		ReleaseKeys: &releasesign.KeySet{},
 	}
@@ -92,7 +101,7 @@ func NewApp(c *AppConfig) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &App{ops: ops, folders: fsys, roms: roms, service: strings.TrimRight(strings.TrimSpace(c.ServiceURL), "/")}, nil
+	return &App{ops: ops, folders: fsys, roms: roms, watch: closed, service: strings.TrimRight(strings.TrimSpace(c.ServiceURL), "/")}, nil
 }
 
 // call returns the context of one operation.
@@ -132,6 +141,18 @@ func problem(err error) string {
 		return ProblemTooMany
 	case daemon.CodeInvalidRequest:
 		return ProblemName
+	case protocol.CodeTooManyProfiles:
+		return ProblemTooManyProfiles
+	case protocol.CodeTooManyPlaythroughs:
+		return ProblemTooManyPlaythroughs
+	case daemon.CodeNotPlayed:
+		return ProblemNothingToCopy
+	case daemon.CodeEmulatorOpen, daemon.CodeNotSent:
+		return ProblemCopyLater
+	case daemon.CodeConflictClosed, daemon.CodeUnknownVersion:
+		return ProblemConflictClosed
+	case daemon.CodeUnsentVersion:
+		return ProblemUnsent
 	}
 	return ProblemGeneric
 }
@@ -359,7 +380,7 @@ func Messages(lang string) (string, error) {
 	}
 	out := map[string]string{}
 	for _, key := range cat.Keys() {
-		for _, prefix := range []string{"account.", "android.", "catalog.", "console.", "language.", "legal.no_affiliation", "pairing.", "product."} {
+		for _, prefix := range []string{"account.", "android.", "catalog.", "console.", "gate.offline", "language.", "legal.no_affiliation", "pairing.", "product."} {
 			if strings.HasPrefix(key, prefix) {
 				out[key] = cat.T(lang, key)
 			}

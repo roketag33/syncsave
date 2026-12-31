@@ -159,6 +159,105 @@ func TestMelonDSEmptyFile(t *testing.T) {
 	}
 }
 
+// A game installed on a second Device and never played there takes the save
+// of the account at the first synchronisation, under the name melonDS gives,
+// and goes back once played: nothing else is asked nor done.
+func TestMelonDSNewDeviceReceivesItsSaves(t *testing.T) {
+	svc := servicetest.New(t)
+	a, b := newFixture(t), newFixture(t)
+	a.melon()
+	b.melon()
+	first := synthtest.NDSSave("played on the console")
+	retroWrite(t, a.melonFile(), first)
+	a.enroll(svc)
+	if it := a.sync()[melonItem]; !sent(it) {
+		t.Fatalf("first Device: %+v", it)
+	}
+
+	b.enrollToken(svc, servicetest.Token2)
+	b.procs.set("melonds.exe")
+	if it := b.sync()[melonItem]; it.Written || it.State != daemon.StateBehind {
+		t.Fatalf("melonDS runs: %+v, want nothing written yet", it)
+	}
+	if _, err := os.Stat(b.melonFile()); !os.IsNotExist(err) {
+		t.Fatalf("a save was written while melonDS runs: %v", err)
+	}
+	b.procs.set()
+	if it := b.sync()[melonItem]; !it.Written || it.State != daemon.StateUpToDate {
+		t.Fatalf("second Device: %+v, want the save of the account", it)
+	}
+	if !bytes.Equal(readBytes(t, b.melonFile()), first) {
+		t.Error("the save is not the one of the first Device, byte for byte")
+	}
+	if g := b.games()[ndsHash]; g.Name != "Mon jeu" || g.Held || g.Status != daemon.GameIdentified {
+		t.Errorf("game %+v", g)
+	}
+	noFileLeftovers(t, filepath.Dir(b.melonFile()))
+
+	second := synthtest.NDSSave("then on the PC")
+	retroWrite(t, b.melonFile(), second)
+	if it := b.sync()[melonItem]; !sent(it) {
+		t.Fatalf("second Device: %+v", it)
+	}
+	if it := a.sync()[melonItem]; !it.Written || !bytes.Equal(readBytes(t, a.melonFile()), second) {
+		t.Fatalf("first Device: %+v, want the save of the second", it)
+	}
+}
+
+// The first synchronisation is enough: the account is read, then its saves
+// come in the same run.
+func TestMelonDSNewDeviceInOneRun(t *testing.T) {
+	svc := servicetest.New(t)
+	a, b := newFixture(t), newFixture(t)
+	a.melon()
+	b.melon()
+	retroWrite(t, a.melonFile(), synthtest.NDSSave("progress"))
+	a.enroll(svc)
+	a.sync()
+	b.enrollToken(svc, servicetest.Token2)
+	if it := b.sync()[melonItem]; !it.Written || it.State != daemon.StateUpToDate {
+		t.Fatalf("first run of the second Device: %+v", it)
+	}
+}
+
+// INV-3: a game played on this Device before its first synchronisation is a
+// Conflict, never a save replaced; a save deleted here is not put back; a game
+// that left the Device before its save came leaves no failure.
+func TestMelonDSNewDeviceNeverReplaces(t *testing.T) {
+	svc := servicetest.New(t)
+	a, b := newFixture(t), newFixture(t)
+	a.melon()
+	b.melon()
+	retroWrite(t, a.melonFile(), synthtest.NDSSave("one side"))
+	a.enroll(svc)
+	a.sync()
+	other := synthtest.NDSSave("the other side")
+	retroWrite(t, b.melonFile(), other)
+	b.enrollToken(svc, servicetest.Token2)
+	if it := b.sync()[melonItem]; it.Written || it.State != daemon.StateConflict || !bytes.Equal(readBytes(t, b.melonFile()), other) {
+		t.Errorf("played here first: %+v, want a conflict without a write", it)
+	}
+
+	if err := os.Remove(a.melonFile()); err != nil {
+		t.Fatal(err)
+	}
+	if it := a.sync()[melonItem]; it.Written {
+		t.Errorf("a deleted save came back: %+v", it)
+	}
+
+	c := newFixture(t)
+	c.melon()
+	c.enrollToken(svc, servicetest.Token2)
+	c.procs.set("melonds.exe")
+	c.sync()
+	if err := os.Remove(filepath.Join(filepath.Dir(c.melonFile()), "Mon jeu.nds")); err != nil {
+		t.Fatal(err)
+	}
+	if it, ok := c.sync()[melonItem]; ok {
+		t.Errorf("the game left: %+v, want nothing", it)
+	}
+}
+
 // E03-REQ-64: a save RetroArch compressed stays on its Device, with its
 // reason: melonDS would read the compressed bytes as a save.
 func TestMelonDSNeverGetsACompressedSave(t *testing.T) {

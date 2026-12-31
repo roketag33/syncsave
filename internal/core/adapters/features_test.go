@@ -42,6 +42,8 @@ func TestCheckFeaturesDaemon(t *testing.T) {
 			for _, a := range m["adapters"].([]any) {
 				for _, id := range ids {
 					if a.(map[string]any)["id"] == id {
+						// Almost every Adapter has one, of a later version.
+						delete(a.(map[string]any), "portable")
 						kept = append(kept, a)
 					}
 				}
@@ -103,7 +105,15 @@ func TestCheckFeaturesDaemon(t *testing.T) {
 			t.Errorf("%s at 0.2.0: %v", id, err)
 		}
 	}
-	// Lichii uses none of them: an old min_daemon_version stays allowed.
+	// Without its portable folder, Lichii uses none of them: an old
+	// min_daemon_version stays allowed.
+	portable := func(m map[string]any) {
+		only("lichii")(m)
+		adapterOf(t, m, "lichii")["portable"] = []any{"user"}
+	}
+	if err := at("0.1.0", portable).CheckFeaturesDaemon(); err == nil || !strings.Contains(err.Error(), "portable") {
+		t.Errorf("portable at 0.1.0: %v", err)
+	}
 	if err := at("0.0.1", only("lichii")).CheckFeaturesDaemon(); err != nil {
 		t.Errorf("lichii at 0.0.1: %v", err)
 	}

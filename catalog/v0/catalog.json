@@ -15,6 +15,7 @@
         "windows": ["{APPDATA}/eden"],
         "linux": ["{XDG_DATA_HOME}/eden", "{HOME}/.local/share/eden", "{HOME}/.var/app/dev.eden_emu.eden/data/eden"]
       },
+      "portable": ["user"],
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
       "alt_save_layout": "nand/user/save/account/{profile}/{title_id}/0",
       "profile_pattern": "^[0-9A-Fa-f]{32}$",
@@ -38,6 +39,7 @@
         "windows": ["{APPDATA}/lichii"],
         "linux": ["{XDG_DATA_HOME}/lichii", "{HOME}/.local/share/lichii"]
       },
+      "portable": ["user"],
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
       "profile_pattern": "^[0-9A-Fa-f]{32}$",
       "title_pattern": "^[0-9A-Fa-f]{16}$",
@@ -60,6 +62,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -92,6 +95,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -124,6 +128,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -156,6 +161,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -188,6 +194,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -220,6 +227,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -252,6 +260,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -284,6 +293,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -314,6 +324,7 @@
         "windows": ["{APPDATA}/Ryujinx"],
         "linux": ["{XDG_CONFIG_HOME}/Ryujinx", "{HOME}/.config/Ryujinx", "{HOME}/.var/app/io.github.ryubing.Ryujinx/config/Ryujinx"]
       },
+      "portable": ["portable"],
       "save_layout": "bis/user/save/{save_data_id}/0",
       "profile_pattern": "^[0-9a-f]{32}$",
       "title_pattern": "^[0-9A-F]{16}$",
@@ -336,6 +347,7 @@
         "windows": ["{APPDATA}/Dolphin Emulator", "{USERPROFILE}/Documents/Dolphin Emulator"],
         "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"]
       },
+      "portable": ["User"],
       "save_layout": "GC",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Z]{6}$",
@@ -358,6 +370,7 @@
         "windows": ["{APPDATA}/Dolphin Emulator", "{USERPROFILE}/Documents/Dolphin Emulator"],
         "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"]
       },
+      "portable": ["User"],
       "save_layout": "GC",
       "profile_pattern": "^device$",
       "title_pattern": "^MemoryCard[AB]\\.(USA|EUR|JAP)\\.raw$",
@@ -380,6 +393,7 @@
         "windows": ["{APPDATA}/Dolphin Emulator", "{USERPROFILE}/Documents/Dolphin Emulator"],
         "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"]
       },
+      "portable": ["User"],
       "save_layout": "Wii/title/00010000/{title_id}/data",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9a-f]{8}$",
@@ -402,6 +416,7 @@
         "windows": ["{USERPROFILE}/Documents/PCSX2"],
         "linux": ["{XDG_CONFIG_HOME}/PCSX2", "{HOME}/.config/PCSX2", "{HOME}/.var/app/net.pcsx2.PCSX2/config/PCSX2"]
       },
+      "portable": ["."],
       "save_layout": "memcards",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Za-z._-]{1,60}\\.ps2$",
@@ -424,6 +439,7 @@
         "windows": ["{USERPROFILE}/Documents/PCSX2"],
         "linux": ["{XDG_CONFIG_HOME}/PCSX2", "{HOME}/.config/PCSX2", "{HOME}/.var/app/net.pcsx2.PCSX2/config/PCSX2"]
       },
+      "portable": ["."],
       "save_layout": "memcards/{title_id}",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Za-z._-]{1,60}\\.ps2$",
@@ -446,6 +462,7 @@
         "windows": ["{USERPROFILE}/Documents/PPSSPP"],
         "linux": ["{XDG_CONFIG_HOME}/ppsspp", "{HOME}/.config/ppsspp", "{HOME}/.var/app/org.ppsspp.PPSSPP/config/ppsspp"]
       },
+      "portable": ["memstick"],
       "save_layout": "PSP/SAVEDATA/{title_id}",
       "profile_pattern": "^device$",
       "title_pattern": "^[A-Z]{4}[0-9]{5}[0-9A-Za-z._-]{0,55}$",
@@ -540,6 +557,7 @@
         "windows": ["{USERPROFILE}/scoop/apps/melonds/current", "{APPDATA}/EmuDeck/Emulators/melonDS", "{LOCALAPPDATA}/Microsoft/WinGet/Packages/melonDS.melonDS_Microsoft.Winget.Source_8wekyb3d8bbwe", "{SYSTEMDRIVE}/melonDS", "{USERPROFILE}/Documents/melonDS"],
         "linux": ["{XDG_CONFIG_HOME}/melonDS", "{HOME}/.config/melonDS", "{HOME}/.var/app/net.kuribo64.melonDS/config/melonDS"]
       },
+      "portable": ["."],
       "save_layout": ".",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -564,6 +582,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -596,6 +615,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -615,10 +635,1631 @@
           { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
         ]
       }
+    },
+    {
+      "id": "eglantine",
+      "display_name": "Eglantine",
+      "system": "switch",
+      "format_family": "switch-save-fs",
+      "key_family": "switch-title-id",
+      "translation_strategy": "eden_profile_uuid",
+      "slot": "account",
+      "roots": {
+        "windows": ["{APPDATA}/eglantine", "{USERPROFILE}/scoop/apps/eglantine/current/user"],
+        "linux": ["{XDG_DATA_HOME}/eglantine", "{HOME}/.local/share/eglantine"]
+      },
+      "portable": ["user"],
+      "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
+      "alt_save_layout": "nand/user/save/account/{profile}/{title_id}/0",
+      "profile_pattern": "^[0-9A-Fa-f]{32}$",
+      "title_pattern": "^[0-9A-Fa-f]{16}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["eglantine.exe"],
+        "linux": ["eglantine"]
+      },
+      "stability_seconds": 10
+    },
+    {
+      "id": "citron",
+      "display_name": "Citron",
+      "system": "switch",
+      "format_family": "switch-save-fs",
+      "key_family": "switch-title-id",
+      "translation_strategy": "eden_profile_uuid",
+      "slot": "account",
+      "roots": {
+        "windows": ["{APPDATA}/citron", "{APPDATA}/EmuDeck/Emulators/citron/user"],
+        "linux": ["{XDG_DATA_HOME}/citron", "{HOME}/.local/share/citron"]
+      },
+      "portable": ["user"],
+      "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
+      "alt_save_layout": "nand/user/save/account/{profile}/{title_id}/0",
+      "profile_pattern": "^[0-9A-Fa-f]{32}$",
+      "title_pattern": "^[0-9A-Fa-f]{16}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["citron.exe"],
+        "linux": ["citron"]
+      },
+      "stability_seconds": 10
+    },
+    {
+      "id": "sudachi",
+      "display_name": "Sudachi",
+      "system": "switch",
+      "format_family": "switch-save-fs",
+      "key_family": "switch-title-id",
+      "translation_strategy": "eden_profile_uuid",
+      "slot": "account",
+      "roots": {
+        "windows": ["{APPDATA}/sudachi", "{USERPROFILE}/scoop/apps/sudachi/current/user"],
+        "linux": ["{XDG_DATA_HOME}/sudachi", "{HOME}/.local/share/sudachi"]
+      },
+      "portable": ["user"],
+      "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
+      "profile_pattern": "^[0-9A-Fa-f]{32}$",
+      "title_pattern": "^[0-9A-Fa-f]{16}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["sudachi.exe"],
+        "linux": ["sudachi"]
+      },
+      "stability_seconds": 10,
+      "retired": true
+    },
+    {
+      "id": "suyu",
+      "display_name": "Suyu",
+      "system": "switch",
+      "format_family": "switch-save-fs",
+      "key_family": "switch-title-id",
+      "translation_strategy": "eden_profile_uuid",
+      "slot": "account",
+      "roots": {
+        "windows": ["{APPDATA}/suyu"],
+        "linux": ["{XDG_DATA_HOME}/suyu", "{HOME}/.local/share/suyu"]
+      },
+      "portable": ["user"],
+      "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
+      "profile_pattern": "^[0-9A-Fa-f]{32}$",
+      "title_pattern": "^[0-9A-Fa-f]{16}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["suyu.exe"],
+        "linux": ["suyu"]
+      },
+      "stability_seconds": 10,
+      "retired": true
+    },
+    {
+      "id": "yuzu",
+      "display_name": "yuzu",
+      "system": "switch",
+      "format_family": "switch-save-fs",
+      "key_family": "switch-title-id",
+      "translation_strategy": "eden_profile_uuid",
+      "slot": "account",
+      "roots": {
+        "windows": ["{APPDATA}/yuzu", "{APPDATA}/EmuDeck/Emulators/yuzu/yuzu-windows-msvc/user"],
+        "linux": ["{XDG_DATA_HOME}/yuzu", "{HOME}/.local/share/yuzu", "{HOME}/.var/app/org.yuzu_emu.yuzu/data/yuzu"]
+      },
+      "portable": ["user"],
+      "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
+      "profile_pattern": "^[0-9A-Fa-f]{32}$",
+      "title_pattern": "^[0-9A-Fa-f]{16}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["yuzu.exe"],
+        "linux": ["yuzu"]
+      },
+      "stability_seconds": 10,
+      "retired": true
+    },
+    {
+      "id": "azahar",
+      "display_name": "Azahar",
+      "system": "n3ds",
+      "format_family": "n3ds-savedata",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{APPDATA}/Azahar", "{APPDATA}/EmuDeck/Emulators/azahar/user", "{USERPROFILE}/scoop/apps/azahar/current/user"],
+        "linux": ["{XDG_DATA_HOME}/azahar-emu", "{HOME}/.local/share/azahar-emu", "{HOME}/.var/app/org.azahar_emu.Azahar/data/azahar-emu"]
+      },
+      "portable": ["user"],
+      "save_layout": "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9a-f]{8}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["azahar.exe"],
+        "linux": ["azahar"]
+      },
+      "stability_seconds": 5
+    },
+    {
+      "id": "lime3ds",
+      "display_name": "Lime3DS",
+      "system": "n3ds",
+      "format_family": "n3ds-savedata",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{APPDATA}/Lime3DS", "{USERPROFILE}/scoop/apps/lime3ds/current/user"],
+        "linux": ["{XDG_DATA_HOME}/lime3ds-emu", "{HOME}/.local/share/lime3ds-emu", "{HOME}/.var/app/io.github.lime3ds.Lime3DS/data/lime3ds-emu"]
+      },
+      "portable": ["user"],
+      "save_layout": "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9a-f]{8}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["lime3ds.exe"],
+        "linux": ["lime3ds"]
+      },
+      "stability_seconds": 5,
+      "retired": true
+    },
+    {
+      "id": "citra",
+      "display_name": "Citra",
+      "system": "n3ds",
+      "format_family": "n3ds-savedata",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{APPDATA}/Citra"],
+        "linux": ["{XDG_DATA_HOME}/citra-emu", "{HOME}/.local/share/citra-emu", "{HOME}/.var/app/org.citra_emu.citra/data/citra-emu"]
+      },
+      "portable": ["user"],
+      "save_layout": "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9a-f]{8}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["citra-qt.exe", "citra.exe"],
+        "linux": ["citra-qt", "citra"]
+      },
+      "stability_seconds": 5,
+      "retired": true
+    },
+    {
+      "id": "cemu",
+      "display_name": "Cemu",
+      "system": "wiiu",
+      "format_family": "wiiu-savedata",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{APPDATA}/Cemu", "{APPDATA}/EmuDeck/Emulators/cemu/portable", "{APPDATA}/EmuDeck/Emulators/cemu"],
+        "linux": ["{XDG_DATA_HOME}/Cemu", "{HOME}/.local/share/Cemu", "{HOME}/.var/app/info.cemu.Cemu/data/Cemu"]
+      },
+      "portable": ["portable", "."],
+      "save_layout": "mlc01/usr/save/00050000/{title_id}",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9A-Fa-f]{8}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["Cemu.exe"],
+        "linux": ["Cemu", "cemu", "Cemu_release", "Cemu_relwithdebinfo"]
+      },
+      "stability_seconds": 10
+    },
+    {
+      "id": "rpcs3",
+      "display_name": "RPCS3",
+      "system": "ps3",
+      "format_family": "ps3-savedata",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RPCS3", "{USERPROFILE}/scoop/apps/rpcs3/current", "{APPDATA}/EmuDeck/Emulators/RPCS3"],
+        "linux": ["{XDG_CONFIG_HOME}/rpcs3", "{HOME}/.config/rpcs3", "{HOME}/.var/app/net.rpcs3.RPCS3/config/rpcs3"]
+      },
+      "portable": ["portable", "."],
+      "save_layout": "dev_hdd0/home/00000001/savedata/{title_id}",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[A-Z]{4}[0-9]{5}[0-9A-Z_-]{0,22}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["rpcs3.exe"],
+        "linux": ["rpcs3"]
+      },
+      "stability_seconds": 5
+    },
+    {
+      "id": "vita3k",
+      "display_name": "Vita3K",
+      "system": "psvita",
+      "format_family": "psvita-savedata",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{APPDATA}/Vita3K/Vita3K"],
+        "linux": ["{XDG_DATA_HOME}/Vita3K/Vita3K", "{HOME}/.local/share/Vita3K/Vita3K"]
+      },
+      "portable": ["portable/fs"],
+      "save_layout": "ux0/user/00/savedata/{title_id}",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[A-Z]{4}[0-9]{5}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["Vita3K.exe"],
+        "linux": ["Vita3K"]
+      },
+      "stability_seconds": 5
+    },
+    {
+      "id": "shadps4",
+      "display_name": "shadPS4",
+      "system": "ps4",
+      "format_family": "ps4-savedata",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{APPDATA}/shadPS4", "{APPDATA}/EmuDeck/Emulators/ShadPS4-qt/user", "{USERPROFILE}/scoop/apps/shadps4/current/user"],
+        "linux": ["{XDG_DATA_HOME}/shadPS4", "{HOME}/.local/share/shadPS4", "{HOME}/.var/app/net.shadps4.shadPS4/data/shadPS4"]
+      },
+      "portable": ["user"],
+      "save_layout": "home/1000/savedata/{title_id}",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[A-Z]{4}[0-9]{5}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["shadPS4.exe", "shadPS4QtLauncher.exe"],
+        "linux": ["shadps4", "shadPS4QtLauncher"]
+      },
+      "stability_seconds": 5
+    },
+    {
+      "id": "ppsspp-folder",
+      "display_name": "PPSSPP",
+      "system": "psp",
+      "format_family": "psp-savedata",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "android": ["{EXTERNAL_STORAGE}/PSP"]
+      },
+      "save_layout": "SAVEDATA/{title_id}",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[A-Z]{4}[0-9]{5}[0-9A-Za-z._-]{0,55}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["PPSSPPWindows64.exe", "PPSSPPWindows.exe"],
+        "linux": ["PPSSPPSDL", "PPSSPPQt"]
+      },
+      "stability_seconds": 5
+    },
+    {
+      "id": "retroarch-ppsspp",
+      "display_name": "RetroArch (PPSSPP)",
+      "system": "psp",
+      "format_family": "psp-savedata",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves/PPSSPP/PSP/SAVEDATA/{title_id}",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[A-Z]{4}[0-9]{5}[0-9A-Za-z._-]{0,55}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5
+    },
+    {
+      "id": "retroarch-azahar",
+      "display_name": "RetroArch (Azahar)",
+      "system": "n3ds",
+      "format_family": "n3ds-savedata",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves/Azahar/Azahar/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9a-f]{8}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5
+    },
+    {
+      "id": "retroarch-citra",
+      "display_name": "RetroArch (Citra)",
+      "system": "n3ds",
+      "format_family": "n3ds-savedata",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves/Citra/Citra/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9a-f]{8}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "retired": true
+    },
+    {
+      "id": "retroarch-dolphin-wii",
+      "display_name": "RetroArch (Dolphin, Wii)",
+      "system": "wii",
+      "format_family": "wii-save-data",
+      "key_family": "disc-serial",
+      "translation_strategy": "title_folder",
+      "slot": "save",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves/dolphin-emu/User/Wii/title/00010000/{title_id}/data",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9a-f]{8}$",
+      "save_patterns": ["**"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5
+    },
+    {
+      "id": "retroarch-dolphin-gc",
+      "display_name": "RetroArch (Dolphin, GameCube)",
+      "system": "gc",
+      "format_family": "gc-gci",
+      "key_family": "disc-serial",
+      "translation_strategy": "dolphin_gci",
+      "slot": "save",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves/dolphin-emu/User/GC",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9A-Z]{6}$",
+      "save_patterns": ["*.gci"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5
+    },
+    {
+      "id": "duckstation",
+      "display_name": "DuckStation",
+      "system": "psx",
+      "format_family": "psx-memory-card",
+      "key_family": "rom-hash",
+      "translation_strategy": "rom_sav",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{USERPROFILE}/Documents/DuckStation", "{LOCALAPPDATA}/DuckStation", "{APPDATA}/EmuDeck/Emulators/duckstation", "{USERPROFILE}/scoop/apps/duckstation/current"],
+        "linux": ["{XDG_CONFIG_HOME}/duckstation", "{HOME}/.local/share/duckstation", "{HOME}/.var/app/org.duckstation.DuckStation/config/duckstation"]
+      },
+      "portable": ["."],
+      "save_layout": "memcards",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*_1.mcd"],
+      "processes": {
+        "windows": ["duckstation-qt-x64-ReleaseLTCG.exe", "duckstation-qt-x64-ReleaseLTCG-SSE2.exe"],
+        "linux": ["duckstation-qt"]
+      },
+      "stability_seconds": 5,
+      "rom_extensions": [".cue", ".chd", ".pbp", ".iso", ".ccd", ".m3u"],
+      "rom_hash": "name"
+    },
+    {
+      "id": "mgba",
+      "display_name": "mGBA",
+      "system": "gba",
+      "format_family": "gba-raw-sav",
+      "key_family": "rom-hash",
+      "translation_strategy": "rom_sav",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{APPDATA}/mGBA", "{APPDATA}/EmuDeck/Emulators/mGBA", "{USERPROFILE}/scoop/apps/mgba/current"],
+        "linux": ["{XDG_CONFIG_HOME}/mgba", "{HOME}/.config/mgba", "{HOME}/.var/app/io.mgba.mGBA/config/mgba"]
+      },
+      "portable": ["."],
+      "save_layout": ".",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.sav"],
+      "processes": {
+        "windows": ["mGBA.exe", "mgba-sdl.exe"],
+        "linux": ["mgba-qt", "mgba"]
+      },
+      "stability_seconds": 5,
+      "rom_extensions": [".gba"],
+      "rom_hash": "plain",
+      "save_folder_settings": ["config.ini:ports.qt/savegamepath"],
+      "rom_folder_settings": ["config.ini:ports.qt/lastdirectory", "qt.ini:mru/0", "qt.ini:mru/1", "qt.ini:mru/2", "qt.ini:mru/3", "qt.ini:mru/4", "qt.ini:mru/5", "qt.ini:mru/6", "qt.ini:mru/7", "qt.ini:mru/8", "qt.ini:mru/9"]
+    },
+    {
+      "id": "vba-m",
+      "display_name": "VisualBoyAdvance-M",
+      "system": "gba",
+      "format_family": "gba-raw-sav",
+      "key_family": "rom-hash",
+      "translation_strategy": "rom_sav",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{LOCALAPPDATA}/visualboyadvance-m"],
+        "linux": ["{XDG_CONFIG_HOME}/visualboyadvance-m", "{HOME}/.config/visualboyadvance-m"]
+      },
+      "portable": ["."],
+      "save_layout": ".",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.sav"],
+      "processes": {
+        "windows": ["visualboyadvance-m.exe"],
+        "linux": ["visualboyadvance-m"]
+      },
+      "stability_seconds": 5,
+      "rom_extensions": [".gba"],
+      "rom_hash": "plain",
+      "save_folder_settings": ["vbam.ini:general/batterydir"],
+      "rom_folder_settings": ["vbam.ini:gba/romdir", "vbam.ini:recent/file1", "vbam.ini:recent/file2", "vbam.ini:recent/file3", "vbam.ini:recent/file4", "vbam.ini:recent/file5", "vbam.ini:recent/file6", "vbam.ini:recent/file7", "vbam.ini:recent/file8", "vbam.ini:recent/file9", "vbam.ini:recent/file10"]
+    },
+    {
+      "id": "gba-emu",
+      "display_name": "GBA.emu",
+      "system": "gba",
+      "format_family": "gba-raw-sav",
+      "key_family": "rom-hash",
+      "translation_strategy": "rom_sav",
+      "slot": "battery",
+      "roots": {
+        "android": ["{EXTERNAL_STORAGE}/EmuEx"]
+      },
+      "save_layout": ".",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.sav"],
+      "stability_seconds": 5,
+      "rom_extensions": [".gba"],
+      "rom_hash": "plain"
+    },
+    {
+      "id": "snes9x",
+      "display_name": "Snes9x",
+      "system": "snes",
+      "format_family": "snes-raw-srm",
+      "key_family": "rom-hash",
+      "translation_strategy": "rom_sav",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/snes9x", "{USERPROFILE}/scoop/apps/snes9x/current"],
+        "linux": ["{XDG_CONFIG_HOME}/snes9x", "{HOME}/.config/snes9x", "{HOME}/.var/app/com.snes9x.Snes9x/config/snes9x"]
+      },
+      "portable": ["."],
+      "save_layout": "Saves",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["snes9x-x64.exe", "snes9x.exe"],
+        "linux": ["snes9x-gtk"]
+      },
+      "stability_seconds": 5,
+      "rom_extensions": [".sfc", ".smc"],
+      "rom_hash": "snes"
+    },
+    {
+      "id": "snes9x-ex",
+      "display_name": "Snes9x EX+",
+      "system": "snes",
+      "format_family": "snes-raw-srm",
+      "key_family": "rom-hash",
+      "translation_strategy": "rom_sav",
+      "slot": "battery",
+      "roots": {
+        "android": ["{EXTERNAL_STORAGE}/EmuEx"]
+      },
+      "save_layout": ".",
+      "profile_pattern": "^device$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "stability_seconds": 5,
+      "rom_extensions": [".sfc", ".smc"],
+      "rom_hash": "snes"
+    },
+    {
+      "id": "retroarch-snes9x-2010",
+      "display_name": "RetroArch (Snes9x 2010)",
+      "system": "snes",
+      "format_family": "retroarch-snes9x-2010",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Snes9x 2010", "snes9x2010"],
+      "rom_extensions": [".sfc", ".smc"],
+      "rom_hash": "snes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-snes9x-2005-plus",
+      "display_name": "RetroArch (Snes9x 2005 Plus)",
+      "system": "snes",
+      "format_family": "retroarch-snes9x-2005-plus",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Snes9x 2005 Plus", "snes9x2005_plus"],
+      "rom_extensions": [".sfc", ".smc"],
+      "rom_hash": "snes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-snes9x-2005",
+      "display_name": "RetroArch (Snes9x 2005)",
+      "system": "snes",
+      "format_family": "retroarch-snes9x-2005",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Snes9x 2005", "snes9x2005"],
+      "rom_extensions": [".sfc", ".smc"],
+      "rom_hash": "snes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-snes9x-2002",
+      "display_name": "RetroArch (Snes9x 2002)",
+      "system": "snes",
+      "format_family": "retroarch-snes9x-2002",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Snes9x 2002", "snes9x2002"],
+      "rom_extensions": [".sfc", ".smc"],
+      "rom_hash": "snes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-bsnes-hd-beta",
+      "display_name": "RetroArch (bsnes-hd beta)",
+      "system": "snes",
+      "format_family": "retroarch-bsnes-hd-beta",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["bsnes-hd beta"],
+      "rom_extensions": [".sfc", ".smc"],
+      "rom_hash": "snes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-bsnes-mercury",
+      "display_name": "RetroArch (bsnes-mercury)",
+      "system": "snes",
+      "format_family": "retroarch-bsnes-mercury",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["bsnes-mercury", "bsnes_mercury_accuracy", "bsnes_mercury_balanced", "bsnes_mercury_performance"],
+      "rom_extensions": [".sfc", ".smc"],
+      "rom_hash": "snes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-mesen-s",
+      "display_name": "RetroArch (Mesen-S)",
+      "system": "snes",
+      "format_family": "retroarch-mesen-s",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Mesen-S"],
+      "rom_extensions": [".sfc", ".smc"],
+      "rom_hash": "snes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-supafaust",
+      "display_name": "RetroArch (Beetle Supafaust)",
+      "system": "snes",
+      "format_family": "retroarch-supafaust",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Beetle Supafaust", "mednafen_supafaust"],
+      "rom_extensions": [".sfc", ".smc"],
+      "rom_hash": "snes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-mesen",
+      "display_name": "RetroArch (Mesen)",
+      "system": "nes",
+      "format_family": "retroarch-mesen",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Mesen"],
+      "rom_extensions": [".nes"],
+      "rom_hash": "nes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-quicknes",
+      "display_name": "RetroArch (QuickNES)",
+      "system": "nes",
+      "format_family": "retroarch-quicknes",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["QuickNES"],
+      "rom_extensions": [".nes"],
+      "rom_hash": "nes",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-gpsp",
+      "display_name": "RetroArch (gpSP)",
+      "system": "gba",
+      "format_family": "retroarch-gpsp",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["gpSP"],
+      "rom_extensions": [".gba"],
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-vbam",
+      "display_name": "RetroArch (VBA-M)",
+      "system": "gba",
+      "format_family": "retroarch-vbam",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["VBA-M", "vbam"],
+      "rom_extensions": [".gba"],
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-vba-next",
+      "display_name": "RetroArch (VBA Next)",
+      "system": "gba",
+      "format_family": "retroarch-vba-next",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["VBA Next"],
+      "rom_extensions": [".gba"],
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-gearboy",
+      "display_name": "RetroArch (Gearboy)",
+      "system": "gb",
+      "format_family": "retroarch-gearboy",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Gearboy"],
+      "rom_extensions": [".gb", ".gbc"],
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-sameboy",
+      "display_name": "RetroArch (SameBoy)",
+      "system": "gb",
+      "format_family": "retroarch-sameboy",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["SameBoy"],
+      "rom_extensions": [".gb", ".gbc"],
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-tgbdual",
+      "display_name": "RetroArch (TGB Dual)",
+      "system": "gb",
+      "format_family": "retroarch-tgbdual",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["TGB Dual", "tgbdual"],
+      "rom_extensions": [".gb", ".gbc"],
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-genesis-plus-gx-wide",
+      "display_name": "RetroArch (Genesis Plus GX Wide)",
+      "system": "md",
+      "format_family": "retroarch-genesis-plus-gx-wide",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Genesis Plus GX Wide"],
+      "rom_extensions": [".md", ".gen", ".smd", ".sms", ".gg"],
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-picodrive",
+      "display_name": "RetroArch (PicoDrive)",
+      "system": "md",
+      "format_family": "retroarch-picodrive",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["PicoDrive"],
+      "rom_extensions": [".md", ".gen", ".smd", ".sms", ".gg", ".32x"],
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-blastem",
+      "display_name": "RetroArch (BlastEm)",
+      "system": "md",
+      "format_family": "retroarch-blastem",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["BlastEm"],
+      "rom_extensions": [".md", ".gen", ".smd"],
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-mupen64plus-next",
+      "display_name": "RetroArch (Mupen64Plus-Next)",
+      "system": "n64",
+      "format_family": "retroarch-mupen64plus-next",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Mupen64Plus-Next", "mupen64plus_next_gles2", "mupen64plus_next_gles3"],
+      "rom_extensions": [".z64", ".n64", ".v64"],
+      "rom_hash": "n64",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-parallel-n64",
+      "display_name": "RetroArch (ParaLLEl N64)",
+      "system": "n64",
+      "format_family": "retroarch-parallel-n64",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["ParaLLEl N64"],
+      "rom_extensions": [".z64", ".n64", ".v64"],
+      "rom_hash": "n64",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-pcsx-rearmed",
+      "display_name": "RetroArch (PCSX ReARMed)",
+      "system": "psx",
+      "format_family": "retroarch-pcsx-rearmed",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["PCSX-ReARMed"],
+      "rom_extensions": [".cue", ".chd", ".pbp", ".iso", ".ccd", ".m3u"],
+      "rom_hash": "name",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-swanstation",
+      "display_name": "RetroArch (SwanStation)",
+      "system": "psx",
+      "format_family": "retroarch-swanstation",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["SwanStation"],
+      "rom_extensions": [".cue", ".chd", ".pbp", ".iso", ".ccd", ".m3u"],
+      "rom_hash": "name",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-beetle-psx",
+      "display_name": "RetroArch (Beetle PSX)",
+      "system": "psx",
+      "format_family": "retroarch-beetle-psx",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Beetle PSX", "mednafen_psx"],
+      "rom_extensions": [".cue", ".chd", ".pbp", ".iso", ".ccd", ".m3u"],
+      "rom_hash": "name",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-beetle-psx-hw",
+      "display_name": "RetroArch (Beetle PSX HW)",
+      "system": "psx",
+      "format_family": "retroarch-beetle-psx-hw",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Beetle PSX HW", "mednafen_psx_hw"],
+      "rom_extensions": [".cue", ".chd", ".pbp", ".iso", ".ccd", ".m3u"],
+      "rom_hash": "name",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-beetle-pce",
+      "display_name": "RetroArch (Beetle PCE)",
+      "system": "pce",
+      "format_family": "retroarch-beetle-pce",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Beetle PCE", "mednafen_pce"],
+      "rom_extensions": [".pce", ".cue", ".chd", ".ccd", ".m3u"],
+      "rom_hash": "name",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-beetle-pce-fast",
+      "display_name": "RetroArch (Beetle PCE Fast)",
+      "system": "pce",
+      "format_family": "retroarch-beetle-pce-fast",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Beetle PCE Fast", "mednafen_pce_fast"],
+      "rom_extensions": [".pce", ".cue", ".chd", ".ccd", ".m3u"],
+      "rom_hash": "name",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-beetle-supergrafx",
+      "display_name": "RetroArch (Beetle SuperGrafx)",
+      "system": "pce",
+      "format_family": "retroarch-beetle-supergrafx",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Beetle SuperGrafx", "mednafen_supergrafx"],
+      "rom_extensions": [".pce", ".cue", ".chd", ".ccd", ".m3u"],
+      "rom_hash": "name",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-beetle-wonderswan",
+      "display_name": "RetroArch (Beetle WonderSwan)",
+      "system": "ws",
+      "format_family": "retroarch-beetle-wonderswan",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Beetle WonderSwan", "Beetle Cygne", "mednafen_wswan"],
+      "rom_extensions": [".ws", ".wsc"],
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-beetle-vb",
+      "display_name": "RetroArch (Beetle VB)",
+      "system": "vb",
+      "format_family": "retroarch-beetle-vb",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Beetle VB", "mednafen_vb"],
+      "rom_extensions": [".vb"],
+      "rom_hash": "plain",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-beetle-saturn",
+      "display_name": "RetroArch (Beetle Saturn)",
+      "system": "saturn",
+      "format_family": "retroarch-beetle-saturn",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Beetle Saturn", "mednafen_saturn"],
+      "rom_extensions": [".cue", ".chd", ".ccd", ".m3u"],
+      "rom_hash": "name",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
+    },
+    {
+      "id": "retroarch-yabause",
+      "display_name": "RetroArch (Yabause)",
+      "system": "saturn",
+      "format_family": "retroarch-yabause",
+      "key_family": "rom-hash",
+      "translation_strategy": "retroarch_rom",
+      "slot": "battery",
+      "roots": {
+        "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+      },
+      "portable": ["."],
+      "save_layout": "saves",
+      "profile_pattern": "^retroarch$",
+      "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
+      "save_patterns": ["*.srm"],
+      "processes": {
+        "windows": ["retroarch.exe"],
+        "linux": ["retroarch"]
+      },
+      "stability_seconds": 5,
+      "core_names": ["Yabause"],
+      "rom_extensions": [".cue", ".chd", ".ccd", ".iso"],
+      "rom_hash": "name",
+      "firmware_roots": {
+        "muos": [
+          { "root": "{SYNCSAVE_ROOTFS}/run/muos/storage", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/sdcard/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] },
+          { "root": "{SYNCSAVE_ROOTFS}/mnt/mmc/MUOS", "save_layout": "save/file", "content": ["{SYNCSAVE_ROOTFS}/mnt/mmc/ROMS", "{SYNCSAVE_ROOTFS}/mnt/sdcard/ROMS"] }
+        ]
+      }
     }
   ],
   "compatible_format_families": [
-    ["retroarch-snes9x", "retroarch-bsnes"],
+    ["retroarch-snes9x", "retroarch-bsnes", "retroarch-snes9x-2010", "retroarch-snes9x-2005-plus", "retroarch-snes9x-2005", "retroarch-snes9x-2002", "retroarch-bsnes-hd-beta", "retroarch-bsnes-mercury", "retroarch-mesen-s", "retroarch-supafaust", "snes-raw-srm"],
+    ["psx-memory-card", "retroarch-pcsx-rearmed", "retroarch-swanstation", "retroarch-beetle-psx", "retroarch-beetle-psx-hw"],
+    ["retroarch-genesis-plus-gx", "retroarch-genesis-plus-gx-wide"],
+    ["retroarch-beetle-pce", "retroarch-beetle-pce-fast", "retroarch-beetle-supergrafx"],
     ["retroarch-fceumm", "retroarch-nestopia"]
   ],
   "firmwares": [
@@ -630,12 +2271,14 @@
       "name": "melonDS",
       "adapters": ["melonds"],
       "packages": ["me.magnum.melonds", "me.magnum.melonds.nightly"],
-      "starts": [{ "storage": "." }]
+      "starts": [{ "storage": "." }],
+      "left_screens": ["me.magnum.melonds.ui.romlist.RomListActivity", "me.magnum.melonds.ui.romdetails.RomDetailsActivity"],
+      "game_screens": ["me.magnum.melonds.ui.emulator.EmulatorActivity"]
     },
     {
       "id": "retroarch",
       "name": "RetroArch",
-      "adapters": ["retroarch-snes9x", "retroarch-bsnes", "retroarch-fceumm", "retroarch-nestopia", "retroarch-mgba", "retroarch-gambatte", "retroarch-genesis-plus-gx", "retroarch", "retroarch-melondsds", "retroarch-melonds"],
+      "adapters": ["retroarch-snes9x", "retroarch-bsnes", "retroarch-fceumm", "retroarch-nestopia", "retroarch-mgba", "retroarch-gambatte", "retroarch-genesis-plus-gx", "retroarch", "retroarch-melondsds", "retroarch-melonds", "retroarch-ppsspp", "retroarch-azahar", "retroarch-citra", "retroarch-dolphin-gc", "retroarch-dolphin-wii", "retroarch-snes9x-2010", "retroarch-snes9x-2005-plus", "retroarch-snes9x-2005", "retroarch-snes9x-2002", "retroarch-bsnes-hd-beta", "retroarch-bsnes-mercury", "retroarch-mesen-s", "retroarch-supafaust", "retroarch-mesen", "retroarch-quicknes", "retroarch-gpsp", "retroarch-vbam", "retroarch-vba-next", "retroarch-gearboy", "retroarch-sameboy", "retroarch-tgbdual", "retroarch-genesis-plus-gx-wide", "retroarch-picodrive", "retroarch-blastem", "retroarch-mupen64plus-next", "retroarch-parallel-n64", "retroarch-pcsx-rearmed", "retroarch-swanstation", "retroarch-beetle-psx", "retroarch-beetle-psx-hw", "retroarch-beetle-pce", "retroarch-beetle-pce-fast", "retroarch-beetle-supergrafx", "retroarch-beetle-wonderswan", "retroarch-beetle-vb", "retroarch-beetle-saturn", "retroarch-yabause"],
       "packages": ["com.retroarch.aarch64", "com.retroarch", "com.retroarch.ra32"],
       "starts": [
         { "storage": "RetroArch", "permission": "android.permission.MANAGE_EXTERNAL_STORAGE" },
@@ -648,6 +2291,87 @@
       "adapters": ["eden"],
       "packages": ["dev.eden.eden_emulator", "dev.eden.eden_emulator.nightly", "dev.legacy.eden_emulator"],
       "starts": [{ "authority": "{package}.user", "root": "root" }]
+    },
+    {
+      "id": "dolphin",
+      "name": "Dolphin",
+      "adapters": ["dolphin-gc", "dolphin-gc-card", "dolphin-wii"],
+      "packages": ["org.dolphinemu.dolphinemu"],
+      "starts": [
+        { "authority": "{package}.user", "root": "root" }
+      ]
+    },
+    {
+      "id": "ppsspp",
+      "name": "PPSSPP",
+      "adapters": ["ppsspp", "ppsspp-folder"],
+      "packages": ["org.ppsspp.ppssppgold", "org.ppsspp.ppsspp", "org.ppsspp.ppsspplegacy"],
+      "starts": [
+        { "storage": "PSP" }
+      ]
+    },
+    {
+      "id": "azahar",
+      "name": "Azahar",
+      "adapters": ["azahar"],
+      "packages": ["org.azahar_emu.azahar", "io.github.lime3ds.android"],
+      "starts": [
+        { "storage": "Azahar" }
+      ]
+    },
+    {
+      "id": "citra",
+      "name": "Citra MMJ",
+      "adapters": ["citra"],
+      "packages": ["org.citra.emu"],
+      "starts": [
+        { "authority": "{package}.userpathprovider", "root": "root" }
+      ]
+    },
+    {
+      "id": "cemu",
+      "name": "Cemu",
+      "adapters": ["cemu"],
+      "packages": ["info.cemu.cemu"],
+      "starts": [
+        { "authority": "{package}.provider", "root": "root" }
+      ]
+    },
+    {
+      "id": "eglantine",
+      "name": "Eglantine",
+      "adapters": ["eglantine"],
+      "packages": ["dev.eglantine.eglantine_emulator"],
+      "starts": [
+        { "authority": "{package}.user", "root": "root" }
+      ]
+    },
+    {
+      "id": "citron",
+      "name": "Citron",
+      "adapters": ["citron"],
+      "packages": ["org.citron.citron_emu", "org.citron.citron_emu.ea"],
+      "starts": [
+        { "authority": "{package}.user", "root": "root" }
+      ]
+    },
+    {
+      "id": "snes9x-ex",
+      "name": "Snes9x EX+",
+      "adapters": ["snes9x-ex"],
+      "packages": ["com.explusalpha.Snes9xPlus"],
+      "starts": [
+        { "storage": "." }
+      ]
+    },
+    {
+      "id": "gba-emu",
+      "name": "GBA.emu",
+      "adapters": ["gba-emu"],
+      "packages": ["com.explusalpha.GbaEmu"],
+      "starts": [
+        { "storage": "." }
+      ]
     }
   ]
 }

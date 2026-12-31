@@ -87,6 +87,10 @@ var routes = []Route{
 	{http.MethodPost, "/v1/devices/remove"},
 	{http.MethodPost, "/v1/devices/unpair"},
 	{http.MethodGet, "/v1/catalog"},
+	{http.MethodGet, "/v1/library"},
+	{http.MethodPost, "/v1/library/profiles"},
+	{http.MethodPost, "/v1/library/profile"},
+	{http.MethodPost, "/v1/library/playthroughs"},
 	{http.MethodGet, "/v1/games"},
 	{http.MethodPost, "/v1/games/confirm"},
 	{http.MethodPost, "/v1/games/ignore"},
@@ -158,6 +162,8 @@ type PrepareRequest struct {
 // "sha256:".
 type ResolveRequest struct {
 	Version string `json:"version"`
+	// KeepBoth gives each other Version a Playthrough of its own (AD-25).
+	KeepBoth bool `json:"keep_both,omitempty"`
 }
 
 // LaterRequest is the body of POST /v1/postponements, which may be empty: no
@@ -265,6 +271,10 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/devices/remove", s.method(http.MethodPost, s.removeDevice))
 	mux.HandleFunc("/v1/devices/unpair", s.method(http.MethodPost, s.unpair))
 	mux.HandleFunc("/v1/catalog", s.method(http.MethodGet, s.catalog))
+	mux.HandleFunc("/v1/library", s.method(http.MethodGet, s.library))
+	mux.HandleFunc("/v1/library/profiles", s.method(http.MethodPost, s.putProfile))
+	mux.HandleFunc("/v1/library/profile", s.method(http.MethodPost, s.useProfile))
+	mux.HandleFunc("/v1/library/playthroughs", s.method(http.MethodPost, s.putPlaythrough))
 	mux.HandleFunc("/v1/games", s.method(http.MethodGet, s.games))
 	mux.HandleFunc("/v1/games/confirm", s.method(http.MethodPost, s.confirmGame))
 	mux.HandleFunc("/v1/games/ignore", s.method(http.MethodPost, s.ignoreGame))
@@ -550,7 +560,11 @@ func (s *server) resolve(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusBadRequest, daemon.CodeInvalidRequest, "give the Version to keep")
 		return
 	}
-	res, err := s.exec.Resolve(r.Context(), req.Version)
+	decide := s.exec.Resolve
+	if req.KeepBoth {
+		decide = s.exec.ResolveKeepBoth
+	}
+	res, err := decide(r.Context(), req.Version)
 	s.answer(w, res, err)
 }
 
@@ -709,6 +723,12 @@ func statusOf(code string) int {
 		return http.StatusNotFound
 	case daemon.CodeLicenceKeyOtherAccount:
 		return http.StatusConflict
+	// Codes of AD-25 a choice of Versions may answer too; those of the library
+	// are in library.go.
+	case protocol.CodeTooManyPlaythroughs:
+		return http.StatusConflict
+	case daemon.CodeUnknownGame:
+		return http.StatusNotFound
 	case daemon.CodeTooManyKeyAttempts:
 		return http.StatusTooManyRequests
 	default:

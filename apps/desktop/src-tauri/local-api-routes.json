@@ -135,6 +135,26 @@
     "operationId": "games"
   },
   {
+    "method": "GET",
+    "path": "/v1/library",
+    "operationId": "library"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/library/profiles",
+    "operationId": "putProfile"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/library/profile",
+    "operationId": "useProfile"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/library/playthroughs",
+    "operationId": "putPlaythrough"
+  },
+  {
     "method": "POST",
     "path": "/v1/games/confirm",
     "operationId": "confirmGame"

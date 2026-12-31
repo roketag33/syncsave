@@ -141,6 +141,26 @@ type Result struct {
 // it changed after the last check, or if the second rename fails, it is
 // renamed back.
 func Apply(p Params) (Result, error) {
+	if p.ArchivePath == "" || p.TargetID == "" {
+		return Result{}, errNoVersion
+	}
+	return swap(p)
+}
+
+// Clear takes the files in scope out of p.Dir, as Apply would write a Version
+// that holds none: the game then starts from nothing (AD-25). The folder and
+// what it holds out of scope stay. ArchivePath, TargetID and MaxSize are not
+// read. The local Version is in the vault before anything moves, and it must be
+// p.ExpectID.
+func Clear(p Params) (Result, error) {
+	p.ArchivePath, p.TargetID = "", ""
+	return swap(p)
+}
+
+var errNoVersion = errors.New("fsx: no version to write")
+
+// swap is Apply, or Clear when p has no archive.
+func swap(p Params) (Result, error) {
 	var res Result
 	fsys := savefs.Or(p.FS)
 	if !fsys.Native() && filepath.Dir(filepath.Clean(p.Dir)) == filepath.Clean(p.Dir) {
@@ -194,7 +214,11 @@ func Apply(p Params) (Result, error) {
 			_ = fsys.RemoveAll(newDir)
 		}
 	}()
-	if err := extract(fsys, p.ArchivePath, p.TargetID, p.MaxSize, newDir); err != nil {
+	if p.ArchivePath == "" {
+		if err := fsys.Mkdir(newDir, 0o755); err != nil {
+			return res, err
+		}
+	} else if err := extract(fsys, p.ArchivePath, p.TargetID, p.MaxSize, newDir); err != nil {
 		return res, err
 	}
 	if err := carryOver(fsys, p.Dir, newDir, p.Patterns); err != nil {
@@ -222,6 +246,9 @@ func Apply(p Params) (Result, error) {
 		return res, err
 	} else if again != localID {
 		return res, ErrLocalChanged
+	}
+	if err := checkLast(fsys, p.IsRunning); err != nil {
+		return res, err
 	}
 
 	oldDir, err := siblingName(parent, oldPrefix+base)
@@ -303,6 +330,8 @@ type Recovered struct {
 //     over). Otherwise dir changed since, or target is unknown (""): the
 //     old folder is renamed as an orphan, which detection ignores, and kept.
 //
+// What an interrupted ApplyFirst left is removed.
+//
 // patterns are the save patterns of the Adapter of dir.
 func Recover(dir string, patterns []string, target string) (Recovered, error) {
 	return RecoverOn(savefs.Host{}, dir, patterns, target)
@@ -326,6 +355,10 @@ func RecoverOn(fsys savefs.FS, dir string, patterns []string, target string) (Re
 	for _, e := range entries {
 		name := e.Name()
 		switch {
+		case isSibling(name, firstPrefix, base):
+			if err := fsys.RemoveAll(filepath.Join(parent, name)); err != nil {
+				return rec, err
+			}
 		case isSibling(name, newPrefix, base):
 			news = append(news, filepath.Join(parent, name))
 		case isSibling(name, oldPrefix, base):
@@ -392,7 +425,7 @@ func RecoverOn(fsys savefs.FS, dir string, patterns []string, target string) (Re
 }
 
 // Leftovers returns, sorted and once each, the names of the save folders of
-// parent that an interrupted Apply left a new or an old sibling for. A
+// parent that an interrupted Apply or ApplyFirst left a sibling for. A
 // missing parent has none.
 func Leftovers(parent string) ([]string, error) {
 	return LeftoversOn(savefs.Host{}, parent)
@@ -413,7 +446,7 @@ func LeftoversOn(fsys savefs.FS, parent string) ([]string, error) {
 		if !e.IsDir() {
 			continue
 		}
-		for _, prefix := range []string{newPrefix, oldPrefix} {
+		for _, prefix := range []string{newPrefix, oldPrefix, firstPrefix} {
 			rest, ok := strings.CutPrefix(e.Name(), prefix)
 			if !ok {
 				continue
@@ -434,6 +467,17 @@ func LeftoversOn(fsys savefs.FS, parent string) ([]string, error) {
 func isSibling(name, prefix, base string) bool {
 	rest, ok := strings.CutPrefix(name, prefix+base+"-")
 	return ok && isHex(rest)
+}
+
+// SiblingOf returns the name of the save that name is a temporary neighbour
+// of: what a write creates beside a save, and nothing else, has such a name.
+func SiblingOf(name string) (string, bool) {
+	for _, prefix := range []string{newPrefix, oldPrefix, firstPrefix, orphanPrefix} {
+		if base, ok := cutSibling(name, prefix); ok {
+			return base, true
+		}
+	}
+	return "", false
 }
 
 func isHex(s string) bool {
@@ -477,6 +521,16 @@ func checkRunning(isRunning func() (bool, error)) error {
 		return ErrEmulatorRunning
 	}
 	return nil
+}
+
+// checkLast is checkRunning once more, after the last measure: through a
+// documents provider that measure takes long enough for the player to open
+// the emulator (story 10.2).
+func checkLast(fsys savefs.FS, isRunning func() (bool, error)) error {
+	if fsys.Native() {
+		return nil
+	}
+	return checkRunning(isRunning)
 }
 
 // current returns the manifest of the folder and its id ("" when empty).
@@ -580,6 +634,11 @@ func wholeArchive(path, id string) bool {
 // synced last.
 func WriteArchiveFile(path, dir string, m version.Manifest) error {
 	return writeArchiveFile(savefs.Host{}, path, dir, m)
+}
+
+// WriteArchiveFileOn is WriteArchiveFile for a folder dir of fsys.
+func WriteArchiveFileOn(fsys savefs.FS, path, dir string, m version.Manifest) error {
+	return writeArchiveFile(fsys, path, dir, m)
 }
 
 // writeArchiveFile is WriteArchiveFile for a folder dir of fsys; path is in

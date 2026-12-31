@@ -268,7 +268,7 @@ Var SyncSaveAutostartOff
   ReadRegDWORD $SyncSaveAutostartOff HKCU "${SYNCSAVE_SETTINGS_KEY}" "${SYNCSAVE_AUTOSTART_OFF}"
   ClearErrors
   ${If} $SyncSaveAutostartOff != 1
-    WriteRegStr HKCU "${SYNCSAVE_RUN_KEY}" "${SYNCSAVE_RUN_VALUE}" '"$INSTDIR\${MAINBINARYNAME}.exe"'
+    WriteRegStr HKCU "${SYNCSAVE_RUN_KEY}" "${SYNCSAVE_RUN_VALUE}" '"$INSTDIR\${MAINBINARYNAME}.exe" --background'
   ${EndIf}
 !macroend
 

@@ -164,9 +164,13 @@ func TestSaveFamily(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantGroups := [][]string{{"retroarch-snes9x", "retroarch-bsnes"}, {"retroarch-fceumm", "retroarch-nestopia"}}
-	if !reflect.DeepEqual(c.CompatibleFormatFamilies, wantGroups) {
-		t.Errorf("embedded compatible families = %v, want %v", c.CompatibleFormatFamilies, wantGroups)
+	// The first family of a group is in the keys of the saves: it never changes.
+	var first []string
+	for _, g := range c.CompatibleFormatFamilies {
+		first = append(first, g[0])
+	}
+	if want := []string{"retroarch-snes9x", "psx-memory-card", "retroarch-genesis-plus-gx", "retroarch-beetle-pce", "retroarch-fceumm"}; !reflect.DeepEqual(first, want) {
+		t.Errorf("embedded compatible families = %v, want %v", first, want)
 	}
 	for f, want := range map[string]string{
 		"switch-save-fs":            "switch-save-fs",
@@ -175,6 +179,8 @@ func TestSaveFamily(t *testing.T) {
 		"retroarch-mgba":            "retroarch-mgba",
 		"retroarch-genesis-plus-gx": "retroarch-genesis-plus-gx",
 		"retroarch-unknown":         "retroarch-unknown",
+		"snes-raw-srm":              "retroarch-snes9x",
+		"retroarch-swanstation":     "psx-memory-card",
 	} {
 		if got := c.SaveFamily(f); got != want {
 			t.Errorf("embedded SaveFamily(%q) = %q, want %q", f, got, want)

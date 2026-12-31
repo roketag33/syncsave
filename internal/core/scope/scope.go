@@ -72,7 +72,9 @@ var deniedPairs = map[string]map[string]bool{
 	"nand":  {"system": true},
 	"bis":   {"system": true},
 	"title": {"00000001": true, "00010002": true, "00010008": true},
-	"wii":   {"sys": true, "ticket": true, "shared1": true, "shared2": true, "import": true, "meta": true},
+	// The mark of a PS4 save in use (shadPS4), which would lock it elsewhere.
+	"sce_sys": {"corrupted": true},
+	"wii":     {"sys": true, "ticket": true, "shared1": true, "shared2": true, "import": true, "meta": true},
 }
 
 // deniedExtensions are ROM, disc image, executable and key extensions.
@@ -86,7 +88,9 @@ var deniedExtensions = map[string]bool{
 	// Disc images.
 	".iso": true, ".cso": true, ".chd": true, ".cue": true, ".gdi": true,
 	".rvz": true, ".gcm": true, ".gcz": true, ".wbfs": true, ".wia": true, ".wad": true,
+	".ccd": true, ".m3u": true, ".wux": true, ".wud": true, ".wua": true, ".rpx": true, ".pkg": true, ".vpk": true,
 	// Cartridge ROMs.
+	".cci": true, ".cxi": true, ".3dsx": true,
 	".3ds": true, ".cia": true, ".nds": true, ".gba": true, ".gbc": true, ".gb": true,
 	".sfc": true, ".smc": true, ".nes": true, ".n64": true, ".z64": true, ".v64": true,
 	// Cartridge ROMs of the RetroArch cores (story 3.5): every extension an
@@ -122,7 +126,8 @@ func Denied(rel string) bool {
 		segments[i] = strings.TrimRight(seg, ". ")
 	}
 	for i, seg := range segments {
-		if deniedSegments[seg] {
+		// The copies shadPS4 and RPCS3 make beside a save while they write it.
+		if deniedSegments[seg] || strings.HasPrefix(seg, "sce_bu_") {
 			return true
 		}
 		// The system partition of the NAND: nand/system for Eden, bis/system

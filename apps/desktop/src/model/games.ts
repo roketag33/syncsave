@@ -69,6 +69,8 @@ export interface GameRow {
   state: StateCode;
   /** Emulator whose open process delays the writing of a received version. */
   emulatorRunning?: string;
+  /** The game never ran on this device: its save comes after the first launch. */
+  notLaunched: boolean;
   /** Bindings whose Adapter is no longer in the catalogue (no key). */
   keyless: boolean;
   bindings: StatusBinding[];
@@ -83,8 +85,16 @@ export interface RowSave {
 
 export const unknownRowId = 'unknown';
 
+/**
+ * The program an Adapter reads, as the player knows it: "Dolphin (GameCube,
+ * GCI)" and "Dolphin (Wii)" are both Dolphin.
+ */
+export function programName(displayName: string): string {
+  return displayName.replace(/\s*\(.*\)$/, '') || displayName;
+}
+
 function emulatorName(b: StatusBinding): string {
-  return b.display_name && b.display_name.trim() !== '' ? b.display_name : b.adapter;
+  return b.display_name && b.display_name.trim() !== '' ? programName(b.display_name) : b.adapter;
 }
 
 export function rowState(bindings: readonly StatusBinding[], conflict: boolean): StateCode {
@@ -140,6 +150,7 @@ export function buildRows(status: StatusResult, t: Translate, lang: string, name
       emulators,
       state: rowState(g.bindings, g.conflict),
       emulatorRunning: running ? emulatorName(running) : undefined,
+      notLaunched: g.bindings.every((b) => b.state === 'behind' && b.cause === 'game_not_launched'),
       keyless: false,
       bindings: g.bindings,
       saves: g.saves,
@@ -157,6 +168,7 @@ export function buildRows(status: StatusResult, t: Translate, lang: string, name
       name: t('desktop.games.unknown_emulator'),
       emulators,
       state: 'failed',
+      notLaunched: false,
       keyless: true,
       bindings: keyless,
       saves: [],
@@ -206,6 +218,9 @@ export function formatActivity(changedAt: number | undefined, now: number, t: Tr
 export type PillTone = 'ok' | 'sync' | 'attention' | 'error' | 'neutral';
 export type PillIcon = 'check' | 'arrow-up' | 'arrow-down' | 'pages' | 'cloud-off' | 'clock' | 'triangle' | 'spinner';
 
+/** The pill of a game that never ran on this device: nothing is late, nothing to do until the player plays. */
+const notLaunchedPill = { labelKey: 'desktop.games.not_launched', icon: 'clock', tone: 'neutral' } as const;
+
 /** The status pill of each state (EXPERIENCE, state vocabulary; DESIGN.md). */
 export const pills: Readonly<Record<StateCode | 'syncing', { labelKey: string; icon: PillIcon; tone: PillTone }>> = {
   up_to_date: { labelKey: 'state.ok', icon: 'check', tone: 'ok' },
@@ -217,3 +232,7 @@ export const pills: Readonly<Record<StateCode | 'syncing', { labelKey: string; i
   failed: { labelKey: 'state.failed', icon: 'triangle', tone: 'error' },
   syncing: { labelKey: 'state.syncing', icon: 'spinner', tone: 'sync' },
 };
+
+export function pillOf(row: GameRow): { labelKey: string; icon: PillIcon; tone: PillTone } {
+  return row.notLaunched ? notLaunchedPill : pills[row.state];
+}

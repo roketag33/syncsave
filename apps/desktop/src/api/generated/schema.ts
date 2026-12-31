@@ -670,6 +670,98 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Profiles of the account and playthroughs of the games of this device
+         * @description The library as last read (AD-25): the Profiles of the account, the one
+         *     of this Device, and for each game the Playthroughs of that Profile with
+         *     the active one. No call to the Service.
+         */
+        get: operations["library"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create, name or archive a Profile
+         * @description Creates a Profile without `id`, else names or archives it (AD-25).
+         *     Archiving hides it: no save is deleted. Creating one changes no save
+         *     folder. Needs the Service.
+         */
+        post: operations["putProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose the Profile of this Device
+         * @description Each game then opens the active Playthrough of that Profile (AD-25).
+         *     What a folder holds goes to the Service first, then to the vault
+         *     (INV-3, INV-7); a folder that cannot change now stays as it is, its
+         *     Binding is `behind`, and the next synchronisation tries again. Needs
+         *     the Service.
+         */
+        post: operations["useProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/library/playthroughs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create, name, archive or open a Playthrough of a game
+         * @description Without `id`, creates a Playthrough that starts from nothing, or from
+         *     the active one with `copy`; with `id` (`main` for the first one), names
+         *     or archives it. `use` makes it the active one on every Device of the
+         *     Profile (AD-25); the folders of this Device follow as for a change of
+         *     Profile. Needs the Service.
+         */
+        post: operations["putPlaythrough"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/games/confirm": {
         parameters: {
             query?: never;
@@ -1327,6 +1419,12 @@ export interface components {
             profiles: string[];
             /** @description Chosen profile; empty when none is chosen. */
             profile: string;
+            /**
+             * @description Saves of an emulator no longer made that another emulator of this
+             *     Device replaces: they are not followed, unless the player links the
+             *     folder of this one by hand. Absent when none.
+             */
+            left_out?: number;
         };
         SaveResult: {
             key: components["schemas"]["SaveKey"];
@@ -1380,6 +1478,72 @@ export interface components {
         VersionRef: string;
         ResolveRequest: {
             version: components["schemas"]["VersionRef"];
+            /**
+             * @description Give each other Version of the Conflict a Playthrough of its own,
+             *     not active and named after its origin (AD-25).
+             */
+            keep_both?: boolean;
+        };
+        LibraryResult: {
+            profile: components["schemas"]["LibraryId"];
+            /** @description The Profiles that are not archived, the main one first; never null. */
+            profiles: components["schemas"]["LibraryProfile"][];
+            /** @description The games of this Device, sorted by system then title id; never null. */
+            games: components["schemas"]["LibraryGame"][];
+        };
+        /**
+         * @description Id of a Profile or of a Playthrough; `main` for the one that needs no creation.
+         * @example main
+         */
+        LibraryId: string;
+        LibraryProfile: {
+            id: components["schemas"]["LibraryId"];
+            /** @description Absent for the main Profile until the player names it. */
+            name?: string;
+        };
+        LibraryGame: {
+            system: string;
+            title_id: string;
+            /** @description An emulator of this Device that plays the game, to name the game in a request. */
+            adapter: string;
+            /** @description The family of the Save; two emulators that do not share their saves have each their own playthroughs. */
+            format_family: string;
+            /** @description A memory card of several games, which starts no playthrough; absent otherwise. */
+            shared?: boolean;
+            /** @description Those of the Profile of this Device that are not archived, the main one first; never null. */
+            playthroughs: components["schemas"]["LibraryPlaythrough"][];
+        };
+        LibraryPlaythrough: {
+            id: components["schemas"]["LibraryId"];
+            /** @description Absent for the main Playthrough until the player names it. */
+            name?: string;
+            /** @description The one every Device of the Profile opens. */
+            active: boolean;
+            /** @description A folder of this Device holds it now. */
+            here: boolean;
+            /** @description The account has a save of it. */
+            started: boolean;
+        };
+        LibraryProfileRequest: {
+            id?: components["schemas"]["LibraryId"];
+            name: string;
+            archived?: boolean;
+        };
+        UseProfileRequest: {
+            id: components["schemas"]["LibraryId"];
+        };
+        PlaythroughRequest: {
+            /** @example melonds */
+            adapter: string;
+            title_id: string;
+            id?: components["schemas"]["LibraryId"];
+            /** @description Needed to create, name or archive. */
+            name?: string;
+            archived?: boolean;
+            /** @description Start the new Playthrough from the active one. */
+            copy?: boolean;
+            /** @description Make it the active one. */
+            use?: boolean;
         };
         LaterRequest: {
             /**
@@ -1438,11 +1602,13 @@ export interface components {
          *     Since story 8.4, with `failed`: `storage_changed` (the storage of the
          *     Player was replaced again while the Daemon took the new one; the
          *     Version stays queued and the next sync reads the credential again).
+         *     With `behind`: `game_not_launched` (a Save of the account waits for
+         *     the first launch of its game on this device, which creates the place
+         *     of the save: no entry in the imkvdb index of a Ryujinx fork, or no
+         *     certain place in Eden; nothing is written meanwhile, the index is
+         *     never written).
          *     Since story 3.2, with `failed`, for a Ryujinx fork:
-         *     `game_not_launched` (a Save of the account has no entry in the
-         *     imkvdb index of the fork on this device: the player launches the
-         *     game once in the fork, which creates its save; nothing is written
-         *     meanwhile, the index is never written), `save_index_unreadable`
+         *     `save_index_unreadable`
          *     (the imkvdb index of the fork cannot be read or is truncated) and
          *     `save_index_unknown_format` (the index is not of a known format);
          *     with the last two, nothing is sent nor written for the fork.
@@ -2180,10 +2346,14 @@ export interface components {
              * @enum {string}
              */
             level: "internal_id" | "rom_hash" | "confirmed" | "proposed";
-            /** @description Name of the Game; absent when neither the catalogue nor the player names it. */
+            /** @description Name of the Game; absent when neither the player, the catalogue nor this device names it. */
             name?: string;
-            /** @enum {string} */
-            name_source?: "catalog" | "player";
+            /**
+             * @description Who names the Game: the signed catalogue, the player, or this
+             *     device, which reads the name in the files of the emulator.
+             * @enum {string}
+             */
+            name_source?: "catalog" | "player" | "device";
             /**
              * @description `ignored` wins over the others.
              * @enum {string}
@@ -2359,6 +2529,19 @@ export interface components {
             conflicts: components["schemas"]["SaveKey"][];
         };
         LaunchesResult: {
+            /**
+             * @description Changes each time something concerns the player (a choice to make, a
+             *     save that fails or waits for minutes, a licence, an update), and has
+             *     no other meaning. The desktop application compares it while its
+             *     window is closed; unlike GET /v1/status, it measures no save. Empty
+             *     when unknown.
+             */
+            attention: string;
+            /**
+             * @description An emulator runs: the desktop application then opens no window, even
+             *     hidden, but for a launch that waits.
+             */
+            playing: boolean;
             /** @description The waiting launches, oldest first. */
             launches: components["schemas"]["LaunchState"][];
         };
@@ -3758,6 +3941,200 @@ export interface operations {
             401: components["responses"]["InvalidLocalToken"];
             403: components["responses"]["ForbiddenHost"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    library: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The library. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryResult"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    putProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description The library after the synchronisation that followed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryResult"];
+                };
+            };
+            /** @description `invalid_request`: no body, an unknown field, or a name that is empty, longer than 64 characters or holds an invisible character. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `unknown_profile`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_enrolled`, `too_many_profiles` or `main_profile` (the main Profile cannot be archived). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            503: components["responses"]["ServiceUnreachable"];
+        };
+    };
+    useProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UseProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description The library after the synchronisation that followed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryResult"];
+                };
+            };
+            /** @description `invalid_request`: no body, an unknown field or an empty `id`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `unknown_profile`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_enrolled`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            503: components["responses"]["ServiceUnreachable"];
+        };
+    };
+    putPlaythrough: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaythroughRequest"];
+            };
+        };
+        responses: {
+            /** @description The library after the synchronisation that followed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryResult"];
+                };
+            };
+            /** @description `invalid_request`: no body, an unknown field, no `adapter` or `title_id`, or an invalid name. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `unknown_game` (no save of this Device is that game), `unknown_adapter`, `unknown_profile` or `unknown_playthrough`. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `not_enrolled`, `too_many_playthroughs` or `playthrough_not_played` (nothing to copy yet), `emulator_open` or `playthrough_not_sent` (a copy waits until the last progress is saved and sent) or `shared_card` (a memory card of several games starts no playthrough). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+            502: components["responses"]["ServiceError"];
+            503: components["responses"]["ServiceUnreachable"];
         };
     };
     confirmGame: {

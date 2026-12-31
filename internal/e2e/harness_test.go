@@ -23,6 +23,7 @@ import (
 	"github.com/roketag33/syncsave/internal/androidpc"
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/core/licence"
+	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/server/store"
 )
 
@@ -59,6 +60,7 @@ type harness struct {
 	svc    *service
 	pc     *daemon.Ops
 	player string
+	game   *playedPC
 	tokens []string // the device tokens and codes seen, never to be logged
 }
 
@@ -74,9 +76,87 @@ func (h *harness) reset() error {
 	h.setMode("up")
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.svc, h.pc, h.player = svc, pc, acc.PlayerID
+	h.svc, h.pc, h.player, h.game = svc, pc, acc.PlayerID, nil
 	return nil
 }
+
+// playedPC is a Linux PC of the same account, with the folders of a case
+// (story 10.2): it plays the save of that case.
+type playedPC struct {
+	ops        *daemon.Ops
+	name, save string
+}
+
+// play gives the account a second PC that holds the case name, and sends its
+// saves.
+func (h *harness) play(ctx context.Context, svc *service, pc *daemon.Ops, name string) (*playedPC, error) {
+	saves, getenv, err := androidpc.Install(name, h.t.TempDir())
+	if err != nil {
+		return nil, err
+	}
+	ops, err := daemon.New(daemon.Config{StateDir: h.t.TempDir(), GOOS: "linux", Getenv: getenv, Clock: &fakeClock{},
+		Processes: func() (map[string]bool, error) { return map[string]bool{}, nil }})
+	if err != nil {
+		return nil, err
+	}
+	join, err := ops.StartJoin(ctx, daemon.AccountRequest{ServerURL: svc.url, DeviceName: "Game PC"})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := pc.Pair(ctx, join.PairingCode); err != nil {
+		return nil, err
+	}
+	if st, err := ops.JoinStatus(ctx); err != nil || st.State != daemon.JoinLinked {
+		return nil, fmt.Errorf("the PC is not linked: %+v, %w", st, err)
+	}
+	p := &playedPC{ops: ops, name: name, save: filepath.Join(saves, filepath.FromSlash(androidpc.SavePath(name)))}
+	return p, p.sync(ctx)
+}
+
+func (p *playedPC) sync(ctx context.Context) error {
+	_, err := p.ops.Sync(ctx)
+	return err
+}
+
+// archives lists the files of every archive the Service keeps, "<name>
+// <size>" (INV-1).
+func (h *harness) archives(ctx context.Context, svc *service, player string) (string, error) {
+	rows, err := svc.pool.Query(ctx, `SELECT DISTINCT version_id FROM versions WHERE player_id::text = $1`, player)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return "", err
+		}
+		key, err := version.BlobKey(player, id)
+		if err != nil {
+			return "", err
+		}
+		r, err := os.Open(filepath.Join(svc.blobRoot, filepath.FromSlash(key)))
+		if err != nil {
+			return "", err
+		}
+		_, err = version.Walk(r, id, 1<<30, func(f version.File) (io.WriteCloser, error) {
+			out = append(out, fmt.Sprintf("%s %d", f.Path, f.Size))
+			return discard{}, nil
+		})
+		r.Close()
+		if err != nil {
+			return "", err
+		}
+	}
+	slices.Sort(out)
+	return strings.Join(out, "\n"), rows.Err()
+}
+
+type discard struct{}
+
+func (discard) Write(p []byte) (int, error) { return len(p), nil }
+func (discard) Close() error                { return nil }
 
 func (h *harness) setMode(mode string) {
 	h.mu.Lock()
@@ -139,9 +219,13 @@ func (h *harness) control(r *http.Request) (string, error) {
 	case "/pcsaves": // What the Daemon of a Linux PC finds in it.
 		lines, err := androidpc.PCSaves(h.t, q.Get("case"), q.Get("profile"))
 		return strings.Join(lines, "\n"), err
+	case "/path":
+		return androidpc.SavePath(q.Get("case")), nil
+	case "/progress": // The content of the save of a case, told in words.
+		return string(androidpc.Progress(q.Get("case"), q.Get("words"))), nil
 	}
 	h.mu.Lock()
-	svc, pc, player := h.svc, h.pc, h.player
+	svc, pc, player, game := h.svc, h.pc, h.player, h.game
 	h.mu.Unlock()
 	if svc == nil {
 		return "", errors.New("no reset yet")
@@ -157,6 +241,45 @@ func (h *harness) control(r *http.Request) (string, error) {
 			return oe.Code, nil
 		}
 		return res.DeviceType, err
+	case "/play": // The PC plays the save of a case, and sends it.
+		if game == nil || game.name != q.Get("case") {
+			var err error
+			if game, err = h.play(ctx, svc, pc, q.Get("case")); err != nil {
+				return "", err
+			}
+			h.mu.Lock()
+			h.game = game
+			h.mu.Unlock()
+		}
+		if err := os.WriteFile(game.save, androidpc.Progress(game.name, q.Get("words")), 0o644); err != nil {
+			return "", err
+		}
+		return "", game.sync(ctx)
+	case "/played": // What its save holds, after a synchronisation.
+		if err := game.sync(ctx); err != nil {
+			return "", err
+		}
+		raw, err := os.ReadFile(game.save)
+		return androidpc.ReadProgress(raw), err
+	case "/keep": // The player keeps the save of the PC, in the open Conflict.
+		if err := game.sync(ctx); err != nil {
+			return "", err
+		}
+		st, err := game.ops.Conflicts(ctx)
+		if err != nil || len(st.Conflicts) != 1 {
+			return "", fmt.Errorf("%d conflicts, %w", len(st.Conflicts), err)
+		}
+		// The one its folder holds: the PC may have sent the other one too,
+		// before it played on.
+		for _, v := range st.Conflicts[0].Versions {
+			if v.Adapter != "" {
+				_, err := game.ops.Resolve(ctx, v.VersionID)
+				return "", err
+			}
+		}
+		return "", errors.New("the conflict holds no version of the PC")
+	case "/archives":
+		return h.archives(ctx, svc, player)
 	case "/expire":
 		_, err := svc.pool.Exec(ctx, `UPDATE pairing_codes SET expires_at = now() - interval '1 minute'`)
 		return "", err
