@@ -424,6 +424,20 @@ describe('detection (ECR-12, ECR-13, ECR-25)', () => {
     ]);
   });
 
+  it('says which saves of an emulator no longer made are left aside, and takes them on demand', async () => {
+    const user = userEvent.setup();
+    const fake = pendingDevice();
+    const found = scanResult(['eden', 'yuzu']);
+    fake.onScan = async () => ({ ...found, emulators: found.emulators.map((e) => (e.adapter === 'yuzu' ? { ...e, left_out: 3 } : e)) });
+    start(fake);
+    const line = await screen.findByTestId('detection-left-out');
+    expect(line).toHaveTextContent(t('desktop.setup.left_out', { name: 'yuzu', n: 3 }));
+    fake.onLink = async () => found;
+    await user.click(within(line).getByRole('button', { name: t('desktop.setup.left_out_use') }));
+    await waitFor(() => expect(fake.callsTo('POST', '/v1/links').map((c) => c.options.body)).toEqual([{ adapter: 'yuzu', path: '/synthetic/yuzu' }]));
+    await waitFor(() => expect(screen.queryByTestId('detection-left-out')).toBeNull());
+  });
+
   it('without an emulator found, links the folder the native picker gives; a cancelled picker does nothing', async () => {
     const user = userEvent.setup();
     const fake = pendingDevice();

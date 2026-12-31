@@ -88,12 +88,29 @@ func TestRetiredEmulators(t *testing.T) {
 		t.Errorf("its successor has no save yet: %v", got)
 	}
 	writeAll(t, filepath.Join(dir, "eden"), save)
-	if got := ids(detectWith(t, env)); !slices.Equal(got, []string{"eden"}) {
-		t.Errorf("its successor has saves: %v", got)
+	writeAll(t, filepath.Join(dir, "yuzu"), map[string][]byte{nand + synthtest.TitleB + "/save.bin": []byte("only here")})
+	old := func(env Env) (titles []string, left int) {
+		e := emulator(t, detectWith(t, env), "yuzu")
+		for _, s := range e.Saves {
+			titles = append(titles, s.TitleID)
+		}
+		return titles, e.LeftOut
 	}
-	env.ManualRoots = map[string]string{"yuzu": filepath.Join(dir, "yuzu")}
-	if got := ids(detectWith(t, env)); !slices.Equal(got, []string{"eden", "yuzu"}) {
-		t.Errorf("linked by hand: %v", got)
+	if titles, left := old(env); !slices.Equal(titles, []string{synthtest.TitleB}) || left != 1 {
+		t.Errorf("its successor has one of the games: %v, %d left out", titles, left)
+	}
+	// Anything that shows it in use keeps every save.
+	both := []string{synthtest.TitleA, synthtest.TitleB}
+	for name, change := range map[string]func(*Env){
+		"linked by hand": func(e *Env) { e.ManualRoots = map[string]string{"yuzu": filepath.Join(dir, "yuzu")} },
+		"seen running":   func(e *Env) { e.Programs = map[string]string{"yuzu": filepath.Join(dir, "elsewhere")} },
+		"followed":       func(e *Env) { e.Kept = func(a, title string) bool { return a == "yuzu" && title == synthtest.TitleA } },
+	} {
+		used := env
+		change(&used)
+		if titles, left := old(used); !slices.Equal(titles, both) || left != 0 {
+			t.Errorf("%s: %v, %d left out", name, titles, left)
+		}
 	}
 }
 

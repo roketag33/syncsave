@@ -13,7 +13,7 @@ import { errorCode, type Outcome } from '../hooks/useDaemon';
 import { googleOffered, useGoogleDrive } from '../hooks/useGoogleDrive';
 import { languages, type Lang, type Translate } from '../i18n';
 import { emulatorNames, findEntry, laterRef } from '../model/conflicts';
-import { gameLabel, gameNames as namesOfGames, pills, type GameInfo } from '../model/games';
+import { gameLabel, gameNames as namesOfGames, pills, programName, type GameInfo } from '../model/games';
 import { causeKey } from '../model/problems';
 import { ConflictDialog } from './ConflictDialog';
 import { ConflictList } from './ConflictList';
@@ -706,6 +706,15 @@ export function DetectionStep({
     await loadGames();
   };
 
+  /** An emulator no longer made that the player still uses: linked by hand, it keeps every save. */
+  const takeBack = async (adapter: string, path: string) => {
+    try {
+      await linked(await api.link({ adapter, path }), false);
+    } catch (err) {
+      fail(err, setScanError);
+    }
+  };
+
   const active = games.filter((g) => g.status !== 'ignored');
   // Only a Game whose save is held needs an answer. One whose name alone is
   // missing is known by its id: its save leaves without a question, and the
@@ -750,6 +759,16 @@ export function DetectionStep({
               </li>
             ))}
           </ul>
+          {scan.emulators
+            .filter((e) => (e.left_out ?? 0) > 0)
+            .map((e) => (
+              <p key={e.adapter} className="setup__secondary" data-testid="detection-left-out">
+                {t('desktop.setup.left_out', { name: programName(e.display_name), n: e.left_out ?? 0 })}{' '}
+                <button type="button" className="link-button" onClick={() => void takeBack(e.adapter, e.root)}>
+                  {t('desktop.setup.left_out_use')}
+                </button>
+              </p>
+            ))}
           {found.length > 0 ? (
             <ul className="setup__games" data-testid="detection-games">
               {found.map((g) => (

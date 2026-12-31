@@ -40,6 +40,13 @@ const (
 const (
 	CodeUnknownGame = "unknown_game"
 	CodeNotPlayed   = "playthrough_not_played"
+	// CodeEmulatorOpen: a copy of what the player plays now waits until the
+	// emulator is closed; CodeNotSent, until its last progress is sent.
+	CodeEmulatorOpen = "emulator_open"
+	CodeNotSent      = "playthrough_not_sent"
+	// CodeSharedCard: a memory card holds the saves of several games, which a
+	// new playthrough would all take away.
+	CodeSharedCard = "shared_card"
 )
 
 // LibraryResult is the library as this device shows it.
@@ -61,9 +68,14 @@ type LibraryProfile struct {
 // LibraryGame is a game of this device with its Playthroughs in the Profile of
 // this device, the main one first, then as the account lists them.
 type LibraryGame struct {
-	System       string               `json:"system"`
-	TitleID      string               `json:"title_id"`
-	Adapter      string               `json:"adapter"`
+	System  string `json:"system"`
+	TitleID string `json:"title_id"`
+	Adapter string `json:"adapter"`
+	// FormatFamily is the one of its Save: two emulators that do not share
+	// their saves have each their own Playthroughs.
+	FormatFamily string `json:"format_family"`
+	// Shared: a memory card of several games, which starts no Playthrough.
+	Shared       bool                 `json:"shared,omitempty"`
 	Playthroughs []LibraryPlaythrough `json:"playthroughs"`
 }
 
@@ -199,15 +211,43 @@ func (o *Ops) markSwitches(st *state.State, ws []*work) {
 			continue
 		}
 		b := w.b
-		if s := b.Switch; s != nil && !w.failed {
-			if sameID(w.local, s.VersionID) && !sameID(w.local, b.BaseVersionID) {
-				o.switched(st, w, *s)
-			} else {
-				b.Switch = nil
-			}
+		if b.Switch != nil && !w.failed {
+			o.settleSwitch(st, w)
 		}
 		w.switching = o.chosenSlotID(st, w.a, b.TitleID) != b.SlotID
+		if w.switching && w.gone {
+			// The player deleted the save: nothing of this Playthrough is there to
+			// send, and the other one takes the place.
+			w.failed, w.gone, w.cause, w.item.Error = false, false, "", ""
+			w.dir, w.file, w.name, w.vacant = b.At.Dir, b.At.File, b.At.Name, true
+			o.measure(w)
+		}
 	}
+}
+
+// settleSwitch tells, after a crash, whether the write of a switch was done.
+// What was replaced went to the vault just before: without it there, nothing
+// was written. A content that is neither the old one nor the new one was played
+// since: it is of the new Playthrough, but nothing says from which Version, so
+// it keeps no base and never replaces one without the player (INV-3, INV-4).
+func (o *Ops) settleSwitch(st *state.State, w *work) {
+	b, s := w.b, *w.b.Switch
+	switch {
+	case sameID(w.local, b.BaseVersionID):
+		b.Switch = nil
+	case sameID(w.local, s.VersionID):
+		o.switched(st, w, s)
+	case b.BaseVersionID != nil && !o.vaultHolds(b, *b.BaseVersionID):
+		b.Switch = nil
+	default:
+		o.switched(st, w, s)
+		b.BaseVersionID, b.BaseSizeBytes = nil, nil
+	}
+}
+
+func (o *Ops) vaultHolds(b *state.Binding, id string) bool {
+	_, err := os.Stat(filepath.Join(o.cfg.StateDir, vaultDir, b.Adapter, b.ProfileID, b.TitleID, strings.TrimPrefix(id, "sha256:")+".tar.zst"))
+	return err == nil
 }
 
 // switchPlaythroughs brings the folders to the active Playthrough of their
@@ -216,6 +256,19 @@ func (o *Ops) markSwitches(st *state.State, ws []*work) {
 // its Playthrough, and the next synchronisation tries again.
 func (o *Ops) switchPlaythroughs(ctx context.Context, c *service.Client, st *state.State, ws []*work, md mode) error {
 	fetched := map[string]string{}
+	// The Heads were read before the library: a Playthrough without a Head is
+	// asked again, before a folder is emptied for it.
+	var saves *protocol.SavesResponse
+	unplayed := func(key protocol.SaveKey) bool {
+		if saves == nil {
+			out, err := c.Saves(ctx)
+			if err != nil {
+				return false
+			}
+			saves = &out
+		}
+		return !slices.ContainsFunc(saves.Saves, func(si protocol.SaveInfo) bool { return si.Key == key && si.Head != nil })
+	}
 	for _, w := range ws {
 		if !w.switching {
 			continue
@@ -246,9 +299,15 @@ func (o *Ops) switchPlaythroughs(ctx context.Context, c *service.Client, st *sta
 		if md == modePrepare && ctx.Err() != nil {
 			continue // the game may have started: see propagate
 		}
+		if to.VersionID == nil && !unplayed(key) {
+			continue // begun elsewhere since the Heads were read: the next run has it
+		}
 		if sameID(w.local, to.VersionID) {
 			// A copy, or nothing on both sides: only the Playthrough changes.
 			to.SizeBytes = ptrInt(w.size)
+			if w.vacant {
+				b.Place = b.At
+			}
 			o.switched(st, w, to)
 			if err := o.save(st); err != nil {
 				return err
@@ -431,6 +490,7 @@ func (o *Ops) libraryResult(st *state.State) LibraryResult {
 			index[key] = i
 			res.Games = append(res.Games, LibraryGame{
 				System: a.System, TitleID: b.TitleID, Adapter: a.ID,
+				FormatFamily: key.FormatFamily, Shared: a.KeyFamily == adapters.KeyFamilyMemoryCard,
 				Playthroughs: o.playthroughs(st, lib, res.Profile, a, key),
 			})
 		}
@@ -510,6 +570,12 @@ func (o *Ops) UseProfile(ctx context.Context, id string) (LibraryResult, error) 
 // archives it; with Use it becomes the active one of the Profile of this
 // device, on every device.
 func (o *Ops) PutPlaythrough(ctx context.Context, req PlaythroughRequest) (LibraryResult, error) {
+	if copied := req.ID == "" && req.Copy; copied {
+		// The copy is the one of what the player has now: it is sent first.
+		if err := o.sendForCopy(ctx, req); err != nil {
+			return LibraryResult{}, err
+		}
+	}
 	return o.changeLibrary(ctx, func(ctx context.Context, c *service.Client, st *state.State) error {
 		a, ok := o.cat.Lookup(req.Adapter)
 		if !ok {
@@ -528,6 +594,9 @@ func (o *Ops) PutPlaythrough(ctx context.Context, req PlaythroughRequest) (Libra
 		profile := profileOf(st)
 		p := protocol.Playthrough{ID: req.ID, ProfileID: profile, Key: key, Archived: req.Archived}
 		created := p.ID == ""
+		if created && a.KeyFamily == adapters.KeyFamilyMemoryCard {
+			return opErr(CodeSharedCard, "%s is a memory card of several games: a playthrough of its own would take them all away", key.TitleID)
+		}
 		if created {
 			if p.ID, err = newLibraryID(); err != nil {
 				return err
@@ -563,6 +632,44 @@ func (o *Ops) PutPlaythrough(ctx context.Context, req PlaythroughRequest) (Libra
 		lib, err := c.PutActive(ctx, protocol.ActivePlaythrough{ProfileID: profile, Key: key, PlaythroughID: p.ID})
 		return keepLibrary(st, lib, err)
 	})
+}
+
+// sendForCopy sends what the folders hold of a game before it is copied. An
+// emulator that runs may still write, and a progress that did not leave would
+// be missing in the copy: the player closes the emulator, or tries again.
+func (o *Ops) sendForCopy(ctx context.Context, req PlaythroughRequest) error {
+	a, ok := o.cat.Lookup(req.Adapter)
+	if !ok {
+		return o.unknownAdapter(req.Adapter)
+	}
+	key, _, err := o.saveKey(a.ID, req.TitleID)
+	if err != nil {
+		return err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if _, err := o.run(ctx, nil, modeSync, o.cfg.Clock.Now()); err != nil {
+		return err
+	}
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	for _, b := range st.Bindings {
+		ba, ok := o.cat.Lookup(b.Adapter)
+		if !ok || o.keyWith(ba, b.TitleID, "") != key {
+			continue
+		}
+		if running := o.isRunning(ba); running != nil && !o.driven() {
+			if on, err := running(); on || err != nil {
+				return opErr(CodeEmulatorOpen, "close %s first: the copy takes what you saved last", ba.DisplayName)
+			}
+		}
+		if b.LocalVersionID != nil && b.State != StateUpToDate {
+			return opErr(CodeNotSent, "the last progress of this game did not reach the account yet: try again once it is synchronised")
+		}
+	}
+	return nil
 }
 
 func putPlaythrough(ctx context.Context, c *service.Client, st *state.State, p protocol.Playthrough) error {

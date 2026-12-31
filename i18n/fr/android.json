@@ -61,7 +61,7 @@
   "android.folder.games": "Choisissez le dossier de vos jeux : chaque sauvegarde se reconnaît à son jeu.",
   "android.folder.open": "Choisir le dossier",
   "android.folder.how": "Dans la fenêtre d'Android, ouvrez le dossier, puis appuyez sur « Utiliser ce dossier ». Vos jeux sont sur une carte SD ? Ouvrez le menu en haut à gauche.",
-  "android.folder.ready": "Android s'ouvre sur votre dossier «\u00a0{folder}\u00a0». Appuyez sur «\u00a0Utiliser ce dossier\u00a0», puis sur «\u00a0Autoriser\u00a0». Vos jeux sont ailleurs\u00a0? Revenez en arrière pour chercher leur dossier.",
+  "android.folder.ready": "Android s'ouvre sur votre dossier « {folder} ». Appuyez sur « Utiliser ce dossier », puis sur « Autoriser ». Vos jeux sont ailleurs ? Revenez en arrière pour chercher leur dossier.",
   "android.folder.promise": "{product} lit vos jeux sur cette console seulement, pour les reconnaître. Aucun jeu n'est envoyé ni modifié : seules vos sauvegardes le sont.",
   "android.wrong.melonds": "Ce dossier ne contient ni jeu DS ni sauvegarde de melonDS. Choisissez celui de vos jeux DS, souvent « Roms », puis « nds ».",
   "android.wrong.retroarch": "Ce n'est pas le dossier de RetroArch. Choisissez celui qui s'appelle « RetroArch » et qui contient un dossier « saves ».",
@@ -180,5 +180,6 @@
   "android.library.too_many_playthroughs": "Un jeu a 20 parties au plus.",
   "android.library.nothing_to_copy": "Il n'y a pas encore de partie à copier.",
   "android.conflict.both_on": "Garder les deux : oui",
-  "android.conflict.both_off": "Garder les deux : non"
+  "android.conflict.both_off": "Garder les deux : non",
+  "android.library.copy_later": "Fermez d'abord l'émulateur et attendez la fin de la synchro : la copie prend ce que vous avez sauvegardé en dernier."
 }

@@ -235,6 +235,9 @@ type EmulatorResult struct {
 	Profiles []string `json:"profiles"`
 	// Profile is the chosen profile, empty when none is chosen.
 	Profile string `json:"profile"`
+	// LeftOut is the number of saves of an emulator no longer made that another
+	// emulator of this device replaces; linking its folder takes them back.
+	LeftOut int `json:"left_out,omitempty"`
 }
 
 // SaveResult is a Save and its Bindings on this device.
@@ -924,7 +927,7 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 		}
 		res.Emulators = append(res.Emulators, EmulatorResult{
 			Adapter: id, DisplayName: emu.Adapter.DisplayName, Method: string(emu.Method),
-			Root: emu.Root, Profiles: append([]string{}, emu.Profiles...), Profile: profile,
+			Root: emu.Root, Profiles: append([]string{}, emu.Profiles...), Profile: profile, LeftOut: emu.LeftOut,
 		})
 	}
 
@@ -988,7 +991,14 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 			continue
 		}
 		for _, s := range emu.SavesOf(profile) {
-			b := state.Binding{Adapter: id, ProfileID: profile, TitleID: s.TitleID, SlotID: o.chosenSlotID(st, emu.Adapter, s.TitleID)}
+			b := state.Binding{Adapter: id, ProfileID: profile, TitleID: s.TitleID}
+			// What a folder found now holds is no Playthrough begun elsewhere: it
+			// is of the main one, until its content says otherwise (recognise).
+			// A save to receive is the one of the active Playthrough.
+			b.SlotID = slotID(profileOf(st), protocol.MainID)
+			if s.Vacant {
+				b.SlotID = o.chosenSlotID(st, emu.Adapter, s.TitleID)
+			}
 			if prev, ok := previous[keyOf(b)]; ok {
 				b = prev // its base and what story 2.2 keeps of it
 			}

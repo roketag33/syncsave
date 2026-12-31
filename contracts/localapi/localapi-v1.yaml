@@ -1394,7 +1394,7 @@ paths:
               schema:
                 $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
         '409':
-          description: '`not_enrolled`, `too_many_playthroughs` or `playthrough_not_played` (nothing to copy yet).'
+          description: '`not_enrolled`, `too_many_playthroughs` or `playthrough_not_played` (nothing to copy yet), `emulator_open` or `playthrough_not_sent` (a copy waits until the last progress is saved and sent) or `shared_card` (a memory card of several games starts no playthrough).'
           content:
             application/problem+json:
               schema:
@@ -2608,6 +2608,13 @@ components:
         profile:
           type: string
           description: Chosen profile; empty when none is chosen.
+        left_out:
+          type: integer
+          minimum: 1
+          description: |
+            Saves of an emulator no longer made that another emulator of this
+            Device replaces: they are not followed, unless the player links the
+            folder of this one by hand. Absent when none.
     SaveResult:
       type: object
       required: [key, bindings]
@@ -2733,7 +2740,7 @@ components:
           description: Absent for the main Profile until the player names it.
     LibraryGame:
       type: object
-      required: [system, title_id, adapter, playthroughs]
+      required: [system, title_id, adapter, format_family, playthroughs]
       properties:
         system:
           type: string
@@ -2742,6 +2749,12 @@ components:
         adapter:
           type: string
           description: An emulator of this Device that plays the game, to name the game in a request.
+        format_family:
+          type: string
+          description: The family of the Save; two emulators that do not share their saves have each their own playthroughs.
+        shared:
+          type: boolean
+          description: A memory card of several games, which starts no playthrough; absent otherwise.
         playthroughs:
           type: array
           description: Those of the Profile of this Device that are not archived, the main one first; never null.

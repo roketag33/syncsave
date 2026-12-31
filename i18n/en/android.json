@@ -180,5 +180,6 @@
   "android.library.too_many_playthroughs": "A game has 20 playthroughs at most.",
   "android.library.nothing_to_copy": "There is no playthrough to copy yet.",
   "android.conflict.both_on": "Keep both: yes",
-  "android.conflict.both_off": "Keep both: no"
+  "android.conflict.both_off": "Keep both: no",
+  "android.library.copy_later": "Close the emulator first and let the sync end: the copy takes what you saved last."
 }

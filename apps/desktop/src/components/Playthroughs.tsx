@@ -51,6 +51,8 @@ export function Playthroughs({
   };
   const use = (p: LibraryPlaythrough) => void change(playthroughName(p, t), (api) => api.putPlaythrough({ ...ref, id: p.id, use: true }));
 
+  // A memory card holds several games: it starts no playthrough of its own.
+  if (game.shared && !several) return null;
   return (
     <section className="playthroughs" aria-labelledby="playthroughs-title" data-testid="playthroughs">
       {several || adding ? <h3 id="playthroughs-title">{t('desktop.playthroughs.title')}</h3> : null}
@@ -137,7 +139,7 @@ export function Playthroughs({
             </button>
           </div>
         </div>
-      ) : (
+      ) : game.shared ? null : (
         <button
           type="button"
           className="link-button"

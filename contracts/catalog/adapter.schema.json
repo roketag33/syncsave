@@ -222,7 +222,7 @@
           "items": { "type": "string", "pattern": "^(\\.|[^/{}]+(/[^/{}]+)*)$" }
         },
         "retired": {
-          "description": "The emulator is no longer made and others took its players with a copy of its saves: it is left out when one of them, of the same system and Save family, has saves on the device, unless the player linked it by hand.",
+          "description": "The emulator is no longer made and others took its players with a copy of its saves: the save of a game that one of them, of the same system and Save family, has on the device is left out, unless the emulator is still in use there: linked by hand, seen running, or that save already synchronised.",
           "const": true
         },
         "firmware_roots": {

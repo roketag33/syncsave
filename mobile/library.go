@@ -14,6 +14,7 @@ const (
 	ProblemTooManyProfiles     = "android.library.too_many_profiles"
 	ProblemTooManyPlaythroughs = "android.library.too_many_playthroughs"
 	ProblemNothingToCopy       = "android.library.nothing_to_copy"
+	ProblemCopyLater           = "android.library.copy_later"
 	ProblemConflictClosed      = "android.conflict.closed"
 	ProblemUnsent              = "android.conflict.unsent"
 )

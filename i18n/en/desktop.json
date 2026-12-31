@@ -351,5 +351,9 @@
   "desktop.games.not_launched_body": "Start this game once on this device: you can then go on with your playthrough here.",
   "desktop.games.missing": "Is a game missing?",
   "desktop.setup.pick_or_open": "Or open it once on this computer: {product} will find it by itself.",
-  "desktop.setup.error.no_save": "This folder holds no save of this emulator yet. If it is the right one, they will come when you play."
+  "desktop.setup.error.no_save": "This folder holds no save of this emulator yet. If it is the right one, they will come when you play.",
+  "desktop.library.error.emulator_open": "Close the emulator first and let the sync end: the copy takes what you saved last.",
+  "desktop.library.error.playthrough_not_sent": "Your last progress is not sent yet. Sync, then try again.",
+  "desktop.setup.left_out": "{name}: {n} saves left aside, a newer emulator already has these games.",
+  "desktop.setup.left_out_use": "Take them too"
 }

@@ -1419,6 +1419,12 @@ export interface components {
             profiles: string[];
             /** @description Chosen profile; empty when none is chosen. */
             profile: string;
+            /**
+             * @description Saves of an emulator no longer made that another emulator of this
+             *     Device replaces: they are not followed, unless the player links the
+             *     folder of this one by hand. Absent when none.
+             */
+            left_out?: number;
         };
         SaveResult: {
             key: components["schemas"]["SaveKey"];
@@ -1500,6 +1506,10 @@ export interface components {
             title_id: string;
             /** @description An emulator of this Device that plays the game, to name the game in a request. */
             adapter: string;
+            /** @description The family of the Save; two emulators that do not share their saves have each their own playthroughs. */
+            format_family: string;
+            /** @description A memory card of several games, which starts no playthrough; absent otherwise. */
+            shared?: boolean;
             /** @description Those of the Profile of this Device that are not archived, the main one first; never null. */
             playthroughs: components["schemas"]["LibraryPlaythrough"][];
         };
@@ -4099,7 +4109,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `not_enrolled`, `too_many_playthroughs` or `playthrough_not_played` (nothing to copy yet). */
+            /** @description `not_enrolled`, `too_many_playthroughs` or `playthrough_not_played` (nothing to copy yet), `emulator_open` or `playthrough_not_sent` (a copy waits until the last progress is saved and sent) or `shared_card` (a memory card of several games starts no playthrough). */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -499,17 +499,25 @@ func (s *romFileScan) savesApart() bool {
 // addVacant adds the place of the save of each game the account has a save of
 // (Env.Wanted) and this device has none of: in dir, or beside the ROM when dir
 // is "". Only a ROM that is a file of its own counts: the name melonDS gives to
-// the save of a ROM in an archive depends on how it is opened. A game with two
-// ROMs takes the first.
+// the save of a ROM in an archive depends on how it is opened. A game of which
+// there are two copies gets none.
 func (s *romFileScan) addVacant(dir string) {
 	wanted := maps.Clone(s.env.Wanted[s.a.ID])
 	for _, v := range s.emu.Saves {
 		delete(wanted, v.TitleID)
 	}
+	if len(wanted) == 0 {
+		return
+	}
+	// Two copies of one ROM: nothing tells which one the player opens, and the
+	// save of the other would be a second one of the game.
+	copies := map[string]int{}
 	for _, g := range s.order {
-		if len(wanted) == 0 {
-			return
+		if hash, isROM := s.hash(g.base, s.games[g]); isROM && wanted[hash] {
+			copies[hash]++
 		}
+	}
+	for _, g := range s.order {
 		roms := s.games[g]
 		if slices.ContainsFunc(roms, func(r romRef) bool { return r.archive || r.sealed }) {
 			continue
@@ -526,7 +534,7 @@ func (s *romFileScan) addVacant(dir string) {
 			continue
 		}
 		hash, isROM := s.hash(g.base, roms)
-		if !isROM || !wanted[hash] {
+		if !isROM || !wanted[hash] || copies[hash] > 1 {
 			continue
 		}
 		before := len(s.emu.Saves)

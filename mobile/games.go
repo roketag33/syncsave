@@ -298,7 +298,10 @@ func (a *App) linked(ctx context.Context, res daemon.SyncResult) (string, string
 	played := map[string][]daemon.LibraryPlaythrough{}
 	if lib, err := a.ops.Library(ctx); err == nil {
 		for _, g := range lib.Games {
-			played[g.System+"/"+g.TitleID] = g.Playthroughs
+			// A memory card of several games starts no playthrough.
+			if !g.Shared {
+				played[g.System+"/"+g.TitleID+"/"+g.FormatFamily] = g.Playthroughs
+			}
 		}
 	}
 	out := []linkedView{}
@@ -328,7 +331,9 @@ func (a *App) linked(ctx context.Context, res daemon.SyncResult) (string, string
 					return it.Written && it.Adapter == id && g.Key != nil && it.Key.TitleID == g.Key.TitleID
 				})
 				if gv.Status == gameKnown && g.Key != nil {
-					gv.Title, gv.Playthroughs = g.Key.TitleID, played[g.Key.System+"/"+g.Key.TitleID]
+					if gv.Playthroughs = played[g.Key.System+"/"+g.Key.TitleID+"/"+g.Key.FormatFamily]; gv.Playthroughs != nil {
+						gv.Title = g.Key.TitleID
+					}
 				}
 				ad, _ := a.ops.Adapter(id)
 				if gv.Status == gameConfirm && ad != nil && ad.KeyFamily == adapters.KeyFamilyROMHash {

@@ -57,6 +57,10 @@ type Binding struct {
 	// Place is where the save goes when a switch emptied it: detection finds
 	// nothing there until the game is played.
 	Place *Place `json:"place,omitempty"`
+	// At is where the save was at the last synchronisation. Elsewhere, the save
+	// is another one: its content is compared with the account from the start,
+	// never taken for what became of the base.
+	At *Place `json:"at,omitempty"`
 	// LocalVersionID is the id of the content found by the last
 	// synchronisation; nil when no file was in scope.
 	LocalVersionID *string `json:"local_version_id,omitempty"`

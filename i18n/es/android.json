@@ -180,5 +180,6 @@
   "android.library.too_many_playthroughs": "Un juego tiene 20 partidas como máximo.",
   "android.library.nothing_to_copy": "Todavía no hay ninguna partida que copiar.",
   "android.conflict.both_on": "Conservar las dos: sí",
-  "android.conflict.both_off": "Conservar las dos: no"
+  "android.conflict.both_off": "Conservar las dos: no",
+  "android.library.copy_later": "Cierra antes el emulador y espera a que termine la sincronización: la copia toma lo último que guardaste."
 }

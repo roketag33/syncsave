@@ -60,7 +60,7 @@ func spotOf(found detect.Result, b state.Binding) (spot, bool) {
 		}
 		if p := b.Place; p != nil {
 			// Emptied by a change of Playthrough, and not played since.
-			return spot{dir: p.Dir, file: p.File, name: p.Name}, true
+			return spot{dir: p.Dir, file: p.File, name: p.Name, vacant: true}, true
 		}
 	}
 	return spot{}, false
@@ -105,7 +105,9 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 			return f.Adapter, f.ROMHash, ok
 		},
 		FS: savefs.Or(o.cfg.FS), ContentRoots: st.ContentRoots, Programs: st.Programs, FileID: o.cfg.FileID,
-		Names: &o.names, Wanted: o.wanted(st),
+		Names: &o.names, Wanted: o.wanted(st), Kept: func(adapter, title string) bool {
+			return slices.ContainsFunc(st.Bindings, func(b state.Binding) bool { return b.Adapter == adapter && b.TitleID == title && !b.Awaited })
+		},
 	}
 	if o.cfg.HashROM != nil {
 		env.HashROM = o.cfg.HashROM

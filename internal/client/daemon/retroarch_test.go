@@ -353,7 +353,7 @@ func TestRetroArchCompatibleCores(t *testing.T) {
 	if it := items["retroarch-snes9x/"+hash]; !sent(it) {
 		t.Errorf("snes9x: %+v", it)
 	}
-	if it := items["retroarch-bsnes/"+hash]; it.State != daemon.StateFailed || it.Cause != daemon.CauseFamilyIncompatible || it.Written {
+	if it := items["retroarch-bsnes/"+hash]; !sent(it) || it.Key.FormatFamily != "retroarch-bsnes" || it.Written {
 		t.Errorf("bsnes: %+v", it)
 	}
 	if got := g.retroRead("bsnes", "Invented Game (USA).srm"); string(got) != "start" {

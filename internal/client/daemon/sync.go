@@ -396,6 +396,7 @@ type work struct {
 	dir    string
 	file   string // the file in dir of a Save of one file (RetroArch); "" for a folder
 	vacant bool   // the save does not exist yet: its first write creates it (vacant.go)
+	gone   bool   // the save was at b.At and is not there any more: the player deleted it
 	m      version.Manifest
 	local  *string
 	size   int64
@@ -491,8 +492,9 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 	if online && serviceCause == "" {
 		o.readLibrary(sctx, c, st)
 	}
-	o.markSwitches(st, ws)
 	o.fresh = online && serviceCause == ""
+	o.recognise(sctx, c, st, ws)
+	o.markSwitches(st, ws)
 	// Offline is a Service out of reach only: one that answers, even busy
 	// (503 too_many_uploads), is online (E04-REQ-16).
 	o.offline = !reached
@@ -500,7 +502,6 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 	if err := o.stabilize(ctx, st, ws, md); err != nil {
 		return SyncResult{}, err
 	}
-	o.adoptAncestors(sctx, c, st, ws)
 	// 5. Decide.
 	if err := o.decide(st, ws, md.finish(), mark); err != nil {
 		return SyncResult{}, err
@@ -568,16 +569,6 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 // collect builds the work of every Binding: its Save key, its folder and
 // its manifest, or the reason it cannot take part.
 func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*work {
-	type game struct{ system, title, slot string }
-	type reference struct {
-		family string
-		order  int
-	}
-	order := map[string]int{}
-	for i, a := range o.cat.Adapters {
-		order[a.ID] = i
-	}
-	refs := map[game]reference{}
 	ws := make([]*work, 0, len(st.Bindings))
 	for i := range st.Bindings {
 		b := &st.Bindings[i]
@@ -592,26 +583,22 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 		w.a = a
 		w.key = o.keyWith(a, b.TitleID, b.SlotID)
 		w.item.Key = w.key
-		g := game{a.System, b.TitleID, a.Slot}
-		if r, seen := refs[g]; !seen || order[a.ID] < r.order {
-			refs[g] = reference{family: w.key.FormatFamily, order: order[a.ID]}
-		}
 	}
 	for _, w := range ws {
 		if w.failed {
 			continue
 		}
-		// E02-REQ-32: in one game, a family neither equal nor declared
-		// compatible with the family of the first Binding in catalogue
-		// order is never synchronised with it.
-		if refs[game{w.a.System, w.b.TitleID, w.a.Slot}].family != w.key.FormatFamily {
-			w.fail(CauseFamilyIncompatible, "the save format of this emulator is not compatible with the other emulators of this game")
-			continue
-		}
+		// E02-REQ-32: two families that are not compatible are two Saves of
+		// one game, each on its own: the family is in the key.
 		sp, ok := spotOf(found, *w.b)
 		if !ok {
-			w.fail(absentFailure(found, w.b.Adapter))
+			cause, message := absentFailure(found, w.b.Adapter)
+			w.fail(cause, message)
+			w.gone = cause == CauseSaveAbsent && w.b.At != nil
 			continue
+		}
+		if at := w.b.At; at != nil && (at.Dir != sp.dir || at.File != sp.file) {
+			startAgain(st, w.b)
 		}
 		w.dir, w.file, w.name, w.vacant = sp.dir, sp.file, sp.name, sp.vacant
 		o.measure(w)
@@ -642,6 +629,7 @@ func (o *Ops) measure(w *work) bool {
 		w.fail(CauseNonPortablePath, "a file name of this save cannot be written on every system")
 		return false
 	}
+	w.b.At = &state.Place{Dir: w.dir, File: w.file, Name: w.name}
 	w.m, w.size, w.local = m, m.SizeBytes(), nil
 	w.item.ExcludedFiles = m.Excluded()
 	if len(m.Files) > 0 {

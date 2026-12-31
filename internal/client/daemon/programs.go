@@ -35,27 +35,13 @@ func (o *Ops) learnPrograms(st *state.State, running map[string]bool) bool {
 		if dir == "" || dir == st.Programs[id] {
 			continue
 		}
-		o.moveRoot(st, a, func() {
-			if st.Programs == nil {
-				st.Programs = map[string]string{}
-			}
-			st.Programs[id] = dir
-		})
+		if st.Programs == nil {
+			st.Programs = map[string]string{}
+		}
+		st.Programs[id] = dir
 		changed = true
 	}
 	return changed
-}
-
-// moveRoot applies a change of where the data of an Adapter is. In another
-// folder than before, its saves are those of a folder never synchronised: they
-// are compared with the account, never taken for a change of the ones the other
-// folder held (INV-3, INV-4).
-func (o *Ops) moveRoot(st *state.State, a *adapters.Adapter, change func()) {
-	before, had := detect.RootOf(a, o.detectEnv(st))
-	change()
-	if after, has := detect.RootOf(a, o.detectEnv(st)); had && has && after != before {
-		forgetBases(st, a.ID)
-	}
 }
 
 // linkByHand records the folder the player showed for the program of a: its
@@ -63,11 +49,8 @@ func (o *Ops) moveRoot(st *state.State, a *adapters.Adapter, change func()) {
 func (o *Ops) linkByHand(st *state.State, a *adapters.Adapter, dir string) {
 	for i := range o.cat.Adapters {
 		same := &o.cat.Adapters[i]
-		if same.Program() != a.Program() {
-			continue
-		}
-		o.moveRoot(st, same, func() {
+		if same.Program() == a.Program() {
 			st.ManualRoots[same.ID] = detect.RootIn(savefs.Or(o.cfg.FS), same, filepath.Clean(dir))
-		})
+		}
 	}
 }

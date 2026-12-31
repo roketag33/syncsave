@@ -28,6 +28,8 @@ const errors = new Set([
   'too_many_profiles',
   'too_many_playthroughs',
   'playthrough_not_played',
+  'emulator_open',
+  'playthrough_not_sent',
   'invalid_request',
   'service_unreachable',
 ]);

@@ -64,6 +64,9 @@ type Env struct {
 	// device saw it run: a portable emulator keeps its data there
 	// (adapters.Adapter.Portable).
 	Programs map[string]string
+	// Kept tells whether the device already follows the save of a game in an
+	// emulator: one no longer made keeps it then. Nil: it follows none.
+	Kept func(adapter, title string) bool
 	// ContentRoots maps an adapter id to the folders of its ROMs, when they
 	// are not where its saves are: read for the hash of a ROM only, never for
 	// a save (story 10.4).
@@ -135,6 +138,10 @@ type Emulator struct {
 	// profile, no Save and no Parent (E03-REQ-25). "" otherwise, an absent
 	// index included.
 	IndexFailure string
+	// LeftOut is, for an emulator no longer made (adapters.Adapter.Retired), the
+	// number of its saves that are not in Saves: another emulator of this device
+	// has these games, and nothing shows that the player still uses this one.
+	LeftOut int
 	// Unplaced are, for Eden and its forks, the games that the account has a
 	// save of (Env.Wanted) and the emulator shows, sorted, while the place of
 	// their save is not certain: the emulator creates it at the first launch.
@@ -264,27 +271,37 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 		}
 		res.Emulators = append(res.Emulators, emu)
 	}
-	res.Emulators = dropRetired(c, res.Emulators)
+	leaveRetired(c, res.Emulators, env)
 	isolatePortSaves(env.FS, res.Emulators, env.Logger)
 	dropSharedFiles(res.Emulators, env)
 	nameSaves(res.Emulators, env)
 	return res, nil
 }
 
-// dropRetired leaves out the emulators no longer made whose players went on in
-// another one of this device (adapters.Adapter.Retired). One linked by hand
-// stays: the player asked for it.
-func dropRetired(c *adapters.Catalog, emus []Emulator) []Emulator {
-	return slices.DeleteFunc(slices.Clone(emus), func(old Emulator) bool {
-		if !old.Adapter.Retired || old.Method == MethodManual {
-			return false
+// leaveRetired leaves out, from the emulators no longer made, the saves of the
+// games that another emulator of this device has: what most players left behind,
+// which would ask for a choice per game. They stay as soon as anything shows
+// that the emulator is in use: the player linked it by hand, the device saw it
+// run, or it follows that save already.
+func leaveRetired(c *adapters.Catalog, emus []Emulator, env Env) {
+	for i := range emus {
+		old := &emus[i]
+		if !old.Adapter.Retired || old.Method == MethodManual || env.Programs[old.Adapter.ID] != "" {
+			continue
 		}
-		return slices.ContainsFunc(emus, func(e Emulator) bool {
-			return !e.Adapter.Retired && e.Adapter.System == old.Adapter.System &&
-				c.SaveFamily(e.Adapter.FormatFamily) == c.SaveFamily(old.Adapter.FormatFamily) &&
-				slices.ContainsFunc(e.Saves, func(s Save) bool { return !s.Vacant })
+		all := len(old.Saves)
+		old.Saves = slices.DeleteFunc(slices.Clone(old.Saves), func(s Save) bool {
+			if env.Kept != nil && env.Kept(old.Adapter.ID, s.TitleID) {
+				return false
+			}
+			return slices.ContainsFunc(emus, func(e Emulator) bool {
+				return !e.Adapter.Retired && e.Adapter.System == old.Adapter.System &&
+					c.SaveFamily(e.Adapter.FormatFamily) == c.SaveFamily(old.Adapter.FormatFamily) &&
+					slices.ContainsFunc(e.Saves, func(x Save) bool { return !x.Vacant && x.TitleID == s.TitleID })
+			})
 		})
-	})
+		old.LeftOut = all - len(old.Saves)
+	}
 }
 
 // dropSharedFiles leaves each save file to the first Adapter that found it.
@@ -368,13 +385,6 @@ func holdsData(fsys savefs.FS, a *adapters.Adapter, root string) bool {
 		file, _, _ := strings.Cut(s, ":")
 		return isRegular(fsys, filepath.Join(root, filepath.FromSlash(file)))
 	})
-}
-
-// RootOf returns the root of an Adapter on this device, false when none is found.
-func RootOf(a *adapters.Adapter, env Env) (string, bool) {
-	env.FS = savefs.Or(env.FS)
-	fr, ok := findRoot(a, env)
-	return fr.root, ok
 }
 
 // RootIn returns the root of an emulator in a folder the player showed on a

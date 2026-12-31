@@ -245,9 +245,10 @@ type Adapter struct {
 	// the device saw from where the emulator starts (detect.Env.Programs).
 	Portable []string `json:"portable,omitempty"`
 	// Retired: the emulator is no longer made, and others took its players
-	// with a copy of its saves. It is left out when one of them, of the same
-	// system and Save family, has saves on the device: what it still holds is
-	// what the player left behind, not another progress to decide on.
+	// with a copy of its saves. The save of a game that one of them, of the same
+	// system and Save family, has on the device is left out: it is what the
+	// player left behind, not another progress to decide on, as long as nothing
+	// shows that the emulator is still in use (detect.Emulator.LeftOut).
 	Retired bool `json:"retired,omitempty"`
 	// FirmwareRoots are, by firmware id, roots tried before the roots of
 	// the OS of that firmware (story 6.1, E06-REQ-08); retroarch_rom only.

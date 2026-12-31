@@ -351,5 +351,9 @@
   "desktop.games.not_launched_body": "Inicia este juego una vez en este dispositivo: después podrás seguir tu partida aquí.",
   "desktop.games.missing": "¿Falta un juego?",
   "desktop.setup.pick_or_open": "O ábrelo una vez en este ordenador: {product} lo encontrará solo.",
-  "desktop.setup.error.no_save": "Esta carpeta aún no contiene ninguna partida de este emulador. Si es la correcta, llegarán cuando juegues."
+  "desktop.setup.error.no_save": "Esta carpeta aún no contiene ninguna partida de este emulador. Si es la correcta, llegarán cuando juegues.",
+  "desktop.library.error.emulator_open": "Cierra antes el emulador y espera a que termine la sincronización: la copia toma lo último que guardaste.",
+  "desktop.library.error.playthrough_not_sent": "Tu último progreso aún no se ha enviado. Sincroniza y vuelve a intentarlo.",
+  "desktop.setup.left_out": "{name}: {n} partidas dejadas aparte, un emulador más reciente ya tiene estos juegos.",
+  "desktop.setup.left_out_use": "Incluirlas también"
 }

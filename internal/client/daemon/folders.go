@@ -37,7 +37,8 @@ func forgetBases(st *state.State, id string) {
 	st.Bindings = slices.DeleteFunc(st.Bindings, func(b state.Binding) bool { return of(b) && len(b.Vault) == 0 })
 	for i := range st.Bindings {
 		if b := &st.Bindings[i]; of(*b) {
-			*b = state.Binding{Adapter: b.Adapter, ProfileID: b.ProfileID, TitleID: b.TitleID, Vault: b.Vault}
+			startAgain(st, b)
+			b.At = nil
 		}
 	}
 	for i := range st.Queue {

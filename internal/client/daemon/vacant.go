@@ -21,10 +21,17 @@ import (
 // receive: not the ones it already had, sent or not, whose deletion here is
 // not undone, nor the ones ignored here.
 func (o *Ops) wanted(st *state.State) map[string]map[string]bool {
+	type game struct{ system, title string }
 	had := map[bindingKey]bool{}
+	played := map[game][]string{} // the families of the saves the player has here
 	for _, b := range append(slices.Clone(st.Bindings), st.KeptBases...) {
-		if b.BaseVersionID != nil || !b.Awaited {
-			had[bindingKey{adapter: b.Adapter, title: b.TitleID}] = true
+		if b.BaseVersionID == nil && b.Awaited {
+			continue
+		}
+		had[bindingKey{adapter: b.Adapter, title: b.TitleID}] = true
+		if a, ok := o.cat.Lookup(b.Adapter); ok {
+			g := game{a.System, b.TitleID}
+			played[g] = append(played[g], o.cat.SaveFamily(a.FormatFamily))
 		}
 	}
 	out := map[string]map[string]bool{}
@@ -33,6 +40,12 @@ func (o *Ops) wanted(st *state.State) map[string]map[string]bool {
 		for _, key := range st.AccountSaves {
 			if key != o.keyWith(a, key.TitleID, o.chosenSlotID(st, a, key.TitleID)) ||
 				had[bindingKey{adapter: a.ID, title: key.TitleID}] || st.Ignored(key.System, key.TitleID) {
+				continue
+			}
+			// The player has this game in an emulator that keeps its saves another
+			// way: a save put in this one would only be a second progress to
+			// follow.
+			if fams := played[game{key.System, key.TitleID}]; len(fams) > 0 && !slices.Contains(fams, key.FormatFamily) {
 				continue
 			}
 			if out[a.ID] == nil {

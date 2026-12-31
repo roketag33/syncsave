@@ -1,0 +1,376 @@
+package daemon_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/client/servicetest"
+	"github.com/roketag33/syncsave/internal/client/state"
+	"github.com/roketag33/syncsave/internal/core/romhash"
+	"github.com/roketag33/syncsave/internal/protocol"
+	"github.com/roketag33/syncsave/internal/synthtest"
+)
+
+// The ways of losing a progress that the review of 2026-12-31 found, one test
+// each (INV-3, INV-4).
+
+func (f *fixture) openConflicts() int {
+	f.t.Helper()
+	return len(f.conflicts().Conflicts)
+}
+
+// The disk of a portable emulator is unplugged: an old copy, where the emulator
+// usually keeps its data, never replaces the progress of the account.
+func TestAnUnpluggedDiskBringsNoOldCopy(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		svc := servicetest.New(t)
+		f := newFixture(t)
+		f.enroll(svc)
+		disk := filepath.Join(t.TempDir(), "disk")
+		dir := filepath.Join(disk, "Cemu")
+		cemuSave(t, dir, "a progress of forty hours")
+		if linked {
+			if _, err := f.ops.Link(context.Background(), "cemu", dir); err != nil {
+				t.Fatal(err)
+			}
+			f.sync()
+		} else {
+			f.procs.folders = map[string]string{"cemu.exe": dir}
+			f.tick()
+			f.procs.set("cemu.exe")
+			f.tick()
+			f.procs.set()
+			f.tick()
+		}
+		head, ok := svc.Head(wiiUKey)
+		if !ok {
+			t.Fatal("not sent")
+		}
+		old := filepath.Join(f.appdata, "Cemu", "mlc01", "usr", "save", "00050000", "101c9400", "user", "80000001", "save.dat")
+		retroWrite(t, old, []byte("an old copy, two hours."))
+		if err := os.Rename(disk, disk+" unplugged"); err != nil {
+			t.Fatal(err)
+		}
+		it := f.sync()["cemu/"+wiiUTitle]
+		if now, _ := svc.Head(wiiUKey); now != head || it.State != daemon.StateConflict || f.openConflicts() != 1 {
+			t.Errorf("linked %v: head changed %v, %+v, %d conflicts", linked, now != head, it, f.openConflicts())
+		}
+		// Plugged again, the progress is still the one of the account.
+		if err := os.Rename(disk+" unplugged", disk); err != nil {
+			t.Fatal(err)
+		}
+		f.sync()
+		if now, _ := svc.Head(wiiUKey); now != head {
+			t.Errorf("linked %v: the head changed when the disk came back", linked)
+		}
+	}
+}
+
+// The player deletes the save, then begins another playthrough: the new game is
+// of the new one, and the first one comes back when asked.
+func TestANewPlaythroughAfterADeletedSave(t *testing.T) {
+	f, svc := melonAlone(t)
+	if err := os.Remove(f.melonFile()); err != nil {
+		t.Fatal(err)
+	}
+	if it := f.sync()[melonItem]; it.Cause != daemon.CauseSaveAbsent {
+		t.Errorf("a deleted save: %+v", it)
+	}
+	wantFile(t, f.melonFile(), nil)
+	id := activeID(t, f.playthrough(newOne), ndsHash)
+	retroWrite(t, f.melonFile(), progress2)
+	f.sync()
+	wantHead(t, svc, slotKey(ndsKey, id), progress2)
+	wantHead(t, svc, ndsKey, progress1)
+	wantFile(t, f.melonFile(), progress2)
+
+	if err := os.Remove(f.melonFile()); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	f.playthrough(daemon.PlaythroughRequest{Adapter: "melonds", TitleID: ndsHash, ID: protocol.MainID, Use: true})
+	wantFile(t, f.melonFile(), progress1)
+}
+
+// A power cut in a switch, then a session before the next synchronisation: what
+// was played is of the playthrough opened, and never takes the place of another.
+func TestAPowerCutInASwitchThenASession(t *testing.T) {
+	f, svc := melonAlone(t)
+	id := activeID(t, f.playthrough(newOne), ndsHash)
+	first := fileVersion(t, progress1)
+	st := f.state()
+	for i := range st.Bindings {
+		if b := &st.Bindings[i]; b.Adapter == "melonds" {
+			b.SlotID, b.BaseVersionID, b.LocalVersionID, b.Place = "", &first, &first, nil
+			b.Switch = &state.Switch{SlotID: id}
+		}
+	}
+	if err := state.Save(f.stateDir, st); err != nil {
+		t.Fatal(err)
+	}
+	retroWrite(t, f.melonFile(), progress2)
+	f.sync()
+	wantFile(t, f.melonFile(), progress2)
+	wantHead(t, svc, ndsKey, progress1)
+	wantHead(t, svc, slotKey(ndsKey, id), progress2)
+
+	// Towards a playthrough that has a save, the player decides.
+	f.playthrough(daemon.PlaythroughRequest{Adapter: "melonds", TitleID: ndsHash, ID: protocol.MainID, Use: true})
+	second, third := fileVersion(t, progress2), synthtest.NDSSave("played after the cut")
+	st = f.state()
+	for i := range st.Bindings {
+		if b := &st.Bindings[i]; b.Adapter == "melonds" {
+			b.SlotID, b.BaseVersionID, b.LocalVersionID = id, &second, &second
+			b.Switch = &state.Switch{VersionID: &first}
+		}
+	}
+	if err := state.Save(f.stateDir, st); err != nil {
+		t.Fatal(err)
+	}
+	retroWrite(t, f.melonFile(), third)
+	if it := f.sync()[melonItem]; it.State != daemon.StateConflict {
+		t.Errorf("%+v", it)
+	}
+	wantFile(t, f.melonFile(), third)
+	wantHead(t, svc, ndsKey, progress1)
+	wantHead(t, svc, slotKey(ndsKey, id), progress2)
+}
+
+// An emulator no longer made that the player still uses keeps synchronising,
+// whatever its successor gets.
+func TestARetiredEmulatorInUseGoesOn(t *testing.T) {
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	f.play("yuzu", synthtest.TitleA, "hour 1")
+	f.enroll(svc)
+	f.sync()
+	f.play("eden", synthtest.TitleB, "another game")
+	f.play("eden", synthtest.TitleA, "hour 1")
+	f.sync()
+	want := f.play("yuzu", synthtest.TitleA, "hour 2")
+	if it := f.sync()["yuzu/"+synthtest.TitleA]; !sent(it) {
+		t.Errorf("%+v", it)
+	}
+	if head, _ := svc.Head(keyA()); head != want {
+		t.Error("the progress did not leave")
+	}
+
+	// Never synchronised, it is left out, and said to be.
+	g := newFixture(t)
+	g.play("yuzu", synthtest.TitleA, "fifty hours")
+	g.play("eden", synthtest.TitleA, "tried once")
+	res := g.scan()
+	for _, e := range res.Emulators {
+		if e.Adapter == "yuzu" && e.LeftOut != 1 {
+			t.Errorf("%+v", e)
+		}
+	}
+	if _, err := g.ops.Link(context.Background(), "yuzu", filepath.Join(g.appdata, "yuzu")); err != nil {
+		t.Fatal(err)
+	}
+	g.enrollToken(svc, servicetest.Token2)
+	if g.sync(); g.openConflicts() == 0 {
+		t.Error("the player asked for it: nothing to decide")
+	}
+}
+
+// A folder found after another playthrough began holds the save of the first
+// one: it never becomes the beginning of the new one.
+func TestAFolderFoundLateIsOfTheMainPlaythrough(t *testing.T) {
+	for _, same := range []bool{true, false} {
+		f, svc := melonAlone(t)
+		b := newFixture(t)
+		b.enrollToken(svc, servicetest.Token2)
+		b.sync()
+		id := activeID(t, f.playthrough(newOne), ndsHash)
+		b.sync()
+		b.melon()
+		old := progress1
+		if !same {
+			old = synthtest.NDSSave("what was on the second device")
+		}
+		retroWrite(t, b.melonFile(), old)
+		it := b.sync()[melonItem]
+		if head, ok := svc.Head(slotKey(ndsKey, id)); ok {
+			t.Errorf("same %v: the new playthrough begins with %s", same, head)
+		}
+		wantHead(t, svc, ndsKey, progress1)
+		if same {
+			// The first playthrough, already at the Service: the device opens the
+			// one that is current.
+			wantFile(t, b.melonFile(), nil)
+			continue
+		}
+		wantFile(t, b.melonFile(), old)
+		if it.State != daemon.StateConflict {
+			t.Errorf("%+v", it)
+		}
+	}
+}
+
+// The emulator is copied elsewhere while the second playthrough is open: its
+// save is still the one of that playthrough.
+func TestACopiedEmulatorKeepsItsPlaythrough(t *testing.T) {
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	f.enroll(svc)
+	run := func(dir string) {
+		f.procs.folders = map[string]string{"cemu.exe": dir}
+		f.procs.set("cemu.exe")
+		f.tick()
+		f.procs.set()
+		f.tick()
+	}
+	first, second := filepath.Join(t.TempDir(), "Cemu"), filepath.Join(t.TempDir(), "Cemu copy")
+	cemuSave(t, first, "the first playthrough")
+	f.tick()
+	run(first)
+	id := activeID(t, f.playthrough(daemon.PlaythroughRequest{Adapter: "cemu", TitleID: wiiUTitle, Name: "Deuxième", Use: true}), wiiUTitle)
+	cemuSave(t, first, "the second playthrough")
+	run(first)
+	head, ok := svc.Head(slotKey(wiiUKey, id))
+	if !ok {
+		t.Fatal("the second playthrough was not sent")
+	}
+	cemuSave(t, second, "the second playthrough")
+	run(second)
+	if b := f.binding("cemu", wiiUTitle); b.SlotID != id || f.openConflicts() != 0 {
+		t.Errorf("%+v, %d conflicts", b, f.openConflicts())
+	}
+	if now, _ := svc.Head(slotKey(wiiUKey, id)); now != head {
+		t.Error("the head of the second playthrough changed")
+	}
+}
+
+// A copy takes what the player saved last: never an older progress, and it waits
+// while the emulator may still write.
+func TestACopyTakesTheLastProgress(t *testing.T) {
+	f, svc := melonAlone(t)
+	late := synthtest.NDSSave("saved just now")
+	retroWrite(t, f.melonFile(), late)
+	f.procs.set("melonds.exe")
+	copied := daemon.PlaythroughRequest{Adapter: "melonds", TitleID: ndsHash, Name: "Copie", Copy: true, Use: true}
+	var oe *daemon.OpError
+	if _, err := f.ops.PutPlaythrough(context.Background(), copied); !errors.As(err, &oe) || oe.Code != daemon.CodeEmulatorOpen {
+		t.Fatalf("an open emulator: %v", err)
+	}
+	if g := gameOf(t, f.library(), ndsHash); len(g.Playthroughs) != 1 {
+		t.Errorf("a refused copy left %+v", g.Playthroughs)
+	}
+	f.procs.set()
+	id := activeID(t, f.playthrough(copied), ndsHash)
+	wantHead(t, svc, slotKey(ndsKey, id), late)
+	wantFile(t, f.melonFile(), late)
+}
+
+// A memory card holds several games: it starts no playthrough.
+func TestAMemoryCardStartsNoPlaythrough(t *testing.T) {
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	card := filepath.Join(f.appdata, "PCSX2", "memcards", "Mcd001.ps2")
+	retroWrite(t, card, []byte("a card of twelve games"))
+	if _, err := f.ops.Link(context.Background(), "pcsx2", filepath.Join(f.appdata, "PCSX2")); err != nil {
+		t.Fatal(err)
+	}
+	f.enroll(svc)
+	f.sync()
+	var oe *daemon.OpError
+	for _, copied := range []bool{false, true} {
+		_, err := f.ops.PutPlaythrough(context.Background(), daemon.PlaythroughRequest{Adapter: "pcsx2", TitleID: "Mcd001.ps2", Name: "x", Copy: copied, Use: true})
+		if !errors.As(err, &oe) || oe.Code != daemon.CodeSharedCard {
+			t.Errorf("copy %v: %v", copied, err)
+		}
+	}
+	wantFile(t, card, []byte("a card of twelve games"))
+	if g := gameOf(t, f.library(), "Mcd001.ps2"); !g.Shared {
+		t.Errorf("%+v", g)
+	}
+}
+
+// Two emulators of one game that cannot share their saves have each their own:
+// neither stops the other, and none gets a save the player did not put there.
+func TestTwoFormatsOfOneGame(t *testing.T) {
+	rom := append([]byte("invented GBA game"), make([]byte, romhash.MinBytes)...)
+	hash := romhash.Sum(romhash.RulePlain, rom)
+	key := func(family string) protocol.SaveKey {
+		return protocol.SaveKey{System: "gba", TitleID: hash, FormatFamily: family, Slot: "battery"}
+	}
+	svc := servicetest.New(t)
+	retro, both := newFixture(t), newFixture(t)
+	retro.retroROMs(map[string][]byte{"Quest.gba": rom})
+	retro.retroPlay("mGBA", "Quest.srm", []byte("played in RetroArch"))
+	retro.enroll(svc)
+	retro.sync()
+
+	roms := filepath.Join(both.appdata, "Roms")
+	retroWrite(t, filepath.Join(roms, "Quest.gba"), rom)
+	retroWrite(t, filepath.Join(roms, "Quest.sav"), []byte("played in mGBA"))
+	retroWrite(t, filepath.Join(both.appdata, "mGBA", "config.ini"), []byte("[ports.qt]\nlastDirectory="+filepath.ToSlash(roms)+"\n"))
+	both.retroROMs(map[string][]byte{"Quest.gba": rom})
+	both.retroPlay("mGBA", "Other.srm", []byte("another game"))
+	both.enrollToken(svc, servicetest.Token2)
+	for range 2 {
+		both.sync()
+	}
+	if _, ok := svc.Head(key("gba-raw-sav")); !ok {
+		t.Error("the save of mGBA did not leave")
+	}
+	retroWrite(t, filepath.Join(roms, "Quest.sav"), []byte("played on in mGBA"))
+	if it := both.sync()["mgba/"+hash]; !sent(it) {
+		t.Errorf("mGBA: %+v", it)
+	}
+	if _, err := os.Stat(filepath.Join(both.retroRoot(), "saves", "mGBA", "Quest.srm")); !os.IsNotExist(err) {
+		t.Errorf("a save was put in RetroArch: %v", err)
+	}
+	// Played in both: each one goes on.
+	both.retroPlay("mGBA", "Quest.srm", []byte("played in RetroArch"))
+	retroWrite(t, filepath.Join(roms, "Quest.sav"), []byte("once more in mGBA"))
+	items := both.sync()
+	if it := items["mgba/"+hash]; !sent(it) {
+		t.Errorf("mGBA beside RetroArch: %+v", it)
+	}
+	if it := items["retroarch-mgba/"+hash]; it.State != daemon.StateUpToDate {
+		t.Errorf("RetroArch beside mGBA: %+v", it)
+	}
+}
+
+// Two copies of one DS game: nothing tells which one the player opens, and no
+// save is put beside either.
+func TestTwoCopiesOfAROMGetNoSave(t *testing.T) {
+	_, svc := melonAlone(t)
+	b := newFixture(t)
+	b.melon()
+	retroWrite(t, filepath.Join(filepath.Dir(b.melonFile()), "Mon jeu (copie).nds"), ndsROM)
+	b.enrollToken(svc, servicetest.Token2)
+	b.sync()
+	b.sync()
+	wantFile(t, b.melonFile(), nil)
+	wantFile(t, filepath.Join(filepath.Dir(b.melonFile()), "Mon jeu (copie).sav"), nil)
+	// The one the player chose then goes on by itself.
+	retroWrite(t, b.melonFile(), progress1)
+	if it := b.sync()[melonItem]; it.State != daemon.StateUpToDate {
+		t.Errorf("%+v", it)
+	}
+}
+
+// A playthrough begun elsewhere between two readings of the Service has a save:
+// the folder is not emptied for it.
+func TestAPlaythroughBegunMeanwhileIsNotEmpty(t *testing.T) {
+	f, svc := melonAlone(t)
+	b := newFixture(t)
+	b.melon()
+	retroWrite(t, b.melonFile(), progress1)
+	b.enrollToken(svc, servicetest.Token2)
+	b.sync()
+	id := activeID(t, f.playthrough(newOne), ndsHash)
+	retroWrite(t, f.melonFile(), progress2)
+	f.sync()
+	// The second device knows the playthrough, not its Head yet.
+	b.sync()
+	wantFile(t, b.melonFile(), progress2)
+	wantHead(t, svc, slotKey(ndsKey, id), progress2)
+}

@@ -147,6 +147,8 @@ func problem(err error) string {
 		return ProblemTooManyPlaythroughs
 	case daemon.CodeNotPlayed:
 		return ProblemNothingToCopy
+	case daemon.CodeEmulatorOpen, daemon.CodeNotSent:
+		return ProblemCopyLater
 	case daemon.CodeConflictClosed, daemon.CodeUnknownVersion:
 		return ProblemConflictClosed
 	case daemon.CodeUnsentVersion:

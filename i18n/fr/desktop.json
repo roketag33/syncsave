@@ -351,5 +351,9 @@
   "desktop.games.not_launched_body": "Lancez ce jeu une fois sur cet appareil : vous pourrez ensuite y reprendre votre partie.",
   "desktop.games.missing": "Un jeu manque ?",
   "desktop.setup.pick_or_open": "Ou ouvrez-le une fois sur cet ordinateur : {product} le trouvera tout seul.",
-  "desktop.setup.error.no_save": "Ce dossier ne contient encore aucune sauvegarde de cet émulateur. Si c'est le bon, elles arriveront quand vous jouerez."
+  "desktop.setup.error.no_save": "Ce dossier ne contient encore aucune sauvegarde de cet émulateur. Si c'est le bon, elles arriveront quand vous jouerez.",
+  "desktop.library.error.emulator_open": "Fermez d'abord l'émulateur et attendez la fin de la synchro : la copie prend ce que vous avez sauvegardé en dernier.",
+  "desktop.library.error.playthrough_not_sent": "Votre dernière progression n'est pas encore envoyée. Synchronisez, puis réessayez.",
+  "desktop.setup.left_out": "{name} : {n} sauvegardes laissées de côté, un émulateur plus récent a déjà ces jeux.",
+  "desktop.setup.left_out_use": "Les prendre aussi"
 }

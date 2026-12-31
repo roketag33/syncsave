@@ -20,7 +20,7 @@ function library(playthroughs: LibraryPlaythrough[], extra: Partial<LibraryResul
   return {
     profile: 'main',
     profiles: [{ id: 'main' }],
-    games: [{ system: 'switch', title_id: titleA, adapter: 'eden', playthroughs }],
+    games: [{ system: 'switch', title_id: titleA, adapter: 'eden', format_family: 'switch-save-fs', playthroughs }],
     ...extra,
   };
 }
@@ -94,6 +94,15 @@ describe('playthroughs', () => {
         copy: true,
       }),
     );
+  });
+
+  it('starts no playthrough on a memory card, which holds several games', async () => {
+    const user = userEvent.setup();
+    const fake = start({ ...one, games: one.games.map((g) => ({ ...g, shared: true })) });
+    await user.click(await screen.findByRole('button', { name: 'Synthetic Quest' }));
+    await waitFor(() => expect(fake.callsTo('GET', '/v1/library').length).toBeGreaterThan(0));
+    await screen.findByText(t('desktop.history.title'));
+    expect(screen.queryByTestId('playthroughs')).toBeNull();
   });
 
   it('renames a playthrough', async () => {
