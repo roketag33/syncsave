@@ -2094,6 +2094,224 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/SyncDisabled'
+  /v1/library:
+    get:
+      operationId: getLibrary
+      summary: Get the Profiles and the Playthroughs of the Player
+      description: |
+        Returns the library of the Player of the token (AD-25): the Profiles,
+        the Playthroughs of each Game in a Profile, and the active ones. The
+        `main` Profile and the `main` Playthrough of every Game exist without
+        being listed; one is listed once the player named, archived or chose
+        it again. Archived entries are listed. There is no pagination.
+
+        With `revision`, answers 204 while the library still has that
+        revision; any other value, greater ones included, gets the library.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+        - $ref: '#/components/parameters/LibraryRevision'
+      responses:
+        '200':
+          $ref: '#/components/responses/LibraryAnswer'
+        '204':
+          description: The library still has the revision of the query. No body.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+        '400':
+          $ref: '#/components/responses/LibraryInvalid'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/library/profiles:
+    put:
+      operationId: putProfile
+      summary: Create, name or archive a Profile
+      description: |
+        Creates the Profile, or replaces the one of the same `id`: the last
+        write wins, in the order of the Service (INV-16). The client draws
+        the id, so the same write sent again changes nothing and the revision
+        stays. Archiving hides a Profile and deletes nothing. A Player has at
+        most 8 Profiles that are not archived, `main` included, and 100
+        entries in all.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: |
+          One JSON object, at most 64 KiB (65536 bytes). Unknown fields are
+          refused; data after the object is refused.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Profile'
+      responses:
+        '200':
+          $ref: '#/components/responses/LibraryAnswer'
+        '400':
+          $ref: '#/components/responses/LibraryInvalid'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '409':
+          description: |
+            - `library_id_taken`: the id names a Playthrough of the account;
+            - `too_many_profiles`: the write passes one of the two bounds;
+            - `main_profile`: the `main` Profile cannot be archived.
+
+            Nothing changes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 409
+                      code:
+                        enum: [library_id_taken, too_many_profiles, main_profile]
+        '413':
+          $ref: '#/components/responses/LibraryTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/library/playthroughs:
+    put:
+      operationId: putPlaythrough
+      summary: Create, name or archive a Playthrough
+      description: |
+        Creates the Playthrough, or replaces the one of the same `id`: the
+        last write wins, in the order of the Service (INV-16). The client
+        draws the id, so the same write sent again changes nothing and the
+        revision stays. The Profile and the key of an id never change. A new
+        Playthrough is not active.
+
+        Archiving hides a Playthrough and deletes no Version. When it was the
+        active one of its Game, `main` becomes active or, when `main` is
+        archived, the oldest Playthrough of the same Game and Profile that is
+        not. When none is left, `main` stays active, archived as it is.
+
+        A Game has at most 20 Playthroughs in a Profile that are not
+        archived, `main` included, and a Player 5000 entries in all.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: |
+          One JSON object, at most 64 KiB (65536 bytes). Unknown fields are
+          refused; data after the object is refused.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Playthrough'
+      responses:
+        '200':
+          $ref: '#/components/responses/LibraryAnswer'
+        '400':
+          $ref: '#/components/responses/LibraryInvalid'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '404':
+          description: |
+            `unknown_profile`: the Player has no such Profile (an archived one is
+            known). Nothing changes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        const: unknown_profile
+        '409':
+          description: |
+            - `library_id_taken`: the id names a Profile, or a Playthrough of
+              another Game or Profile;
+            - `too_many_playthroughs`: the write passes one of the two bounds.
+
+            Nothing changes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 409
+                      code:
+                        enum: [library_id_taken, too_many_playthroughs]
+        '413':
+          $ref: '#/components/responses/LibraryTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
+  /v1/library/active:
+    put:
+      operationId: putActivePlaythrough
+      summary: Choose the active Playthrough of a Game
+      description: |
+        Makes a Playthrough the one that every Device on the Profile opens for
+        the Game; the last write wins, in the order of the Service (INV-16).
+        Choosing the one already active changes nothing.
+      parameters:
+        - $ref: '#/components/parameters/SyncSaveClient'
+      requestBody:
+        required: true
+        description: |
+          One JSON object, at most 64 KiB (65536 bytes). Unknown fields are
+          refused; data after the object is refused.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActivePlaythrough'
+      responses:
+        '200':
+          $ref: '#/components/responses/LibraryAnswer'
+        '400':
+          $ref: '#/components/responses/LibraryInvalid'
+        '401':
+          $ref: '#/components/responses/InvalidDeviceToken'
+        '404':
+          description: |
+            - `unknown_profile`: the Player has no such Profile;
+            - `unknown_playthrough`: the Game has no such Playthrough in this
+              Profile, or it is archived.
+
+            Nothing changes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/X-Request-Id'
+          content:
+            application/problem+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Problem'
+                  - properties:
+                      status:
+                        const: 404
+                      code:
+                        enum: [unknown_profile, unknown_playthrough]
+        '413':
+          $ref: '#/components/responses/LibraryTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/SyncDisabled'
   /v1/licence:
     get:
       operationId: getLicence
@@ -2854,6 +3072,17 @@ components:
         type: string
         pattern: '^[0-9]+$'
       example: '42'
+    LibraryRevision:
+      name: revision
+      in: query
+      required: false
+      description: |
+        `revision` of the library the Device holds: a decimal integer of 0 or
+        more, digits only. Absent: the library is always returned.
+      schema:
+        type: string
+        pattern: '^[0-9]+$'
+      example: '7'
     DeviceIdPath:
       name: device_id
       in: path
@@ -2890,6 +3119,49 @@ components:
         minimum: 1
       example: 3600
   responses:
+    LibraryAnswer:
+      description: The whole library, after the write if there is one.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Library'
+    LibraryInvalid:
+      description: |
+        `invalid_request`: the body is not the expected JSON object, holds an
+        unknown field or breaks a rule of its schema, or `revision` is not a
+        decimal integer. Nothing changes.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status:
+                    const: 400
+                  code:
+                    const: invalid_request
+    LibraryTooLarge:
+      description: |
+        `request_too_large`: the body is larger than 64 KiB.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/X-Request-Id'
+      content:
+        application/problem+json:
+          schema:
+            allOf:
+              - $ref: '#/components/schemas/Problem'
+              - properties:
+                  status:
+                    const: 413
+                  code:
+                    const: request_too_large
     InvalidDeviceToken:
       description: |
         `invalid_device_token`: the `Authorization` header is missing, is not a
@@ -4174,6 +4446,111 @@ components:
             never null.
           items:
             $ref: '#/components/schemas/GameBindingRecord'
+    LibraryEntryId:
+      type: string
+      pattern: '^([a-z2-7]{8}|main)$'
+      description: |
+        Id of a Profile or of a Playthrough: 8 random characters drawn by the
+        client, unique in the account, Profiles and Playthroughs together; or
+        `main`, the one that exists without being created.
+      examples:
+        - 'k3v7wq2a'
+    GameKey:
+      description: |
+        Key of the Save of the `main` Profile and Playthrough of a Game: its
+        slot is the one of the Adapter. The Save of another Playthrough has
+        the same key with the slot `<slot>_<id>`: the id of the Playthrough,
+        or the one of the Profile for its `main` Playthrough.
+      allOf:
+        - $ref: '#/components/schemas/SaveKey'
+        - properties:
+            slot:
+              pattern: '^[a-z0-9-]{1,23}$'
+    Profile:
+      type: object
+      description: |
+        A person of the account (AD-25); body of `PUT /v1/library/profiles`,
+        where unknown fields are refused.
+      required: [id, name]
+      properties:
+        id:
+          $ref: '#/components/schemas/LibraryEntryId'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: |
+            Name the player gave: valid UTF-8, without spaces at both ends nor
+            a control, format, line separator or paragraph separator
+            character, and holding a visible character.
+        archived:
+          type: boolean
+          default: false
+          description: Hidden from the choices; nothing is deleted.
+    Playthrough:
+      type: object
+      description: |
+        A progress of a Game in a Profile (AD-25), a Save of its own; body of
+        `PUT /v1/library/playthroughs`, where unknown fields are refused.
+      required: [id, profile_id, key, name]
+      properties:
+        id:
+          $ref: '#/components/schemas/LibraryEntryId'
+        profile_id:
+          $ref: '#/components/schemas/LibraryEntryId'
+        key:
+          $ref: '#/components/schemas/GameKey'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: |
+            Name the player gave: valid UTF-8, without spaces at both ends nor
+            a control, format, line separator or paragraph separator
+            character, and holding a visible character.
+        archived:
+          type: boolean
+          default: false
+          description: Hidden from the choices; nothing is deleted.
+    ActivePlaythrough:
+      type: object
+      description: |
+        The Playthrough of a Game that every Device on a Profile opens; body
+        of `PUT /v1/library/active`, where unknown fields are refused. A Game
+        without one opens `main`.
+      required: [profile_id, key, playthrough_id]
+      properties:
+        profile_id:
+          $ref: '#/components/schemas/LibraryEntryId'
+        key:
+          $ref: '#/components/schemas/GameKey'
+        playthrough_id:
+          $ref: '#/components/schemas/LibraryEntryId'
+    Library:
+      type: object
+      description: Answer of `GET /v1/library` and of every write to it.
+      required: [revision, profiles, playthroughs, active]
+      properties:
+        revision:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Grows by one at each change, and only then; 0 before the first one.
+        profiles:
+          type: array
+          description: In the order of their creation; never null.
+          items:
+            $ref: '#/components/schemas/Profile'
+        playthroughs:
+          type: array
+          description: In the order of their creation; never null.
+          items:
+            $ref: '#/components/schemas/Playthrough'
+        active:
+          type: array
+          description: Ordered by Profile, then key; never null.
+          items:
+            $ref: '#/components/schemas/ActivePlaythrough'
     SignedReleaseManifest:
       type: object
       description: |

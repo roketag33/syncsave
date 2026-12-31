@@ -219,6 +219,9 @@ type Service struct {
 	// tele is the relay of the anonymous reports (story 4.5), guarded by
 	// mu: see telemetry.go.
 	tele telemetryState
+	// library is the Profiles and the Playthroughs of the Players (AD-25),
+	// guarded by mu: see library.go.
+	library libraryState
 }
 
 type failure struct {
@@ -258,6 +261,10 @@ func New(t testing.TB) *Service {
 	mux.HandleFunc("GET /v1/catalog", s.auth(s.getCatalog))
 	mux.HandleFunc("GET /v1/game-bindings", s.auth(s.listGameBindings))
 	mux.HandleFunc("PUT /v1/game-bindings", s.auth(s.putGameBinding))
+	mux.HandleFunc("GET /v1/library", s.auth(s.getLibrary))
+	mux.HandleFunc("PUT /v1/library/profiles", s.auth(s.putProfile))
+	mux.HandleFunc("PUT /v1/library/playthroughs", s.auth(s.putPlaythrough))
+	mux.HandleFunc("PUT /v1/library/active", s.auth(s.putActive))
 	mux.HandleFunc("GET /v1/licence", s.auth(s.getLicence))
 	mux.HandleFunc("POST /v1/purchases", s.auth(s.createPurchase))
 	mux.HandleFunc("POST /v1/account-links", s.auth(s.createAccountLink))
