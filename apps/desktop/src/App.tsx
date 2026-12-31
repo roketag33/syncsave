@@ -27,7 +27,7 @@ import { ProblemsView } from './components/ProblemsView';
 import { RestoreDialog } from './components/RestoreDialog';
 import { SettingsView } from './components/SettingsView';
 import { Toasts, toastText } from './components/Toast';
-import { useDaemon, type RestartState, type ToastArg } from './hooks/useDaemon';
+import { pollHiddenMs, useDaemon, type RestartState, type ToastArg } from './hooks/useDaemon';
 import { useLibrary, type LibraryChange } from './hooks/useLibrary';
 import { createTranslator, storageKey, type Lang } from './i18n';
 import { emulatorNames, findEntry, formatDate, sameKey, saveKeyId } from './model/conflicts';
@@ -681,7 +681,38 @@ export function App({ transport, lang: initialLang, background = false }: { tran
   const onDone = useCallback((next: 'games' | 'devices') => setTab(next), []);
   const onConnected = useCallback(() => void readSetup(), [readSetup]);
 
-  const inSetup = !stopped && setup !== null && (!setup.enrolled || setup.setup_pending);
+  // A window opened hidden shows no setup to anybody: once there is an account,
+  // the main window tells what happened and goes, as always. The setup is back
+  // as soon as somebody looks.
+  const [unseen, setUnseen] = useState(background);
+  useEffect(() => {
+    if (!unseen) return;
+    const seen = () => {
+      if (document.visibilityState === 'visible') setUnseen(false);
+    };
+    window.addEventListener('focus', seen);
+    document.addEventListener('visibilitychange', seen);
+    return () => {
+      window.removeEventListener('focus', seen);
+      document.removeEventListener('visibilitychange', seen);
+    };
+  }, [unseen]);
+
+  const pending = !stopped && setup !== null && (!setup.enrolled || setup.setup_pending);
+  const inSetup = pending && !(unseen && setup.enrolled);
+  // A setup left there, its window closed, goes too: the Daemon keeps where it
+  // is. Without an account, it may wait for a code: it stays.
+  const leaves = inSetup && setup.enrolled;
+  useEffect(() => {
+    if (!leaves) return;
+    const timer = setInterval(() => {
+      api.launches().then(
+        (read) => transport.rest(read.attention ?? ''),
+        () => undefined,
+      );
+    }, pollHiddenMs);
+    return () => clearInterval(timer);
+  }, [leaves, api, transport]);
   useEffect(() => {
     if (!inSetup) return;
     document.documentElement.lang = lang;
