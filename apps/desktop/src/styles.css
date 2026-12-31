@@ -891,6 +891,15 @@ input[type='checkbox']:disabled {
   margin-top: var(--space-3);
 }
 
+.games ~ .setup__picker,
+.games__message ~ .setup__picker {
+  margin-top: var(--space-5);
+}
+
+.setup__picker .setup__field {
+  align-items: center;
+}
+
 /* The playthroughs of a game, and the profiles of the account (AD-25): the
    current one is the save the player has, in yellow. */
 .playthroughs {
