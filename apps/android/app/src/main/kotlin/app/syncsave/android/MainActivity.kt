@@ -700,6 +700,11 @@ class MainActivity : Activity() {
         into.addView(ui.button("name", t("android.settings.name", "name" to m.name)) { session.open(Screen.RENAME) }, ui.full(8))
         into.addView(ui.button("players", t("android.profiles.title")) { session.players() }, ui.full(6))
         into.addView(languageButton(m), ui.full(6))
+        val on = session.savesInBackground
+        into.addView(ui.button("background", t(if (on) "android.settings.background_on" else "android.settings.background_off")) {
+            session.saveInBackground(!on)
+            render(session.model)
+        }, ui.full(6))
         into.addView(ui.button("account", t("android.settings.account")) { session.open(Screen.ACCOUNT) }, ui.full(6))
         into.addView(ui.button("about", t("android.settings.about")) { session.open(Screen.ABOUT) }, ui.full(6))
         into.addView(ui.button("unpair", t("console.settings.unpair")) { session.open(Screen.UNPAIR) }, ui.full(6))

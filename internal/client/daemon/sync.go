@@ -265,6 +265,21 @@ func (o *Ops) CatchUp(ctx context.Context) (SyncResult, error) {
 	return o.runAll(ctx)
 }
 
+// CatchUpWithout is CatchUp while the folders of the adapters aside must not
+// be read, for reading them would wake an emulator at rest (E10-REQ-51): their
+// Bindings stay as they are, and nothing is written there. The driver of the
+// folders refuses them as well.
+func (o *Ops) CatchUpWithout(ctx context.Context, aside []string) (SyncResult, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.aside = map[string]bool{}
+	for _, id := range aside {
+		o.aside[id] = true
+	}
+	defer func() { o.aside = nil }()
+	return o.runAll(ctx)
+}
+
 // runAll synchronises every Binding. When the run taught this device a Save of
 // the account for a game it has and never played, it goes on at once with it:
 // the first synchronisation of a new device brings its saves, not the next one.
@@ -401,6 +416,8 @@ type work struct {
 	local  *string
 	size   int64
 	source bool
+	// aside: its folder is not read in this run; the Binding stays as it is.
+	aside bool
 	// candidate: stable new content that this run may send.
 	candidate bool
 	unstable  bool
@@ -586,6 +603,10 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 	}
 	for _, w := range ws {
 		if w.failed {
+			continue
+		}
+		if o.aside[w.b.Adapter] {
+			w.failed, w.aside = true, true
 			continue
 		}
 		// E02-REQ-32: two families that are not compatible are two Saves of
@@ -1167,6 +1188,9 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 	fetched := map[string]string{} // Head -> cause of a failed download
 	for _, w := range ws {
 		b := w.b
+		if w.aside {
+			continue
+		}
 		if w.switching {
 			continue // switchPlaythroughs writes the Save of the active one
 		}
@@ -1700,6 +1724,12 @@ func (o *Ops) settle(st *state.State, ws []*work, serviceCause string, md mode) 
 	licenceCause := o.uploadCause(st)
 	for _, w := range ws {
 		b := w.b
+		if w.aside {
+			it := w.item
+			it.State, it.Cause = b.State, b.Cause
+			res.Items = append(res.Items, it)
+			continue
+		}
 		sv := saveState(st, w.key)
 		head := knownHead(st, w.key, o.fresh)
 		var s, cause string

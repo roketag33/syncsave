@@ -40,7 +40,7 @@ fun uninstall(vararg emulators: String) = emulators.forEach { shell("pm uninstal
 fun freshFolders(language: String = "en") {
     uninstall(*PACKAGES.keys.toTypedArray())
     for (folder in listOf("Roms", "Saves", "RetroArch")) shell("rm -rf $STORAGE/$folder")
-    onMain { app.getSharedPreferences("folders", 0).edit().clear().commit() }
+    onMain { for (kept in listOf("folders", "background")) app.getSharedPreferences(kept, 0).edit().clear().commit() }
     fresh(language)
 }
 

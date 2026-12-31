@@ -79,6 +79,7 @@ type pair struct {
 	dir   string // the state of the console
 	clock *jumpClock
 	root  string // the folder authorised on the console
+	games string // the one of its games, "" when there is none apart
 	pc    *daemon.Ops
 	saves string // the folder of the saves on the PC
 	save  string
@@ -130,6 +131,7 @@ func newPair(t *testing.T, app string, edit androidpc.Tree) *pair {
 			t.Fatal(err)
 		}
 		choose(t, p.a, app, RoleGames, fakeDocuments{games})
+		p.games = games
 	}
 	p.a.Scan()
 	p.a.Watch(&closedAs{state: EmulatorStopped})
@@ -489,6 +491,62 @@ func TestAMuteServiceDoesNotHoldTheGame(t *testing.T) {
 	}
 	if g := p.game(s); !s.Offline || g.State != daemon.StateUnverified || g.Label != "android.state.unverified" || p.onConsole() != old {
 		t.Errorf("game %+v", g)
+	}
+}
+
+// Story 10.5: the run without the interface sends what was played, writes only
+// for a stopped emulator, and neither reads nor changes the games of one left
+// aside.
+func TestInTheBackground(t *testing.T) {
+	for app := range testSaves {
+		t.Run(app, func(t *testing.T) {
+			p := newPair(t, app, nil)
+			p.a.Sync(false)
+			bindings := func() string {
+				st, err := state.Load(p.dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, err := json.Marshal(st.Bindings)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return string(raw)
+			}
+			before, old := bindings(), p.onPC()
+			mine := p.plays("level 5, on the console")
+			if s := p.a.Background(app); s.Problem != "" || s.Offline {
+				t.Fatalf("aside: %+v", s)
+			}
+			if bindings() != before {
+				t.Errorf("the bindings changed: %s, before %s", bindings(), before)
+			}
+			p.pcSync()
+			if p.onPC() != old {
+				t.Error("a folder left aside was read")
+			}
+			// Kotlin gives the folders again before each run.
+			p.a.Mount(app, RoleSaves, fakeDocuments{p.root})
+			if p.games != "" {
+				p.a.Mount(app, RoleGames, fakeDocuments{p.games})
+			}
+			p.a.Watch(&closedAs{state: EmulatorOpen})
+			if g := p.game(p.a.Background("")); g.State != daemon.StateUpToDate {
+				t.Errorf("sent: %+v", g)
+			}
+			p.pcSync()
+			if p.onPC() != mine {
+				t.Error("the progress did not reach the PC")
+			}
+			theirs := p.pcPlays("level 6, on the PC")
+			if g := p.game(p.a.Background("")); !g.Pending || p.onConsole() != mine {
+				t.Errorf("written while the emulator runs: %+v", g)
+			}
+			p.a.Watch(&closedAs{state: EmulatorStopped})
+			if g := p.game(p.a.Background("")); !g.Arrived || p.onConsole() != theirs {
+				t.Errorf("received: %+v", g)
+			}
+		})
 	}
 }
 
