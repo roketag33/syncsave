@@ -176,8 +176,8 @@ func TestDownloadPage(t *testing.T) {
 		if got := matches(platformPattern, raw); !slices.Equal(got, allPlatforms) {
 			t.Fatalf("%s: platforms %v, want %v", lang, got, allPlatforms)
 		}
-		if n := len(matches(fileLinkPattern, raw)); n != 4 {
-			t.Errorf("%s: %d file links, want 4: the Daemon alone is not offered", lang, n)
+		if n := len(matches(fileLinkPattern, raw)); n != 5 {
+			t.Errorf("%s: %d file links, want 5: the Daemon alone is not offered", lang, n)
 		}
 		for _, p := range platforms {
 			part := block(t, body, p.ID)

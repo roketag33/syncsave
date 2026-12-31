@@ -87,6 +87,8 @@ class Updates(private val context: Context) {
             // What an update cut short left behind.
             for (old in installer.mySessions) runCatching { installer.abandonSession(old.sessionId) }
             if (!may()) return Mobile.UpdateLater
+            // Android refuses another key too, but may close SyncSave first.
+            if (!sameKey(apk)) return Mobile.ProblemUpdateKey
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                 // Android refuses an APK of another name or of another key.
                 setAppPackageName(context.packageName)
@@ -120,6 +122,16 @@ class Updates(private val context: Context) {
             } finally {
                 context.unregisterReceiver(receiver)
             }
+        }
+
+        /** False when the APK surely carries another key than this application;
+         *  a key that followed ours says so. */
+        private fun sameKey(apk: File): Boolean {
+            val flag = PackageManager.GET_SIGNING_CERTIFICATES
+            val next = packages.getPackageArchiveInfo(apk.path, flag)?.signingInfo ?: return true
+            val ours = packages.getPackageInfo(context.packageName, flag).signingInfo ?: return true
+            val known = next.apkContentsSigners.orEmpty().toList() + next.signingCertificateHistory.orEmpty()
+            return ours.apkContentsSigners.orEmpty().any { it in known }
         }
 
         @SuppressLint("UnspecifiedRegisterReceiverFlag") // before Android 13, there is none

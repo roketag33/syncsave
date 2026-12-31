@@ -25,6 +25,8 @@ PATH="$(go env GOPATH)/bin:$PATH" gomobile bind -trimpath \
   -ldflags "-s -w -X $info.Version=$version -X $info.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   -target=android/arm64 -androidapi 30 -javapkg=app.syncsave.core \
   -o apps/android/libs/app/syncsave.aar ./mobile
+# The module saf only reads the classes of the Core.
+cp apps/android/libs/app/syncsave.aar apps/android/libs/syncsave.aar
 (cd apps/android && gradle --no-daemon --warning-mode all -PserviceUrl="$url" -PversionCode="$code" -PversionName="$version" :app:assembleRelease)
 mkdir -p "$(dirname "$out")"
 cp apps/android/app/build/outputs/apk/release/app-release-unsigned.apk "$out"

@@ -101,8 +101,14 @@ func TestReleaseWorkflow(t *testing.T) {
 	}
 	writes := map[string][]string{"image": {"packages"}, "tag": {"contents"}}
 	pinned := regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9-]+@[0-9a-f]{40}$`)
-	const secret = "DISTRIBUTION_SIGNING_KEY"
-	keySteps := 0
+	// The step that alone reads each secret of the environment (story 10.7:
+	// the Android key has its own).
+	readers := map[string]string{
+		"${{ secrets.DISTRIBUTION_SIGNING_KEY }}": ".github/scripts/release-sign.sh ",
+		"${{ secrets.ANDROID_SIGNING_KEY }}":      ".github/scripts/release-android.sh ",
+		"${{ secrets.ANDROID_SIGNING_PASSWORD }}": ".github/scripts/release-android.sh ",
+	}
+	read := map[string]int{}
 	for i, name := range chain {
 		job, ok := w.Jobs[name]
 		if !ok {
@@ -132,7 +138,7 @@ func TestReleaseWorkflow(t *testing.T) {
 			}
 		}
 		// E04-REQ-151: the environment of the key opens for the signature
-		// alone, and a single step reads the key, no other secret beside it.
+		// alone, and a single step reads each key, no other secret beside it.
 		if want := map[bool]any{true: "release", false: nil}[name == "sign"]; job.Environment != want {
 			t.Errorf("job %s has the environment %v, want %v", name, job.Environment, want)
 		}
@@ -146,10 +152,10 @@ func TestReleaseWorkflow(t *testing.T) {
 		}
 		for _, step := range job.Steps {
 			for _, v := range step.Env {
-				if strings.Contains(v, secret) || name == "sign" && strings.Contains(v, "secrets.") {
-					keySteps++
-					if name != "sign" || !strings.HasPrefix(step.Run, ".github/scripts/release-sign.sh ") {
-						t.Errorf("job %s: a step other than the signature reads the key", name)
+				if strings.Contains(v, "_SIGNING_") || name == "sign" && strings.Contains(v, "secrets.") {
+					read[v]++
+					if script, ok := readers[v]; name != "sign" || !ok || !strings.HasPrefix(step.Run, script) {
+						t.Errorf("job %s: a step other than its signature reads %s", name, v)
 					}
 				}
 			}
@@ -164,17 +170,20 @@ func TestReleaseWorkflow(t *testing.T) {
 			}
 		}
 	}
-	if keySteps != 1 {
-		t.Errorf("%d steps read the key, want 1", keySteps)
+	for secret := range readers {
+		if read[secret] != 1 {
+			t.Errorf("%d steps read %s, want 1", read[secret], secret)
+		}
 	}
 	// Nothing a job of roketlab could have replaced reaches the key: the
-	// step before the signature checks the digests given by the job check.
+	// step before the two signatures checks the digests given by the job check.
 	sign := w.Jobs["sign"].Steps
-	at := slices.IndexFunc(sign, func(s workflowStep) bool { return strings.Contains(s.Run, "release-sign.sh") })
-	if at < 1 || !strings.Contains(sign[at-1].Run, "sha256sum --check --strict") ||
+	at := slices.IndexFunc(sign, func(s workflowStep) bool { return strings.Contains(s.Run, "release-android.sh") })
+	if at < 1 || at+1 >= len(sign) || !strings.Contains(sign[at+1].Run, "release-sign.sh") || !strings.Contains(sign[at-1].Run, "sha256sum --check --strict") ||
 		!strings.Contains(sign[at-1].Env["TOOL"], "needs.check.outputs.tool") ||
-		!strings.Contains(sign[at-1].Env["LIST"], "needs.check.outputs.list") {
-		t.Error("the job sign does not check the digests of the job check just before the signature")
+		!strings.Contains(sign[at-1].Env["LIST"], "needs.check.outputs.list") ||
+		!strings.Contains(sign[at-1].Env["APK"], "needs.check.outputs.android") {
+		t.Error("the job sign does not check the digests of the job check just before the signatures")
 	}
 
 	first := false

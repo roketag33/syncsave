@@ -294,7 +294,9 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     /** Once a day, asks the Service whether there is a newer version. A
      *  failure is not told: the next opening asks again. */
     private fun lookForUpdate(now: Boolean = false) {
-        if (!updates.possible || !updates.automatic || looking || !visible || !model.linked || !now && !updates.due()) return
+        if (!updates.possible || !updates.automatic || !visible || !model.linked) return
+        later.arrangeUpdates(true)
+        if (looking || !now && !updates.due()) return
         looking = true
         updater.execute {
             val found = runCatching { coreNow().checkUpdate() }.getOrNull()

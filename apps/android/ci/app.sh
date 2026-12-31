@@ -23,6 +23,10 @@ play() {
   adb shell am instrument -w -e class "app.syncsave.android.$1" "$runner" | tee instrument.log
   echo "::endgroup::"
   adb logcat -d >>logcat.txt || true
+  if ! grep -q '^OK (' instrument.log; then
+    adb logcat -d -b crash | tail -40 || true
+    adb logcat -d -b events | grep -E "am_(kill|crash|proc_died).*$package" | tail -8 || true
+  fi
   adb logcat -d -v raw -s SyncSaveTrial:I | grep '^API ' | sed 's/^/- /' | tee -a "$summary" || true
   adb logcat -c || true
   if ! grep -q '^OK (' instrument.log; then
