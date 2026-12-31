@@ -24,6 +24,7 @@ class BackgroundTest : WithThePc() {
 
     /** Runs a job now, as Android does later, and waits for its end. */
     private fun run(id: Int = Later.REGULAR) {
+        away()
         val before = runs
         val said = shell("cmd jobscheduler run -f ${app.packageName} $id")
         eventually("the job $id: $said", 30) { true.takeIf { runs > before } }
@@ -33,7 +34,18 @@ class BackgroundTest : WithThePc() {
     /** The state of the Core is at rest: nothing runs on its thread. */
     private fun rested() = eventually("the end of the synchronisation", 60) { true.takeIf { !app.session.inBackground } }
 
-    private fun home() = am("start -W -a android.intent.action.MAIN -c android.intent.category.HOME")
+    /** Android tells an activity late that it does not show any more; what it
+     *  left to send then goes. */
+    private fun away() {
+        eventually("SyncSave behind", 30) { true.takeIf { !onMain { app.session.shows } } }
+        eventually("no job at once", 60) { true.takeIf { jobs.getPendingJob(Later.SOON) == null } }
+        rested()
+    }
+
+    private fun home() {
+        am("start -W -a android.intent.action.MAIN -c android.intent.category.HOME")
+        eventually("SyncSave behind", 30) { true.takeIf { !onMain { app.session.shows } } }
+    }
 
     /** melonDS linked and up to date, then SyncSave left. */
     private fun melonDS() {
@@ -68,6 +80,8 @@ class BackgroundTest : WithThePc() {
         usageAccess(true)
         run()
         assertEquals("written on a game left", "level 4, on the console", saved("melonds", DS_SAVE))
+        // Under melonDS, SyncSave would come back to the front.
+        home()
         am("force-stop $MELON")
         run()
         assertEquals("level 5, on the PC", saved("melonds", DS_SAVE))
@@ -84,17 +98,18 @@ class BackgroundTest : WithThePc() {
         val path = host("path", "case" to "eden")
         startWithThePc("eden")
         fill("eden", "eden")
-        host("play", "case" to "eden", "words" to "level 1")
-        write("eden", path, progress("eden", "level 1"))
+        host("play", "case" to "eden", "words" to "level 1, on the PC")
+        write("eden", path, progress("eden", "level 1, on the PC"))
         link("eden")
         pad("done")
-        synced()
+        val before = synced().folders[0].games.map { "${it.status} ${it.state} ${it.why}" }
         home()
+        away()
         val name = PACKAGES.getValue("eden")
         am("force-stop $name")
         host("play", "case" to "eden", "words" to "level 2, on the PC")
         run()
-        assertTrue("Eden was woken", stopped(name))
+        assertTrue("Eden was woken: $before, ${app.getSharedPreferences("background", 0).all}", stopped(name))
         // Opened again, it is read, and only read.
         val old = content("eden", path).toList()
         run()
