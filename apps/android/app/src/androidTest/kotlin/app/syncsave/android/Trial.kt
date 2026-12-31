@@ -93,6 +93,8 @@ fun fresh(language: String = "en") {
     SystemClock.sleep(500)
     app.stateDir.deleteRecursively()
     onMain {
+        // Folders another test linked would start a synchronisation.
+        for (kept in listOf("folders", "background")) app.getSharedPreferences(kept, 0).edit().clear().commit()
         app.getSharedPreferences("settings", 0).edit().clear().putString("language", language).commit()
         app.startSession()
     }
