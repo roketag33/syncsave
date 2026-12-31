@@ -225,6 +225,83 @@ func ApplyFile(p FileParams) (Result, error) {
 	return res, nil
 }
 
+// ClearFile removes the save file p.File of p.Dir, so that the game starts
+// from nothing (AD-25): the checks and the vault of ApplyFile, then the file
+// moves aside, is measured there once more, and is removed. ArchivePath,
+// TargetID and MaxSize are not read. A crash before the removal leaves the old
+// file aside for RecoverFile to put back: the save is then as it was.
+func ClearFile(p FileParams) (Result, error) {
+	var res Result
+	if p.File == "" || p.File != filepath.Base(p.File) {
+		return res, fmt.Errorf("fsx: %q is not a file name", p.File)
+	}
+	fsys := savefs.Or(p.FS)
+	real, err := fsys.EvalSymlinks(p.Dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return res, ErrAbsent
+	}
+	if err != nil {
+		return res, err
+	}
+	rec, err := RecoverFileOn(fsys, real, p.File, p.Name, "")
+	res.Recovered = rec
+	if err != nil {
+		return res, err
+	}
+	if err := checkRunning(p.IsRunning); err != nil {
+		return res, err
+	}
+	local, localID, err := currentFile(fsys, real, p.File, p.Name)
+	if err != nil {
+		return res, err
+	}
+	target := filepath.Join(real, p.File)
+	if len(local.Files) == 0 {
+		// Absent, or empty as an emulator leaves it before the first save.
+		return res, nil
+	}
+	if p.ExpectID == nil || *p.ExpectID != localID {
+		return res, ErrLocalChanged
+	}
+	if res.Vaulted, err = vault(fsys, p.VaultDir, real, local, localID); err != nil {
+		return res, err
+	}
+	if err := checkRunning(p.IsRunning); err != nil {
+		return res, err
+	}
+	oldFile, err := siblingName(real, oldPrefix+p.File)
+	if err != nil {
+		return res, err
+	}
+	if testHookBeforeMoveAside != nil {
+		testHookBeforeMoveAside()
+	}
+	if err := fsys.Rename(target, oldFile); err != nil {
+		return res, fmt.Errorf("fsx: move the save file aside: %w", err)
+	}
+	// A write since the first measure moved aside with the file (INV-3).
+	if _, moved, err := currentFile(fsys, real, filepath.Base(oldFile), p.Name); err != nil || moved != localID {
+		if back := putBack(fsys, oldFile, target); back != nil {
+			return res, fmt.Errorf("%w (and the file could not be put back: %v; RecoverFile restores it)", ErrLocalChanged, back)
+		}
+		if err != nil {
+			return res, err
+		}
+		return res, ErrLocalChanged
+	}
+	if err := fsys.Remove(oldFile); err != nil {
+		if back := putBack(fsys, oldFile, target); back != nil {
+			return res, fmt.Errorf("fsx: remove the save file: %w (and it could not be put back: %v; RecoverFile restores it)", err, back)
+		}
+		return res, fmt.Errorf("fsx: remove the save file: %w", err)
+	}
+	res.Written = true
+	if err := syncDir(fsys, real); err != nil {
+		return res, fmt.Errorf("%w: %w", ErrNotDurable, err)
+	}
+	return res, nil
+}
+
 // RecoverFile cleans the siblings of dir/file that a crash during ApplyFile
 // left, and never removes a file that may hold the only copy of a save:
 //

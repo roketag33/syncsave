@@ -141,6 +141,26 @@ type Result struct {
 // it changed after the last check, or if the second rename fails, it is
 // renamed back.
 func Apply(p Params) (Result, error) {
+	if p.ArchivePath == "" || p.TargetID == "" {
+		return Result{}, errNoVersion
+	}
+	return swap(p)
+}
+
+// Clear takes the files in scope out of p.Dir, as Apply would write a Version
+// that holds none: the game then starts from nothing (AD-25). The folder and
+// what it holds out of scope stay. ArchivePath, TargetID and MaxSize are not
+// read. The local Version is in the vault before anything moves, and it must be
+// p.ExpectID.
+func Clear(p Params) (Result, error) {
+	p.ArchivePath, p.TargetID = "", ""
+	return swap(p)
+}
+
+var errNoVersion = errors.New("fsx: no version to write")
+
+// swap is Apply, or Clear when p has no archive.
+func swap(p Params) (Result, error) {
 	var res Result
 	fsys := savefs.Or(p.FS)
 	if !fsys.Native() && filepath.Dir(filepath.Clean(p.Dir)) == filepath.Clean(p.Dir) {
@@ -194,7 +214,11 @@ func Apply(p Params) (Result, error) {
 			_ = fsys.RemoveAll(newDir)
 		}
 	}()
-	if err := extract(fsys, p.ArchivePath, p.TargetID, p.MaxSize, newDir); err != nil {
+	if p.ArchivePath == "" {
+		if err := fsys.Mkdir(newDir, 0o755); err != nil {
+			return res, err
+		}
+	} else if err := extract(fsys, p.ArchivePath, p.TargetID, p.MaxSize, newDir); err != nil {
 		return res, err
 	}
 	if err := carryOver(fsys, p.Dir, newDir, p.Patterns); err != nil {
