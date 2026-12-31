@@ -253,7 +253,7 @@ func (o *Ops) Sync(ctx context.Context) (SyncResult, error) {
 	if err := o.markManualSessions(); err != nil {
 		return SyncResult{}, err
 	}
-	return o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
+	return o.runAll(ctx)
 }
 
 // CatchUp is Sync when the Daemon starts the run by itself, when it starts
@@ -262,7 +262,62 @@ func (o *Ops) Sync(ctx context.Context) (SyncResult, error) {
 func (o *Ops) CatchUp(ctx context.Context) (SyncResult, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
+	return o.runAll(ctx)
+}
+
+// runAll synchronises every Binding. When the run taught this device a Save of
+// the account for a game it has and never played, it goes on at once with it:
+// the first synchronisation of a new device brings its saves, not the next one.
+func (o *Ops) runAll(ctx context.Context) (SyncResult, error) {
+	res, err := o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
+	if err != nil {
+		return res, err
+	}
+	more, err := o.awaitsMore()
+	if err != nil || !more {
+		// What this run did stands; the next one looks again.
+		return res, nil
+	}
+	again, err := o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
+	if err != nil {
+		return res, nil
+	}
+	first := map[bindingKey]SyncItem{}
+	for _, it := range res.Items {
+		first[bindingKey{it.Adapter, it.ProfileID, it.Key.TitleID}] = it
+	}
+	for i := range again.Items {
+		it := &again.Items[i]
+		// The state is the last one; what was done is what either run did.
+		if was, ok := first[bindingKey{it.Adapter, it.ProfileID, it.Key.TitleID}]; ok && (it.Action == ActionNone || it.Action == ActionNothing) {
+			it.Action, it.Written = was.Action, was.Written
+		}
+	}
+	return again, nil
+}
+
+// awaitsMore reports whether a game of this device has a Save in the account
+// that no Binding waits for yet.
+func (o *Ops) awaitsMore() (bool, error) {
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil || len(o.wanted(st)) == 0 {
+		return false, err
+	}
+	found, err := o.detect(st)
+	if err != nil {
+		return false, err
+	}
+	for _, emu := range found.Emulators {
+		profile := chooseProfile(st, emu)
+		for _, s := range emu.Saves {
+			if s.Vacant && s.ProfileID == profile && !slices.ContainsFunc(st.Bindings, func(b state.Binding) bool {
+				return keyOf(b) == bindingKey{emu.Adapter.ID, profile, s.TitleID}
+			}) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }
 
 // markManualSessions marks every open session as one during which the

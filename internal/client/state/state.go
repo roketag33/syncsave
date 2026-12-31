@@ -43,6 +43,9 @@ type Binding struct {
 	// (INV-9); Cause explains it, always set for "failed".
 	State string `json:"state,omitempty"`
 	Cause string `json:"cause,omitempty"`
+	// Awaited marks a Binding whose save was never on this device: the game is
+	// here, and its first save comes from the account.
+	Awaited bool `json:"awaited,omitempty"`
 	// LocalVersionID is the id of the content found by the last
 	// synchronisation; nil when no file was in scope.
 	LocalVersionID *string `json:"local_version_id,omitempty"`

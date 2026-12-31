@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/romhash"
 	"github.com/roketag33/syncsave/internal/synthtest"
 )
@@ -278,4 +279,110 @@ func TestRetroArchNintendoDS(t *testing.T) {
 			}
 		}
 	}
+}
+
+// A game the account has a save of, and this device none, comes with the place
+// its save will take: where melonDS will look for it, under the name it gives.
+// Nothing is created.
+func TestMelonDSVacantSaves(t *testing.T) {
+	hash, other := ndsHash(ndsROM), ndsHash(ndsROM2)
+	want := func(titles ...string) map[string]map[string]bool {
+		out := map[string]map[string]bool{"melonds": {}}
+		for _, id := range titles {
+			out["melonds"][id] = true
+		}
+		return out
+	}
+	vacant := func(e Emulator) []string {
+		var out []string
+		for _, s := range e.Saves {
+			if s.Vacant {
+				out = append(out, filepath.Base(s.Dir)+"/"+s.File+" "+s.TitleID)
+			}
+		}
+		return out
+	}
+	files := func(t *testing.T, roms string) {
+		write(t, filepath.Join(roms, "Never Played (Europe).nds"), ndsROM)
+		write(t, filepath.Join(roms, "Played.nds"), ndsROM2)
+		write(t, filepath.Join(roms, "Played.sav"), ndsSave)
+	}
+	settings := func(t *testing.T, saves string) (Env, string) {
+		env, root, roms := melonDevice(t)
+		files(t, roms)
+		if saves != "" {
+			saves = filepath.Join(filepath.Dir(roms), saves)
+			write(t, filepath.Join(saves, "Played.sav"), ndsSave)
+		}
+		write(t, filepath.Join(root, "melonDS.toml"), synthtest.MelonDS(saves, roms))
+		return env, roms
+	}
+
+	t.Run("beside the ROM", func(t *testing.T) {
+		env, roms := settings(t, "")
+		env.Wanted = want(hash, other)
+		e := melonFound(t, env)
+		if got := vacant(e); !slices.Equal(got, []string{"nds/Never Played (Europe).sav " + hash}) {
+			t.Errorf("vacant = %q", got)
+		}
+		if _, err := os.Stat(filepath.Join(roms, "Never Played (Europe).sav")); !os.IsNotExist(err) {
+			t.Errorf("a file was created: %v", err)
+		}
+	})
+	t.Run("in the folder of the saves", func(t *testing.T) {
+		env, _ := settings(t, "saves")
+		env.Wanted = want(hash)
+		if got := vacant(melonFound(t, env)); !slices.Equal(got, []string{"saves/Never Played (Europe).sav " + hash}) {
+			t.Errorf("vacant = %q", got)
+		}
+	})
+	t.Run("not in the account", func(t *testing.T) {
+		env, _ := settings(t, "")
+		env.Wanted = want(other)
+		if got := vacant(melonFound(t, env)); len(got) != 0 {
+			t.Errorf("vacant = %q", got)
+		}
+	})
+	t.Run("folder of ROMs linked by hand", func(t *testing.T) {
+		roms := filepath.Join(t.TempDir(), "jeux")
+		write(t, filepath.Join(roms, "Never Played (Europe).nds"), ndsROM)
+		env := envOf("windows", nil)
+		env.ManualRoots, env.Wanted = map[string]string{"melonds": roms}, want(hash)
+		if got := vacant(melonFound(t, env)); !slices.Equal(got, []string{"jeux/Never Played (Europe).sav " + hash}) {
+			t.Errorf("vacant = %q", got)
+		}
+	})
+	t.Run("saves apart, in a folder nothing names", func(t *testing.T) {
+		root := filepath.Join(t.TempDir(), "ds")
+		write(t, filepath.Join(root, "jeux", "Never Played (Europe).nds"), ndsROM)
+		write(t, filepath.Join(root, "jeux", "Played.nds"), ndsROM2)
+		write(t, filepath.Join(root, "saves", "Played.sav"), ndsSave)
+		env := envOf("windows", nil)
+		env.ManualRoots, env.Wanted = map[string]string{"melonds": root}, want(hash)
+		if got := vacant(melonFound(t, env)); len(got) != 0 {
+			t.Errorf("vacant = %q, want none: nothing tells where melonDS will look", got)
+		}
+	})
+	t.Run("in an archive", func(t *testing.T) {
+		roms := filepath.Join(t.TempDir(), "jeux")
+		write(t, filepath.Join(roms, "Archive.zip"), zipOf(t, "Never Played.nds", ndsROM))
+		env := envOf("windows", nil)
+		env.ManualRoots, env.Wanted = map[string]string{"melonds": roms}, want(hash)
+		if got := vacant(melonFound(t, env)); len(got) != 0 {
+			t.Errorf("vacant = %q, want none: the name of its save is not known", got)
+		}
+	})
+}
+
+func melonFound(t *testing.T, env Env) Emulator {
+	t.Helper()
+	c, err := adapters.Embedded()
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Detect(c, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return emulator(t, res, "melonds")
 }

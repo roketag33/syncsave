@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
@@ -119,12 +120,20 @@ func scanMelonDS(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) {
 		}
 		s.scanBesideROMs()
 		s.scanSubfolders()
+		// The saves are beside the ROMs, unless the player showed the folder of
+		// the saves, then the ones of the ROMs.
+		if len(fr.content) > 0 {
+			s.addVacant(fr.root)
+		} else if !s.savesApart() {
+			s.addVacant("")
+		}
 	case !found:
 		return s.emu, nil
 	default:
 		s.addSettings(set)
 		if set.savePath == "" {
 			s.scanBesideROMs()
+			s.addVacant("")
 			break
 		}
 		dir := hostFolder(env.FS, set.savePath)
@@ -135,6 +144,7 @@ func scanMelonDS(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) {
 		if err := s.scanFolder(dir); err != nil {
 			return Emulator{}, err
 		}
+		s.addVacant(dir)
 	}
 	sortFileSaves(s.emu.Saves)
 	return s.emu, nil
@@ -369,6 +379,58 @@ func (s *melonScan) scanSubfolders() {
 				s.addSave(dir, name, hash)
 				s.addFileDir(dir)
 			}
+		}
+	}
+}
+
+// savesApart reports whether a save found is not beside its ROM: nothing then
+// tells in which folder the emulator will look for a new one.
+func (s *melonScan) savesApart() bool {
+	return slices.ContainsFunc(s.emu.Saves, func(v Save) bool {
+		_, beside := s.games[melonGame{dir: v.Dir, base: baseOf(v.File)}]
+		return !beside
+	})
+}
+
+// addVacant adds the place of the save of each game the account has a save of
+// (Env.Wanted) and this device has none of: in dir, or beside the ROM when dir
+// is "". Only a ROM that is a file of its own counts: the name melonDS gives to
+// the save of a ROM in an archive depends on how it is opened. A game with two
+// ROMs takes the first.
+func (s *melonScan) addVacant(dir string) {
+	wanted := maps.Clone(s.env.Wanted[s.a.ID])
+	for _, v := range s.emu.Saves {
+		delete(wanted, v.TitleID)
+	}
+	for _, g := range s.order {
+		if len(wanted) == 0 {
+			return
+		}
+		roms := s.games[g]
+		if slices.ContainsFunc(roms, func(r romRef) bool { return r.archive || r.sealed }) {
+			continue
+		}
+		at := dir
+		if at == "" {
+			at = g.dir
+			if s.root != "" && !within(at, s.root) {
+				continue
+			}
+		}
+		name := g.base + adapters.MelonDSSaveExtension
+		if _, err := s.env.FS.Lstat(filepath.Join(at, name)); !errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		hash, isDS := hashROMs(roms, s.a, s.env)
+		if !isDS || !wanted[hash] {
+			continue
+		}
+		before := len(s.emu.Saves)
+		s.addSave(at, name, hash)
+		if len(s.emu.Saves) > before {
+			s.emu.Saves[before].Vacant = true
+			s.addFileDir(at)
+			delete(wanted, hash)
 		}
 	}
 }

@@ -948,7 +948,9 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 			// Another profile is chosen: drop the Binding; its base is kept
 			// in KeptBases below.
 		default:
-			if _, found := findSave(emu, b.ProfileID, b.TitleID); !found {
+			// An awaited save whose game left this device was never here: there
+			// is nothing to report.
+			if _, found := findSave(emu, b.ProfileID, b.TitleID); !found && !b.Awaited {
 				// Save folder gone: keep the Binding; push reports it absent.
 				next = append(next, b)
 			}
@@ -966,6 +968,7 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 			if prev, ok := previous[keyOf(b)]; ok {
 				b = prev // its base and what story 2.2 keeps of it
 			}
+			b.Awaited = s.Vacant
 			next = append(next, b)
 			addSave(s.Key, b)
 		}

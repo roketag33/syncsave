@@ -93,7 +93,7 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 			return f.Adapter, f.ROMHash, ok
 		},
 		FS: savefs.Or(o.cfg.FS), ContentRoots: st.ContentRoots, FileID: o.cfg.FileID,
-		Names: &o.names,
+		Names: &o.names, Wanted: o.wanted(st),
 	}
 	if o.cfg.HashROM != nil {
 		env.HashROM = o.cfg.HashROM
@@ -115,6 +115,36 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 	return env
 }
 
+// wanted lists, for each Adapter that finds a game by the hash of its ROM, the
+// Saves of the account this device may receive: not the ones it already had,
+// whose deletion here is not undone, nor the ones ignored here.
+func (o *Ops) wanted(st *state.State) map[string]map[string]bool {
+	had := map[bindingKey]bool{}
+	for _, b := range append(slices.Clone(st.Bindings), st.KeptBases...) {
+		if b.BaseVersionID != nil {
+			had[bindingKey{adapter: b.Adapter, title: b.TitleID}] = true
+		}
+	}
+	out := map[string]map[string]bool{}
+	for i := range o.cat.Adapters {
+		a := &o.cat.Adapters[i]
+		if a.KeyFamily != adapters.KeyFamilyROMHash {
+			continue
+		}
+		for _, key := range st.AccountSaves {
+			if key.System != a.System || key.Slot != a.Slot || key.FormatFamily != o.cat.SaveFamily(a.FormatFamily) ||
+				had[bindingKey{adapter: a.ID, title: key.TitleID}] || st.Ignored(key.System, key.TitleID) {
+				continue
+			}
+			if out[a.ID] == nil {
+				out[a.ID] = map[string]bool{}
+			}
+			out[a.ID][key.TitleID] = true
+		}
+	}
+	return out
+}
+
 // recordFiles records in st what detection found of each save file named by
 // the hash of its ROM (RetroArch, and melonDS since story 3.7): the Adapter of its core when an Adapter names it, and the hash of
 // its ROM when found. A file the detection found without either keeps what
@@ -131,7 +161,7 @@ func recordFiles(fsys savefs.FS, st *state.State, found detect.Result) {
 			continue
 		}
 		for _, s := range emu.Saves {
-			if s.File == "" {
+			if s.File == "" || s.Vacant {
 				continue
 			}
 			f := state.RetroArchFile{Path: filepath.Join(s.Dir, s.File), ROMHash: s.ROMHash}

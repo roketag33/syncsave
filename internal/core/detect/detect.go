@@ -86,6 +86,11 @@ type Env struct {
 	// whose ROM is no longer found or read keeps that hash (follow-up review
 	// of story 3.5); nil records nothing.
 	Pinned func(path string) (adapter, romHash string, ok bool)
+	// Wanted holds, by Adapter id, the title ids of the Saves of the account
+	// this device may receive: a game found without a save, whose id is one of
+	// them, is returned with the place its save will take (Save.Vacant). nil
+	// looks for none.
+	Wanted map[string]map[string]bool
 	// Names keeps the names read in the files of the emulators from one
 	// detection to the next; nil reads them each time.
 	Names *NameCache
@@ -166,6 +171,9 @@ type Save struct {
 	// bytes for a save: the Daemon holds it.
 	Compressed bool
 	Key        protocol.SaveKey
+	// Vacant: the game is on this device and was never played here. File is
+	// the name its emulator will give to its save; it does not exist yet.
+	Vacant bool
 	// Name is the name this device keeps of the game (names.go); "" when it
 	// keeps none. It never identifies the game.
 	Name string
