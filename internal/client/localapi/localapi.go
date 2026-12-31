@@ -104,6 +104,7 @@ var routes = []Route{
 	{http.MethodPost, "/v1/licence/key"},
 	{http.MethodPost, "/v1/update/check"},
 	{http.MethodPost, "/v1/update/apply"},
+	{http.MethodPost, "/v1/update/settings"},
 	{http.MethodPost, "/v1/launches"},
 	{http.MethodGet, "/v1/launches"},
 	{http.MethodGet, "/v1/launches/state"},
@@ -288,6 +289,7 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/licence/key", s.method(http.MethodPost, s.enterLicenceKey))
 	mux.HandleFunc("/v1/update/check", s.method(http.MethodPost, s.updateCheck))
 	mux.HandleFunc("/v1/update/apply", s.method(http.MethodPost, s.updateApply))
+	mux.HandleFunc("/v1/update/settings", s.method(http.MethodPost, s.updateSettings))
 	mux.HandleFunc("/v1/launches", s.methods(map[string]http.HandlerFunc{
 		http.MethodPost: s.startLaunch, http.MethodGet: s.launches,
 	}))
@@ -614,8 +616,8 @@ func (s *server) export(w http.ResponseWriter, r *http.Request) {
 	s.answer(w, res, err)
 }
 
-// updateCheck and updateApply take an empty body, or an empty JSON object
-// (story 4.1). A refused update is an answer (state refused, with its
+// updateCheck and updateApply take an empty body, or a JSON object (story
+// 4.1): empty for the first, daemon.UpdateOptions for the second. A refused update is an answer (state refused, with its
 // code), not an error.
 func (s *server) updateCheck(w http.ResponseWriter, r *http.Request) {
 	var req struct{}
@@ -627,7 +629,7 @@ func (s *server) updateCheck(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) updateApply(w http.ResponseWriter, r *http.Request) {
-	var req struct{}
+	var req daemon.UpdateOptions
 	if !decodeOptional(w, r, &req) {
 		return
 	}
@@ -635,7 +637,31 @@ func (s *server) updateApply(w http.ResponseWriter, r *http.Request) {
 	// over the slow upload link of a home server: a caller that hangs up
 	// must not cancel it, or its player would never get any update.
 	// UpdateApply bounds its own requests, the download included.
-	res, err := s.exec.UpdateApply(context.WithoutCancel(r.Context()))
+	ctx := context.WithoutCancel(r.Context())
+	if req == (daemon.UpdateOptions{}) {
+		res, err := s.exec.UpdateApply(ctx)
+		s.answer(w, res, err)
+		return
+	}
+	res, err := s.exec.UpdateApplyWith(ctx, req)
+	s.answer(w, res, err)
+}
+
+// UpdateSettings is the body of POST /v1/update/settings.
+type UpdateSettings struct {
+	Automatic *bool `json:"automatic"`
+}
+
+func (s *server) updateSettings(w http.ResponseWriter, r *http.Request) {
+	var req UpdateSettings
+	if !decode(w, r, &req) {
+		return
+	}
+	if req.Automatic == nil {
+		writeProblem(w, http.StatusBadRequest, daemon.CodeInvalidRequest, "give automatic")
+		return
+	}
+	res, err := s.exec.SetAutoUpdate(r.Context(), *req.Automatic)
 	s.answer(w, res, err)
 }
 

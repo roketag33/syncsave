@@ -130,4 +130,18 @@ describe('nextNotifications', () => {
       expect(nextNotifications(initialNotifyState(), { status, problems: 0 }, 0).notifications).toEqual([]);
     }
   });
+
+  it('tells a new version once, after the game', () => {
+    const offer = (version: string, automatic: boolean) =>
+      statusOf([], { update: { available_version: version, automatic, waiting: false, ready: false } });
+    let r = nextNotifications(initialNotifyState(), { status: offer('0.2.0', true), problems: 0, playing: true }, 0);
+    expect(r.notifications).toEqual([]);
+    r = nextNotifications(r.state, { status: offer('0.2.0', true), problems: 0 }, 2_000);
+    expect(r.notifications).toEqual([{ kind: 'update', bodyKey: 'desktop.notify.update_auto' }]);
+    r = nextNotifications(r.state, { status: offer('0.2.0', false), problems: 0 }, 4_000);
+    expect(r.notifications).toEqual([]);
+    r = nextNotifications(r.state, { status: offer('0.3.0', false), problems: 0 }, 6_000);
+    expect(r.notifications).toEqual([{ kind: 'update', bodyKey: 'desktop.notify.update' }]);
+    expect(nextNotifications(initialNotifyState(null, '0.3.0'), { status: offer('0.3.0', true), problems: 0 }, 0).notifications).toEqual([]);
+  });
 });

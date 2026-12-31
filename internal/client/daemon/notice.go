@@ -28,6 +28,8 @@ type notice struct {
 	known  bool
 	sum    string
 	update string
+	// offer is the newer version to tell, "" when there is none.
+	offer string
 	// waits is since when something waits to be sent or received, or the
 	// Service does not answer; nil when nothing does.
 	waits *time.Duration
@@ -55,7 +57,7 @@ func (n *notice) mark(now time.Duration) string {
 		return ""
 	}
 	long := n.waits != nil && now-*n.waits >= noticeWait
-	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\nupdate %s\nwaits %v", n.sum, n.update, long)))
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s\nupdate %s\noffer %s\nwaits %v", n.sum, n.update, n.offer, long)))
 	return hex.EncodeToString(sum[:8])
 }
 
@@ -66,6 +68,12 @@ func (n *notice) setUpdate(f *UpdateFailure) {
 	if f != nil {
 		n.update = f.Code + " " + f.Version
 	}
+}
+
+func (n *notice) setOffer(version string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.offer = version
 }
 
 // note keeps the notice of st. Called with mu held, or before the Ops serve.

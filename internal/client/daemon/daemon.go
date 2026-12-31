@@ -210,6 +210,12 @@ type Executor interface {
 	// newer version, then installs it once no upload nor write of a Save
 	// runs (E04-REQ-31, E04-REQ-32, E04-REQ-36).
 	UpdateApply(ctx context.Context) (UpdateResult, error)
+	// UpdateApplyWith is UpdateApply with the options of the desktop
+	// application (update_offer.go).
+	UpdateApplyWith(ctx context.Context, opts UpdateOptions) (UpdateResult, error)
+	// SetAutoUpdate records whether the desktop application installs its new
+	// versions by itself.
+	SetAutoUpdate(ctx context.Context, on bool) (UpdateState, error)
 }
 
 // ScanResult describes what a scan found and what it bound.
@@ -427,8 +433,12 @@ type Config struct {
 	// file of kind muos, installed in this folder by the system installer.
 	AppDir string
 	// UpdateEvery is the period of the automatic update check of a console
-	// on CatalogClock; 0 means DefaultUpdateEvery.
+	// and of the desktop application on CatalogClock; 0 means
+	// DefaultUpdateEvery.
 	UpdateEvery time.Duration
+	// UpdateRetry replaces it on the desktop after a Service out of reach; 0
+	// means DefaultUpdateRetry.
+	UpdateRetry time.Duration
 }
 
 // Defaults of Config.
@@ -591,6 +601,10 @@ type Ops struct {
 	updatePending bool
 	updateChecked bool
 	updateLast    time.Duration
+	// updateWait is the wait from updateLast to the next check of the desktop
+	// application; offer is the version it found (update_offer.go).
+	updateWait time.Duration
+	offer      updateOffer
 }
 
 var _ Executor = (*Ops)(nil)
@@ -705,6 +719,9 @@ func New(cfg Config) (*Ops, error) {
 	if cfg.UpdateEvery <= 0 {
 		cfg.UpdateEvery = DefaultUpdateEvery
 	}
+	if cfg.UpdateRetry <= 0 {
+		cfg.UpdateRetry = DefaultUpdateRetry
+	}
 	if cfg.Restart == nil {
 		cfg.Restart = func() {}
 	}
@@ -744,6 +761,7 @@ func New(cfg Config) (*Ops, error) {
 	o.loadCatalog()
 	if st, err := state.Load(cfg.StateDir); err == nil {
 		o.note(st)
+		o.offer.setManual(st.ManualUpdates)
 	}
 	return o, nil
 }

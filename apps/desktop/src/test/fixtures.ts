@@ -308,6 +308,13 @@ export class FakeTransport implements Transport {
     target: 'windows-amd64',
     restart_required: true,
   });
+  onUpdateSettings: (body: unknown) => Promise<unknown> = async (body) => {
+    const update = { waiting: false, ready: false, ...this.status.update, automatic: (body as { automatic: boolean }).automatic };
+    this.status = { ...this.status, update };
+    return update;
+  };
+  /** Whether GET /v1/launches says that a game runs. */
+  playing = false;
   /** The links opened in the browser, the system notifications shown, in order. */
   opened: string[] = [];
   openUrlFailure: unknown = null;
@@ -369,7 +376,7 @@ export class FakeTransport implements Transport {
         return (await this.onRestore(options.body)) as T;
       case 'GET /v1/launches':
         if (this.launchesFailure) throw this.launchesFailure;
-        return { launches: structuredClone(this.launches), attention: this.attention, playing: false } as T;
+        return { launches: structuredClone(this.launches), attention: this.attention, playing: this.playing } as T;
       case 'POST /v1/launches/release':
         return (await this.onReleaseLaunch(options.body)) as T;
       case 'GET /v1/setup':
@@ -433,6 +440,8 @@ export class FakeTransport implements Transport {
         return (await this.onUpdateCheck()) as T;
       case 'POST /v1/update/apply':
         return (await this.onUpdateApply()) as T;
+      case 'POST /v1/update/settings':
+        return structuredClone(await this.onUpdateSettings(options.body)) as T;
       default:
         throw new Error(`unexpected call ${method} ${path}`);
     }

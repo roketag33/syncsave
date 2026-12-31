@@ -3,6 +3,7 @@ package localapi_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -46,6 +47,43 @@ func (f *updateExec) UpdateApply(ctx context.Context) (daemon.UpdateResult, erro
 		f.apply(ctx)
 	}
 	return f.res, f.err
+}
+
+func (f *updateExec) UpdateApplyWith(_ context.Context, opts daemon.UpdateOptions) (daemon.UpdateResult, error) {
+	f.record(fmt.Sprintf("apply %+v", opts))
+	return f.res, f.err
+}
+
+func (f *updateExec) SetAutoUpdate(_ context.Context, on bool) (daemon.UpdateState, error) {
+	f.record(fmt.Sprintf("automatic %v", on))
+	return daemon.UpdateState{AvailableVersion: "0.3.0", Automatic: on}, f.err
+}
+
+// What the desktop application asks by itself, and the choice of the player.
+func TestLocalAPIAutomaticUpdate(t *testing.T) {
+	f := &updateExec{res: daemon.UpdateResult{State: daemon.UpdateAvailable}}
+	c, srv := dialFake(t, f)
+	ctx := context.Background()
+	if _, err := c.UpdateApplyWith(ctx, daemon.UpdateOptions{Background: true, DownloadOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := c.SetAutoUpdate(ctx, false); err != nil || got.Automatic || got.AvailableVersion != "0.3.0" {
+		t.Errorf("settings = %+v, %v", got, err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/update/settings", strings.NewReader("{}"))
+	req.Header.Set("Authorization", "Bearer "+fakeToken)
+	resp, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("settings without a choice = %d, want 400", resp.StatusCode)
+	}
+	want := []string{"apply {Background:true DownloadOnly:true}", "automatic false"}
+	if !slices.Equal(f.calls, want) {
+		t.Errorf("operations called: %q", f.calls)
+	}
 }
 
 // E04-REQ-31 to E04-REQ-34: POST /v1/update/check and /v1/update/apply give
@@ -121,7 +159,7 @@ func TestLocalAPIUpdateRoutes(t *testing.T) {
 
 // The routes of story 4.1 are listed with the others.
 func TestLocalAPIUpdateRoutesListed(t *testing.T) {
-	want := map[string]bool{"POST /v1/update/check": false, "POST /v1/update/apply": false}
+	want := map[string]bool{"POST /v1/update/check": false, "POST /v1/update/apply": false, "POST /v1/update/settings": false}
 	for _, r := range localapi.Routes() {
 		if _, ok := want[r.Method+" "+r.Path]; ok {
 			want[r.Method+" "+r.Path] = true

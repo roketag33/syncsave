@@ -27,6 +27,8 @@ import { ProblemsView } from './components/ProblemsView';
 import { RestoreDialog } from './components/RestoreDialog';
 import { SettingsView } from './components/SettingsView';
 import { Toasts, toastText } from './components/Toast';
+import { UpdateBanner } from './components/UpdateBanner';
+import { useAppUpdate } from './hooks/useAppUpdate';
 import { pollHiddenMs, useDaemon, type RestartState, type ToastArg } from './hooks/useDaemon';
 import { useLibrary, type LibraryChange } from './hooks/useLibrary';
 import { createTranslator, storageKey, type Lang } from './i18n';
@@ -145,7 +147,9 @@ function MainWindow({
   }, [view.unreachable, view.status, onConnected]);
   const [gameId, setGameId] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalState>(null);
-  const working = modal !== null || view.launches.length > 0 || libraryBusy || view.syncInFlight || view.restart === 'restarting';
+  const { update, busy: updating, apply: applyUpdate } = useAppUpdate(api, view.status, refresh);
+  const working =
+    modal !== null || view.launches.length > 0 || libraryBusy || view.syncInFlight || updating || view.restart === 'restarting';
   useEffect(() => {
     occupied.current = working;
   }, [working]);
@@ -321,6 +325,7 @@ function MainWindow({
         setup={setup}
         onSetup={onSetup}
         licence={licence}
+        automaticUpdates={view.status?.update?.automatic}
         focusLicence={focusLicence}
         onShowLicence={() => openModal({ kind: 'licence', cause: licence?.cause })}
         onUnreachable={actions.refresh}
@@ -521,6 +526,7 @@ function MainWindow({
             onQuit={onQuit}
             profile={<ProfilePicker library={library} busy={libraryBusy} t={t} onUse={(id) => void chooseProfile(id)} />}
           />
+          <UpdateBanner update={update} t={t} onApply={applyUpdate} />
           <Banners
             conflicts={conflicts}
             problems={problems.length}

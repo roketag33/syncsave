@@ -177,6 +177,7 @@ export function toldSignature(status: StatusResult): string {
     status.queue_length,
     status.licence,
     status.update_failure,
+    status.update?.available_version,
     status.saves.map((s) => [s.key, s.conflict?.conflict_id, s.bindings.map((b) => [b.adapter, b.state, b.cause])]),
   ]);
 }

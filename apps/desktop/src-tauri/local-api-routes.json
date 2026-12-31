@@ -201,6 +201,11 @@
   },
   {
     "method": "POST",
+    "path": "/v1/update/settings",
+    "operationId": "updateSettings"
+  },
+  {
+    "method": "POST",
     "path": "/v1/purchases",
     "operationId": "purchaseLink"
   },

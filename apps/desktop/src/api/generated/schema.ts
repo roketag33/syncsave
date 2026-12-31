@@ -1035,9 +1035,35 @@ export interface paths {
          *     update, whose download may take 30 minutes: a refusal is
          *     then in `update_failure` of `GET /v1/status`. A manifest of an older version is refused
          *     (`update_downgrade`, E04-REQ-33); one of the version in place is
-         *     `up_to_date` and installs nothing. The body may be empty or `{}`.
+         *     `up_to_date` and installs nothing. The body may be empty or `{}`:
+         *     what a player who presses the button asks. While a game runs the
+         *     update is `postponed`; the Daemon of the desktop application keeps the
+         *     file it downloaded and says in `ready` when to ask again.
          */
         post: operations["updateApply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/update/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Choose whether the desktop application installs its updates alone
+         * @description Records the choice of the player on this Device; automatic unless
+         *     they turned it off. It concerns the desktop application only: the
+         *     signature, the size and the SHA-256 of a version are checked the same
+         *     way in both cases.
+         */
+        post: operations["updateSettings"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1694,6 +1720,11 @@ export interface components {
              *     there is none, and from an older Daemon.
              */
             update_progress?: components["schemas"]["UpdateProgress"];
+            /**
+             * @description What the desktop application shows of its updates; absent from the
+             *     Daemon alone, from the one of a console and from an older Daemon.
+             */
+            update?: components["schemas"]["UpdateState"];
         };
         /**
          * @description A game session of an emulator, from `prepare` to `finish` (OKR-3).
@@ -2430,6 +2461,45 @@ export interface components {
         };
         /** @description An empty object; the body may also be empty (story 4.1). */
         UpdateRequest: Record<string, never>;
+        /**
+         * @description Empty when the player asked. The fields serve the desktop application
+         *     when it asks by itself.
+         */
+        UpdateApplyRequest: {
+            /**
+             * @description Nobody looks at the window: nothing is done unless `ready` is true
+             *     (the answer is then `available` or `up_to_date`), a Service out of
+             *     reach is not kept in `update_failure`, and the application starts
+             *     again without a window.
+             */
+            background?: boolean;
+            /**
+             * @description Downloads and verifies the file and installs nothing (`available`);
+             *     the next apply finds it.
+             */
+            download_only?: boolean;
+        };
+        UpdateSettings: {
+            /** @description Whether new versions install by themselves. */
+            automatic: boolean;
+        };
+        UpdateState: {
+            /**
+             * @description The newer version found by the last check, its manifest verified;
+             *     absent when there is none. The Daemon of the desktop application
+             *     checks at its start, then every 24 hours of its monotonic clock.
+             */
+            available_version?: string;
+            /** @description New versions install while nobody looks at the window. */
+            automatic: boolean;
+            /** @description The player asked for the version while a game ran. */
+            waiting: boolean;
+            /**
+             * @description The application may ask for the version by itself now: no game
+             *     runs, and either the player asked for it or it is automatic.
+             */
+            ready: boolean;
+        };
         UpdateResult: {
             /**
              * @description `up_to_date`: the Service publishes this version, or nothing.
@@ -2439,9 +2509,10 @@ export interface components {
              *     `refused`: `code` says why; the version in place is kept.
              *     `disabled`: nothing was asked of the Service (`code`).
              *     `postponed`: a game runs on the console (story 6.4), or beside
-             *     the Daemon alone (story 5.4); nothing was installed, `code` is
-             *     `update_game_running`. The console tries again once no game runs;
-             *     elsewhere the player asks again.
+             *     the Daemon alone (story 5.4) or the desktop application; nothing
+             *     was installed, `code` is `update_game_running`. The console tries
+             *     again once no game runs, and so does the desktop application
+             *     (`UpdateState.ready`); elsewhere the player asks again.
              * @enum {string}
              */
             state: "up_to_date" | "available" | "installed" | "refused" | "disabled" | "postponed";
@@ -2542,6 +2613,11 @@ export interface components {
              *     hidden, but for a launch that waits.
              */
             playing: boolean;
+            /**
+             * @description `ready` of `UpdateState`, for the desktop application at rest;
+             *     absent when false.
+             */
+            update_ready?: boolean;
             /** @description The waiting launches, oldest first. */
             launches: components["schemas"]["LaunchState"][];
         };
@@ -4603,7 +4679,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["UpdateRequest"];
+                "application/json": components["schemas"]["UpdateApplyRequest"];
             };
         };
         responses: {
@@ -4616,7 +4692,44 @@ export interface operations {
                     "application/json": components["schemas"]["UpdateResult"];
                 };
             };
-            /** @description `invalid_request`: the body is not an empty object. */
+            /** @description `invalid_request`: the body is not the expected object. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSettings"];
+            };
+        };
+        responses: {
+            /** @description The choice, and the update known. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateState"];
+                };
+            };
+            /** @description `invalid_request`: `automatic` is missing. */
             400: {
                 headers: {
                     [name: string]: unknown;
