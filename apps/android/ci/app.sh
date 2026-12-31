@@ -99,7 +99,20 @@ plays_alone() {
 # then to another one, as a player does it. Android ends the application, and
 # with it any instrumented test: this host presses the buttons.
 installed() { adb shell dumpsys package $package | sed -n 's/^ *versionName=//p' | tr -d '\r' | head -1; }
-tap() { python3 "$root/apps/android/ci/tap.py" "$@" || { adb exec-out screencap -p >"screens/failed-tap.png"; failed "no button $1"; return 1; }; }
+# What a screen that does not come waits for: the threads of SyncSave, the
+# activity, and the end of the journal.
+stuck() {
+  local pid
+  adb shell dumpsys activity activities | grep -E "ResumedActivity|mLastPausedActivity|state=" | head -8 || true
+  pid="$(adb shell pidof $package | tr -d '\r')"
+  echo "process: ${pid:-none}"
+  adb logcat -d | grep -vE " (chatty|EGL_emulation|HostConnection): " | tail -60 | cut -c1-220 || true
+  [ -n "$pid" ] || return 0
+  adb root >/dev/null 2>&1 || true
+  adb wait-for-device
+  adb shell "rm -f /data/anr/*; kill -3 $pid; sleep 3; cat /data/anr/*" | grep -vE '^  \| |^$' | head -260 || true
+}
+tap() { python3 "$root/apps/android/ci/tap.py" "$@" || { adb exec-out screencap -p >"screens/failed-tap.png"; stuck; failed "no button $1"; return 1; }; }
 becomes() {
   for _ in $(seq 90); do
     if [ "$(installed)" = "$1-e2e" ]; then return; fi
@@ -250,8 +263,9 @@ curl -sf http://127.0.0.1:8090/tokens >secrets.txt
 if grep -qFf secrets.txt logcat.txt; then failed "a device token or a pairing code is in the journal"; fi
 rm -f secrets.txt
 # Nor the name of a game of the player: no test looks for this one. Android
-# itself writes the files any application opens (MediaProvider).
-if grep "Deep Cave" logcat.txt | grep -v ' MediaProvider: '; then
+# itself writes the files any application opens or no longer finds (MediaProvider,
+# ExternalStorage).
+if grep "Deep Cave" logcat.txt | grep -vE ' (MediaProvider|ExternalStorage): '; then
   failed "the name of a game is in the journal"
 fi
 
