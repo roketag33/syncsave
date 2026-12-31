@@ -196,6 +196,9 @@ type StatusResult struct {
 	// UpdateProgress is the download of an update in progress (story 5.4);
 	// absent otherwise.
 	UpdateProgress *UpdateProgress `json:"update_progress,omitempty"`
+	// Update is what the desktop application shows of its updates; absent
+	// from the other Daemons.
+	Update *UpdateState `json:"update,omitempty"`
 }
 
 // StatusSave is a Save, its Bindings and its open Conflict. Key is the zero
@@ -1900,6 +1903,7 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 	res.UpdateFailure = o.updateFailureCopy()
 	res.DaemonVersion = o.cfg.DaemonVersion
 	res.UpdateProgress = o.updateProgress()
+	res.Update = o.updateStateOf()
 	index := map[protocol.SaveKey]int{}
 	for _, b := range st.Bindings {
 		sb := StatusBinding{Adapter: b.Adapter, ProfileID: b.ProfileID, State: b.State, Cause: b.Cause,
@@ -2047,6 +2051,10 @@ func (o *Ops) ConfirmShrink(_ context.Context, adapter, titleID string) (Confirm
 func (o *Ops) Tick(ctx context.Context) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if o.updateLeft("") {
+		// An installer is about to stop this Daemon: nothing starts.
+		return nil
+	}
 	st, err := state.Load(o.cfg.StateDir)
 	if err != nil {
 		return err

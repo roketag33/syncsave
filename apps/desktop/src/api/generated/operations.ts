@@ -58,6 +58,7 @@ export const routes = [
   { operationId: 'reconnectStorage', method: 'POST', path: '/v1/storage/reconnect' },
   { operationId: 'updateCheck', method: 'POST', path: '/v1/update/check' },
   { operationId: 'updateApply', method: 'POST', path: '/v1/update/apply' },
+  { operationId: 'updateSettings', method: 'POST', path: '/v1/update/settings' },
   { operationId: 'purchaseLink', method: 'POST', path: '/v1/purchases' },
   { operationId: 'accountLink', method: 'POST', path: '/v1/account/link' },
   { operationId: 'enterLicenceKey', method: 'POST', path: '/v1/licence/key' },
@@ -210,6 +211,9 @@ export function createLocalApi(t: CallTransport) {
     /** Download, verify and install a newer signed version */
     updateApply: (body?: JsonBody<'updateApply'>) =>
       t.call<Json200<'updateApply'>>('POST', '/v1/update/apply', { body }),
+    /** Choose whether the desktop application installs its updates alone */
+    updateSettings: (body: JsonBody<'updateSettings'>) =>
+      t.call<Json200<'updateSettings'>>('POST', '/v1/update/settings', { body }),
     /** Get a link to buy the licence or the hosted option */
     purchaseLink: () =>
       t.call<Json200<'purchaseLink'>>('POST', '/v1/purchases', {}),

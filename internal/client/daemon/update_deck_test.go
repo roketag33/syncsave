@@ -47,7 +47,7 @@ func TestE05UpdateWaitsForTheGame(t *testing.T) {
 	desktop.open()
 	desktop.publish(newRelease("0.3.0"))
 	desktop.procs.set("eden.exe")
-	desktop.want(desktop.apply(), daemon.UpdateInstalled, "", "0.3.0")
+	desktop.want(desktop.apply(), daemon.UpdatePostponed, daemon.CodeUpdateGameRunning, "0.3.0")
 }
 
 // E05-REQ-73: a game that starts during the download stops the install.
