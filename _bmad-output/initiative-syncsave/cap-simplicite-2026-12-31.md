@@ -10,6 +10,7 @@ Dit par l'utilisateur pendant le premier essai réel, sur son PC et sa Retroid. 
 - Des profils dans un compte (deux personnes), sans doute dans la version payante.
 - Choisir la sauvegarde que l'on veut, peut-être avant de lancer le jeu.
 - « C'est tout, pas plus. Pour l'instant, on reste là-dessus. »
+- Dit plus tard le même jour : l'application sauvegarde en arrière-plan, sans que l'interface soit ouverte, sur PC comme sur Android ; mais elle ne reste pas ouverte au point de gêner celui qui joue.
 
 ## Où on en est (fin du 2026-12-31, branche `appli-bureau-voyage`)
 
@@ -24,6 +25,8 @@ Dit par l'utilisateur pendant le premier essai réel, sur son PC et sa Retroid. 
 | Deux parties différentes | une ancienne version du compte se met à jour seule ; sinon on choisit, ou on garde les deux, sur PC comme sur la console | rien |
 | Plusieurs sauvegardes par jeu | des parties nommées, dont une en cours, sur tous les appareils (AD-25) | rien |
 | Choisir avant de jouer | dans la page du jeu, sur PC et console | un choix au lancement même |
+| Sauvegarder sans y penser, PC | le moteur tourne avec la session, en priorité basse ; fenêtre fermée, la vue web s'éteint et ne revient que pour prévenir d'un choix ou d'un échec | rien |
+| Sauvegarder sans y penser, Android | en cours (story 10.5) : un travail périodique, sans notification permanente | Android ne garantit pas l'heure : 15 minutes au mieux |
 | Profils | dans les Réglages ; « Qui joue ? » apparaît dès qu'il y en a deux | réservés à la version payante `[HYPOTHÈSE]` : aujourd'hui ouverts à tous |
 
 ## Émulateurs gérés
