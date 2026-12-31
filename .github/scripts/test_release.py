@@ -282,19 +282,19 @@ class Portainer(Case):
 class PushImage(Case):
     """push-image.sh: E04-REQ-153."""
 
-    def push(self, failures):
+    def push(self, failures, layers=0):
         fake = self.dir / "bin"
         fake.mkdir(exist_ok=True)
         count = self.dir / "count"
         count.write_text("0")
         docker = fake / "docker"
         docker.write_text(
-            '#!/bin/sh\nn=$(($(cat "$COUNT") + 1)); echo "$n" >"$COUNT"\n[ "$1 $2" = "push image:1" ] && [ "$n" -gt "$FAILURES" ]\n'
+            '#!/bin/sh\nn=$(($(cat "$COUNT") + 1)); echo "$n" >"$COUNT"\n[ "$n" -gt "$LAYERS" ] || echo "abc$n: Pushed"\n[ "$1 $2" = "push image:1" ] && [ "$n" -gt "$FAILURES" ]\n'
         )
         docker.chmod(0o755)
         code = self.script(
             "push-image.sh", "image:1", PATH="%s:%s" % (fake, os.environ["PATH"]),
-            COUNT=str(count), FAILURES=str(failures), PUSH_RETRY_SECONDS="0",
+            COUNT=str(count), FAILURES=str(failures), LAYERS=str(layers), PUSH_RETRY_SECONDS="0",
         )
         return code, int(count.read_text())
 
@@ -302,6 +302,11 @@ class PushImage(Case):
         self.assertEqual(self.push(0), (0, 1))
         self.assertEqual(self.push(2), (0, 3))
         self.assertEqual(self.push(3), (1, 3))
+
+    def test_an_attempt_that_goes_on_does_not_count(self):
+        self.assertEqual(self.push(5, layers=4), (0, 6))
+        self.assertEqual(self.push(9, layers=2), (1, 5))
+        self.assertEqual(self.push(99, layers=99), (1, 10))
 
 
 @unittest.skipUnless(os.environ.get("SIGNED_DIR"), "needs the signed release of the job")
