@@ -564,6 +564,13 @@ ECR-40 Appairage (console)
 
 La lecture des jeux ne bloque aucun écran, se compte et s'arrête. Un accès perdu s'affiche « Échec », à l'accueil aussi.
 
+`[HYPOTHÈSE 2026-12-31]` Après le premier essai sur une vraie console :
+
+- **Un seul émulateur à relier** : son dossier vient sans question ; « Un autre émulateur » mène à la liste, et B à l'accueil.
+- **Sélecteur** : il s'ouvre sur le dossier des jeux du système (`ROMs/nds`), sur la console puis sur la carte SD, sinon sur le dossier de tous les jeux, sinon à la racine. Trouvé, le dossier est nommé à l'écran ; après un refus, l'écran redit comment le chercher.
+- **Sans réseau** : l'appairage et l'accueil reprennent seuls au retour du réseau, et le disent. « Réessayer » reste là.
+- **Porte** : à chaque étape, l'anneau va sur l'action à faire.
+
 `[HYPOTHÈSE 2026-12-28]` ECR-51 et ECR-53, construits par la 10.2 :
 
 - **Accueil** : « Jouer avec {émulateur} » est l'action principale ; une phrase dit l'état de l'ensemble, le plus important d'abord. L'accueil synchronise seul à l'ouverture et au retour d'un jeu, sans bloquer. « Synchroniser maintenant » reste là.

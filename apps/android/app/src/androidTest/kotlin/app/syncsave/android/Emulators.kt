@@ -2,6 +2,7 @@ package app.syncsave.android
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.test.uiautomator.By
@@ -11,6 +12,7 @@ import androidx.test.uiautomator.Until
 import app.syncsave.core.mobile.Mobile
 import app.syncsave.core.mobile.Save
 import app.syncsave.saf.SafDocuments
+import org.junit.Assert.assertEquals
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -108,17 +110,31 @@ fun pickFolder(vararg path: String) {
     await("the answer", 30) { !it.busy }
 }
 
+/** Goes to the top of the storage, for a folder away from the games. */
+fun openStorage() = openRoot(shell("settings get global device_name").trim(), "Internal storage", Build.MODEL)
+
 /** Goes to another place in the menu of the picker, as the player does for an
  *  SD card or an emulator. */
-fun openRoot(title: String) {
+fun openRoot(vararg titles: String) {
     val picker = eventually("the picker", 30) { device.currentPackageName?.takeIf { it.contains("documentsui") } }
     eventually("the menu of the picker", 20) { device.findObject(By.pkg(picker).desc("Show roots")) }.click()
     SystemClock.sleep(1_000)
     // The folder of the same name shows behind the menu.
-    eventually("$title in the menu", 20) {
-        device.findObject(By.res(Pattern.compile(".*:id/roots_list")))?.findObject(By.text(title))
+    eventually("${titles.toList()} in the menu", 20) {
+        val menu = device.findObject(By.res(Pattern.compile(".*:id/roots_list")))
+        titles.firstNotNullOfOrNull { menu?.findObject(By.text(it)) }
     }.click()
     SystemClock.sleep(1_000)
+}
+
+/** From the home screen to the folder of an emulator: the only one there is
+ *  to link comes without a question. */
+fun openFolder(emulator: String) {
+    pad("find")
+    val m = await("the emulators") { (it.screen == Screen.EMULATORS || it.screen == Screen.FOLDER) && !it.busy }
+    if (m.screen == Screen.EMULATORS) pad("emulator-$emulator")
+    assertEquals(emulator, onMain { app.session.model.app })
+    assertEquals("pick", focused())
 }
 
 fun awaitGames(id: String): Linked {

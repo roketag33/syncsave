@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import app.syncsave.core.mobile.App
 import app.syncsave.core.mobile.Mobile
@@ -11,11 +12,16 @@ import app.syncsave.core.mobile.Synced
 import app.syncsave.saf.SafDocuments
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 
 private const val SHARED_STORAGE = "com.android.externalstorage.documents"
 
 private fun <T> JSONArray.map(read: (JSONObject) -> T): List<T> = (0 until length()).map { read(getJSONObject(it)) }
 private fun JSONArray.strings(): List<String> = (0 until length()).map(::getString)
+
+/** Where the picker of Android opens; folder is the name of the folder of the
+ *  games when it was found, which the player only has to accept. */
+data class Start(val uri: Uri, val folder: String? = null)
 
 /** An emulator of the catalogue. */
 data class Emulator(
@@ -33,8 +39,9 @@ data class Emulator(
      *  that hold a game. */
     val leftScreens: List<String>,
     val gameScreens: List<String>,
-    /** Where the picker opens. */
-    val start: Uri,
+    /** Where the picker opens for its saves, and for its games. */
+    val start: Start,
+    val games: Start,
     /** Its games are recognised by the content of their ROM. */
     val namedByGame: Boolean,
 )
@@ -87,10 +94,11 @@ class Folders(private val context: Context, private val closure: Closure) {
         // Two of them installed: the one that was there when the folder was
         // chosen.
         val installed = prefs.getString(e.getString("id") + ".package", null)?.takeIf { it in here } ?: here.firstOrNull()
+        val games = gamesFolder(e.getJSONArray("systems").strings())
         Emulator(
             e.getString("id"), e.getString("name"), e.getString("guide"), e.getString("empty"), installed, here,
             e.getJSONArray("left_screens").strings(), e.getJSONArray("game_screens").strings(),
-            start(e, installed ?: packages[0]), e.getBoolean("named_by_game"),
+            start(e, installed ?: packages[0], games), games, e.getBoolean("named_by_game"),
         )
     }
 
@@ -100,26 +108,63 @@ class Folders(private val context: Context, private val closure: Closure) {
         context.packageManager.getPackageInfo(name, PackageManager.GET_PERMISSIONS).requestedPermissions?.filterNotNull()
     }.getOrNull().orEmpty()
 
-    /** The first place of the catalogue that this build of the emulator has. */
-    private fun start(e: JSONObject, name: String): Uri {
+    /** The first place of the catalogue that this build of the emulator has;
+     *  the top of the storage is no answer: the folder of the games is. */
+    private fun start(e: JSONObject, name: String, games: Start): Start {
         val asked = permissions(name)
         val s = e.getJSONArray("starts").map { it }.first { it.getString("permission").let { p -> p.isEmpty() || p in asked } }
         val storage = s.getString("storage")
-        if (storage.isNotEmpty()) return storage(if (storage == ".") "" else storage)
-        return DocumentsContract.buildRootUri(s.getString("authority").replace("{package}", name), s.getString("root").replace("{package}", name))
+        if (storage == ".") return games
+        if (storage.isNotEmpty()) return Start(storage("primary", storage))
+        return Start(DocumentsContract.buildRootUri(s.getString("authority").replace("{package}", name), s.getString("root").replace("{package}", name)))
     }
 
-    private fun storage(folder: String) = DocumentsContract.buildDocumentUri(SHARED_STORAGE, "primary:$folder")
+    private fun storage(volume: String, folder: String) = DocumentsContract.buildDocumentUri(SHARED_STORAGE, "$volume:$folder")
 
-    /** The picker of Android, open where the folder should be: the one
-     *  chosen before, when it is in the shared storage. */
-    fun picker(emulator: Emulator, role: String): Intent {
-        val before = tree(emulator.id, role)?.takeIf { it.authority == SHARED_STORAGE }
-        val start = when {
-            before != null -> DocumentsContract.buildDocumentUri(SHARED_STORAGE, DocumentsContract.getTreeDocumentId(before))
-            role == Mobile.RoleGames -> storage("")
-            else -> emulator.start
+    /** The usual place of the games of an emulator, on the console or on its SD
+     *  card: the folder of its system, else the one of every game, else the top
+     *  of the storage, which Android refuses to give. Android tells which
+     *  folders exist without any permission; nothing in them is read. */
+    private fun gamesFolder(systems: List<String>): Start {
+        val volumes = context.getSystemService(StorageManager::class.java).storageVolumes
+            .mapNotNull { v -> v.directory?.let { (if (v.isPrimary) "primary" else v.uuid ?: return@let null) to it } }
+            .sortedBy { it.first != "primary" }
+        val bases = volumes.flatMap { (volume, top) -> GAMES.mapNotNull { base -> find(top, base)?.let { Triple(volume, top, it) } } }
+        // An emulator of many systems needs the folder above all of theirs.
+        val names = systems.singleOrNull()?.let { SYSTEMS[it] ?: listOf(it) }.orEmpty()
+        for ((volume, top, base) in bases) for (name in names) {
+            val at = find(File(top, base), name) ?: continue
+            return Start(storage(volume, "$base/$at"), at)
         }
+        return bases.firstOrNull()?.let { (volume, _, base) -> Start(storage(volume, base)) } ?: Start(storage("primary", ""))
+    }
+
+    /** The path under top as its folders are really named: Android tells them
+     *  apart by their case, not the storage. Null when there is none. */
+    private fun find(top: File, path: String): String? {
+        val found = mutableListOf<String>()
+        for (part in path.split('/')) {
+            val above = File(top, found.joinToString("/"))
+            val name = above.list()?.firstOrNull { it.equals(part, ignoreCase = true) } ?: part
+            if (!File(above, name).isDirectory) return null
+            found += name
+        }
+        return found.joinToString("/")
+    }
+
+    /** The one chosen before, when it is in the shared storage. */
+    private fun before(emulator: Emulator, role: String) = tree(emulator.id, role)?.takeIf { it.authority == SHARED_STORAGE }
+
+    private fun start(emulator: Emulator, role: String) = if (role == Mobile.RoleGames) emulator.games else emulator.start
+
+    /** The folder found where the picker opens, null when the player has to
+     *  look for it. */
+    fun found(emulator: Emulator, role: String) = if (before(emulator, role) == null) start(emulator, role).folder else null
+
+    /** The picker of Android, open where the folder should be. */
+    fun picker(emulator: Emulator, role: String): Intent {
+        val start = before(emulator, role)?.let { DocumentsContract.buildDocumentUri(SHARED_STORAGE, DocumentsContract.getTreeDocumentId(it)) }
+            ?: start(emulator, role).uri
         return Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).putExtra(DocumentsContract.EXTRA_INITIAL_URI, start)
     }
 
@@ -214,5 +259,10 @@ class Folders(private val context: Context, private val closure: Closure) {
     private companion object {
         /** What asks for the player comes first. */
         val ORDER = listOf("confirm", "blocked", "known", "ignored")
+
+        /** The usual folders of the games, whatever their case, and those of
+         *  a system when it is not its name in the catalogue. */
+        val GAMES = listOf("ROMs", "Games", "Emulation/roms")
+        val SYSTEMS = mapOf("nds" to listOf("nds", "ds"))
     }
 }

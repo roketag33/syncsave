@@ -93,6 +93,27 @@ func TestAppJoin(t *testing.T) {
 	}
 }
 
+// E10-REQ-21: the application finds the folder of the games by the system of
+// the emulator, or the one above when it plays many.
+func TestSystemsOfTheEmulators(t *testing.T) {
+	a, _ := newApp(t, servicetest.New(t).URL)
+	raw, err := a.Emulators()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var apps []appView
+	if err := json.Unmarshal([]byte(raw), &apps); err != nil {
+		t.Fatal(err)
+	}
+	systems := map[string][]string{}
+	for _, app := range apps {
+		systems[app.ID] = app.Systems
+	}
+	if s := systems["melonds"]; len(s) != 1 || s[0] != "nds" || len(systems["retroarch"]) < 2 {
+		t.Errorf("systems: %v", systems)
+	}
+}
+
 // INV-9: the player leaves a call that waits; no address, a clear message.
 func TestAppInterruptAndNoService(t *testing.T) {
 	svc := servicetest.New(t)

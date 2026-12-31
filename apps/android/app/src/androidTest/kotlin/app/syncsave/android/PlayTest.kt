@@ -62,9 +62,7 @@ class PlayTest {
         app.packageManager.getApplicationInfo(name, 0).flags and ApplicationInfo.FLAG_STOPPED != 0
 
     private fun link(emulator: String, vararg path: String) {
-        pad("find")
-        await("the emulators") { it.screen == Screen.EMULATORS && !it.busy }
-        pad("emulator-$emulator")
+        openFolder(emulator)
         pad("pick")
         pickFolder(*path)
         awaitGames(emulator)
@@ -82,7 +80,9 @@ class PlayTest {
 
     private fun document(id: String, path: String): Uri {
         val tree = treeUri(id, "saves")
-        return DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree) + "/" + path)
+        // The picker opened on the folder of the DS games, inside Roms.
+        val roms = DocumentsContract.getTreeDocumentId(tree).removeSuffix("/nds")
+        return DocumentsContract.buildDocumentUriUsingTree(tree, "$roms/$path")
     }
 
     private fun words(data: ByteArray) = data.dropLastWhile { it == 0.toByte() || it == 0xFF.toByte() }.toByteArray().decodeToString()
@@ -134,7 +134,7 @@ class PlayTest {
         am("start -W -n $LIST")
         assertFalse("melonDS did not run", stopped(MELON))
         open()
-        link("melonds", "Roms")
+        link("melonds")
         val before = others("Roms", DS_SAVE)
         pad("done")
 
@@ -176,7 +176,7 @@ class PlayTest {
     fun b_theUsageAccessSparesClosing() {
         startWithThePc("melonds")
         store("melonds", "saves", "Roms")
-        link("melonds", "Roms")
+        link("melonds")
         pad("done")
         synced()
         host("play", "case" to "melonds", "words" to "level 2, on the PC")
@@ -215,7 +215,7 @@ class PlayTest {
     fun c_aMuteServiceDoesNotHoldTheGame() {
         startWithThePc("melonds")
         store("melonds", "saves", "Roms")
-        link("melonds", "Roms")
+        link("melonds")
         pad("done")
         synced()
         val held = saved("melonds", DS_SAVE)
@@ -241,7 +241,7 @@ class PlayTest {
         startWithThePc("melonds")
         host("play", "case" to "melonds", "words" to "level 7, on the PC")
         store("melonds", "saves", "Roms")
-        link("melonds", "Roms")
+        link("melonds")
         val before = state("Roms")
         pad("done")
         assertEquals("conflict", game(synced(), "melonds", "Comet Quest").state)
@@ -266,7 +266,7 @@ class PlayTest {
     fun e_oneStatePerGame() {
         startWithThePc("melonds")
         store("melonds", "saves", "Roms")
-        link("melonds", "Roms")
+        link("melonds")
         pad("done")
         synced()
         saves("melonds", "nds/Île perdue.sav", "cut short".toByteArray())
@@ -295,7 +295,7 @@ class PlayTest {
         if (title != null) {
             pad("show")
             pad("pick")
-            pickFolder("Roms")
+            pickFolder() // it opens on Roms
             await("the games recognised", 60) { m -> !m.scanning && m.folders[0].games.isNotEmpty() && m.folders[0].games.all { it.status == "known" } }
         }
         // The console joins with the save of the PC, then the PC goes on.
@@ -349,7 +349,7 @@ class PlayTest {
     fun h_theProofFallsWithTheScreen() {
         startWithThePc("melonds")
         store("melonds", "saves", "Roms")
-        link("melonds", "Roms")
+        link("melonds")
         pad("done")
         synced()
         val e = onMain { app.session.model.emulators.first { it.id == "melonds" } }

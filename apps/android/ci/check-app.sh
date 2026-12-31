@@ -16,6 +16,7 @@ grep -Eq "^(minSdkVersion|sdkVersion):'30'" <<<"$badging" || fail "Android 11 is
 grep -q "^native-code: 'arm64-v8a'$" <<<"$badging" || fail "arm64-v8a is not the only architecture"
 permissions="$(grep '^uses-permission' <<<"$badging")"
 wanted="uses-permission: name='android.permission.INTERNET'
+uses-permission: name='android.permission.ACCESS_NETWORK_STATE'
 uses-permission: name='android.permission.PACKAGE_USAGE_STATS'"
 [ "$permissions" = "$wanted" ] || fail "unexpected permissions: $permissions"
 
@@ -30,5 +31,5 @@ signature="$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/.*certif
 bash "$here/check-alignment.sh" "$apk" "$readelf" "$tools/zipalign" 1
 {
   echo "- syncsave-android-debug: version code $code, $(stat -c %s "$apk") bytes, API 30 and up, arm64-v8a, 16 KB pages"
-  echo "- permissions: INTERNET, and the usage access that the player may give; signed by the public trial key"
+  echo "- permissions: INTERNET and ACCESS_NETWORK_STATE, and the usage access that the player may give; signed by the public trial key"
 } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"

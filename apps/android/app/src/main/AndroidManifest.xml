@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The network, and the usage access: the player gives it, or not, in the
+<!-- The network and whether there is one, which Android gives without a
+     question, and the usage access: the player gives it, or not, in the
      settings of Android. It shows the screens of the emulators, so that
      SyncSave sees by itself that a game was left (E10-REQ-37). No access to
      every file (E10-REQ-05). The state holds the
@@ -8,6 +9,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />

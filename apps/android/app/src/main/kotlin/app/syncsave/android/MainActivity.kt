@@ -180,7 +180,8 @@ class MainActivity : Activity() {
 
         // The focus stays where it was; a new screen or a new failure puts it
         // on the action to take.
-        val same = before?.screen == m.screen && (before.linkedApp?.read == m.linkedApp?.read || m.screen != Screen.GAMES) && !(m.problem != null && before.problem == null)
+        // A new step of the gate, or the emulators just found, is a new screen.
+        val same = before?.screen == m.screen && before.gate?.step == m.gate?.step && !(m.screen == Screen.EMULATORS && before.busy) && (before.linkedApp?.read == m.linkedApp?.read || m.screen != Screen.GAMES) && !(m.problem != null && before.problem == null)
         val first = (if (m.problem != null) listOf("retry") else FIRST[m.screen].orEmpty())
             .firstNotNullOfOrNull { root.findViewWithTag<View>(it) } ?: firstButton(root)
         first?.isFocusedByDefault = true
@@ -216,7 +217,8 @@ class MainActivity : Activity() {
         m.problem?.let {
             val panel = ui.panel(Colors.ERROR, ui.row())
             panel.addView(ui.title("!", 27, Colors.ERROR), ui.wrap().apply { marginEnd = ui.dp(12) })
-            panel.addView(ui.body(t(it)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            // Where SyncSave tries again by itself, it says so.
+            panel.addView(ui.body(t(if (session.goesOn(m)) "android.offline.waiting" else it)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             panel.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             into.addView(panel, ui.full(10))
             into.addView(ui.button("retry", again, main = true) {
@@ -430,8 +432,10 @@ class MainActivity : Activity() {
     }
 
     private fun emulators(into: LinearLayout, m: Model) {
-        header(into, t("android.emulators.title"), t("android.back"))
+        // The question comes once it is known that there is one to ask.
+        header(into, t(if (m.busy) "android.home.find" else "android.emulators.title"), t("android.back"))
         messages(into, m)
+        if (m.busy) return
         val (here, elsewhere) = m.emulators.partition { it.installed != null }
         if (here.isEmpty()) into.addView(ui.body(t("android.emulators.none")), ui.full(8))
         here.forEachIndexed { i, e ->
@@ -455,7 +459,10 @@ class MainActivity : Activity() {
         if (m.problem == null && !m.busy) {
             into.addView(ui.button("pick", t("android.folder.open"), main = true) { pick() }, ui.full(10))
         }
-        into.addView(ui.body(t("android.folder.how")), ui.full(10))
+        // After a refusal, the folder found is not the right one.
+        val found = if (m.problem == null) session.foundFolder() else null
+        into.addView(ui.body(if (found != null) t("android.folder.ready", "folder" to found) else t("android.folder.how")), ui.full(10))
+        if (m.only && !m.busy) into.addView(ui.button("others", t("android.emulators.other")) { session.others() }, ui.full(8))
         val promise = ui.panel()
         promise.addView(ui.body(t("android.folder.promise"), 18))
         into.addView(promise, ui.full(10))
