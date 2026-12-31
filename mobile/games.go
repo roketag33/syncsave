@@ -226,6 +226,10 @@ type gameView struct {
 	// Arrived: this synchronisation wrote one.
 	Pending bool `json:"pending,omitempty"`
 	Arrived bool `json:"arrived,omitempty"`
+	// Title names the game for its playthroughs, "" while it is held; they are
+	// more than one only once the player started another (AD-25).
+	Title        string                      `json:"title,omitempty"`
+	Playthroughs []daemon.LibraryPlaythrough `json:"playthroughs,omitempty"`
 	// Key is the key of the Save, "" while it is held; Paths are its files
 	// in the authorised folders.
 	Key   string   `json:"key,omitempty"`
@@ -263,6 +267,12 @@ func (a *App) linked(ctx context.Context, res daemon.SyncResult) (string, string
 	for _, f := range found {
 		byID[f.Adapter] = f
 	}
+	played := map[string][]daemon.LibraryPlaythrough{}
+	if lib, err := a.ops.Library(ctx); err == nil {
+		for _, g := range lib.Games {
+			played[g.System+"/"+g.TitleID] = g.Playthroughs
+		}
+	}
 	out := []linkedView{}
 	for _, app := range a.ops.AndroidApps() {
 		v := linkedView{ID: app.ID, Profiles: []profileView{}, Games: []gameView{}}
@@ -289,6 +299,9 @@ func (a *App) linked(ctx context.Context, res daemon.SyncResult) (string, string
 				gv.Arrived = slices.ContainsFunc(res.Items, func(it daemon.SyncItem) bool {
 					return it.Written && it.Adapter == id && g.Key != nil && it.Key.TitleID == g.Key.TitleID
 				})
+				if gv.Status == gameKnown && g.Key != nil {
+					gv.Title, gv.Playthroughs = g.Key.TitleID, played[g.Key.System+"/"+g.Key.TitleID]
+				}
 				ad, _ := a.ops.Adapter(id)
 				if gv.Status == gameConfirm && ad != nil && ad.KeyFamily == adapters.KeyFamilyROMHash {
 					v.NeedsGames = true

@@ -140,6 +140,16 @@ func problem(err error) string {
 		return ProblemTooMany
 	case daemon.CodeInvalidRequest:
 		return ProblemName
+	case protocol.CodeTooManyProfiles:
+		return ProblemTooManyProfiles
+	case protocol.CodeTooManyPlaythroughs:
+		return ProblemTooManyPlaythroughs
+	case daemon.CodeNotPlayed:
+		return ProblemNothingToCopy
+	case daemon.CodeConflictClosed, daemon.CodeUnknownVersion:
+		return ProblemConflictClosed
+	case daemon.CodeUnsentVersion:
+		return ProblemUnsent
 	}
 	return ProblemGeneric
 }

@@ -159,6 +159,9 @@ func stateTexts(app, state, cause string, pending bool) (label, why string) {
 		}
 		return label, why
 	case daemon.StateBehind:
+		if cause == daemon.CauseGameNotLaunched {
+			return labelPrefix + "first_launch", whyPrefix + "first_launch"
+		}
 		if pending {
 			return labelPrefix + "to_receive", whyPrefix + "to_close"
 		}
