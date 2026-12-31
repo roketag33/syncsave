@@ -33,9 +33,10 @@ const (
 	zstdExtension = ".zst"
 )
 
-// otherCartridges are the ROMs of other systems whose emulators also keep a
-// .sav file; melonDS itself does for the GBA cartridge of its second slot.
-var otherCartridges = []string{".gba", ".gb", ".gbc", ".nes", ".sfc", ".smc", ".n64", ".z64", ".v64"}
+// cartridges are the ROMs of the systems whose emulators keep a save file of
+// the name of the ROM; melonDS itself does for the GBA cartridge of its second
+// slot.
+var cartridges = []string{".nds", ".gba", ".gb", ".gbc", ".nes", ".sfc", ".smc", ".n64", ".z64", ".v64"}
 
 // melonSettings is what detection reads of the settings of melonDS.
 type melonSettings struct {
@@ -48,22 +49,25 @@ type melonSettings struct {
 	recent    []string
 }
 
-// melonGame is a ROM found for a save name: the folder of the ROM, or of its
+// romFileGame is a ROM found for a save name: the folder of the ROM, or of its
 // archive, and the name melonDS gives the save, without its extension.
-type melonGame struct {
+type romFileGame struct {
 	dir, base string
 }
 
-// melonScan is what one scan of a root of melonDS knows.
-type melonScan struct {
+// romFileScan is what one scan of a root of a melonds_sav or rom_sav Adapter
+// knows.
+type romFileScan struct {
 	a   *adapters.Adapter
 	env Env
+	// suffix is what a save file has behind the name of its ROM: ".sav".
+	suffix string
 	// index maps a base name to the files of the folders of ROMs.
 	index map[string][]string
 	// games maps each save name to its candidate ROMs; order keeps the
 	// order they were found in.
-	games map[melonGame][]romRef
-	order []melonGame
+	games map[romFileGame][]romRef
+	order []romFileGame
 	// real caches the folder behind each path, to see that two paths are
 	// one folder.
 	real map[string]string
@@ -94,11 +98,7 @@ type melonScan struct {
 // hash the Daemon recorded for it; else a reference read from its name, and
 // the save stays held until the player confirms it (E03-REQ-32).
 func scanMelonDS(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) {
-	s := &melonScan{
-		a: a, env: env, index: map[string][]string{}, games: map[melonGame][]romRef{},
-		real: map[string]string{}, taken: map[string]bool{},
-		emu: Emulator{Adapter: a, Root: fr.root, Method: fr.method, Profiles: []string{adapters.DeviceProfile}},
-	}
+	s := newROMFileScan(a, fr, env)
 	defer func() { warnDenied(env.Logger, a, s.denied) }()
 	if scope.Denied(fr.end) {
 		s.denied++
@@ -110,22 +110,8 @@ func scanMelonDS(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) {
 		env.Logger.Warn("the settings of the emulator cannot be read: its saves are not looked for", "adapter", a.ID)
 		return s.emu, nil
 	case !found && fr.method == MethodManual:
-		s.root = fr.root
-		s.addROMFolder(fr.root)
-		for _, dir := range fr.content {
-			s.addROMFolder(dir)
-		}
-		if err := s.scanFolder(fr.root); err != nil {
+		if err := s.scanGiven(fr); err != nil {
 			return Emulator{}, err
-		}
-		s.scanBesideROMs()
-		s.scanSubfolders()
-		// The saves are beside the ROMs, unless the player showed the folder of
-		// the saves, then the ones of the ROMs.
-		if len(fr.content) > 0 {
-			s.addVacant(fr.root)
-		} else if !s.savesApart() {
-			s.addVacant("")
 		}
 	case !found:
 		return s.emu, nil
@@ -148,6 +134,70 @@ func scanMelonDS(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) {
 	}
 	sortFileSaves(s.emu.Saves)
 	return s.emu, nil
+}
+
+// scanROMFiles finds the save files of a rom_sav Adapter: those of the folder
+// its save_layout names under its root. In a root linked by hand that has no
+// such folder, the folder is the one of the saves or of the ROMs, as for
+// melonDS.
+func scanROMFiles(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) {
+	s := newROMFileScan(a, fr, env)
+	defer func() { warnDenied(env.Logger, a, s.denied) }()
+	if scope.Denied(path.Join(fr.end, a.SaveLayout)) {
+		s.denied++
+		return s.emu, nil
+	}
+	dir := filepath.Join(fr.root, filepath.FromSlash(a.SaveLayout))
+	switch {
+	case a.SaveLayout != "." && isDir(env.FS, dir), fr.method != MethodManual:
+		if !isDir(env.FS, dir) {
+			return s.emu, nil
+		}
+		for _, roms := range fr.content {
+			s.addROMFolder(roms)
+		}
+		if err := s.scanFolder(dir); err != nil {
+			return Emulator{}, err
+		}
+		s.addVacant(dir)
+	default:
+		if err := s.scanGiven(fr); err != nil {
+			return Emulator{}, err
+		}
+	}
+	sortFileSaves(s.emu.Saves)
+	return s.emu, nil
+}
+
+// scanGiven takes the root the player gave as the folder of the saves or of
+// the ROMs.
+func (s *romFileScan) scanGiven(fr foundRoot) error {
+	s.root = fr.root
+	s.addROMFolder(fr.root)
+	for _, dir := range fr.content {
+		s.addROMFolder(dir)
+	}
+	if err := s.scanFolder(fr.root); err != nil {
+		return err
+	}
+	s.scanBesideROMs()
+	s.scanSubfolders()
+	// The saves are beside the ROMs, unless the player showed the folder of
+	// the saves, then the ones of the ROMs.
+	if len(fr.content) > 0 {
+		s.addVacant(fr.root)
+	} else if !s.savesApart() {
+		s.addVacant("")
+	}
+	return nil
+}
+
+func newROMFileScan(a *adapters.Adapter, fr foundRoot, env Env) *romFileScan {
+	return &romFileScan{
+		a: a, env: env, suffix: a.SaveSuffix(), index: map[string][]string{}, games: map[romFileGame][]romRef{},
+		real: map[string]string{}, taken: map[string]bool{},
+		emu: Emulator{Adapter: a, Root: fr.root, Method: fr.method, Profiles: []string{adapters.DeviceProfile}},
+	}
 }
 
 // readMelonSettings reads the settings of melonDS under root; found is false
@@ -220,7 +270,7 @@ func hostFolder(fsys savefs.FS, p string) string {
 }
 
 // addSettings notes the ROMs the settings lead to.
-func (s *melonScan) addSettings(set melonSettings) {
+func (s *romFileScan) addSettings(set melonSettings) {
 	var folders []string
 	add := func(dir string) {
 		if dir = hostFolder(s.env.FS, dir); dir != "" && !slices.Contains(folders, dir) {
@@ -258,7 +308,7 @@ func (s *melonScan) addSettings(set melonSettings) {
 // addROMFolder notes the DS ROMs of a folder, within the bounds of
 // indexContent. An archive counts when it holds one DS ROM: its save has the
 // name of the archive on Android, and usually on a PC.
-func (s *melonScan) addROMFolder(dir string) {
+func (s *romFileScan) addROMFolder(dir string) {
 	index := indexContent(s.env.FS, dir)
 	bases := make([]string, 0, len(index))
 	for base := range index {
@@ -283,8 +333,8 @@ func (s *melonScan) addROMFolder(dir string) {
 	}
 }
 
-func (s *melonScan) addGame(dir, base string, rom romRef) {
-	g := melonGame{dir: dir, base: base}
+func (s *romFileScan) addGame(dir, base string, rom romRef) {
+	g := romFileGame{dir: dir, base: base}
 	roms, known := s.games[g]
 	if !known {
 		s.order = append(s.order, g)
@@ -297,7 +347,7 @@ func (s *melonScan) addGame(dir, base string, rom romRef) {
 // scanFolder takes every save file directly in dir, a folder of saves. Its
 // ROM is the one beside it, else the ones of its name in the folders of
 // ROMs. A save whose only ROMs are of another system is left out.
-func (s *melonScan) scanFolder(dir string) error {
+func (s *romFileScan) scanFolder(dir string) error {
 	names, err := regularFiles(s.env.FS, dir)
 	if err != nil {
 		return err
@@ -306,8 +356,8 @@ func (s *melonScan) scanFolder(dir string) error {
 		if ok, _ := path.Match(s.a.SavePatterns[0], name); !ok {
 			continue
 		}
-		base := baseOf(name)
-		roms := s.games[melonGame{dir: dir, base: base}]
+		base := s.baseOf(name)
+		roms := s.games[romFileGame{dir: dir, base: base}]
 		if len(roms) == 0 {
 			for _, g := range s.order {
 				if g.base == base {
@@ -315,9 +365,10 @@ func (s *melonScan) scanFolder(dir string) error {
 				}
 			}
 		}
-		hash, isDS := hashROMs(roms, s.a, s.env)
-		if !isDS && slices.ContainsFunc(s.index[base], func(p string) bool {
-			return slices.Contains(otherCartridges, strings.ToLower(filepath.Ext(p)))
+		hash, isROM := s.hash(base, roms)
+		if !isROM && slices.ContainsFunc(s.index[base], func(p string) bool {
+			ext := strings.ToLower(filepath.Ext(p))
+			return slices.Contains(cartridges, ext) && !slices.Contains(s.a.ROMExtensions, ext)
 		}) {
 			continue
 		}
@@ -328,12 +379,12 @@ func (s *melonScan) scanFolder(dir string) error {
 }
 
 // scanBesideROMs takes the save file beside each DS ROM.
-func (s *melonScan) scanBesideROMs() {
+func (s *romFileScan) scanBesideROMs() {
 	for _, g := range s.order {
 		if s.root != "" && !within(g.dir, s.root) {
 			continue
 		}
-		name := g.base + adapters.MelonDSSaveExtension
+		name := g.base + s.suffix
 		p := filepath.Join(g.dir, name)
 		// Also without a save: the one an interrupted write moved aside is
 		// put back from there.
@@ -344,8 +395,8 @@ func (s *melonScan) scanBesideROMs() {
 				continue
 			}
 		}
-		hash, isDS := hashROMs(s.games[g], s.a, s.env)
-		if isDS {
+		hash, isROM := s.hash(g.base, s.games[g])
+		if isROM {
 			s.addSave(g.dir, name, hash)
 		}
 	}
@@ -354,7 +405,7 @@ func (s *melonScan) scanBesideROMs() {
 // scanSubfolders takes the save files of the folders under the root that a
 // DS ROM of the folders of ROMs identifies: the player chose the folder above
 // the one of the saves.
-func (s *melonScan) scanSubfolders() {
+func (s *romFileScan) scanSubfolders() {
 	bases := make([]string, 0, len(s.index))
 	for base := range s.index {
 		bases = append(bases, base)
@@ -375,7 +426,7 @@ func (s *melonScan) scanSubfolders() {
 			if ok, _ := path.Match(s.a.SavePatterns[0], name); !ok || !within(p, s.root) || s.isTaken(dir, name) {
 				continue
 			}
-			if hash, isDS := hashROMs(roms, s.a, s.env); isDS {
+			if hash, isROM := s.hash(base, roms); isROM {
 				s.addSave(dir, name, hash)
 				s.addFileDir(dir)
 			}
@@ -385,9 +436,9 @@ func (s *melonScan) scanSubfolders() {
 
 // savesApart reports whether a save found is not beside its ROM: nothing then
 // tells in which folder the emulator will look for a new one.
-func (s *melonScan) savesApart() bool {
+func (s *romFileScan) savesApart() bool {
 	return slices.ContainsFunc(s.emu.Saves, func(v Save) bool {
-		_, beside := s.games[melonGame{dir: v.Dir, base: baseOf(v.File)}]
+		_, beside := s.games[romFileGame{dir: v.Dir, base: s.baseOf(v.File)}]
 		return !beside
 	})
 }
@@ -397,7 +448,7 @@ func (s *melonScan) savesApart() bool {
 // is "". Only a ROM that is a file of its own counts: the name melonDS gives to
 // the save of a ROM in an archive depends on how it is opened. A game with two
 // ROMs takes the first.
-func (s *melonScan) addVacant(dir string) {
+func (s *romFileScan) addVacant(dir string) {
 	wanted := maps.Clone(s.env.Wanted[s.a.ID])
 	for _, v := range s.emu.Saves {
 		delete(wanted, v.TitleID)
@@ -417,12 +468,12 @@ func (s *melonScan) addVacant(dir string) {
 				continue
 			}
 		}
-		name := g.base + adapters.MelonDSSaveExtension
+		name := g.base + s.suffix
 		if _, err := s.env.FS.Lstat(filepath.Join(at, name)); !errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		hash, isDS := hashROMs(roms, s.a, s.env)
-		if !isDS || !wanted[hash] {
+		hash, isROM := s.hash(g.base, roms)
+		if !isROM || !wanted[hash] {
 			continue
 		}
 		before := len(s.emu.Saves)
@@ -435,13 +486,27 @@ func (s *melonScan) addVacant(dir string) {
 	}
 }
 
-func (s *melonScan) isTaken(dir, name string) bool {
+// hash returns the identity of the game of a save named base, "" when it is
+// not known, and whether a ROM of the Adapter has that name.
+func (s *romFileScan) hash(base string, roms []romRef) (string, bool) {
+	if s.a.ROMHash == romhash.RuleName {
+		return romhash.NameHash(base), len(roms) > 0
+	}
+	return hashROMs(roms, s.a, s.env)
+}
+
+// baseOf returns the name of the ROM of a save file.
+func (s *romFileScan) baseOf(name string) string {
+	return strings.TrimSuffix(name, s.suffix)
+}
+
+func (s *romFileScan) isTaken(dir, name string) bool {
 	return s.taken[filepath.Join(s.realDir(dir), name)]
 }
 
 // addSave adds the save dir/name once, even when two paths lead to its
 // folder (a link, or the letter case of a drive).
-func (s *melonScan) addSave(dir, name, hash string) {
+func (s *romFileScan) addSave(dir, name, hash string) {
 	key := filepath.Join(s.realDir(dir), name)
 	if s.taken[key] || strings.HasPrefix(name, ".") {
 		return
@@ -456,7 +521,7 @@ func (s *melonScan) addSave(dir, name, hash string) {
 			hash = h
 		}
 	}
-	ref := refOf(baseOf(name))
+	ref := refOf(s.baseOf(name))
 	title := hash
 	if title == "" {
 		title = ref
@@ -469,13 +534,13 @@ func (s *melonScan) addSave(dir, name, hash string) {
 
 // addFileDir notes a folder of saves, where the Daemon undoes what an
 // interrupted write left.
-func (s *melonScan) addFileDir(dir string) {
+func (s *romFileScan) addFileDir(dir string) {
 	if !slices.Contains(s.emu.FileDirs, dir) {
 		s.emu.FileDirs = append(s.emu.FileDirs, dir)
 	}
 }
 
-func (s *melonScan) realDir(dir string) string {
+func (s *romFileScan) realDir(dir string) string {
 	if r, ok := s.real[dir]; ok {
 		return r
 	}

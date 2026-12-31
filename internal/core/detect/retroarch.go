@@ -788,6 +788,10 @@ func (rr romRef) hash(a *adapters.Adapter, env Env) (string, error) {
 // its cores may be of disc systems). An archive that holds no ROM of the
 // Adapter is not a candidate.
 func (r *retroRoot) romHash(base string, a *adapters.Adapter, env Env) string {
+	if a.ROMHash == romhash.RuleName {
+		// The save has the name of its ROM: no need of the ROM itself.
+		return romhash.NameHash(base)
+	}
 	if len(a.ROMExtensions) == 0 {
 		return ""
 	}

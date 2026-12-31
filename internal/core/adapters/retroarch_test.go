@@ -113,7 +113,7 @@ func TestParseRejectsRetroArchMistakes(t *testing.T) {
 		"rom extension not denied": func(m map[string]any) { snes(m)["rom_extensions"] = []any{".sfc", ".txt"} },
 		"rom extension upper case": func(m map[string]any) { snes(m)["rom_extensions"] = []any{".SFC"} },
 		"rom extension twice":      func(m map[string]any) { snes(m)["rom_extensions"] = []any{".sfc", ".sfc"} },
-		"unknown rom hash":         func(m map[string]any) { snes(m)["rom_hash"] = "n64" },
+		"unknown rom hash":         func(m map[string]any) { snes(m)["rom_hash"] = "md5" },
 		"no rom hash":              func(m map[string]any) { delete(snes(m), "rom_hash") },
 		"core names on eden":       func(m map[string]any) { first(m)["core_names"] = []any{"Snes9x2"} },
 		"rom extensions on eden":   func(m map[string]any) { first(m)["rom_extensions"] = []any{".sfc"} },

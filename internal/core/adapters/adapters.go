@@ -98,7 +98,7 @@ var (
 	knownStrategies = map[string]bool{
 		StrategyEdenProfileUUID: true, StrategyRetroArchROM: true, StrategyRyujinxIMKVDB: true,
 		StrategyTitleFolder: true, StrategyMemoryCardFile: true, StrategyDolphinGCI: true,
-		StrategyPortFolder: true, StrategyMelonDS: true,
+		StrategyPortFolder: true, StrategyMelonDS: true, StrategyROMSave: true,
 	}
 
 	romExtensionPattern = regexp.MustCompile(`^\.[a-z0-9]{1,8}$`)
@@ -513,6 +513,8 @@ func (a *Adapter) validate() error {
 		err = validatePortLayout(a.SaveLayout)
 	case StrategyMelonDS:
 		err = validateMelonDSLayout(a.SaveLayout)
+	case StrategyROMSave:
+		err = validateROMSaveLayout(a.SaveLayout)
 	default:
 		err = validateLayout(a.SaveLayout)
 	}
@@ -547,6 +549,9 @@ func (a *Adapter) validate() error {
 		return err
 	}
 	if err := a.validateMelonDSFields(); err != nil {
+		return err
+	}
+	if err := a.validateROMSaveFields(); err != nil {
 		return err
 	}
 	if err := a.validateDiscFields(); err != nil {
@@ -684,7 +689,7 @@ func validateFolder(layout string) error {
 		return fmt.Errorf("save_layout %q must be a relative '/' path", layout)
 	}
 	if strings.ContainsAny(layout, "{}") {
-		return fmt.Errorf("save_layout %q of %s takes no placeholder", layout, StrategyRetroArchROM)
+		return fmt.Errorf("save_layout %q takes no placeholder", layout)
 	}
 	for _, seg := range strings.Split(layout, "/") {
 		switch {
@@ -743,13 +748,13 @@ func (a *Adapter) validateIndexFields() error {
 // folder name and every ROM extension is on the deny list of the Core
 // (INV-2: a ROM never enters a Version).
 func (a *Adapter) validateROMFields() error {
-	if a.TranslationStrategy == StrategyMelonDS {
-		return nil // validateMelonDSFields
+	if a.TranslationStrategy == StrategyMelonDS || a.TranslationStrategy == StrategyROMSave {
+		return nil // validateMelonDSFields, validateROMSaveFields
 	}
 	if a.TranslationStrategy != StrategyRetroArchROM {
 		switch {
 		case a.KeyFamily == KeyFamilyROMHash:
-			return fmt.Errorf("key_family %q needs translation_strategy %q or %q", KeyFamilyROMHash, StrategyRetroArchROM, StrategyMelonDS)
+			return fmt.Errorf("key_family %q needs translation_strategy %q, %q or %q", KeyFamilyROMHash, StrategyRetroArchROM, StrategyMelonDS, StrategyROMSave)
 		case len(a.CoreNames) > 0 || len(a.ROMExtensions) > 0 || a.ROMHash != "":
 			return fmt.Errorf("core_names, rom_extensions and rom_hash need translation_strategy %q", StrategyRetroArchROM)
 		}

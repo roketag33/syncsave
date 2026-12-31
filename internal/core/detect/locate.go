@@ -33,11 +33,17 @@ func Locate(fsys savefs.FS, a *adapters.Adapter, dir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if a.TranslationStrategy == adapters.StrategyMelonDS {
-		return locateMelonDS(a, tree)
-	}
 	first, _, _ := strings.Cut(a.SaveLayout, "/")
 	holds := func(f folder) bool { return slices.Contains(f.folders, first) }
+	switch a.TranslationStrategy {
+	case adapters.StrategyMelonDS:
+		return locateROMFiles(a, tree)
+	case adapters.StrategyROMSave:
+		// The root of the emulator, else a folder of saves or of ROMs.
+		if first == "." || !holds(tree[0]) {
+			return locateROMFiles(a, tree)
+		}
+	}
 	if holds(tree[0]) {
 		return dir, nil
 	}
@@ -72,13 +78,18 @@ func Locate(fsys savefs.FS, a *adapters.Adapter, dir string) (string, error) {
 // retroSiblings are entries that RetroArch creates beside its saves folder.
 var retroSiblings = []string{"states", "system", "playlists", "retroarch.cfg"}
 
-// melonFolderNames are usual names of a folder of DS saves.
-var melonFolderNames = []string{"ds", "nds", "melonds", "nintendo ds", "nintendods"}
+// systemFolders are the usual names of the folder of the saves of a system.
+var systemFolders = map[string][]string{
+	"nds": {"ds", "nds", "melonds", "nintendo ds", "nintendods"},
+	"gba": {"gba", "gameboy advance", "game boy advance"},
+	"gb":  {"gb", "gbc", "gameboy", "game boy"},
+	"psx": {"psx", "ps1", "playstation"},
+}
 
-// locateMelonDS accepts a folder with DS ROMs in it or under it, or with save
+// locateROMFiles accepts a folder with ROMs of the Adapter in it or under it, or with save
 // files in it. A folder that only holds other folders with save files, and no
 // ROM, gives the only one of them, or the only one named after the system.
-func locateMelonDS(a *adapters.Adapter, tree []folder) (string, error) {
+func locateROMFiles(a *adapters.Adapter, tree []folder) (string, error) {
 	isSave := func(name string) bool { ok, _ := path.Match(a.SavePatterns[0], name); return ok }
 	isROM := func(name string) bool {
 		ext := strings.ToLower(filepath.Ext(name))
@@ -97,12 +108,12 @@ func locateMelonDS(a *adapters.Adapter, tree []folder) (string, error) {
 		}
 		// A save beside an archive of its name: the archive may hold its ROM.
 		if slices.ContainsFunc(f.files, func(n string) bool {
-			return romhash.IsZip(n) && slices.Contains(f.files, baseOf(n)+adapters.MelonDSSaveExtension)
+			return romhash.IsZip(n) && slices.Contains(f.files, baseOf(n)+a.SaveSuffix())
 		}) {
 			return tree[0].path, nil
 		}
 		saves = append(saves, f.path)
-		if slices.Contains(melonFolderNames, strings.ToLower(path.Base(f.rel))) {
+		if slices.Contains(systemFolders[a.System], strings.ToLower(path.Base(f.rel))) {
 			named = append(named, f.path)
 		}
 	}

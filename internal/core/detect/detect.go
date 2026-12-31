@@ -236,6 +236,8 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 			emu, err = scanGCI(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		case adapters.StrategyMelonDS:
 			emu, err = scanMelonDS(a, fr, env)
+		case adapters.StrategyROMSave:
+			emu, err = scanROMFiles(a, fr, env)
 		case adapters.StrategyPortFolder:
 			emu, err = scanPortFolder(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		default:
@@ -359,7 +361,7 @@ func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 		root := filepath.Clean(filepath.FromSlash(expanded))
 		if isDir(env.FS, root) {
 			_, end, _ := strings.Cut(tpl, "}/")
-			return foundRoot{root: root, end: end, method: MethodAuto, layout: a.SaveLayout}, true
+			return foundRoot{root: root, end: end, method: MethodAuto, layout: a.SaveLayout, content: env.ContentRoots[a.ID]}, true
 		}
 	}
 	return foundRoot{}, false
