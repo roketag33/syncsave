@@ -18,6 +18,8 @@ import { DevicesView } from './components/DevicesView';
 import { GameDetail } from './components/GameDetail';
 import { GameList } from './components/GameList';
 import { Header } from './components/Header';
+import { Playthroughs } from './components/Playthroughs';
+import { ProfilePicker, ProfilesSection } from './components/Profiles';
 import { LicencePaused, rememberLicenceCause, seenLicenceCause } from './components/LicencePaused';
 import { Onboarding, type SetupState } from './components/Onboarding';
 import { ProblemsView } from './components/ProblemsView';
@@ -25,11 +27,13 @@ import { RestoreDialog } from './components/RestoreDialog';
 import { SettingsView } from './components/SettingsView';
 import { Toasts, toastText } from './components/Toast';
 import { useDaemon, type RestartState, type ToastArg } from './hooks/useDaemon';
+import { useLibrary, type LibraryChange } from './hooks/useLibrary';
 import { createTranslator, storageKey, type Lang } from './i18n';
 import { emulatorNames, findEntry, formatDate, sameKey, saveKeyId } from './model/conflicts';
 import { buildRows, type RowSave } from './model/games';
 import { conflictCount, globalState } from './model/global';
 import { forgetNotTaken, restoreToast, waitingUpload } from './model/history';
+import { libraryErrorKey, libraryGame, openPlaythrough, playthroughName, profileName } from './model/library';
 import { allProblems, withActiveProblem } from './model/problems';
 import { trayModel } from './model/tray';
 
@@ -82,7 +86,11 @@ function MainWindow({
   onSetup?: (setup: SetupState) => void;
 }) {
   const t = useMemo(() => createTranslator(lang), [lang]);
-  const [view, actions] = useDaemon(api, transport, undefined, t);
+  const { library, busy: libraryBusy, change, follow } = useLibrary(api);
+  const [view, actions] = useDaemon(api, transport, undefined, t, follow);
+  const { refresh } = actions;
+  // What a change wrote shows with the next status.
+  const changeLibrary = useCallback<LibraryChange>((run) => change(run).finally(refresh), [change, refresh]);
   const [screen, setScreen] = useState<Screen>(initialTab ?? 'games');
   // Settings opened from ECR-27 "Enter a licence key": the key field takes the focus.
   const [focusLicence, setFocusLicence] = useState(false);
@@ -250,6 +258,16 @@ function MainWindow({
     : '';
 
   const game = screen === 'game' ? rows.find((r) => r.id === gameId) : undefined;
+  const played = game ? libraryGame(library, game.system, game.titleId) : undefined;
+  const chooseProfile = async (id: string) => {
+    const outcome = await changeLibrary((a) => a.useProfile({ id }));
+    if (!outcome.ok) {
+      if (outcome.code !== 'busy') notify(libraryErrorKey(outcome.code));
+      return;
+    }
+    const chosen = outcome.value.profiles.find((p) => p.id === outcome.value.profile);
+    if (chosen) notify('desktop.profiles.opened', { name: profileName(chosen, t) });
+  };
 
   let content;
   if (screen === 'settings') {
@@ -267,6 +285,11 @@ function MainWindow({
         onShowLicence={() => openModal({ kind: 'licence', cause: licence?.cause })}
         onUnreachable={actions.refresh}
         onRefresh={actions.refresh}
+        profiles={
+          library ? (
+            <ProfilesSection library={library} busy={libraryBusy} t={t} onChange={changeLibrary} onUse={(id) => void chooseProfile(id)} />
+          ) : null
+        }
       />
     );
   } else if (screen === 'devices') {
@@ -325,6 +348,21 @@ function MainWindow({
         history={actions.history}
         onBack={() => setScreen('games')}
         onRestore={(save, entry) => openModal({ kind: 'restore', save, entry })}
+        playthroughs={
+          played ? (
+            <Playthroughs
+              key={game.id}
+              game={played}
+              busy={libraryBusy}
+              t={t}
+              onChange={changeLibrary}
+              onOpened={(name) => {
+                setHistoryReload((n) => n + 1);
+                notify('desktop.playthroughs.opened', { name });
+              }}
+            />
+          ) : null
+        }
       />
     );
   } else {
@@ -338,6 +376,10 @@ function MainWindow({
         onOpen={(id) => {
           setGameId(id);
           setScreen('game');
+        }}
+        openName={(row) => {
+          const open = openPlaythrough(library, row.system, row.titleId);
+          return open ? playthroughName(open, t) : undefined;
         }}
       />
     );
@@ -369,11 +411,12 @@ function MainWindow({
           setModal(null);
           void loadConflicts();
         }}
-        onResolve={async (versionId) => {
-          const outcome = await resolve(entry, versionId);
+        onResolve={async (versionId, keepBoth) => {
+          const outcome = await resolve(entry, versionId, keepBoth);
           if (outcome.ok) {
             setModal(null);
-            notify('conflict.done', { device: chosenDevice(entry, versionId) });
+            if (keepBoth) notify('desktop.conflict.kept_both');
+            else notify('conflict.done', { device: chosenDevice(entry, versionId) });
           }
           return outcome;
         }}
@@ -433,7 +476,10 @@ function MainWindow({
         </main>
       ) : (
         <>
-          <Header global={global} t={t} onSyncNow={() => void syncNow()} syncDisabled={view.syncInFlight} onQuit={onQuit} />
+          <Header global={global} t={t} onSyncNow={() => void syncNow()} syncDisabled={view.syncInFlight}
+            onQuit={onQuit}
+            profile={<ProfilePicker library={library} busy={libraryBusy} t={t} onUse={(id) => void chooseProfile(id)} />}
+          />
           <Banners
             conflicts={conflicts}
             problems={problems.length}

@@ -1252,9 +1252,9 @@ export function FirstSyncStep({
           setOpen(null);
           void loadConflicts();
         }}
-        onResolve={async (versionId): Promise<Outcome<unknown>> => {
+        onResolve={async (versionId, keepBoth): Promise<Outcome<unknown>> => {
           try {
-            const value = await api.resolve({ version: versionId });
+            const value = await api.resolve(keepBoth ? { version: versionId, keep_both: true } : { version: versionId });
             if (mounted.current) {
               setOpen(null);
               await loadConflicts();

@@ -283,6 +283,23 @@ describe('typed client', () => {
     },
     { name: 'markFirstLaunch', run: (a) => a.markFirstLaunch(), want: { method: 'POST', path: '/v1/setup/launch', options: {} } },
     { name: 'finishSetup', run: (a) => a.finishSetup(), want: { method: 'POST', path: '/v1/setup/done', options: {} } },
+    // AD-25: the profiles of the account, the playthroughs of a game.
+    { name: 'library', run: (a) => a.library(), want: { method: 'GET', path: '/v1/library', options: {} } },
+    {
+      name: 'putProfile',
+      run: (a) => a.putProfile({ name: 'Zoe' }),
+      want: { method: 'POST', path: '/v1/library/profiles', options: { body: { name: 'Zoe' } } },
+    },
+    {
+      name: 'useProfile',
+      run: (a) => a.useProfile({ id: 'main' }),
+      want: { method: 'POST', path: '/v1/library/profile', options: { body: { id: 'main' } } },
+    },
+    {
+      name: 'putPlaythrough',
+      run: (a) => a.putPlaythrough({ adapter: 'eden', title_id: titleA, id: 'main', use: true }),
+      want: { method: 'POST', path: '/v1/library/playthroughs', options: { body: { adapter: 'eden', title_id: titleA, id: 'main', use: true } } },
+    },
     // Story 6.3: a device leaves the account.
     { name: 'unpair', run: (a) => a.unpair(), want: { method: 'POST', path: '/v1/devices/unpair', options: {} } },
   ];

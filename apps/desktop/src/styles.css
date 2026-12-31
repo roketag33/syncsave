@@ -150,6 +150,8 @@ b {
 .version-card,
 .conflict-entry,
 .settings__section,
+.playthrough,
+.playthroughs__new,
 .devices__row {
   --face: var(--board);
   --light: var(--line);
@@ -196,6 +198,7 @@ b {
 }
 
 /* Cards inside a board, one tone up. */
+.playthrough,
 .setup__card,
 .setup__games,
 .setup__confirm-row,
@@ -364,6 +367,14 @@ input[type='checkbox']:disabled {
 .header__status .glyph {
   width: 27px;
   height: 27px;
+}
+
+.header__profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--mist);
 }
 
 .header__hint {
@@ -876,6 +887,77 @@ input[type='checkbox']:disabled {
   margin-bottom: var(--space-3);
 }
 
+/* The playthroughs of a game, and the profiles of the account (AD-25): the
+   current one is the save the player has, in yellow. */
+.playthroughs {
+  margin-bottom: var(--space-5);
+}
+
+.playthroughs__list,
+.profiles {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  list-style: none;
+  width: 100%;
+}
+
+.playthrough {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  min-height: 63px;
+  padding: 6px 18px;
+}
+
+.playthrough--active {
+  --edge: var(--save);
+}
+
+.playthrough__name {
+  flex: 1 1 200px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.playthrough__name .link-button {
+  margin-left: var(--space-3);
+  font-weight: 400;
+}
+
+.playthrough__rename {
+  display: flex;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.playthrough__state {
+  color: var(--mist);
+}
+
+.playthrough--active .playthrough__state {
+  color: var(--save);
+  font-weight: 800;
+}
+
+.playthroughs__new {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 640px;
+  padding: var(--space-4) 20px;
+}
+
+.profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+}
+
 .history {
   margin-bottom: var(--space-4);
 }
@@ -1313,6 +1395,8 @@ input[type='checkbox']:disabled {
   .version-card,
   .conflict-entry,
   .settings__section,
+  .playthrough,
+  .playthroughs__new,
   .devices__row {
     border: 2px solid;
     background-image: none;

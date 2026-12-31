@@ -5,7 +5,7 @@
 // Service, INV-16); links open in the browser of the system through the
 // shell; nothing is bought here (OQ-3). Not here: connecting the player's
 // own storage (E08), linking this Device to another account.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { LocalApi } from '../api/client';
 import type { components } from '../api/generated/schema';
 import { DaemonUnreachableError, type AutostartState, type Transport } from '../api/transport';
@@ -83,6 +83,7 @@ export function SettingsView({
   onShowLicence,
   onUnreachable,
   onRefresh,
+  profiles = null,
 }: {
   api: LocalApi;
   transport: Transport;
@@ -100,6 +101,8 @@ export function SettingsView({
   onUnreachable: () => void;
   /** Asks a new status (after a key or an update). */
   onRefresh: () => void;
+  /** The profiles of the account (AD-25). */
+  profiles?: ReactNode;
 }) {
   const mounted = useRef(true);
   useEffect(() => {
@@ -303,6 +306,8 @@ export function SettingsView({
           </p>
         ) : null}
       </section>
+
+      {profiles}
 
       <section className="settings__section" aria-labelledby="settings-account" data-testid="settings-account">
         <h3 id="settings-account">{t('desktop.settings.section_account')}</h3>

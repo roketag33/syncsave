@@ -1,5 +1,6 @@
 // Global status line and "Sync now" (ECR-16), plus the offline hint
 // (E04-REQ-16): no modal, every game stays listed.
+import type { ReactNode } from 'react';
 import type { Translate } from '../i18n';
 import type { GlobalState } from '../model/global';
 import type { PillIcon, PillTone } from '../model/games';
@@ -19,6 +20,7 @@ export function Header({
   onSyncNow,
   syncDisabled,
   onQuit,
+  profile = null,
 }: {
   global: GlobalState;
   t: Translate;
@@ -26,6 +28,8 @@ export function Header({
   syncDisabled: boolean;
   /** Set when there may be no tray menu to quit from (E04-REQ-08). */
   onQuit?: () => void;
+  /** Who is playing, once the account has two profiles. */
+  profile?: ReactNode;
 }) {
   const pill = global.animated
     ? { icon: 'spinner' as const, tone: 'sync' as const }
@@ -59,6 +63,7 @@ export function Header({
           {t('desktop.action.quit')}
         </button>
       ) : null}
+      {profile}
       {global.offline ? <p className="header__hint">{t('desktop.offline.hint')}</p> : null}
     </header>
   );

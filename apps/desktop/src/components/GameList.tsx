@@ -13,6 +13,7 @@ export function GameList({
   activity,
   now,
   onOpen,
+  openName = () => undefined,
 }: {
   rows: readonly GameRow[];
   loading: boolean;
@@ -20,6 +21,8 @@ export function GameList({
   activity: ReadonlyMap<string, number>;
   now: number;
   onOpen: (rowId: string) => void;
+  /** The name of the current playthrough of a game that has several. */
+  openName?: (row: GameRow) => string | undefined;
 }) {
   if (loading) {
     return (
@@ -58,6 +61,7 @@ export function GameList({
                     {row.name}
                   </button>
                 )}
+                {openName(row) ? <span className="games__secondary">{openName(row)}</span> : null}
                 {row.emulatorRunning ? (
                   <span className="games__secondary">{t('desktop.games.emulator_running', { emulator: row.emulatorRunning })}</span>
                 ) : null}

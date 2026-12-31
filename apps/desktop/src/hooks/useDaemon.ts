@@ -165,8 +165,11 @@ export interface DaemonActions {
   loadConflicts(): Promise<void>;
   /** Postpones one Conflict (INV-18); it stays open. */
   later(entry: ConflictEntry): Promise<void>;
-  /** Keeps one Version of the Conflict; the Daemon writes it (INV-7). */
-  resolve(entry: ConflictEntry, versionId: string): Promise<Outcome<ResolveResult>>;
+  /**
+   * Keeps one Version of the Conflict; the Daemon writes it (INV-7). With
+   * keepBoth, each other one becomes a playthrough of its own (AD-25).
+   */
+  resolve(entry: ConflictEntry, versionId: string, keepBoth?: boolean): Promise<Outcome<ResolveResult>>;
   history(adapter: string, titleId: string): Promise<HistoryResult>;
   restore(target: RestoreTarget): Promise<Outcome<RestoreResult>>;
   /** Shows an information toast. */
@@ -183,13 +186,15 @@ export function errorCode(err: unknown): string {
 /**
  * translate, when given, turns the system notifications of each status
  * (ECR-23, model/notifications.ts) into texts of the window's language;
- * without it no notification is shown.
+ * without it no notification is shown. follow, when given, ends each poll
+ * with a read of its own (it never rejects).
  */
 export function useDaemon(
   api: LocalApi,
   transport: Transport,
   now: () => number = monotonic,
   translate?: Translate,
+  follow?: (status: StatusResult) => Promise<void>,
 ): [DaemonView, DaemonActions] {
   const [view, setView] = useState<DaemonView>({
     status: null,
@@ -453,6 +458,7 @@ export function useDaemon(
         await refreshNames(status);
         if (mounted.current) await followConflicts(status);
         if (mounted.current) await readLaunches();
+        if (mounted.current) await follow?.(status);
       }
     } catch (err) {
       if (err instanceof DaemonUnreachableError) {
@@ -470,7 +476,7 @@ export function useDaemon(
       finish();
       if (mounted.current) schedule();
     }
-  }, [api, now, schedule, refreshNames, followConflicts, readLaunches]);
+  }, [api, now, schedule, refreshNames, followConflicts, readLaunches, follow]);
 
   useEffect(() => {
     pollRef.current = () => void poll();
@@ -615,13 +621,15 @@ export function useDaemon(
   );
 
   const resolve = useCallback(
-    async (entry: ConflictEntry, versionId: string): Promise<Outcome<ResolveResult>> => {
+    async (entry: ConflictEntry, versionId: string, keepBoth = false): Promise<Outcome<ResolveResult>> => {
       try {
-        const value = await api.resolve({ version: versionId });
-        rememberNotTaken(
-          entry.key,
-          entry.versions.filter((v) => v.version_id !== versionId).map((v) => v.version_id),
-        );
+        const value = await api.resolve(keepBoth ? { version: versionId, keep_both: true } : { version: versionId });
+        if (!keepBoth) {
+          rememberNotTaken(
+            entry.key,
+            entry.versions.filter((v) => v.version_id !== versionId).map((v) => v.version_id),
+          );
+        }
         // The read of the launches after that of the Conflicts, one at a time.
         void loadConflicts().then(refreshLaunches);
         if (mounted.current) schedule(0);

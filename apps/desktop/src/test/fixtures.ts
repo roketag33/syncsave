@@ -6,6 +6,7 @@ import type {
   ConflictVersions,
   HistoryEntry,
   LaunchState,
+  LibraryResult,
   SaveKey,
   StateCode,
   StatusBinding,
@@ -177,6 +178,9 @@ export class FakeTransport implements Transport {
   /** Whether a sync reaches the Service: then GET /v1/setup says first_sync_done, as the Daemon would. */
   syncReaches = true;
   onConfirm: (body: unknown) => Promise<unknown> = async (body) => body;
+  /** What GET /v1/library answers, and what a change of it gives (AD-25). */
+  library: LibraryResult = { profile: 'main', profiles: [{ id: 'main' }], games: [] };
+  onLibrary: (path: string, body: unknown) => Promise<LibraryResult> = async () => this.library;
   /**
    * What GET /v1/conflicts answers; when null, one entry without Versions
    * for each Save the status says is in conflict.
@@ -336,6 +340,13 @@ export class FakeTransport implements Transport {
       case 'GET /v1/status':
         if (this.statusFailure) throw this.statusFailure;
         return structuredClone(this.status) as T;
+      case 'GET /v1/library':
+        return structuredClone(this.library) as T;
+      case 'POST /v1/library/profiles':
+      case 'POST /v1/library/profile':
+      case 'POST /v1/library/playthroughs':
+        this.library = await this.onLibrary(path, options.body);
+        return structuredClone(this.library) as T;
       case 'GET /v1/games':
         return { games: structuredClone(this.games) } as T;
       case 'POST /v1/sync': {

@@ -283,6 +283,8 @@ describe('the Conflict dialog (E04-REQ-40 to E04-REQ-44)', () => {
     expect(fake.callsTo('POST', '/v1/resolutions')).toHaveLength(0);
     await user.tab();
     await user.tab();
+    expect(within(dialog).getByRole('button', { name: t('desktop.conflict.keep_both') })).toHaveFocus();
+    await user.tab();
     expect(continueButton(dialog)).toHaveFocus();
 
     await user.keyboard('{Escape}');
