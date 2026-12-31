@@ -16,7 +16,7 @@ Demandé par l'utilisateur le 2026-12-31 : que l'application continue de sauvega
 
 ## Ce qui est fait
 
-- `Later.kt` : trois travaux de `JobScheduler`, tous avec réseau exigé et gardés après un redémarrage. Le régulier passe toutes les 15 min, le plus court qu'Android accepte. Un autre part quand l'interface se ferme avec quelque chose à envoyer. Le dernier passe 5 min après « Jouer ». Ces deux-là réessaient de moins en moins souvent tant qu'il reste un envoi.
+- `Later.kt` : trois travaux de `JobScheduler`, tous avec réseau exigé et gardés après un redémarrage. Le régulier passe toutes les 15 min, le plus court qu'Android accepte. Un autre part 30 s après que l'interface se ferme avec quelque chose à envoyer, sauf si elle revient avant. Le dernier passe 5 min après « Jouer ». Ces deux-là réessaient de moins en moins souvent tant qu'il reste un envoi.
 - `Session.background` : la même session, le même Cœur et le même fil que l'interface. Interface visible : rien. L'interface qui s'ouvre interrompt le travail en cours.
 - `Folders.background` : quels émulateurs laisser de côté. `Closure.background` : la seule preuve est la marque « arrêté » d'Android, relue à chaque question.
 - `internal/client/daemon` : `CatchUpWithout`, une synchro qui laisse intactes les Liaisons des émulateurs mis de côté.

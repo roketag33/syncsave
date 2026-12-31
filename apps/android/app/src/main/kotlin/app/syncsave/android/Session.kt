@@ -220,7 +220,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                 runCatching {
                     val core = core()
                     if (!core.account().linked) return@runCatching
-                    val r = folders.background(core, playing)
+                    val r = folders.background(core)
                     waits = r.offline || r.problem != null || r.linked.any(::unsent)
                     if (r.problem == null && !visible) later.tell(r.linked.flatMap { it.games }.filter { it.state == "conflict" || it.state == "failed" }.map { it.name })
                 }.onFailure { waits = true }
@@ -591,6 +591,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             playing = null
             return show(model.copy(problem = "android.gate.no_launch"))
         }
+        folders.opened(id)
         if (savesInBackground) later.afterPlay()
         val texts = Texts(context)
         val said = if (offline) texts["gate.offline"] else if (arrived.isNotEmpty()) texts["android.home.received", "games" to arrived] else return

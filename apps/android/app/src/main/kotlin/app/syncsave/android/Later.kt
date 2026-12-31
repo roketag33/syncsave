@@ -35,8 +35,9 @@ class Later(private val context: Context) {
         jobs.schedule(job(id).setMinimumLatency(after).setBackoffCriteria(RETRY, JobInfo.BACKOFF_POLICY_EXPONENTIAL).build())
     }
 
-    /** The interface leaves with something to send. */
-    fun soon() = once(SOON, 0)
+    /** The interface leaves with something to send: not for the time of a page
+     *  of Android that SyncSave opens itself. */
+    fun soon() = once(SOON, LEAVE)
 
     /** A game opened: its first saves do not wait for the regular job. */
     fun afterPlay() = once(PLAYED, PLAY)
@@ -74,6 +75,7 @@ class Later(private val context: Context) {
         /** The shortest period Android accepts. */
         const val EVERY = 15 * MINUTE
         private const val PLAY = 5 * MINUTE
+        private const val LEAVE = MINUTE / 2
         private const val RETRY = MINUTE
     }
 }

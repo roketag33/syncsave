@@ -38,7 +38,8 @@ class BackgroundTest : WithThePc() {
      *  left to send then goes. */
     private fun away() {
         eventually("SyncSave behind", 30) { true.takeIf { !onMain { app.session.shows } } }
-        eventually("no job at once", 60) { true.takeIf { jobs.getPendingJob(Later.SOON) == null } }
+        if (jobs.getPendingJob(Later.SOON) != null) shell("cmd jobscheduler run -f ${app.packageName} ${Later.SOON}")
+        eventually("the job of the leaving", 60) { true.takeIf { jobs.getPendingJob(Later.SOON) == null } }
         rested()
     }
 
@@ -115,6 +116,13 @@ class BackgroundTest : WithThePc() {
         run()
         assertEquals("written while Eden runs", old, content("eden", path).toList())
         assertEquals(emptyList<String>(), journal("eden", "changed"))
+
+        // The access is lost: what is known of the games stays.
+        val bindings = { java.io.File(app.stateDir, "state.json").readText().substringAfter("\"bindings\"").substringBefore("\"kept_bases\"") }
+        val known = bindings()
+        withdraw("eden", "saves")
+        run()
+        assertEquals(known, bindings())
         report("Eden arrêté : ni lu ni réveillé ; ouvert : lu, rien d'écrit")
     }
 
