@@ -1,0 +1,96 @@
+// The application at rest: a window nobody looks at goes, and a window opened
+// hidden tells what happened since, once.
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from './App';
+import { notifyStorageKey, pollVisibleMs } from './hooks/useDaemon';
+import { createTranslator } from './i18n';
+import { FakeTransport, binding, conflictEntry, conflictVersion, game, save, statusOf, titleA, titleB, versionA, versionB } from './test/fixtures';
+
+const t = createTranslator('fr');
+
+function quietFake(): FakeTransport {
+  const fake = new FakeTransport();
+  fake.status = statusOf([save(titleA, [binding('eden', 'up_to_date')])]);
+  fake.games = [game(titleA, 'Synthetic Quest'), game(titleB, 'Second Quest')];
+  return fake;
+}
+
+const conflicted = () => statusOf([save(titleA, [binding('eden', 'up_to_date')]), save(titleB, [binding('eden', 'conflict')])]);
+
+/** One more poll. */
+async function poll() {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(pollVisibleMs + 100);
+  });
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('the application at rest', () => {
+  it('asks to rest with the mark it read, once nothing is left to tell', async () => {
+    const fake = quietFake();
+    fake.attention = 'ab12';
+    render(<App transport={fake} lang="fr" />);
+    await screen.findByText('Synthetic Quest');
+    await poll();
+    await waitFor(() => expect(fake.rests).toContain('ab12'));
+  });
+
+  it('stays while the player has a dialog open, or a problem is not told yet', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const fake = quietFake();
+    fake.status = conflicted();
+    fake.conflicts = {
+      conflicts: [conflictEntry(titleB, [conflictVersion({ version_id: versionA, this_device: true, adapter: 'eden' }), conflictVersion({ version_id: versionB })])],
+      offline: false,
+    };
+    render(<App transport={fake} lang="fr" />);
+    await user.click(await screen.findByRole('button', { name: t('desktop.action.view_conflicts') }));
+    await user.click(await screen.findByRole('button', { name: t('desktop.action.decide') }));
+    await screen.findByRole('dialog');
+    fake.rests = [];
+    await poll();
+    await poll();
+    expect(fake.rests).toEqual([]);
+
+    const failing = quietFake();
+    failing.status = statusOf([save(titleA, [binding('eden', 'failed', { cause: 'read_error' })])]);
+    render(<App transport={failing} lang="fr" />);
+    await poll();
+    await poll();
+    expect(failing.rests).toEqual([]);
+  });
+
+  it('opened hidden, tells the choice that appeared since the last window, and nothing it told before', async () => {
+    const first = quietFake();
+    const view = render(<App transport={first} lang="fr" />);
+    await poll();
+    await waitFor(() => expect(first.rests.length).toBeGreaterThan(0));
+    expect(localStorage.getItem(notifyStorageKey)).not.toBeNull();
+    view.unmount();
+
+    const second = quietFake();
+    second.status = conflicted();
+    const woken = render(<App transport={second} lang="fr" background />);
+    await waitFor(() => expect(second.notifications).toHaveLength(1));
+    expect(second.notifications[0]?.body).toBe(t('desktop.notify.conflict', { n: 1 }));
+    await poll();
+    await waitFor(() => expect(second.rests.length).toBeGreaterThan(0));
+    woken.unmount();
+
+    const third = quietFake();
+    third.status = conflicted();
+    render(<App transport={third} lang="fr" background />);
+    await poll();
+    await waitFor(() => expect(third.rests.length).toBeGreaterThan(0));
+    expect(third.notifications).toHaveLength(0);
+  });
+});

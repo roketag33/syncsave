@@ -95,6 +95,7 @@ function MainWindow({
   onLang = () => undefined,
   setup = null,
   onSetup = () => undefined,
+  background = false,
 }: {
   transport: Transport;
   api: LocalApi;
@@ -108,10 +109,21 @@ function MainWindow({
   /** The setup the Daemon keeps (the agreement to the reports, story 4.6). */
   setup?: SetupState | null;
   onSetup?: (setup: SetupState) => void;
+  /** This window was opened hidden, to tell what happened. */
+  background?: boolean;
 }) {
   const t = useMemo(() => createTranslator(lang), [lang]);
   const { library, busy: libraryBusy, change, follow } = useLibrary(api);
-  const [view, actions] = useDaemon(api, transport, undefined, t, follow);
+  // A window nobody looks at goes once nothing is left to do or to tell; the
+  // shell refuses while it shows. A dialog or a change in progress keeps it.
+  const occupied = useRef(false);
+  const onQuiet = useCallback(
+    (mark: string) => {
+      if (!occupied.current) void transport.rest(mark);
+    },
+    [transport],
+  );
+  const [view, actions] = useDaemon(api, transport, undefined, t, follow, background, onQuiet);
   const { refresh } = actions;
   // What a change wrote shows with the next status.
   const changeLibrary = useCallback<LibraryChange>((run) => change(run).finally(refresh), [change, refresh]);
@@ -133,6 +145,10 @@ function MainWindow({
   }, [view.unreachable, view.status, onConnected]);
   const [gameId, setGameId] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalState>(null);
+  const working = modal !== null || libraryBusy || view.syncInFlight || view.restart === 'restarting';
+  useEffect(() => {
+    occupied.current = working;
+  }, [working]);
   // A stopped Daemon closes the dialog: it would come back stale, without
   // its focus, when the Daemon restarts.
   if (view.unreachable && modal !== null) setModal(null);
@@ -571,7 +587,7 @@ function setupReadFailed(err: unknown): boolean {
  * during the setup shows the stopped screen at once, then the setup again.
  * Any other failed read shows an error with Retry, and nothing else.
  */
-export function App({ transport, lang: initialLang }: { transport: Transport; lang: Lang }) {
+export function App({ transport, lang: initialLang, background = false }: { transport: Transport; lang: Lang; background?: boolean }) {
   const api = useMemo(() => createClient(transport), [transport]);
   const [lang, setLang] = useState<Lang>(initialLang);
   const t = useMemo(() => createTranslator(lang), [lang]);
@@ -725,6 +741,7 @@ export function App({ transport, lang: initialLang }: { transport: Transport; la
       onLang={chooseLang}
       setup={setup}
       onSetup={setSetup}
+      background={background}
     />
   );
 }

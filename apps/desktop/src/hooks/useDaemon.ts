@@ -39,8 +39,27 @@ import {
 } from '../model/games';
 import type { Translate } from '../i18n';
 import { rememberNotTaken, restoreKeptInConflict } from '../model/history';
-import { initialNotifyState, nextNotifications, type NotifyState } from '../model/notifications';
+import { initialNotifyState, nextNotifications, recall, remember, type NotifyState } from '../model/notifications';
 import { allProblems, isSettled, requestProblemId } from '../model/problems';
+
+/** Where the window that goes keeps what it told, for the next one (rest mode of the shell). */
+export const notifyStorageKey = 'syncsave.notify_state';
+
+function readNotify(): string | null {
+  try {
+    return localStorage.getItem(notifyStorageKey);
+  } catch {
+    return null;
+  }
+}
+
+function writeNotify(value: string): void {
+  try {
+    localStorage.setItem(notifyStorageKey, value);
+  } catch {
+    // Not kept: the next window tells nothing of what it finds open.
+  }
+}
 
 /** Where the end of the trial already told is kept (ECR-23): one notification per end. */
 export const trialNotifiedStorageKey = 'syncsave.notified_trial';
@@ -187,7 +206,9 @@ export function errorCode(err: unknown): string {
  * translate, when given, turns the system notifications of each status
  * (ECR-23, model/notifications.ts) into texts of the window's language;
  * without it no notification is shown. follow, when given, ends each poll
- * with a read of its own (it never rejects).
+ * with a read of its own (it never rejects). background: this window was opened
+ * hidden, to tell what happened since the last one went. onQuiet is called after
+ * a status with nothing left to tell, with the last mark of GET /v1/launches.
  */
 export function useDaemon(
   api: LocalApi,
@@ -195,6 +216,8 @@ export function useDaemon(
   now: () => number = monotonic,
   translate?: Translate,
   follow?: (status: StatusResult) => Promise<void>,
+  background = false,
+  onQuiet?: (mark: string) => void,
 ): [DaemonView, DaemonActions] {
   const [view, setView] = useState<DaemonView>({
     status: null,
@@ -248,6 +271,8 @@ export function useDaemon(
   const conflictsRef = useRef<ConflictsResult | null>(null);
   /** The launches already seen: the window shows itself once for each. */
   const seenLaunches = useRef(new Set<string>());
+  /** The mark of the last GET /v1/launches; null before it. */
+  const mark = useRef<string | null>(null);
   /** A GET /v1/launches in flight outside a poll. */
   const launchesInFlight = useRef<Promise<void> | null>(null);
 
@@ -384,7 +409,9 @@ export function useDaemon(
   const readLaunches = useCallback(async () => {
     let launches: LaunchState[];
     try {
-      launches = ((await api.launches()).launches ?? []).filter((l) => l.waiting);
+      const read = await api.launches();
+      mark.current = read.attention ?? '';
+      launches = (read.launches ?? []).filter((l) => l.waiting);
     } catch {
       launches = [];
     }
@@ -504,18 +531,27 @@ export function useDaemon(
     translateRef.current = translate;
   }, [translate]);
   const notifyState = useRef<NotifyState | null>(null);
+  const quietRef = useRef(onQuiet);
+  useEffect(() => {
+    quietRef.current = onQuiet;
+  }, [onQuiet]);
   const { status: notifyStatus, statusAt: notifyAt, requestError: notifyRequestError } = view;
   useEffect(() => {
     const tr = translateRef.current;
     if (notifyStatus === null || tr === undefined) return;
-    const prev = notifyState.current ?? initialNotifyState(readTrialTold());
+    const prev = notifyState.current ?? (background ? recall(readNotify(), readTrialTold()) : initialNotifyState(readTrialTold()));
     const rows = buildRows(notifyStatus, keyOnly, 'en');
     const problems = allProblems(rows, notifyRequestError, notifyStatus.update_failure).length;
     const { state, notifications } = nextNotifications(prev, { status: notifyStatus, problems }, notifyAt);
     notifyState.current = state;
     if (state.trialTold !== prev.trialTold) writeTrialTold(state.trialTold);
     for (const n of notifications) void transport.notify(tr('product.name'), tr(n.bodyKey, n.args)).catch(() => undefined);
-  }, [notifyStatus, notifyAt, notifyRequestError, transport]);
+    // A problem not told yet keeps the window: it is told once it lasts.
+    if (mark.current !== null && (state.problemsSince === null || state.problemsTold)) {
+      writeNotify(remember(state));
+      quietRef.current?.(mark.current);
+    }
+  }, [notifyStatus, notifyAt, notifyRequestError, transport, background]);
 
   /** A stopped Daemon met by a request: the stopped screen shows at once. */
   const markUnreachable = useCallback(() => {

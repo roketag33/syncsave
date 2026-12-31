@@ -3,11 +3,14 @@ package daemon
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
@@ -87,6 +90,11 @@ type LaunchState struct {
 // LaunchesResult lists the launches that wait for a choice.
 type LaunchesResult struct {
 	Launches []LaunchState `json:"launches"`
+	// Attention changes each time something concerns the player: a choice to
+	// make, a save that fails, a licence. It has no other meaning. The desktop
+	// application compares it while its window is closed: reading it costs
+	// nothing, where a status measures every save.
+	Attention string `json:"attention"`
 }
 
 // launch is a launch that waits for a choice, in memory.
@@ -223,11 +231,34 @@ func (o *Ops) Launches(_ context.Context) (LaunchesResult, error) {
 		}
 		return strings.Compare(a.id, b.id)
 	})
-	out := LaunchesResult{Launches: make([]LaunchState, 0, len(ls))}
+	out := LaunchesResult{Launches: make([]LaunchState, 0, len(ls)), Attention: o.attention()}
 	for _, l := range ls {
 		out.Launches = append(out.Launches, stateOfLaunch(l))
 	}
 	return out, nil
+}
+
+// attention sums up, from the state kept on disk, what the player must know.
+func (o *Ops) attention() string {
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return ""
+	}
+	var lines []string
+	for i := range st.Saves {
+		if sv := &st.Saves[i]; inConflict(sv) && !sv.Postponed {
+			lines = append(lines, fmt.Sprintf("conflict %+v", sv.Key))
+		}
+	}
+	for _, b := range st.Bindings {
+		if b.State == StateFailed {
+			lines = append(lines, fmt.Sprintf("failed %s %s %s", b.Adapter, b.TitleID, b.Cause))
+		}
+	}
+	slices.Sort(lines)
+	lines = append(lines, "licence "+st.LicenceRefusal)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(sum[:8])
 }
 
 // ReleaseLaunch ends the wait of the launch id; an unknown launch is

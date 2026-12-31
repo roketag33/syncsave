@@ -44,6 +44,30 @@ export function initialNotifyState(trialTold: string | null = null): NotifyState
   return { conflicts: null, problemsSince: null, problemsTold: false, storageAway: null, trialTold };
 }
 
+/** What a window opened in the background must know of the last one, which went. */
+type Remembered = Pick<NotifyState, 'conflicts' | 'problemsTold' | 'storageAway'>;
+
+export function remember(state: NotifyState): string {
+  const kept: Remembered = { conflicts: state.conflicts, problemsTold: state.problemsTold, storageAway: state.storageAway };
+  return JSON.stringify(kept);
+}
+
+/** The state to go on with; from nothing when what was kept is not readable. */
+export function recall(raw: string | null, trialTold: string | null): NotifyState {
+  const state = initialNotifyState(trialTold);
+  try {
+    const kept = JSON.parse(raw ?? '') as Partial<Remembered>;
+    return {
+      ...state,
+      conflicts: Array.isArray(kept.conflicts) ? kept.conflicts.filter((k): k is string => typeof k === 'string') : null,
+      problemsTold: kept.problemsTold === true,
+      storageAway: typeof kept.storageAway === 'boolean' ? kept.storageAway : null,
+    };
+  } catch {
+    return state;
+  }
+}
+
 export interface NotifyInput {
   status: StatusResult;
   /** The number of active problems (Problems, ECR-24) at this status. */

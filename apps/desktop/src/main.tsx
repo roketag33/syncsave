@@ -7,9 +7,12 @@ import './styles.css';
 
 const root = document.getElementById('root');
 if (root) {
-  createRoot(root).render(
-    <StrictMode>
-      <App transport={defaultTransport()} lang={initialLanguage()} />
-    </StrictMode>,
+  const transport = defaultTransport();
+  void transport.startedInBackground().then((background) =>
+    createRoot(root).render(
+      <StrictMode>
+        <App transport={transport} lang={initialLanguage()} background={background} />
+      </StrictMode>,
+    ),
   );
 }

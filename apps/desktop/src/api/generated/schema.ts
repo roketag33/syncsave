@@ -2529,6 +2529,13 @@ export interface components {
             conflicts: components["schemas"]["SaveKey"][];
         };
         LaunchesResult: {
+            /**
+             * @description Changes each time something concerns the player (a choice to make, a
+             *     save that fails, a licence), and has no other meaning. The desktop
+             *     application compares it while its window is closed; unlike
+             *     GET /v1/status, it measures no save. Empty when unknown.
+             */
+            attention: string;
             /** @description The waiting launches, oldest first. */
             launches: components["schemas"]["LaunchState"][];
         };

@@ -14,6 +14,10 @@ func Running() (map[string]bool, error) { return running() }
 // name, "" when it is not known.
 func Folder(name string) string { return folder(name) }
 
+// Yield puts this process behind the others for the processor: the Daemon works
+// while the player plays, and the game always comes first.
+func Yield() error { return yield() }
+
 func add(set map[string]bool, name string) {
 	if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
 		set[name] = true

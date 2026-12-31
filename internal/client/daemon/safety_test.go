@@ -374,3 +374,37 @@ func TestAPlaythroughBegunMeanwhileIsNotEmpty(t *testing.T) {
 	wantFile(t, b.melonFile(), progress2)
 	wantHead(t, svc, slotKey(ndsKey, id), progress2)
 }
+
+// The application sleeps with its window closed: what concerns the player, and
+// only that, changes the mark it compares.
+func TestAttentionChangesWhenThePlayerIsNeeded(t *testing.T) {
+	mark := func(f *fixture) string {
+		res, err := f.ops.Launches(context.Background())
+		if err != nil || res.Attention == "" {
+			t.Fatalf("%+v, %v", res, err)
+		}
+		return res.Attention
+	}
+	f, svc := synced(t)
+	quiet := mark(f)
+	f.play("eden", synthtest.TitleA, "a progress like any other")
+	f.sync()
+	if mark(f) != quiet {
+		t.Error("a progress sent wakes the application")
+	}
+	b := newFixture(t)
+	b.play("eden", synthtest.TitleA, "another progress")
+	before := mark(b)
+	b.enrollToken(svc, servicetest.Token2)
+	b.sync()
+	told := mark(b)
+	if told == before {
+		t.Error("a choice to make does not wake the application")
+	}
+	if _, err := b.ops.Later(context.Background(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if mark(b) == told {
+		t.Error("a choice put off still calls")
+	}
+}

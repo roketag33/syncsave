@@ -112,7 +112,8 @@ pub fn entry_content(appimage: &str) -> Option<String> {
     }
     let exec = quote_exec_arg(appimage)?;
     Some(format!(
-        "[Desktop Entry]\nType=Application\nName={APP_NAME}\nExec={exec}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+        "[Desktop Entry]\nType=Application\nName={APP_NAME}\nExec={exec} {}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        crate::rest::BACKGROUND_ARG
     ))
 }
 
@@ -400,7 +401,7 @@ mod windows {
         let (marker, _) = hkcu.create_subkey(marker_key())?;
         if enabled {
             let exe = std::env::current_exe()?;
-            let command = format!("\"{}\"", exe.display());
+            let command = format!("\"{}\" {}", exe.display(), crate::rest::BACKGROUND_ARG);
             run.set_value(APP_NAME, &command)?;
             absent_ok(marker.delete_value(MARKER_VALUE))
         } else {
@@ -554,7 +555,7 @@ mod tests {
                 "[Desktop Entry]",
                 "Type=Application",
                 name.as_str(),
-                "Exec=\"/home/player/app.AppImage\"",
+                "Exec=\"/home/player/app.AppImage\" --background",
                 "Terminal=false",
                 "X-GNOME-Autostart-enabled=true",
             ]

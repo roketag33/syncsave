@@ -4161,8 +4161,15 @@ components:
             $ref: '../openapi/syncsave-v1.yaml#/components/schemas/SaveKey'
     LaunchesResult:
       type: object
-      required: [launches]
+      required: [launches, attention]
       properties:
+        attention:
+          type: string
+          description: |
+            Changes each time something concerns the player (a choice to make, a
+            save that fails, a licence), and has no other meaning. The desktop
+            application compares it while its window is closed; unlike
+            GET /v1/status, it measures no save. Empty when unknown.
         launches:
           type: array
           description: The waiting launches, oldest first.

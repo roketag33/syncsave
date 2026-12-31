@@ -65,6 +65,14 @@ export interface Transport extends CallTransport {
   setTitle(title: string): void;
   /** Shows and focuses the window, for a game that waits for a choice (story 4.3); never fails. */
   showWindow(): Promise<void>;
+  /** Why this window was opened: hidden, to tell what happened since the last one, or not; never fails. */
+  startedInBackground(): Promise<boolean>;
+  /**
+   * Nothing is left to do nor to tell: a window hidden long enough goes, and
+   * the shell watches in its place until the mark of GET /v1/launches changes
+   * (`attention`); never fails.
+   */
+  rest(mark: string): Promise<void>;
   /**
    * Opens the native folder picker (story 4.5, E04-REQ-72): the folder
    * chosen, or null when the player cancels or no picker exists. The
@@ -156,8 +164,26 @@ function rejectionCode(err: unknown): string {
   return 'internal_error';
 }
 
+/** Why the shell opened this window: hidden, or for an action of the notification menu. */
+interface Start {
+  background: boolean;
+  action: string | null;
+}
+
+async function readStart(): Promise<Start> {
+  try {
+    const start = await invoke<Partial<Start> | undefined>('started');
+    return { background: start?.background === true, action: start?.action ?? null };
+  } catch {
+    return { background: false, action: null };
+  }
+}
+
 /** The transport of the Tauri shell. */
 export function tauriTransport(): Transport {
+  // Why the window was opened: asked once, the shell gives the action once.
+  let start: Promise<Start> | undefined;
+  const started = () => (start ??= readStart());
   return {
     kind: 'tauri',
     async call<T>(method: HttpMethod, path: string, options: CallOptions): Promise<T> {
@@ -188,12 +214,14 @@ export function tauriTransport(): Transport {
     onTrayAction(handler) {
       let unlisten: (() => void) | undefined;
       let stopped = false;
-      void listen<string>('tray-action', (event) => {
-        const action = event.payload;
+      const run = (action: string | null) => {
         if (action === 'sync_now' || action === 'open' || action === 'conflicts') handler(action);
-      }).then((fn) => {
-        if (stopped) fn();
-        else unlisten = fn;
+      };
+      void listen<string>('tray-action', (event) => run(event.payload)).then((fn) => {
+        if (stopped) return fn();
+        unlisten = fn;
+        // The action that opened this window, once.
+        void started().then((start) => run(start.action));
       });
       return () => {
         stopped = true;
@@ -208,6 +236,10 @@ export function tauriTransport(): Transport {
     },
     async showWindow() {
       await invoke('show_window').catch(() => undefined);
+    },
+    startedInBackground: async () => (await started()).background,
+    async rest(mark: string) {
+      await invoke('rest', { mark }).catch(() => undefined);
     },
     async pickFolder() {
       const folder = await invoke<string | null>('pick_folder').catch(() => null);
@@ -286,6 +318,12 @@ export function browserTransport(base = ''): Transport {
     },
     async showWindow() {
       // A browser tab cannot bring itself to the front.
+    },
+    async startedInBackground() {
+      return false;
+    },
+    async rest() {
+      // A browser tab stays.
     },
     async pickFolder() {
       // The dev proxy plays the picker (a folder set for the end-to-end tests).

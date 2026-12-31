@@ -68,6 +68,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/localapi"
 	"github.com/roketag33/syncsave/internal/client/lock"
 	"github.com/roketag33/syncsave/internal/client/netstate"
+	"github.com/roketag33/syncsave/internal/client/procs"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/protocol"
@@ -404,6 +405,11 @@ func runDaemon(args []string, d deps) int {
 		return 1
 	}
 	logger.Info("daemon started", "listen", ln.Addr().String(), "version", buildinfo.Version)
+	if d.Processes == nil {
+		if err := procs.Yield(); err != nil {
+			logger.Warn("the priority of the daemon could not be lowered")
+		}
+	}
 	// The local API serves at once, beside the startup detection: a long
 	// scan must not look like a stopped Daemon to the desktop application,
 	// which waits 10 s for localapi.addr. Every operation takes the lock of

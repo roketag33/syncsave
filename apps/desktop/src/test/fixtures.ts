@@ -369,7 +369,7 @@ export class FakeTransport implements Transport {
         return (await this.onRestore(options.body)) as T;
       case 'GET /v1/launches':
         if (this.launchesFailure) throw this.launchesFailure;
-        return { launches: structuredClone(this.launches) } as T;
+        return { launches: structuredClone(this.launches), attention: this.attention } as T;
       case 'POST /v1/launches/release':
         return (await this.onReleaseLaunch(options.body)) as T;
       case 'GET /v1/setup':
@@ -484,6 +484,16 @@ export class FakeTransport implements Transport {
     document.title = title;
   }
 
+  /** The mark of GET /v1/launches. */
+  attention = 'quiet';
+  /** The marks the application rested with. */
+  rests: string[] = [];
+  async startedInBackground(): Promise<boolean> {
+    return false;
+  }
+  async rest(mark: string): Promise<void> {
+    this.rests.push(mark);
+  }
   async showWindow(): Promise<void> {
     this.windowShown++;
   }
