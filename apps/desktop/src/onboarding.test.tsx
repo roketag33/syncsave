@@ -664,10 +664,17 @@ describe('helpers', () => {
     expect(countdown(-5)).toBe('0:00');
   });
 
-  it('offers the emulators of the catalogue, then those received', () => {
+  it('offers one line per program that a PC runs, by name, those received included', () => {
     const list = emulatorChoices([{ adapter: 'new-emu', display_name: 'New Emu' }, { adapter: 'eden', display_name: 'Other' }]);
-    expect(list[0]).toEqual({ adapter: 'eden', name: 'Eden' });
-    expect(list.at(-1)).toEqual({ adapter: 'new-emu', name: 'New Emu' });
-    expect(list.filter((e) => e.adapter === 'eden')).toHaveLength(1);
+    const names = list.map((e) => e.name);
+    expect(names).toEqual([...names].sort((x, y) => x.localeCompare(y)));
+    expect(new Set(names).size).toBe(names.length);
+    expect(list).toContainEqual({ adapter: 'eden', name: 'Eden' });
+    expect(list).toContainEqual({ adapter: 'new-emu', name: 'New Emu' });
+    expect(list).toContainEqual({ adapter: 'dolphin-gc', name: 'Dolphin' });
+    expect(names.filter((n) => n.startsWith('RetroArch'))).toEqual(['RetroArch']);
+    // Android only.
+    expect(names).not.toContain('GBA.emu');
+    expect(names).not.toContain('Other');
   });
 });

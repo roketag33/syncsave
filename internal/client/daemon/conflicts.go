@@ -42,7 +42,8 @@ type ConflictEntry struct {
 // received it and its size. A field this device does not know is null.
 type ConflictVersions struct {
 	VersionID string `json:"version_id"`
-	// ThisDevice is true for a Version sent by (or waiting on) this device.
+	// ThisDevice is true for a Version sent by (or waiting on) this device; in a
+	// Conflict, also for the one that a folder of this device holds.
 	ThisDevice bool `json:"this_device"`
 	// Adapter is the emulator of this device that holds the Version, ""
 	// when none does.
@@ -148,7 +149,11 @@ func (o *Ops) Conflicts(ctx context.Context) (ConflictsResult, error) {
 			known := sv != nil && strings.EqualFold(sv.ServiceConflictID, cf.ConflictID)
 			e := ConflictEntry{Key: si.Key, ConflictID: cf.ConflictID, Postponed: postponed(st, si.Key), KnownHere: known, Versions: []ConflictVersions{}}
 			for _, v := range cf.Versions {
-				e.Versions = append(e.Versions, o.describe(st, si.Key, v))
+				cv := o.describe(st, si.Key, v)
+				// The side of this device is the one its folder holds, whoever
+				// sent the same content first.
+				cv.ThisDevice = cv.ThisDevice || cv.Adapter != ""
+				e.Versions = append(e.Versions, cv)
 			}
 			res.Conflicts = append(res.Conflicts, e)
 		}

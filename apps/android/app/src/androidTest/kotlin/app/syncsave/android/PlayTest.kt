@@ -248,6 +248,8 @@ class PlayTest {
         host("play", "case" to "melonds", "words" to "level 7, on the PC")
         store("melonds", "saves", "Roms")
         link("melonds")
+        // Not an earlier version of the PC, which would only go on from it.
+        saves("melonds", DS_SAVE, progress("melonds", "level 5, begun here"))
         val before = state("Roms")
         pad("done")
         assertEquals("conflict", game(synced(), "melonds", "Comet Quest").state)
@@ -357,7 +359,8 @@ class PlayTest {
         host("play", "case" to "melonds", "words" to "level 7, on the PC")
         store("melonds", "saves", "Roms")
         link("melonds")
-        val mine = saved("melonds", DS_SAVE)
+        val mine = "level 5, begun here"
+        saves("melonds", DS_SAVE, progress("melonds", mine))
         pad("done")
         synced()
         pad("play-melonds")

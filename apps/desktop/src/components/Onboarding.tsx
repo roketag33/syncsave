@@ -68,13 +68,17 @@ export function countdown(ms: number): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-/** The emulators the player may point at by hand: those of the catalogue embedded, then those it received. */
+/**
+ * The emulators the player may point at by hand, one per program, by name:
+ * those of the catalogue embedded that a PC runs, then those it received. The
+ * Daemon links every Adapter of the program with the one named here.
+ */
 export function emulatorChoices(received: readonly { adapter: string; display_name: string }[]): { adapter: string; name: string }[] {
-  const out = catalogFile.adapters.map((a) => ({ adapter: a.id, name: a.display_name }));
-  for (const e of received) {
-    if (!out.some((o) => o.adapter === e.adapter)) out.push({ adapter: e.adapter, name: e.display_name });
-  }
-  return out;
+  const known = catalogFile.adapters.filter((a) => 'windows' in a.roots || 'linux' in a.roots).map((a) => ({ adapter: a.id, display_name: a.display_name }));
+  const others = received.filter((e) => !catalogFile.adapters.some((a) => a.id === e.adapter));
+  return emulatorFamilies([...known, ...others])
+    .map((f) => ({ adapter: f.adapters[0] as string, name: f.name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** An emulator as the player knows it, with the Adapters that read its saves. */

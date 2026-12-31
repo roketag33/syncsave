@@ -1107,7 +1107,12 @@ func (o *Ops) Link(_ context.Context, adapter, path string) (ScanResult, error) 
 	if err != nil {
 		return ScanResult{}, err
 	}
-	st.ManualRoots[a.ID] = filepath.Clean(path)
+	// The player showed the folder of a program, whose Adapters read it all.
+	for i := range o.cat.Adapters {
+		if same := &o.cat.Adapters[i]; same.Program() == a.Program() {
+			st.ManualRoots[same.ID] = filepath.Clean(path)
+		}
+	}
 	return o.scanAndSave(st)
 }
 

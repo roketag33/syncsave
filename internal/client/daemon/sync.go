@@ -500,6 +500,7 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 	if err := o.stabilize(ctx, st, ws, md); err != nil {
 		return SyncResult{}, err
 	}
+	o.adoptAncestors(sctx, c, st, ws)
 	// 5. Decide.
 	if err := o.decide(st, ws, md.finish(), mark); err != nil {
 		return SyncResult{}, err

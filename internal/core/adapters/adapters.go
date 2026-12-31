@@ -166,6 +166,13 @@ func (a *Adapter) InRetroArch() bool {
 	return a.TranslationStrategy == StrategyRetroArchROM || strings.HasPrefix(a.ID, RetroArchGroup+"-")
 }
 
+// Program is the name of the emulator as the player knows it: "Dolphin" for
+// "Dolphin (Wii)". The Adapters of one program read one folder.
+func (a *Adapter) Program() string {
+	name, _, _ := strings.Cut(a.DisplayName, " (")
+	return name
+}
+
 // Group returns the Adapters that name resolves to for prepare and finish:
 // RetroArchGroup gives every Adapter of RetroArch (a superset of the
 // Adapter of that id, the generic one), any other name the Adapter of that
