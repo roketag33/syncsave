@@ -199,3 +199,32 @@ describe('a game that never ran on this device', () => {
     expect(await screen.findByText(t('desktop.status.ok'))).toBeInTheDocument();
   });
 });
+
+describe('an emulator that was not found', () => {
+  it('is shown by hand from the list of games, then its saves leave', async () => {
+    const user = userEvent.setup();
+    const fake = start(one);
+    await user.click(await screen.findByRole('button', { name: t('desktop.games.missing') }));
+    const select = await screen.findByTestId('pick-emulator');
+    await waitFor(() => expect(within(select).getByRole('option', { name: 'Cemu' })).toBeInTheDocument());
+    await user.selectOptions(select, 'cemu');
+    fake.pickedFolder = '/synthetic/Cemu';
+    const cemu = { adapter: 'cemu', display_name: 'Cemu', method: 'manual' as const, root: '/synthetic/Cemu/portable', profiles: ['device'], profile: 'device' };
+    // The wrong folder says so, and stays there to choose another one.
+    fake.onLink = async () => ({ emulators: [cemu], saves: [], profile_choices: [] });
+    await user.click(screen.getByRole('button', { name: t('desktop.setup.pick_folder') }));
+    expect(await screen.findByTestId('link-error')).toHaveTextContent(t('desktop.setup.error.no_save'));
+    fake.onLink = async () => ({
+      emulators: [cemu],
+      saves: [{ key: { system: 'wiiu', title_id: '101C9400', format_family: 'wiiu-savedata', slot: 'save' }, bindings: [{ adapter: 'cemu', profile_id: 'device', base_version_id: null }] }],
+      profile_choices: [],
+    });
+    await user.click(screen.getByRole('button', { name: t('desktop.setup.pick_folder') }));
+    await waitFor(() => expect(screen.queryByTestId('detection-picker')).toBeNull());
+    expect(fake.callsTo('POST', '/v1/links').map((c) => c.options.body)).toEqual([
+      { adapter: 'cemu', path: '/synthetic/Cemu' },
+      { adapter: 'cemu', path: '/synthetic/Cemu' },
+    ]);
+    await waitFor(() => expect(fake.callsTo('POST', '/v1/sync').length).toBeGreaterThan(0));
+  });
+});

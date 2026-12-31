@@ -348,5 +348,8 @@
   "desktop.library.error.generic": "No ha funcionado. Tus partidas están intactas: inténtalo de nuevo.",
   "desktop.playthroughs.rename_label": "Nuevo nombre de la partida",
   "desktop.games.not_launched": "Nunca iniciado aquí",
-  "desktop.games.not_launched_body": "Inicia este juego una vez en este dispositivo: después podrás seguir tu partida aquí."
+  "desktop.games.not_launched_body": "Inicia este juego una vez en este dispositivo: después podrás seguir tu partida aquí.",
+  "desktop.games.missing": "¿Falta un juego?",
+  "desktop.setup.pick_or_open": "O ábrelo una vez en este ordenador: {product} lo encontrará solo.",
+  "desktop.setup.error.no_save": "Esta carpeta aún no contiene ninguna partida de este emulador. Si es la correcta, llegarán cuando juegues."
 }

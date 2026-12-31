@@ -887,6 +887,10 @@ input[type='checkbox']:disabled {
   margin-bottom: var(--space-3);
 }
 
+.games__missing {
+  margin-top: var(--space-3);
+}
+
 /* The playthroughs of a game, and the profiles of the account (AD-25): the
    current one is the save the player has, in yellow. */
 .playthroughs {

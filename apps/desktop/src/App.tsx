@@ -18,6 +18,7 @@ import { DevicesView } from './components/DevicesView';
 import { GameDetail } from './components/GameDetail';
 import { GameList } from './components/GameList';
 import { Header } from './components/Header';
+import { EmulatorPicker } from './components/EmulatorPicker';
 import { Playthroughs } from './components/Playthroughs';
 import { ProfilePicker, ProfilesSection } from './components/Profiles';
 import { LicencePaused, rememberLicenceCause, seenLicenceCause } from './components/LicencePaused';
@@ -60,6 +61,29 @@ function chosenDevice(entry: ConflictEntry, versionId: string): ToastArg {
   const chosen = entry.versions.find((v) => v.version_id === versionId);
   if (chosen && chosen.device_name.trim() !== '') return chosen.device_name;
   return { key: chosen?.this_device ? 'desktop.card.this_device_name' : 'desktop.card.other_device' };
+}
+
+/** Under the list of games: an emulator that was not found (ECR-25). */
+function MissingGame(props: Omit<Parameters<typeof EmulatorPicker>[0], 'onLinked'> & { onLinked: () => void }) {
+  const [open, setOpen] = useState(false);
+  const { t, onLinked } = props;
+  if (!open) {
+    return (
+      <button type="button" className="link-button games__missing" onClick={() => setOpen(true)}>
+        {t('desktop.games.missing')}
+      </button>
+    );
+  }
+  return (
+    <EmulatorPicker
+      {...props}
+      onLinked={(_, saves) => {
+        if (saves) setOpen(false);
+        // What it holds leaves at once.
+        onLinked();
+      }}
+    />
+  );
 }
 
 function MainWindow({
@@ -377,6 +401,7 @@ function MainWindow({
           setGameId(id);
           setScreen('game');
         }}
+        missing={<MissingGame api={api} transport={transport} t={t} onLinked={() => void syncNow()} onUnreachable={actions.refresh} />}
         openName={(row) => {
           const open = openPlaythrough(library, row.system, row.titleId);
           return open ? playthroughName(open, t) : undefined;

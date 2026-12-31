@@ -348,5 +348,8 @@
   "desktop.library.error.generic": "That did not work. Your playthroughs are intact: try again.",
   "desktop.playthroughs.rename_label": "New name of the playthrough",
   "desktop.games.not_launched": "Never played here",
-  "desktop.games.not_launched_body": "Start this game once on this device: you can then go on with your playthrough here."
+  "desktop.games.not_launched_body": "Start this game once on this device: you can then go on with your playthrough here.",
+  "desktop.games.missing": "Is a game missing?",
+  "desktop.setup.pick_or_open": "Or open it once on this computer: {product} will find it by itself.",
+  "desktop.setup.error.no_save": "This folder holds no save of this emulator yet. If it is the right one, they will come when you play."
 }

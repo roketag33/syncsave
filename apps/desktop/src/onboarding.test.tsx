@@ -10,7 +10,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { App } from './App';
 import { DaemonUnreachableError, LocalApiError } from './api/transport';
-import { countdown, emulatorChoices, emulatorFamilies, stepOf } from './components/Onboarding';
+import { emulatorChoices, emulatorFamilies } from './components/EmulatorPicker';
+import { countdown, stepOf } from './components/Onboarding';
 import { createTranslator, storageKey } from './i18n';
 import {
   accountLinkUrl,

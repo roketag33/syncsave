@@ -6,23 +6,23 @@
 // save that differs from the account is decided by the player in the cards
 // of story 4.2 (INV-3, INV-4, INV-17).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import catalogFile from '../../../../catalog/v0/catalog.json';
-import type { ConflictEntry, ConflictsResult, LocalApi, SyncResult } from '../api/client';
+import type { ConflictEntry, ConflictsResult, LocalApi, ScanResult, SyncResult } from '../api/client';
 import type { components } from '../api/generated/schema';
 import { DaemonUnreachableError, type Transport } from '../api/transport';
 import { errorCode, type Outcome } from '../hooks/useDaemon';
 import { googleOffered, useGoogleDrive } from '../hooks/useGoogleDrive';
 import { languages, type Lang, type Translate } from '../i18n';
 import { emulatorNames, findEntry, laterRef } from '../model/conflicts';
-import { gameLabel, gameNames as namesOfGames, pills, programName, type GameInfo } from '../model/games';
+import { gameLabel, gameNames as namesOfGames, pills, type GameInfo } from '../model/games';
 import { causeKey } from '../model/problems';
 import { ConflictDialog } from './ConflictDialog';
 import { ConflictList } from './ConflictList';
+import { EmulatorPicker, emulatorFamilies } from './EmulatorPicker';
 import { LicenceKeyForm } from './LicenceKeyForm';
+import { setupErrorKey } from './setupErrors';
 
 export type SetupState = components['schemas']['SetupState'];
 type JoinStatus = components['schemas']['JoinStatus'];
-type ScanResult = components['schemas']['ScanResult'];
 
 /** The steps of the setup and their fixed numbers (E04-REQ-63). */
 export type SetupStep = 'welcome' | 'storage' | 'detection' | 'first_sync';
@@ -34,21 +34,6 @@ const stepNameKeys: Readonly<Record<SetupStep, string>> = {
   first_sync: 'desktop.setup.step_first_sync',
 };
 const stepCount = 4;
-
-/** Codes of a refused setup operation that have their own message. */
-export const setupErrorCodes = [
-  'invalid_server_url',
-  'service_unreachable',
-  'service_error',
-  'storage_not_offered',
-  'too_many_accounts',
-  'daemon_unreachable',
-  'invalid_path',
-] as const;
-
-export function setupErrorKey(code: string): string {
-  return (setupErrorCodes as readonly string[]).includes(code) ? `desktop.setup.error.${code}` : 'desktop.setup.error.generic';
-}
 
 /** Names of the languages, each in its own language (not translated). */
 export const languageNames: Readonly<Record<Lang, string>> = { en: 'English', fr: 'Français', es: 'Español' };
@@ -66,37 +51,6 @@ export function countdown(ms: number): string {
   const minutes = Math.floor(total / 60);
   const seconds = total % 60;
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
-
-/**
- * The emulators the player may point at by hand, one per program, by name:
- * those of the catalogue embedded that a PC runs, then those it received. The
- * Daemon links every Adapter of the program with the one named here.
- */
-export function emulatorChoices(received: readonly { adapter: string; display_name: string }[]): { adapter: string; name: string }[] {
-  const known = catalogFile.adapters.filter((a) => 'windows' in a.roots || 'linux' in a.roots).map((a) => ({ adapter: a.id, display_name: a.display_name }));
-  const others = received.filter((e) => !catalogFile.adapters.some((a) => a.id === e.adapter));
-  return emulatorFamilies([...known, ...others])
-    .map((f) => ({ adapter: f.adapters[0] as string, name: f.name }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** An emulator as the player knows it, with the Adapters that read its saves. */
-interface EmulatorFamily {
-  name: string;
-  adapters: string[];
-}
-
-/** The emulators found, one per program. */
-export function emulatorFamilies(found: readonly { adapter: string; display_name: string }[]): EmulatorFamily[] {
-  const out: EmulatorFamily[] = [];
-  for (const e of found) {
-    const name = programName(e.display_name);
-    const family = out.find((f) => f.name === name);
-    if (family) family.adapters.push(e.adapter);
-    else out.push({ name, adapters: [e.adapter] });
-  }
-  return out;
 }
 
 /** The title of a step: it takes the keyboard focus when the step opens (E04-REQ-20). */
@@ -708,10 +662,6 @@ export function DetectionStep({
   const [scanError, setScanError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(true);
   const [manual, setManual] = useState(false);
-  const [choices, setChoices] = useState<{ adapter: string; name: string }[] | null>(null);
-  const [adapter, setAdapter] = useState('');
-  const [linkError, setLinkError] = useState<string | null>(null);
-  const [linking, setLinking] = useState(false);
 
   const fail = useCallback(
     (err: unknown, set: (code: string) => void) => {
@@ -750,37 +700,10 @@ export function DetectionStep({
 
   const noneFound = scan !== null && scan.emulators.length === 0;
   const showPicker = noneFound || manual;
-  // The emulators to choose from, read once when the picker shows.
-  useEffect(() => {
-    if (!showPicker || choices !== null) return;
-    void api
-      .catalog()
-      .then((c) => {
-        if (mounted.current) setChoices(emulatorChoices(c.new_emulators));
-      })
-      .catch(() => {
-        if (mounted.current) setChoices(emulatorChoices([]));
-      });
-  }, [showPicker, choices, api]);
-
-  const pickFolder = async () => {
-    if (adapter === '' || linking) return;
-    setLinkError(null);
-    const folder = await transport.pickFolder();
-    // A cancelled picker changes nothing.
-    if (folder === null || !mounted.current) return;
-    setLinking(true);
-    try {
-      const result = await api.link({ adapter, path: folder });
-      if (!mounted.current) return;
-      setScan(result);
-      setManual(false);
-      await loadGames();
-    } catch (err) {
-      fail(err, setLinkError);
-    } finally {
-      if (mounted.current) setLinking(false);
-    }
+  const linked = async (result: ScanResult, saves: boolean) => {
+    setScan(result);
+    if (saves) setManual(false);
+    await loadGames();
   };
 
   const active = games.filter((g) => g.status !== 'ignored');
@@ -863,33 +786,7 @@ export function DetectionStep({
         </div>
       ) : null}
       {showPicker ? (
-        <div className="setup__picker" data-testid="detection-picker">
-          <label className="setup__field">
-            <span>{t('desktop.setup.pick_emulator')}</span>
-            <select value={adapter} onChange={(e) => setAdapter(e.target.value)} data-testid="pick-emulator">
-              <option value="">{t('desktop.setup.pick_emulator_none')}</option>
-              {(choices ?? []).map((c) => (
-                <option key={c.adapter} value={c.adapter}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            className="button button--secondary"
-            onClick={() => void pickFolder()}
-            disabled={adapter === ''}
-            aria-disabled={linking || undefined}
-          >
-            {t('desktop.setup.pick_folder')}
-          </button>
-          {linkError !== null ? (
-            <p className="setup__error" role="alert" data-testid="link-error">
-              {t(linkError === 'invalid_path' ? 'desktop.setup.error.invalid_path' : setupErrorKey(linkError))}
-            </p>
-          ) : null}
-        </div>
+        <EmulatorPicker api={api} transport={transport} t={t} onLinked={linked} onUnreachable={onUnreachable} />
       ) : null}
       {scan !== null && !showPicker ? (
         <button type="button" className="link-button" onClick={() => setManual(true)}>
