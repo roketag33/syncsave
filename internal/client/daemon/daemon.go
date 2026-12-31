@@ -353,6 +353,10 @@ type Config struct {
 	// PollEvery is the period of the poll of the changes feed by the loop
 	// (AD-17); 0 means 15 min.
 	PollEvery time.Duration
+	// PeekEvery is how often the Daemon of the desktop application asks the
+	// changes feed whether there is news, while no emulator runs; it
+	// synchronises only then. 0 means DefaultPeekEvery.
+	PeekEvery time.Duration
 	// Logger receives the events the player may need to know of later (a
 	// save folder kept aside after a crash); nil discards them. Its records
 	// never hold a path nor a token.
@@ -446,6 +450,12 @@ const (
 	DefaultGateTimeout  = 10 * time.Second
 	DefaultFetchTimeout = 5 * time.Minute
 	DefaultPollEvery    = 15 * time.Minute
+	// DefaultPeekEvery: a game left on a console is on the PC by the time the
+	// player sits there. Assumption, to be confirmed by the user.
+	DefaultPeekEvery = time.Minute
+	// peekTimeout bounds that small question: the Daemon does nothing else
+	// meanwhile.
+	peekTimeout = 5 * time.Second
 )
 
 // Ops runs the operations on one state folder, one at a time.
@@ -470,7 +480,9 @@ type Ops struct {
 	marks map[string]closeMark
 	// lastRun is when Sync or Finish last ran; ran is false before.
 	lastRun time.Duration
-	ran     bool
+	// lastPeek is when the changes feed was last asked for news only.
+	lastPeek time.Duration
+	ran      bool
 	// running holds the adapters whose emulator ran at the previous Tick;
 	// nil before the first one. seen holds, by adapter, the monotonic time
 	// of the last Tick that saw its emulator run.
@@ -667,6 +679,9 @@ func New(cfg Config) (*Ops, error) {
 	}
 	if cfg.PollEvery <= 0 {
 		cfg.PollEvery = DefaultPollEvery
+	}
+	if cfg.PeekEvery <= 0 {
+		cfg.PeekEvery = DefaultPeekEvery
 	}
 	if cfg.Hostname == nil {
 		cfg.Hostname = os.Hostname

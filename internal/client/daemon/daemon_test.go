@@ -34,6 +34,8 @@ type fixture struct {
 	cat      *adapters.Catalog
 	clock    *fakeClock
 	procs    *fakeProcs
+	// packaging is the one of the Daemon, "" for none.
+	packaging string
 	// disk names the disk of every folder; "" for the real one.
 	disk string
 	// serviceTimeout and logger go to the next reopen (0 and nil: the
@@ -211,7 +213,7 @@ func (f *fixture) reopen() {
 		BootTime: f.bootTime, BootID: f.bootID,
 		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list, ProgramFolder: f.procs.folder, Volume: f.volumeOf,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
-		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,
+		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Packaging: f.packaging, Hostname: f.hostname,
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
 		LicenceKeys: f.licenceKeys, WallClock: f.wallClock, BuildTime: f.buildTime,
 		HTTPClient: f.httpClient, DefaultServerURL: f.defaultServer, NetworkUp: f.networkUp,

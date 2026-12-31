@@ -2182,11 +2182,30 @@ func (o *Ops) Tick(ctx context.Context) error {
 	if o.ran {
 		elapsed = now - o.lastRun
 	}
-	if elapsed >= o.cfg.PollEvery {
+	if elapsed >= o.cfg.PollEvery || perr == nil && min(elapsed, now-o.lastPeek) >= o.cfg.PeekEvery && o.news(ctx, st, now) {
 		_, err := o.run(ctx, nil, modePoll, now)
 		return err
 	}
 	return nil
+}
+
+// news asks the changes feed, for the desktop application and while no emulator
+// runs, whether another Device sent something since the last synchronisation: a
+// small question, where a synchronisation measures every save. A Service that
+// does not answer has no news. Called with mu held.
+func (o *Ops) news(ctx context.Context, st *state.State, now time.Duration) bool {
+	if !o.isDesktop() || len(o.running) > 0 || !validCursor(st.ChangesCursor) {
+		return false
+	}
+	o.lastPeek = now
+	c, err := o.client(st)
+	if err != nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, peekTimeout)
+	defer cancel()
+	out, err := c.Changes(ctx, st.ChangesCursor)
+	return err == nil && (o.offline || out.Full || len(out.Saves) > 0)
 }
 
 // networkRose reports whether Config.NetworkUp went from down to up since

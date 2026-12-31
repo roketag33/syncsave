@@ -275,6 +275,58 @@ func TestTickPollsTheChangesFeed(t *testing.T) {
 	}
 }
 
+// AD-17: the desktop application asks every minute whether there is news, and
+// synchronises only then; never during a game, and no other Daemon does.
+func TestTheDesktopAsksForNews(t *testing.T) {
+	for _, desktop := range []bool{true, false} {
+		a, svc := synced(t)
+		b := device2(t, svc, nil)
+		if desktop {
+			b.packaging = daemon.PackagingDesktop
+			b.reopen()
+		}
+		b.sync()
+		b.tick()
+		lists := func() int { return svc.Calls("GET", "/v1/changes") }
+		quiet := lists()
+		cursor := b.state().ChangesCursor
+		b.clock.advance(daemon.DefaultPeekEvery - time.Second)
+		b.tick()
+		if lists() != quiet {
+			t.Fatal("asked too early")
+		}
+		b.clock.advance(time.Second)
+		b.tick()
+		b.tick()
+		want := quiet
+		if desktop {
+			want++
+		}
+		if lists() != want || b.state().ChangesCursor != cursor {
+			t.Errorf("desktop %v: asked %d times without news, want %d", desktop, lists()-quiet, want-quiet)
+		}
+
+		news := a.play("eden", synthtest.TitleA, "played on the console")
+		if !sent(a.sync()["eden/"+synthtest.TitleA]) {
+			t.Fatal("test setup: nothing sent")
+		}
+		b.clock.advance(daemon.DefaultPeekEvery)
+		b.tick()
+		if got := b.idOf("eden", synthtest.TitleA); (got == news) != desktop {
+			t.Errorf("desktop %v: a minute later it holds %s, sent %s", desktop, got, news)
+		}
+
+		b.procs.set("dolphin.exe")
+		b.tick()
+		asked := lists()
+		b.clock.advance(5 * daemon.DefaultPeekEvery)
+		b.tick()
+		if lists() != asked {
+			t.Errorf("desktop %v: asked during a game", desktop)
+		}
+	}
+}
+
 // E02-REQ-43, AD-17: a game first bound during an offline run is not known
 // to the Service on this device yet; the next online run asks for the full
 // feed despite its cursor, so the Head another Device sent long before
