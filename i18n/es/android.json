@@ -61,7 +61,7 @@
   "android.folder.games": "Elige la carpeta de tus juegos: cada partida se reconoce por su juego.",
   "android.folder.open": "Elegir la carpeta",
   "android.folder.how": "En la ventana de Android, abre la carpeta y pulsa «Usar esta carpeta». ¿Tus juegos están en una tarjeta SD? Abre el menú de arriba a la izquierda.",
-  "android.folder.ready": "Android se abre en tu carpeta «{folder}». Pulsa «Usar esta carpeta» y luego «Permitir». ¿Tus juegos están en otro sitio? Abre el menú de arriba a la izquierda.",
+  "android.folder.ready": "Android se abre en tu carpeta «{folder}». Pulsa «Usar esta carpeta» y luego «Permitir». ¿Tus juegos están en otro sitio? Vuelve atrás para buscar su carpeta.",
   "android.folder.promise": "{product} lee tus juegos solo en esta consola, para reconocerlos. Ningún juego se envía ni se modifica: solo tus partidas.",
   "android.wrong.melonds": "Esta carpeta no tiene juegos de DS ni partidas de melonDS. Elige la de tus juegos de DS, a menudo «Roms» y luego «nds».",
   "android.wrong.retroarch": "Esta no es la carpeta de RetroArch. Elige la que se llama «RetroArch» y contiene una carpeta «saves».",

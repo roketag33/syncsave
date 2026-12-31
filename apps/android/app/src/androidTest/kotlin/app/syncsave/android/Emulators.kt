@@ -2,7 +2,6 @@ package app.syncsave.android
 
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.test.uiautomator.By
@@ -110,19 +109,26 @@ fun pickFolder(vararg path: String) {
     await("the answer", 30) { !it.busy }
 }
 
-/** Goes to the top of the storage, for a folder away from the games. */
-fun openStorage() = openRoot(shell("settings get global device_name").trim(), "Internal storage", Build.MODEL)
+/** Goes back to the top of the storage, for a folder away from the DS games
+ *  the picker opened on. */
+fun openStorage() {
+    val picker = eventually("the picker", 30) { device.currentPackageName?.takeIf { it.contains("documentsui") } }
+    for (folder in listOf("more", "nds")) {
+        eventually("the folder $folder", 20) { device.findObject(By.pkg(picker).text(folder)) }
+        device.pressBack()
+        SystemClock.sleep(1_000)
+    }
+}
 
 /** Goes to another place in the menu of the picker, as the player does for an
  *  SD card or an emulator. */
-fun openRoot(vararg titles: String) {
+fun openRoot(title: String) {
     val picker = eventually("the picker", 30) { device.currentPackageName?.takeIf { it.contains("documentsui") } }
     eventually("the menu of the picker", 20) { device.findObject(By.pkg(picker).desc("Show roots")) }.click()
     SystemClock.sleep(1_000)
     // The folder of the same name shows behind the menu.
-    eventually("${titles.toList()} in the menu", 20) {
-        val menu = device.findObject(By.res(Pattern.compile(".*:id/roots_list")))
-        titles.firstNotNullOfOrNull { menu?.findObject(By.text(it)) }
+    eventually("$title in the menu", 20) {
+        device.findObject(By.res(Pattern.compile(".*:id/roots_list")))?.findObject(By.text(title))
     }.click()
     SystemClock.sleep(1_000)
 }

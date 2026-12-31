@@ -468,8 +468,7 @@ class MainActivity : Activity() {
         if (m.problem == null && !m.busy) {
             into.addView(ui.button("pick", t("android.folder.open"), main = true) { pick() }, ui.full(10))
         }
-        // After a refusal, the folder found is not the right one.
-        val found = if (m.problem == null) session.foundFolder() else null
+        val found = session.foundFolder()
         into.addView(ui.body(if (found != null) t("android.folder.ready", "folder" to found) else t("android.folder.how")), ui.full(10))
         if (m.only && !m.busy) into.addView(ui.button("others", t("android.emulators.other")) { session.others() }, ui.full(8))
         val promise = ui.panel()

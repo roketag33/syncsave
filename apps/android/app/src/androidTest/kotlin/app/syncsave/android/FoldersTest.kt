@@ -96,7 +96,7 @@ class FoldersTest {
         assertEquals("retry", focused())
         assertNull(onMain { app.session.model.linkedApp })
         // The folder above the one of the DS games is right too.
-        awaitText(text("android.folder.how"))
+        awaitText(text("android.folder.ready", "folder" to "nds"))
         pad("retry")
         openStorage()
         pickFolder("Roms")
@@ -111,6 +111,22 @@ class FoldersTest {
         assertEquals("play-melonds", focused())
         assertEquals("the folder changed", before, state("Roms"))
         report("melonDS, réglage d'usine : ${games.games.size} jeux reliés aux mêmes Sauvegardes que le Démon Linux ; dossier intact")
+    }
+
+    /** A folder of games that holds none is not proposed twice. */
+    @Test
+    fun b_theFolderFoundIsEmpty() {
+        startLinked()
+        install("melonds")
+        store("melonds-apart", "saves", "Saves")
+        shell("mkdir -p /sdcard/Roms/nds")
+        openPicker("melonds")
+        pickFolder()
+        awaitText(text("android.wrong.melonds"))
+        awaitText(text("android.folder.how"))
+        pad("retry")
+        pickFolder("Saves")
+        assertEquals(3, awaitGames("melonds").games.size)
     }
 
     /** E10-REQ-27, 28: a folder of saves of its own, then the games. */

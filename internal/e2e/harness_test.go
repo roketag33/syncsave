@@ -269,8 +269,10 @@ func (h *harness) control(r *http.Request) (string, error) {
 		if err != nil || len(st.Conflicts) != 1 {
 			return "", fmt.Errorf("%d conflicts, %w", len(st.Conflicts), err)
 		}
+		// The one its folder holds: the PC may have sent the other one too,
+		// before it played on.
 		for _, v := range st.Conflicts[0].Versions {
-			if v.ThisDevice {
+			if v.Adapter != "" {
 				_, err := game.ops.Resolve(ctx, v.VersionID)
 				return "", err
 			}
