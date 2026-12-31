@@ -102,6 +102,10 @@ Installation et distribution signée (AD-02, AD-16, AD-24) :
 - **E04-REQ-34 — Sans clé de production :** IF aucune clé publique de distribution de production n'est embarquée, THEN le Démon doit refuser toute mise à jour distante.
 - **E04-REQ-35 — Clés embarquées :** La construction des clients doit embarquer les clés publiques du catalogue, de la licence et de la distribution lues dans le dépôt. `[HYPOTHÈSE]`
 - **E04-REQ-36 — Mise à jour sans perte :** WHILE un envoi ou une écriture de Sauvegarde est en cours, le Démon ne doit installer aucune mise à jour.
+- **E04-REQ-31a — Recherche automatique :** L'application de bureau doit chercher une version plus récente à son démarrage puis toutes les 24 heures d'horloge monotone, sans rien dire d'une recherche qui n'aboutit pas. `[Demande de l'utilisateur 2026-12-31 ; HYPOTHÈSE : délais]`
+- **E04-REQ-31b — Un seul bouton :** WHEN une version plus récente est connue, l'application doit montrer sur son écran principal un bandeau avec un seul bouton, qui télécharge, installe et rouvre l'application.
+- **E04-REQ-31c — Installation sans geste :** WHERE le réglage « Installer les mises à jour toutes seules » est actif (par défaut) `[HYPOTHÈSE]`, l'application doit installer la version quand personne ne regarde sa fenêtre, puis revenir sans fenêtre.
+- **E04-REQ-36a — Jamais pendant un jeu :** WHILE un émulateur tourne, l'application ne doit ni télécharger ni installer ; elle le dit et reprend après.
 - **E04-REQ-37 — Signature Windows facultative :** WHERE un certificat de signature de code est fourni à la CI, la construction doit signer l'installateur Windows. `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-24]`
 
 Conflits, historique et restauration (CONF-1 à CONF-10, ECR-17 à ECR-20) :
@@ -168,7 +172,7 @@ Réglages, clé de licence, licence suspendue et notifications (ECR-10, ECR-23, 
 - **E04-REQ-91 — Licence suspendue :** WHILE le Démon expose une suspension pour la licence, l'application doit afficher ECR-27 dans la variante de sa cause.
 - **E04-REQ-92 — Récupération gardée :** WHILE l'envoi est suspendu pour la licence, l'application doit garder ouverts « Récupérer mes sauvegardes », la restauration et l'export.
 - **E04-REQ-93 — Achat sur le site :** WHEN le joueur choisit « Acheter la licence », l'application doit ouvrir dans le navigateur le lien d'achat que rend le Démon.
-- **E04-REQ-94 — Notifications limitées :** L'application doit notifier le système seulement pour un Conflit détecté, un échec de plus de 15 minutes, un stockage déconnecté ou un essai bientôt terminé. `[HYPOTHÈSE de l'UX : 15 min]`
+- **E04-REQ-94 — Notifications limitées :** L'application doit notifier le système seulement pour un Conflit détecté, un échec de plus de 15 minutes, un stockage déconnecté, un essai bientôt terminé ou, une fois par version, une mise à jour prête (2026-12-31). `[HYPOTHÈSE de l'UX : 15 min]`
 - **E04-REQ-95 — Aucune notification de réussite :** L'application ne doit émettre aucune notification pour un envoi réussi.
 
 Accroche au lancement et mesures (AD-17, OQ-17, OKR-3, OKR-4) :
