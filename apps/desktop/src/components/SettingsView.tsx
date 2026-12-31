@@ -65,6 +65,8 @@ export function updateMessage(t: Translate, result: UpdateResult): string {
       return t('desktop.settings.update_installed');
     case 'disabled':
       return t('desktop.settings.update_disabled');
+    case 'postponed':
+      return t('desktop.update.waiting');
     default:
       return t(updateCauseKey(result.code ?? ''));
   }
@@ -79,6 +81,7 @@ export function SettingsView({
   setup,
   onSetup,
   licence,
+  automaticUpdates,
   focusLicence = false,
   onShowLicence,
   onUnreachable,
@@ -94,6 +97,8 @@ export function SettingsView({
   setup: SetupState | null;
   onSetup: (setup: SetupState) => void;
   licence: LicenceStatus | undefined;
+  /** Whether new versions install by themselves; undefined where the Daemon cannot say. */
+  automaticUpdates?: boolean;
   /** Opened from ECR-27 "Enter a licence key": the key field takes the focus. */
   focusLicence?: boolean;
   /** Opens ECR-27 again while the licence suspends the upload. */
@@ -223,6 +228,19 @@ export function SettingsView({
   const [update, setUpdate] = useState<UpdateResult | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateError, setUpdateError] = useState(false);
+  // The last choice made here, until the status says it too.
+  const [autoUpdate, setAutoUpdate] = useState<boolean | null>(null);
+  const [autoUpdateError, setAutoUpdateError] = useState(false);
+  const changeAutoUpdate = async (automatic: boolean) => {
+    setAutoUpdateError(false);
+    try {
+      const result = await api.updateSettings({ automatic });
+      if (mounted.current) setAutoUpdate(result.automatic);
+    } catch (err) {
+      fail(err, () => setAutoUpdateError(true));
+    }
+    onRefresh();
+  };
   const runUpdate = async (call: () => Promise<UpdateResult>) => {
     if (updateBusy) return;
     setUpdateBusy(true);
@@ -426,6 +444,28 @@ export function SettingsView({
           <p className="setup__error" role="alert">
             {t('desktop.settings.update_error')}
           </p>
+        ) : null}
+        {automaticUpdates !== undefined ? (
+          <>
+            <label className="setup__consent">
+              <input
+                type="checkbox"
+                checked={autoUpdate ?? automaticUpdates}
+                onChange={(e) => void changeAutoUpdate(e.target.checked)}
+                aria-describedby="settings-auto-update-when"
+                data-testid="settings-auto-update"
+              />
+              <span>{t('desktop.settings.update_auto')}</span>
+            </label>
+            <p className="setup__secondary" id="settings-auto-update-when">
+              {t('desktop.settings.update_auto_when')}
+            </p>
+            {autoUpdateError ? (
+              <p className="setup__error" role="alert">
+                {t('desktop.settings.update_auto_error')}
+              </p>
+            ) : null}
+          </>
         ) : null}
       </section>
     </section>

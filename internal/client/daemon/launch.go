@@ -95,6 +95,8 @@ type LaunchesResult struct {
 	// Playing: an emulator runs. The application then opens no window, even
 	// hidden, but for a game that waits.
 	Playing bool `json:"playing"`
+	// UpdateReady is UpdateState.Ready, for the desktop application at rest.
+	UpdateReady bool `json:"update_ready,omitempty"`
 }
 
 // launch is a launch that waits for a choice, in memory.
@@ -231,7 +233,8 @@ func (o *Ops) Launches(_ context.Context) (LaunchesResult, error) {
 		}
 		return strings.Compare(a.id, b.id)
 	})
-	out := LaunchesResult{Launches: make([]LaunchState, 0, len(ls)), Attention: o.notice.mark(now), Playing: o.notice.plays()}
+	out := LaunchesResult{Launches: make([]LaunchState, 0, len(ls)), Attention: o.notice.mark(now), Playing: o.notice.plays(),
+		UpdateReady: o.isDesktop() && o.updateStateWith(len(ls) > 0).Ready}
 	for _, l := range ls {
 		out.Launches = append(out.Launches, stateOfLaunch(l))
 	}

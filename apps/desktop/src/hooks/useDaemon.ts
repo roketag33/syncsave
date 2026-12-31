@@ -64,18 +64,21 @@ function writeNotify(value: string): void {
 /** Where the end of the trial already told is kept (ECR-23): one notification per end. */
 export const trialNotifiedStorageKey = 'syncsave.notified_trial';
 
-function readTrialTold(): string | null {
+/** Where the new version already told is kept: one notification per version. */
+export const updateNotifiedStorageKey = 'syncsave.notified_update';
+
+function readTold(key: string): string | null {
   try {
-    return localStorage.getItem(trialNotifiedStorageKey);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function writeTrialTold(value: string | null): void {
+function writeTold(key: string, value: string | null): void {
   try {
-    if (value === null) localStorage.removeItem(trialNotifiedStorageKey);
-    else localStorage.setItem(trialNotifiedStorageKey, value);
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
   } catch {
     // Not kept: the notification may come once more at the next launch.
   }
@@ -278,6 +281,8 @@ export function useDaemon(
   const seenLaunches = useRef(new Set<string>());
   /** The mark of the last GET /v1/launches; null before it. */
   const mark = useRef<string | null>(null);
+  /** An emulator ran at the last GET /v1/launches. */
+  const playing = useRef(false);
   /** A GET /v1/launches in flight outside a poll. */
   const launchesInFlight = useRef<Promise<void> | null>(null);
 
@@ -416,6 +421,7 @@ export function useDaemon(
     try {
       const read = await api.launches();
       mark.current = read.attention ?? '';
+      playing.current = read.playing;
       launches = (read.launches ?? []).filter((l) => l.waiting);
     } catch {
       launches = [];
@@ -546,21 +552,23 @@ export function useDaemon(
   useEffect(() => {
     const tr = translateRef.current;
     if (notifyStatus === null || tr === undefined) return;
-    const prev = notifyState.current ?? (background ? recall(readNotify(), readTrialTold()) : initialNotifyState(readTrialTold()));
+    const told = [readTold(trialNotifiedStorageKey), readTold(updateNotifiedStorageKey)] as const;
+    const prev = notifyState.current ?? (background ? recall(readNotify(), ...told) : initialNotifyState(...told));
     const rows = buildRows(notifyStatus, keyOnly, 'en');
     const problems = allProblems(rows, notifyRequestError, notifyStatus.update_failure).length;
-    const { state, notifications } = nextNotifications(prev, { status: notifyStatus, problems }, notifyAt);
+    const { state, notifications } = nextNotifications(prev, { status: notifyStatus, problems, playing: playing.current }, notifyAt);
     notifyState.current = state;
-    if (state.trialTold !== prev.trialTold) writeTrialTold(state.trialTold);
+    if (state.trialTold !== prev.trialTold) writeTold(trialNotifiedStorageKey, state.trialTold);
+    if (state.updateTold !== prev.updateTold) writeTold(updateNotifiedStorageKey, state.updateTold);
     for (const n of notifications) void transport.notify(tr('product.name'), tr(n.bodyKey, n.args)).catch(() => undefined);
     if (stillWaits(notifyStatus)) waitsSince.current ??= notifyAt;
     else waitsSince.current = null;
     const waited = waitsSince.current === null || notifyAt - waitsSince.current >= waitsRestMs;
     // The mark was read after the previous status: it stands for this one when
     // nothing changed in between.
-    const told = toldSignature(notifyStatus);
-    const same = told === lastTold.current;
-    lastTold.current = told;
+    const signature = toldSignature(notifyStatus);
+    const same = signature === lastTold.current;
+    lastTold.current = signature;
     // A problem not told yet keeps the window: it is told once it lasts.
     if (mark.current !== null && same && waited && (state.problemsSince === null || state.problemsTold)) {
       writeNotify(remember(state));

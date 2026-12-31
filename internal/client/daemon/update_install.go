@@ -23,7 +23,8 @@ import (
 //     next update). systemd (Restart=always) or the application starts
 //     the new one after Config.Restart stops this process;
 //   - a desktop file on Windows is the verified NSIS installer, launched
-//     detached and silent (/S, then /R to start the application again).
+//     detached and silent (/S, then /R to start the application again, with
+//     /ARGS when it had no window).
 //     Assumption, to be confirmed by the user: the installer replaces the
 //     application and the Daemon in place, for the current user;
 //   - a desktop file on Linux is the verified AppImage, which replaces the
@@ -78,7 +79,12 @@ func (s SystemInstaller) Install(_ context.Context, req InstallRequest) error {
 			if launch == nil {
 				launch = launchDetached
 			}
-			return launch(req.Path, "/S", "/R")
+			args := []string{"/S", "/R"}
+			if req.Background {
+				// The argument of a start with the session (rest.rs).
+				args = append(args, "/ARGS", "--background")
+			}
+			return launch(req.Path, args...)
 		case "linux":
 			getenv := s.Getenv
 			if getenv == nil {

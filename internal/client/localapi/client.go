@@ -260,3 +260,15 @@ func (c *Client) UpdateApply(ctx context.Context) (daemon.UpdateResult, error) {
 	var out daemon.UpdateResult
 	return out, c.call(ctx, http.MethodPost, "/v1/update/apply", nil, &out)
 }
+
+// UpdateApplyWith runs Ops.UpdateApplyWith in the Daemon.
+func (c *Client) UpdateApplyWith(ctx context.Context, opts daemon.UpdateOptions) (daemon.UpdateResult, error) {
+	var out daemon.UpdateResult
+	return out, c.call(ctx, http.MethodPost, "/v1/update/apply", opts, &out)
+}
+
+// SetAutoUpdate runs Ops.SetAutoUpdate in the Daemon.
+func (c *Client) SetAutoUpdate(ctx context.Context, on bool) (daemon.UpdateState, error) {
+	var out daemon.UpdateState
+	return out, c.call(ctx, http.MethodPost, "/v1/update/settings", UpdateSettings{Automatic: &on}, &out)
+}

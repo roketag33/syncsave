@@ -350,6 +350,22 @@ func (d *Device) waitDaemon(t *testing.T, version string, timeout time.Duration)
 	})
 }
 
+// becomes waits until the Daemon is version, without a call that would look
+// for an update in its place.
+func (d *Device) becomes(t *testing.T, version string, timeout time.Duration) {
+	t.Helper()
+	waitFor(t, "a Daemon "+version+" by itself", timeout, func() error {
+		res, err := d.call(http.MethodGet, "/v1/status")
+		if err != nil {
+			return err
+		}
+		if res["daemon_version"] != version {
+			return fmt.Errorf("the Daemon says %v, update %v", res["daemon_version"], res["update"])
+		}
+		return nil
+	})
+}
+
 // update asks the Daemon for route (check or apply) and wants state and
 // code ("" for none) in its answer.
 func (d *Device) update(t *testing.T, route, state, code string) {

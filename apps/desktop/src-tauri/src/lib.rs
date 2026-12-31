@@ -499,9 +499,32 @@ fn sync_now<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// Whether somebody may be looking at the window.
+fn is_seen<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.get_webview_window(MAIN_WINDOW)
+        .is_some_and(|w| w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false))
+}
+
+/// Installs a new version while nobody looks. The installer of Windows stops
+/// the application, then its Daemon, and starts the new one; on Linux the
+/// Daemon replaces the AppImage and [`watch_appimage`] restarts.
+fn update_alone<R: Runtime>(app: &AppHandle<R>, supervisor: &Supervisor) {
+    for step in rest::UPDATE_STEPS {
+        if is_seen(app) {
+            return;
+        }
+        // A refusal is in the status of the Daemon, which tells it and says
+        // when to try again.
+        match supervisor.relay("POST", "/v1/update/apply", Some(step)) {
+            Ok(answer) if answer.status == 200 && rest::goes_on(&answer.body) => {}
+            _ => return,
+        }
+    }
+}
+
 /// While nobody sees the window, there or not, looks at the Daemon: one that
 /// stopped starts again, whatever the web view does. Without a window, tells
-/// what concerns the player as well.
+/// what concerns the player as well. A new version installs then.
 fn watch_at_rest(app: AppHandle, supervisor: Arc<Supervisor>) {
     let spawned = std::thread::Builder::new()
         .name("rest-watch".to_owned())
@@ -509,19 +532,18 @@ fn watch_at_rest(app: AppHandle, supervisor: Arc<Supervisor>) {
             let mut mute = 0;
             loop {
                 std::thread::sleep(rest::WATCH_EVERY);
-                let window = app.get_webview_window(MAIN_WINDOW);
-                if window
-                    .as_ref()
-                    .is_some_and(|w| w.is_visible().unwrap_or(true))
-                {
+                if is_seen(&app) {
                     mute = 0;
                     continue;
                 }
+                let window = app.get_webview_window(MAIN_WINDOW);
+                let mut update = false;
                 // No mark and no window: one that failed to open.
                 let mark = app.state::<Rest>().mark().unwrap_or_default();
                 let wake = match supervisor.relay("GET", "/v1/launches", None) {
                     Ok(answer) if answer.status == 200 => {
                         mute = 0;
+                        update = rest::update_ready(&answer.body);
                         rest::wakes(&answer.body, &mark)
                     }
                     // It answers, late or something else: it runs.
@@ -546,7 +568,9 @@ fn watch_at_rest(app: AppHandle, supervisor: Arc<Supervisor>) {
                 // A web view that is there tells it itself.
                 match wake {
                     Wake::Show if window.is_none() => show_main(&app),
+                    // What is new is told before anything installs.
                     Wake::Look if window.is_none() => open_window(&app, false),
+                    _ if update => update_alone(&app, &supervisor),
                     _ => {}
                 }
             }
@@ -580,6 +604,8 @@ fn watch_appimage(app: AppHandle) {
                 std::thread::sleep(appimage::POLL_INTERVAL);
             }
             log_line("a new version is in place: restarting", "");
+            let hidden = if is_seen(&app) { "0" } else { "1" };
+            std::env::set_var(rest::ENV_RESTARTED_HIDDEN, hidden);
             app.request_restart();
         });
     if spawned.is_err() {
@@ -589,6 +615,10 @@ fn watch_appimage(app: AppHandle) {
 
 /// Runs the desktop application.
 pub fn run() {
+    // Read once, before any thread: the Daemon and a later restart do not
+    // inherit it.
+    let restarted = std::env::var(rest::ENV_RESTARTED_HIDDEN).ok();
+    std::env::remove_var(rest::ENV_RESTARTED_HIDDEN);
     let supervisor = Arc::new(Supervisor::from_env());
     let at_setup = Arc::clone(&supervisor);
     let at_exit = Arc::clone(&supervisor);
@@ -641,7 +671,7 @@ pub fn run() {
             // A start with the session shows nothing; without a tray, the
             // window is in the task bar.
             if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-                let background = rest::in_background(std::env::args());
+                let background = rest::starts_hidden(restarted.as_deref(), std::env::args());
                 let done = match (background, mode) {
                     (false, _) => window.show(),
                     (true, WindowMode::Hide) => {

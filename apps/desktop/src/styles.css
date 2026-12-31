@@ -444,6 +444,31 @@ input[type='checkbox']:disabled {
   color: var(--status-error);
 }
 
+.banner--update {
+  --edge: var(--save);
+}
+
+.banner--update .glyph {
+  color: var(--save);
+}
+
+.banner__progress {
+  flex: 0 1 220px;
+  height: 12px;
+  border: 0;
+  background: var(--slot);
+  color: var(--save);
+  appearance: none;
+}
+
+.banner__progress::-webkit-progress-bar {
+  background: var(--slot);
+}
+
+.banner__progress::-webkit-progress-value {
+  background: var(--save);
+}
+
 .tabs {
   display: flex;
   gap: var(--space-5);

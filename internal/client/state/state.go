@@ -330,6 +330,10 @@ type State struct {
 	FirstSyncDurationMS  *int64       `json:"first_sync_duration_ms,omitempty"`
 	FirstSyncInterrupted bool         `json:"first_sync_interrupted,omitempty"`
 
+	// ManualUpdates: the player turned off the versions that the desktop
+	// application installs by itself.
+	ManualUpdates bool `json:"manual_updates,omitempty"`
+
 	// ReportsConsent, SetupPending, StorageChosen and FirstSyncReported come
 	// with story 4.5. ReportsConsent is the agreement of the player to the
 	// anonymous reports, false by default: without it no request goes to the

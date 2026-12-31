@@ -1140,6 +1140,8 @@ jobs:
           unset APPIMAGE_EXTRACT_AND_RUN
           go test -c -o "$RUNNER_TEMP/updatetest" -tags updatetest ./packaging/updatetest/
           xvfb-run -a dbus-run-session -- "$RUNNER_TEMP/updatetest" -test.v -test.timeout 10m -test.run TestAppImage
+          # The same versions, without a gesture.
+          xvfb-run -a dbus-run-session -- "$RUNNER_TEMP/updatetest" -test.v -test.timeout 12m -test.run TestAutomaticAppImage
 
   update-windows:
     name: Update test (NSIS)
@@ -1202,6 +1204,10 @@ jobs:
       # E04-REQ-132.
       - name: update the installed application
         run: go test -count=1 -v -timeout 12m -tags updatetest -run TestNSIS ./packaging/updatetest/
+
+      # The same versions, the application at rest, without a gesture.
+      - name: update the application nobody looks at
+        run: go test -count=1 -v -timeout 12m -tags updatetest -run TestAutomaticNSIS ./packaging/updatetest/
 
   # Story 4.8: the five files players install, checked together, kept as one
   # artifact. release.yml publishes this artifact as it is, from the green ci

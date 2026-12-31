@@ -728,6 +728,14 @@ func TestSystemInstallerDesktop(t *testing.T) {
 	if !slices.Equal(launched, []string{req.Path, "/S", "/R"}) {
 		t.Errorf("launched %v", launched)
 	}
+	req.Background = true
+	if err := windows.Install(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(launched, []string{req.Path, "/S", "/R", "/ARGS", "--background"}) {
+		t.Errorf("launched in the background %v", launched)
+	}
+	req.Background = false
 	if err := (daemon.SystemInstaller{GOOS: "darwin"}).Install(context.Background(), req); err == nil {
 		t.Error("a desktop file was installed on an unknown system")
 	}

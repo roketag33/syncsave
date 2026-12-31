@@ -8,6 +8,9 @@
 //! the web view saw last ([`wakes`]): when it changed, a hidden window opens,
 //! tells the player as before (tray icon, notification), and rests again. A
 //! game that waits for a choice opens the window itself (E04-REQ-103).
+//!
+//! The same look says when a new version may install by itself ([`update_ready`]):
+//! only the shell knows whether somebody looks at the window.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -18,6 +21,9 @@ use crate::daemon::lock;
 
 /// Argument of a start with the session: no window shows.
 pub const BACKGROUND_ARG: &str = "--background";
+/// Set for the process an update starts again in this one's place, which keeps
+/// its first arguments: `1` when no window shows, `0` otherwise.
+pub const ENV_RESTARTED_HIDDEN: &str = "SYNCSAVE_RESTARTED_HIDDEN";
 /// How long the window stays hidden before it may go.
 pub const HIDDEN_FOR: Duration = Duration::from_secs(20);
 /// How often the shell asks the Daemon while there is no window: what a hidden
@@ -49,6 +55,8 @@ struct Launches {
     attention: String,
     #[serde(default)]
     playing: bool,
+    #[serde(default)]
+    update_ready: bool,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +73,42 @@ pub fn wakes(body: &str, mark: &str) -> Wake {
         Ok(now) if now.launches.iter().any(|launch| launch.waiting) => Wake::Show,
         Ok(now) if now.attention != mark && !now.playing => Wake::Look,
         _ => Wake::Stay,
+    }
+}
+
+/// Whether an answer of `GET /v1/launches` says that a new version may install
+/// by itself, somebody having asked for it or not; never during a game, nor
+/// before one that waits.
+pub fn update_ready(body: &str) -> bool {
+    serde_json::from_str::<Launches>(body).is_ok_and(|now| {
+        now.update_ready && !now.playing && !now.launches.iter().any(|launch| launch.waiting)
+    })
+}
+
+/// The bodies of `POST /v1/update/apply` of an update nobody watches, in order:
+/// the file first, which may take long, then its install, which stops the
+/// application. Somebody who opens the window in between keeps it.
+pub const UPDATE_STEPS: [&str; 2] = [
+    r#"{"background":true,"download_only":true}"#,
+    r#"{"background":true}"#,
+];
+
+/// Whether an answer of `POST /v1/update/apply` leaves the next step to do.
+pub fn goes_on(body: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Applied {
+        state: String,
+    }
+    serde_json::from_str::<Applied>(body).is_ok_and(|applied| applied.state == "available")
+}
+
+/// Whether this start shows no window: what the application was when an update
+/// restarted it (`restarted`), else its arguments.
+pub fn starts_hidden<I: IntoIterator<Item = String>>(restarted: Option<&str>, args: I) -> bool {
+    match restarted {
+        Some("1") => true,
+        Some("0") => false,
+        _ => in_background(args),
     }
 }
 
@@ -169,6 +213,48 @@ mod tests {
         assert_eq!(wakes(starts, "ab12"), Wake::Show);
         // A Daemon of before has no mark: the window it slept with had none.
         assert_eq!(wakes(r#"{"launches":[]}"#, ""), Wake::Stay);
+    }
+
+    #[test]
+    fn a_version_installs_alone_only_when_the_daemon_says_so() {
+        assert!(update_ready(
+            r#"{"launches":[],"attention":"a","playing":false,"update_ready":true}"#
+        ));
+        assert!(!update_ready(
+            r#"{"launches":[],"attention":"a","playing":false}"#
+        ));
+        assert!(!update_ready(
+            r#"{"launches":[],"attention":"a","playing":true,"update_ready":true}"#
+        ));
+        assert!(!update_ready(
+            r#"{"launches":[{"waiting":true}],"update_ready":true}"#
+        ));
+        assert!(!update_ready("not json"));
+    }
+
+    #[test]
+    fn the_install_follows_a_whole_download_only() {
+        assert!(goes_on(r#"{"state":"available","kind":"desktop"}"#));
+        for state in ["refused", "postponed", "installed", "up_to_date"] {
+            assert!(!goes_on(&format!(r#"{{"state":"{state}"}}"#)));
+        }
+        assert!(!goes_on("not json"));
+        // Both steps are the application's own, and only the first one keeps
+        // the version in place.
+        assert!(UPDATE_STEPS.iter().all(|b| b.contains("background")));
+        assert!(UPDATE_STEPS[0].contains("download_only"));
+        assert!(!UPDATE_STEPS[1].contains("download_only"));
+    }
+
+    #[test]
+    fn an_update_gives_the_application_back_as_it_was() {
+        let args = |list: &[&str]| list.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>();
+        // Started with the session, then opened by the player.
+        assert!(!starts_hidden(Some("0"), args(&["app", "--background"])));
+        // Started by the player, then closed.
+        assert!(starts_hidden(Some("1"), args(&["app"])));
+        assert!(starts_hidden(None, args(&["app", "--background"])));
+        assert!(!starts_hidden(Some("other"), args(&["app"])));
     }
 
     #[test]

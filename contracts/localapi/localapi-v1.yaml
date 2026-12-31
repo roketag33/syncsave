@@ -1893,13 +1893,16 @@ paths:
         update, whose download may take 30 minutes: a refusal is
         then in `update_failure` of `GET /v1/status`. A manifest of an older version is refused
         (`update_downgrade`, E04-REQ-33); one of the version in place is
-        `up_to_date` and installs nothing. The body may be empty or `{}`.
+        `up_to_date` and installs nothing. The body may be empty or `{}`:
+        what a player who presses the button asks. While a game runs the
+        update is `postponed`; the Daemon of the desktop application keeps the
+        file it downloaded and says in `ready` when to ask again.
       requestBody:
         required: false
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateRequest'
+              $ref: '#/components/schemas/UpdateApplyRequest'
       responses:
         '200':
           description: The outcome of the apply.
@@ -1908,7 +1911,43 @@ paths:
               schema:
                 $ref: '#/components/schemas/UpdateResult'
         '400':
-          description: '`invalid_request`: the body is not an empty object.'
+          description: '`invalid_request`: the body is not the expected object.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/update/settings:
+    post:
+      operationId: updateSettings
+      summary: Choose whether the desktop application installs its updates alone
+      description: |
+        Records the choice of the player on this Device; automatic unless
+        they turned it off. It concerns the desktop application only: the
+        signature, the size and the SHA-256 of a version are checked the same
+        way in both cases.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSettings'
+      responses:
+        '200':
+          description: The choice, and the update known.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UpdateState'
+        '400':
+          description: '`invalid_request`: `automatic` is missing.'
           content:
             application/problem+json:
               schema:
@@ -3015,6 +3054,11 @@ components:
           description: |
             The download of an update in progress (story 5.4); absent when
             there is none, and from an older Daemon.
+        update:
+          $ref: '#/components/schemas/UpdateState'
+          description: |
+            What the desktop application shows of its updates; absent from the
+            Daemon alone, from the one of a console and from an older Daemon.
     Session:
       type: object
       description: |
@@ -4028,6 +4072,54 @@ components:
       type: object
       additionalProperties: false
       description: An empty object; the body may also be empty (story 4.1).
+    UpdateApplyRequest:
+      type: object
+      additionalProperties: false
+      description: |
+        Empty when the player asked. The fields serve the desktop application
+        when it asks by itself.
+      properties:
+        background:
+          type: boolean
+          description: |
+            Nobody looks at the window: nothing is done unless `ready` is true
+            (the answer is then `available` or `up_to_date`), a Service out of
+            reach is not kept in `update_failure`, and the application starts
+            again without a window.
+        download_only:
+          type: boolean
+          description: |
+            Downloads and verifies the file and installs nothing (`available`);
+            the next apply finds it.
+    UpdateSettings:
+      type: object
+      additionalProperties: false
+      required: [automatic]
+      properties:
+        automatic:
+          type: boolean
+          description: Whether new versions install by themselves.
+    UpdateState:
+      type: object
+      required: [automatic, waiting, ready]
+      properties:
+        available_version:
+          type: string
+          description: |
+            The newer version found by the last check, its manifest verified;
+            absent when there is none. The Daemon of the desktop application
+            checks at its start, then every 24 hours of its monotonic clock.
+        automatic:
+          type: boolean
+          description: New versions install while nobody looks at the window.
+        waiting:
+          type: boolean
+          description: The player asked for the version while a game ran.
+        ready:
+          type: boolean
+          description: |
+            The application may ask for the version by itself now: no game
+            runs, and either the player asked for it or it is automatic.
     UpdateResult:
       type: object
       required: [state, current_version, kind, target, restart_required]
@@ -4043,9 +4135,10 @@ components:
             `refused`: `code` says why; the version in place is kept.
             `disabled`: nothing was asked of the Service (`code`).
             `postponed`: a game runs on the console (story 6.4), or beside
-            the Daemon alone (story 5.4); nothing was installed, `code` is
-            `update_game_running`. The console tries again once no game runs;
-            elsewhere the player asks again.
+            the Daemon alone (story 5.4) or the desktop application; nothing
+            was installed, `code` is `update_game_running`. The console tries
+            again once no game runs, and so does the desktop application
+            (`UpdateState.ready`); elsewhere the player asks again.
         current_version:
           type: string
           description: Version of this Daemon.
@@ -4176,6 +4269,11 @@ components:
           description: |
             An emulator runs: the desktop application then opens no window, even
             hidden, but for a launch that waits.
+        update_ready:
+          type: boolean
+          description: |
+            `ready` of `UpdateState`, for the desktop application at rest;
+            absent when false.
         launches:
           type: array
           description: The waiting launches, oldest first.
