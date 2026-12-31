@@ -73,6 +73,38 @@ class FolderScreensTest(private val size: String, private val density: Int, priv
         // The cross goes down the whole list.
         pad("game-9")
         picture("$shots-c-blocked")
+
+        // The states of the games, and the screens before a game (ECR-53).
+        val known = blocked.copy(status = "known", message = "", key = "k")
+        val states = listOf(
+            known.copy(name = "Star Runner", state = "failed", label = "android.state.failed", why = "android.why.write"),
+            known.copy(name = "Lost Island", state = "conflict", label = "android.state.conflict", why = "android.why.conflict"),
+            known.copy(name = "Comet Quest", state = "behind", label = "android.state.to_receive", why = "android.why.to_close", pending = true),
+            known.copy(name = "Pocket Park", state = "upload_pending", label = "android.state.waiting", why = "android.why.to_send"),
+            known.copy(name = "Night Garden", state = "up_to_date", label = "android.state.ok", why = "android.why.ok"),
+        )
+        onMain { app.session.preview(Linked("melonds", true, games = states)) }
+        picture("$shots-d-states")
+        pad("game-1")
+        picture("$shots-e-conflict-game")
+        for ((name, shown) in listOf("f-home-attention" to states, "g-home-pending" to states.drop(2), "h-home-ok" to states.takeLast(1))) {
+            onMain {
+                app.session.preview(Linked("melonds", true, games = shown))
+                app.session.preview(Screen.HOME)
+            }
+            picture("$shots-$name")
+        }
+        val gate = Gate("melonds", play = true, games = "Comet Quest")
+        for ((name, step) in listOf(
+            "i-gate-fetch" to gate,
+            "j-gate-close" to gate.copy(step = Step.CLOSE),
+            "k-gate-offer" to gate.copy(step = Step.CLOSE, asked = true, offer = true),
+            "l-gate-conflict" to gate.copy(step = Step.CONFLICT),
+            "m-gate-failed" to gate.copy(step = Step.FAILED, why = "android.why.write_retroarch"),
+        )) {
+            onMain { app.session.preview(Screen.GATE, step) }
+            picture("$shots-$name")
+        }
     }
 
     companion object {

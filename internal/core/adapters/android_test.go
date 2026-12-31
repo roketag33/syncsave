@@ -67,6 +67,9 @@ func TestAndroidAppsRefused(t *testing.T) {
 		"absolute":              {start(map[string]any{"storage": "/sdcard"}), false},
 		"root without provider": {start(map[string]any{"root": "root"}), true},
 		"two places":            {start(map[string]any{"storage": ".", "authority": "a.b", "root": "r"}), true},
+		"screens alone":         {func(a map[string]any) { delete(a, "game_screens") }, true},
+		"screen in both lists":  {func(a map[string]any) { a["game_screens"] = a["left_screens"] }, false},
+		"not a screen":          {func(a map[string]any) { a["game_screens"] = []any{"Game"} }, true},
 		"other placeholder":     {start(map[string]any{"authority": "{app}.user", "root": "r"}), false},
 	} {
 		raw := at(c.change)

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import app.syncsave.core.mobile.App
 import app.syncsave.core.mobile.Mobile
+import app.syncsave.core.mobile.Synced
 import app.syncsave.saf.SafDocuments
 import org.json.JSONArray
 import org.json.JSONObject
@@ -26,6 +27,12 @@ data class Emulator(
     val empty: String,
     /** The package installed on this device, null when none is. */
     val installed: String?,
+    /** Every package of it installed here: any of them may hold a game. */
+    val packages: List<String>,
+    /** Its screens that a game shows again only by being left, and those
+     *  that hold a game. */
+    val leftScreens: List<String>,
+    val gameScreens: List<String>,
     /** Where the picker opens. */
     val start: Uri,
     /** Its games are recognised by the content of their ROM. */
@@ -35,6 +42,13 @@ data class Emulator(
 data class Game(
     val system: String, val ref: String, val name: String, val status: String,
     val message: String, val args: Map<String, String>, val key: String, val paths: List<String>,
+    /** One of the seven states, "" before the first synchronisation, and the
+     *  keys that name it and explain it. */
+    val state: String = "", val label: String = "", val why: String = "",
+    /** A save received waits for the emulator to be closed. */
+    val pending: Boolean = false,
+    /** The last synchronisation wrote a save. */
+    val arrived: Boolean = false,
 )
 
 data class Profile(val adapter: String, val id: String, val saves: Int)
@@ -52,9 +66,12 @@ data class Linked(
     val games: List<Game> = emptyList(),
 )
 
+/** What the folders hold after an operation of the Core. */
+class Reading(val emulators: List<Emulator>, val linked: List<Linked>, val problem: String?, val offline: Boolean = false)
+
 /** The folders the player authorised: Android keeps the access, this keeps
  *  which one is whose, and the Core reads them. Nothing here is logged. */
-class Folders(private val context: Context) {
+class Folders(private val context: Context, private val closure: Closure) {
     private val prefs = context.getSharedPreferences("folders", Context.MODE_PRIVATE)
     private val open = HashMap<String, SafDocuments>()
 
@@ -66,8 +83,15 @@ class Folders(private val context: Context) {
 
     fun emulators(core: App): List<Emulator> = JSONArray(core.emulators()).map { e ->
         val packages = e.getJSONArray("packages").strings()
-        val installed = packages.firstOrNull(::isInstalled)
-        Emulator(e.getString("id"), e.getString("name"), e.getString("guide"), e.getString("empty"), installed, start(e, installed ?: packages[0]), e.getBoolean("named_by_game"))
+        val here = packages.filter(::isInstalled)
+        // Two of them installed: the one that was there when the folder was
+        // chosen.
+        val installed = prefs.getString(e.getString("id") + ".package", null)?.takeIf { it in here } ?: here.firstOrNull()
+        Emulator(
+            e.getString("id"), e.getString("name"), e.getString("guide"), e.getString("empty"), installed, here,
+            e.getJSONArray("left_screens").strings(), e.getJSONArray("game_screens").strings(),
+            start(e, installed ?: packages[0]), e.getBoolean("named_by_game"),
+        )
     }
 
     private fun isInstalled(name: String) = runCatching { context.packageManager.getPackageInfo(name, 0) }.isSuccess
@@ -102,14 +126,17 @@ class Folders(private val context: Context) {
     /** Links the folder just chosen; returns the key of the refusal, null when
      *  linked. The folder linked before then stays. */
     fun choose(core: App, emulator: Emulator, role: String, uri: Uri): String? {
-        // The saves will be written there by the synchronisation; the games
-        // are only read.
+        // The saves are written there by the synchronisation; the games are
+        // only read.
         val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
         val flags = if (role == Mobile.RoleSaves) read or Intent.FLAG_GRANT_WRITE_URI_PERMISSION else read
         val resolver = context.contentResolver
         runCatching { resolver.takePersistableUriPermission(uri, flags) }
             .recoverCatching { resolver.takePersistableUriPermission(uri, read) }
             .onFailure { return Mobile.ProblemFolder }
+        // The same folder again, after a lost access: the Core keeps what it
+        // knows of its saves.
+        if (tree(emulator.id, role) == uri) core.mount(emulator.id, role, documents(uri))
         val problem = core.choose(emulator.id, role, documents(uri))
         if (problem.isEmpty()) {
             val edit = prefs.edit().putString(key(emulator.id, role), uri.toString())
@@ -135,16 +162,30 @@ class Folders(private val context: Context) {
 
     private fun documents(uri: Uri) = open.getOrPut(uri.toString()) { SafDocuments(context, uri) }
 
+    /** Opens the emulator, on its own list of games; null when it is gone. */
+    fun launcher(e: Emulator): Intent? = e.installed?.let { context.packageManager.getLaunchIntentForPackage(it) }
+
     /** Reads the folders linked again, and says what they hold. */
-    fun scan(core: App, emulators: List<Emulator>): Pair<List<Linked>, String?> {
+    fun scan(core: App) = read(core) { val r = it.scan(); Triple(r.linked, r.problem, false) }
+
+    /** Runs a synchronisation of the Core. */
+    fun sync(core: App, run: (App) -> Synced) = read(core) { val r = run(it); Triple(r.linked, r.problem, r.offline) }
+
+    private fun read(core: App, run: (App) -> Triple<String, String, Boolean>): Reading {
+        val emulators = emulators(core)
+        // Before any access to a folder, which may wake its emulator.
+        closure.read(emulators.filter { linked(it.id) })
         val given = context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.toSet()
         for (e in emulators) for (role in listOf(Mobile.RoleSaves, Mobile.RoleGames)) {
             core.mount(e.id, role, tree(e.id, role)?.takeIf { it in given }?.let(::documents))
         }
-        val result = core.scan()
-        rest()
-        if (result.problem.isNotEmpty()) return emptyList<Linked>() to result.problem
-        val linked = JSONArray(result.linked).map { l ->
+        val (json, problem, offline) = try {
+            run(core)
+        } finally {
+            rest()
+        }
+        if (problem.isNotEmpty()) return Reading(emulators, emptyList(), problem, offline)
+        val linked = JSONArray(json).map { l ->
             val id = l.getString("id")
             val known = prefs.getString("$id.package", null)
             val gone = known != null && emulators.none { it.id == id && it.installed != null }
@@ -159,11 +200,12 @@ class Folders(private val context: Context) {
                         g.getString("system"), g.getString("ref"), g.getString("name"), g.getString("status"), g.optString("message"),
                         args?.keys()?.asSequence()?.associateWith(args::getString).orEmpty(), g.optString("key"),
                         g.optJSONArray("paths")?.strings().orEmpty(),
+                        g.optString("state"), g.optString("label"), g.optString("why"), g.optBoolean("pending"), g.optBoolean("arrived"),
                     )
                 }.sortedWith(compareBy({ ORDER.indexOf(it.status) }, { it.name.lowercase() })),
             )
         }
-        return linked to null
+        return Reading(emulators, linked, null, offline)
     }
 
     /** Lets the providers go: holding one keeps its emulator alive. */

@@ -28,7 +28,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import app.syncsave.core.mobile.Mobile
 
-/** The screens ECR-50, ECR-51 and ECR-56, for a gamepad and for a finger. */
+/** The screens ECR-50 to ECR-53 and ECR-56, for a gamepad and for a finger. */
 class MainActivity : Activity() {
     private lateinit var ui: Ui
     private lateinit var texts: Texts
@@ -81,6 +81,12 @@ class MainActivity : Activity() {
             it.stopped()
         }
         attached = null
+    }
+
+    /** Not only visible: the one application the player acts on. */
+    override fun onTopResumedActivityChanged(isTop: Boolean) {
+        super.onTopResumedActivityChanged(isTop)
+        attached?.top(isTop)
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -145,6 +151,7 @@ class MainActivity : Activity() {
             Screen.FOLDER -> folder(content, m)
             Screen.GAMES -> games(content, m)
             Screen.GAME -> game(content, m)
+            Screen.GATE -> gate(content, m)
         }
         if (ui.landscape && m.screen in PLAIN) {
             // On a screen almost square, what a short screen says stands a
@@ -218,7 +225,7 @@ class MainActivity : Activity() {
         }
         m.notice?.let {
             val panel = ui.panel(Colors.RIM)
-            panel.addView(ui.body(t(it)))
+            panel.addView(ui.body(t(it, "games" to m.received)))
             panel.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             into.addView(panel, ui.full(10))
         }
@@ -312,15 +319,87 @@ class MainActivity : Activity() {
             line.addView(ui.title(t("android.home.saves_title"), 27))
             panel.addView(line)
             val none = m.folders.isEmpty()
-            panel.addView(ui.body(t(if (none) "android.home.saves_body" else "android.home.soon"), 18), ui.full(4))
+            panel.addView(ui.body(t(overall(m)), 18), ui.full(4))
             right.addView(panel, ui.full())
-            m.folders.forEachIndexed { i, l ->
-                val main = i == 0 && m.problem == null
+            var main = m.problem == null
+            for (l in m.folders) {
+                val e = m.emulators.find { it.id == l.id }
+                if (e?.installed != null && l.failure == null && l.profiles.isEmpty()) {
+                    right.addView(ui.button("play-${l.id}", t("android.home.play", "name" to e.name), main) { session.play(l.id) }, ui.full(6))
+                    main = false
+                }
                 right.addView(ui.button("app-${l.id}", summary(m, l), main) { session.emulator(l.id) }, ui.full(6))
+                main = false
             }
+            if (!none) right.addView(ui.button("sync", t("console.home.sync_now")) { session.syncNow() }, ui.full(6))
             val find = t(if (none) "android.home.find" else "android.home.add")
             right.addView(ui.button("find", find, main = none && m.problem == null) { session.emulators() }, ui.full(6))
-            right.addView(ui.button("check", t("android.home.check")) { session.refresh(true) }, ui.full(6))
+            if (none) right.addView(ui.button("check", t("android.home.check")) { session.refresh(true) }, ui.full(6))
+        }
+    }
+
+    /** What matters most among the states of the games. */
+    private fun overall(m: Model): String {
+        val games = m.folders.flatMap { it.games }
+        val states = games.map { it.state }
+        return when {
+            m.folders.isEmpty() -> "android.home.saves_body"
+            m.scanning -> "android.home.syncing"
+            m.folders.any { it.failure != null } || "failed" in states -> "console.global.attention"
+            "conflict" in states -> "android.home.conflict"
+            m.folders.any { l -> l.games.any { it.pending } && m.emulators.any { it.id == l.id && it.installed != null } } -> "android.home.pending"
+            m.licencePaused -> "console.global.paused"
+            m.problem == "android.error.offline" || "unverified" in states -> "console.global.offline"
+            "local_changes" in states || "upload_pending" in states || "behind" in states -> "android.home.waiting"
+            m.folders.any { it.read } -> "console.global.ok"
+            else -> "android.home.syncing"
+        }
+    }
+
+    /** Before the game (ECR-53): one thing to do at a time. */
+    private fun gate(into: LinearLayout, m: Model) {
+        val g = m.gate ?: return
+        val name = nameOf(m, g.app)
+        header(into, if (g.play) t("android.home.play", "name" to name) else t("android.gate.receive"), t(if (m.busy) "android.cancel" else "android.back"))
+        val say = { title: String?, body: String ->
+            if (title != null) into.addView(ui.title(title, 27, Colors.SAVE), ui.full(8))
+            into.addView(ui.body(body, 21), ui.full(6))
+        }
+        val anyway = { key: String, main: Boolean ->
+            if (g.play) into.addView(ui.button("here", t(key), main) { session.playAnyway() }, ui.full(8))
+        }
+        when (g.step) {
+            Step.FETCH -> say(null, t(if (g.play) "gate.fetching" else "android.home.syncing"))
+            Step.CLOSE -> {
+                say(t(if (g.asked) "android.gate.still" else "android.gate.close_title", "name" to name), t("android.gate.close_body", "name" to name, "games" to g.games))
+                into.addView(ui.body(t("android.gate.close_how")), ui.full(6))
+                into.addView(ui.button("close", t("android.gate.close", "name" to name), main = true) { leave(session.closing()) }, ui.full(10))
+                if (g.offer) {
+                    into.addView(ui.body(t("android.gate.usage", "name" to name), 18, Colors.MIST), ui.full(10))
+                    into.addView(ui.button("usage", t("android.gate.usage_open")) { leave(session.usage()) }, ui.full(6))
+                }
+                if (g.play) into.addView(ui.body(t("android.gate.without_body"), 18, Colors.MIST), ui.full(10))
+                anyway("android.gate.without", false)
+            }
+            Step.CONFLICT -> {
+                say(t("android.gate.conflict_title", "games" to g.games), t("android.why.conflict"))
+                anyway("android.gate.here", true)
+            }
+            Step.FAILED -> {
+                say(t("android.gate.failed_title", "games" to g.games), t(g.why))
+                into.addView(ui.button("retry", t("android.retry"), main = true) { session.retry() }, ui.full(10))
+                anyway("android.gate.anyway", false)
+            }
+        }
+        m.notice?.let { into.addView(ui.body(t(it), color = Colors.ERROR), ui.full(8)) }
+    }
+
+    /** Goes to a page of Android. */
+    private fun leave(page: Intent) {
+        try {
+            startActivity(page)
+        } catch (_: ActivityNotFoundException) {
+            session.notice("android.gate.no_settings")
         }
     }
 
@@ -341,7 +420,10 @@ class MainActivity : Activity() {
             !l.read -> t("android.count.reading")
             l.failure != null -> t("console.global.failed")
             l.profiles.isNotEmpty() -> t("android.count.profile")
+            l.games.any { it.state == "failed" } -> t("android.state.failed")
             l.games.any { it.status == "confirm" } -> t("android.count.confirm", "n" to l.games.count { it.status == "confirm" })
+            l.games.any { it.state == "conflict" } -> t("android.state.conflict")
+            l.games.any { it.pending } -> t("android.state.to_receive")
             else -> count(followed(l))
         }
         return t("android.count.line", "name" to nameOf(m, l.id), "state" to state)
@@ -454,7 +536,7 @@ class MainActivity : Activity() {
     private fun title(g: Game) = g.name.ifEmpty { t("android.game.unnamed", "id" to g.ref) }
 
     private fun status(g: Game) = when (g.status) {
-        "known" -> t("android.status.known")
+        "known" -> t(g.label.ifEmpty { "android.status.known" })
         "confirm" -> t("android.status.confirm")
         "ignored" -> t("android.status.ignored")
         else -> t("android.status.blocked")
@@ -465,11 +547,18 @@ class MainActivity : Activity() {
         val text = SpannableStringBuilder(title(g)).append("\n")
         val from = text.length
         text.append(status(g))
-        val color = if (g.status == "known") Colors.SAVE else Colors.MIST
+        val color = colorOf(g)
         for (span in listOf(
             TypefaceSpan(Ui.face(this, "alegreya-sans-500")), AbsoluteSizeSpan(ui.dp(18)), ForegroundColorSpan(color),
         )) text.setSpan(span, from, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return ui.button("game-$i", "") { session.game(g) }.apply { this.text = text }
+    }
+
+    /** Yellow is a save in its place, red a failure; the words say it too. */
+    private fun colorOf(g: Game) = when {
+        g.state == "failed" -> Colors.ERROR
+        g.status == "known" && g.state in listOf("", "up_to_date") -> Colors.SAVE
+        else -> Colors.MIST
     }
 
     private fun profiles(into: LinearLayout, m: Model, l: Linked) {
@@ -486,14 +575,16 @@ class MainActivity : Activity() {
         val g = m.game ?: return
         header(into, title(g), t("android.back"))
         messages(into, m)
-        into.addView(ui.body(status(g), 21, if (g.status == "known") Colors.SAVE else Colors.SNOW, strong = true), ui.full(8))
+        into.addView(ui.body(status(g), 21, colorOf(g).let { if (it == Colors.MIST) Colors.SNOW else it }, strong = true), ui.full(8))
+        val unseen = g.pending && m.emulator?.installed == null
+        if (g.why.isNotEmpty()) into.addView(ui.body(t(if (unseen) "android.why.unseen" else g.why)), ui.full(6))
         val text = when (g.status) {
             "known" -> t(if (m.emulator?.namedByGame == true) "android.game.known_copy" else "android.game.known")
             "confirm" -> t("android.game.confirm_body")
             "ignored" -> t("android.game.ignored_body")
             else -> t(g.message, *g.args.toList().toTypedArray())
         }
-        into.addView(ui.body(text), ui.full(6))
+        into.addView(if (g.why.isEmpty()) ui.body(text) else ui.body(text, 18, Colors.MIST), ui.full(6))
         val plain = m.problem == null
         when (g.status) {
             "known" -> into.addView(ui.button("done", t("android.games.done"), main = plain) { session.back() }, ui.full(12))
@@ -623,15 +714,16 @@ class MainActivity : Activity() {
         const val PAIRING = "pairing"
         const val ASKED = "asked"
         const val PICK = 1
-        val PLAIN = setOf(Screen.SETTINGS, Screen.UNPAIR, Screen.ABOUT, Screen.EMULATORS, Screen.FOLDER, Screen.GAME)
+        val PLAIN = setOf(Screen.SETTINGS, Screen.UNPAIR, Screen.ABOUT, Screen.EMULATORS, Screen.FOLDER, Screen.GAME, Screen.GATE)
         val ROOTS = setOf(Screen.LOADING, Screen.WELCOME, Screen.HOME)
 
         /** The buttons each screen puts the focus on: the first it has. */
         val FIRST = mapOf(
             Screen.WELCOME to listOf("join"), Screen.PAIR to listOf("back"),
-            Screen.HOME to listOf("app-melonds", "app-retroarch", "app-eden", "find"), Screen.SETTINGS to listOf("name"),
+            Screen.HOME to listOf("play-melonds", "app-melonds", "play-retroarch", "app-retroarch", "play-eden", "app-eden", "find"), Screen.SETTINGS to listOf("name"),
             Screen.RENAME to listOf("key-65"), Screen.ACCOUNT to listOf("browser"), Screen.UNPAIR to listOf("cancel"), Screen.ABOUT to listOf("back"),
             Screen.EMULATORS to listOf("emulator-melonds", "emulator-retroarch", "emulator-eden"), Screen.FOLDER to listOf("pick"),
+            Screen.GATE to listOf("close", "retry", "here", "back"),
             Screen.GAMES to listOf("allow", "show", "done", "again", "stop", "profile-0"), Screen.GAME to listOf("done", "show", "unignore"),
         )
     }

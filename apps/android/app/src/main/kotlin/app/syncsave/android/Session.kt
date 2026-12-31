@@ -1,10 +1,13 @@
 package app.syncsave.android
 
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
+import android.widget.Toast
 import app.syncsave.core.mobile.Account
 import app.syncsave.core.mobile.App
 import app.syncsave.core.mobile.AppConfig
@@ -12,7 +15,24 @@ import app.syncsave.core.mobile.Mobile
 import app.syncsave.core.mobile.Pairing
 import java.util.concurrent.Executors
 
-enum class Screen { LOADING, WELCOME, PAIR, HOME, SETTINGS, RENAME, ACCOUNT, UNPAIR, ABOUT, EMULATORS, FOLDER, GAMES, GAME }
+enum class Screen { LOADING, WELCOME, PAIR, HOME, SETTINGS, RENAME, ACCOUNT, UNPAIR, ABOUT, EMULATORS, FOLDER, GAMES, GAME, GATE }
+
+/** What stands between the player and the save received (ECR-53). */
+enum class Step { FETCH, CLOSE, CONFLICT, FAILED }
+
+data class Gate(
+    val app: String,
+    /** The emulator opens once the save is there. */
+    val play: Boolean,
+    val step: Step = Step.FETCH,
+    /** The names of the games concerned, and the key that explains. */
+    val games: String = "",
+    val why: String = "",
+    /** The player went to close the emulator already. */
+    val asked: Boolean = false,
+    /** Offer the usage access, which spares closing it. */
+    val offer: Boolean = false,
+)
 
 /** What the screen shows. Texts are keys of the message catalogue. */
 data class Model(
@@ -44,6 +64,9 @@ data class Model(
     val app: String = "",
     val role: String = Mobile.RoleSaves,
     val game: Game? = null,
+    val gate: Gate? = null,
+    /** The names of the games whose save just arrived. */
+    val received: String = "",
 ) {
     val emulator: Emulator? get() = emulators.find { it.id == app }
     val linkedApp: Linked? get() = folders.find { it.id == app }
@@ -52,7 +75,7 @@ data class Model(
 /** The state of the application: it asks the Core, which decides, and tells
  *  the activity what to show. Everything but the calls to the Core runs on
  *  the main thread. Nothing here is logged. */
-class Session(context: Context, private val config: () -> AppConfig) {
+class Session(private val context: Context, private val config: () -> AppConfig) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
@@ -64,10 +87,21 @@ class Session(context: Context, private val config: () -> AppConfig) {
     private var pairAtStart = false
     private var retry: () -> Unit = {}
     private val poll = Runnable { pollPairing() }
-    private val folders = Folders(context)
+    private val closure = Closure(context)
+    private val folders = Folders(context, closure)
 
     /** The folders are to be read when nothing else goes on. */
     private var stale = false
+
+    /** A synchronisation is to run once the home screen shows, on top. */
+    private var due = false
+    private var top = false
+
+    /** The emulator opened by "Play": its saves leave when the player comes
+     *  back, even in another process. */
+    private var playing: String?
+        get() = prefs.getString("playing", null)
+        set(value) = prefs.edit().putString("playing", value).commit().let {}
 
     /** The folder chosen while the application was starting again. */
     private var picked: Triple<String, String, Uri>? = null
@@ -102,16 +136,25 @@ class Session(context: Context, private val config: () -> AppConfig) {
         if (model.scanning) show(model.copy(scanning = false))
         worker.execute {
             if (mine != turn) return@execute
-            val result = runCatching { work(core ?: App(config()).also { core = it }) }
+            val result = runCatching { work(core ?: App(config()).also { it.watch(closure); core = it }) }
             main.post {
                 if (mine != turn) return@post
                 result.fold(answer) {
                     stale = false
-                    show(model.copy(busy = false, scanning = false, problem = "android.error.generic"))
+                    due = false
+                    val at = if (model.screen == Screen.GATE) atHome() else model
+                    show(at.copy(busy = false, scanning = false, problem = "android.error.generic"))
                 }
-                if (mine == turn && stale && model.linked) scan()
+                if (mine == turn && model.linked) next()
             }
         }
+    }
+
+    /** What waited for the call that just ended. */
+    private fun next() {
+        if (model.busy || model.scanning) return
+        if (due && model.screen == Screen.HOME && top) sync()
+        else if (stale) scan()
     }
 
     private fun open() {
@@ -136,8 +179,10 @@ class Session(context: Context, private val config: () -> AppConfig) {
                     show(model.copy(screen = Screen.FOLDER, app = chosen.first, role = chosen.second))
                     chosen(chosen.third)
                 } else {
-                    stale = folders.any()
-                    if (stale) scan(::refresh) else refresh()
+                    // Once on top: the proofs that an emulator is closed are
+                    // read first.
+                    due = folders.any()
+                    if (!due) refresh()
                 }
             } else {
                 show(blank(Screen.WELCOME))
@@ -166,10 +211,7 @@ class Session(context: Context, private val config: () -> AppConfig) {
         when (model.screen) {
             Screen.LOADING -> pairAtStart = wasPairing
             Screen.PAIR -> if (!model.busy) pollPairing()
-            Screen.HOME -> if (!model.busy && !model.scanning) {
-                stale = folders.any() // a game may have been played meanwhile
-                refresh()
-            }
+            Screen.HOME -> if (!model.busy && !folders.any()) refresh()
             else -> {}
         }
     }
@@ -177,6 +219,23 @@ class Session(context: Context, private val config: () -> AppConfig) {
     fun stopped() {
         visible = false
         main.removeCallbacks(poll)
+    }
+
+    /** The activity is the one the player acts on, or not any more. */
+    fun top(isTop: Boolean) {
+        top = isTop
+        closure.top(isTop)
+        if (!isTop) return
+        val gate = model.gate
+        when {
+            // Back from the page of Android that closes the emulator: it goes
+            // on without another question (E10-REQ-38).
+            model.screen == Screen.GATE && gate?.step == Step.CLOSE && !model.busy -> fetch(gate)
+            model.linked && folders.any() -> {
+                due = true // a game may have been played meanwhile
+                if (playing != null && model.scanning && model.screen == Screen.HOME) sync() else next()
+            }
+        }
     }
 
     fun retry() {
@@ -192,6 +251,7 @@ class Session(context: Context, private val config: () -> AppConfig) {
         call({ it.create() }) {
             if (it.linked) {
                 home(it, "console.linked")
+                due = folders.any()
                 refresh()
             } else {
                 show(model.copy(busy = false, problem = it.problem))
@@ -249,6 +309,7 @@ class Session(context: Context, private val config: () -> AppConfig) {
             p.linked -> {
                 show(blank(Screen.HOME).copy(linked = true, name = p.deviceName, notice = "console.linked"))
                 prefs.edit().putString("name", p.deviceName).apply()
+                due = folders.any()
                 refresh()
             }
             p.problem.isNotEmpty() -> {
@@ -282,24 +343,139 @@ class Session(context: Context, private val config: () -> AppConfig) {
     // The folders of the games (story 10.4).
 
     /** Reads the folders linked, while the screens stay usable. */
-    fun scan(then: () -> Unit = {}) {
+    fun scan() {
         if (!folders.any()) {
             stale = false
-            return then()
+            return
         }
         stale = true
         retry = { scan() }
-        call({ core -> folders.emulators(core).let { it to folders.scan(core, it) } }) { (emulators, result) ->
+        call({ core -> folders.scan(core) }) { r ->
             stale = false
-            val (linked, problem) = result
-            show(
-                if (problem != null) model.copy(scanning = false, emulators = emulators, problem = problem)
-                else model.copy(scanning = false, emulators = emulators, folders = linked, game = null),
-            )
-            then()
+            read(r)
         }
         show(model.copy(scanning = true, notice = null))
     }
+
+    private fun read(r: Reading) {
+        if (r.problem != null) return show(model.copy(scanning = false, emulators = r.emulators, problem = r.problem))
+        // The game on the screen stays there, with what is known of it now.
+        val shown = model.game?.let { g -> r.linked.find { it.id == model.app }?.games?.find { it.system == g.system && it.ref == g.ref } }
+        val screen = if (model.screen == Screen.GAME && shown == null) Screen.GAMES else model.screen
+        show(model.copy(screen = screen, scanning = false, emulators = r.emulators, folders = r.linked, game = shown))
+    }
+
+    // The synchronisation (story 10.2).
+
+    /** Synchronises while the screens stay usable: when the application opens,
+     *  and when the player comes back from a game (E10-REQ-42). */
+    private fun sync() {
+        due = true
+        val played = playing
+        retry = ::syncNow
+        call({ core -> folders.sync(core) { if (played != null) it.afterPlay(played) else it.sync(false) } }) { r ->
+            due = false
+            stale = false
+            if (r.problem == null) playing = null
+            read(r)
+            arrived(r.linked)
+            if (r.offline) show(model.copy(problem = "android.error.offline")) else if (r.problem == null) refresh()
+        }
+        show(model.copy(scanning = true, problem = null, notice = null))
+    }
+
+    /** "Sync now" (E10-REQ-43). */
+    fun syncNow() {
+        if (!model.busy) fetch(Gate("", play = false))
+    }
+
+    /** "Play" (E10-REQ-35): the last save arrives, then the emulator opens. */
+    fun play(id: String) {
+        if (!model.busy) fetch(Gate(id, play = true))
+    }
+
+    private fun fetch(gate: Gate) {
+        retry = { fetch(gate) }
+        show(model.copy(screen = Screen.GATE, gate = gate.copy(step = Step.FETCH), busy = true, problem = null, notice = null))
+        call({ core -> folders.sync(core) { if (gate.play) it.play(gate.app) else it.sync(true) } }) { r ->
+            read(r)
+            if (r.problem != null) return@call show(atHome().copy(problem = r.problem))
+            stale = false
+            due = false
+            fetched(gate, r)
+        }
+    }
+
+    private fun atHome() = model.copy(screen = Screen.HOME, gate = null, busy = false, problem = null, notice = null)
+
+    private fun fetched(gate: Gate, r: Reading) {
+        val concerned = r.linked.filter { !gate.play || it.id == gate.app }
+        // One that Android does not show cannot be closed from here.
+        val waiting = concerned.firstOrNull { l -> l.games.any { it.pending } && r.emulators.any { it.id == l.id && it.installed != null } }
+        val games = concerned.flatMap { it.games }
+        val conflicts = games.filter { it.state == "conflict" }
+        val unwritten = games.filter { it.why.startsWith("android.why.write") }
+        val step = { g: Gate -> show(model.copy(busy = false, gate = g)) }
+        when {
+            waiting != null -> {
+                val e = r.emulators.first { it.id == waiting.id }
+                step(gate.copy(
+                    app = e.id, step = Step.CLOSE, games = names(waiting.games.filter { it.pending }), asked = gate.asked && gate.app == e.id,
+                    offer = prefs.getBoolean("closed_once", false) && e.leftScreens.isNotEmpty() && !closure.allowed(),
+                ))
+            }
+            unwritten.isNotEmpty() -> step(gate.copy(step = Step.FAILED, games = names(unwritten), why = unwritten[0].why))
+            gate.play && conflicts.isNotEmpty() -> step(gate.copy(step = Step.CONFLICT, games = names(conflicts)))
+            gate.play -> launch(gate.app, names(games.filter { it.arrived }), r.offline)
+            else -> {
+                show(atHome().copy(problem = if (r.offline) "android.error.offline" else null))
+                arrived(r.linked)
+                retry = ::syncNow
+            }
+        }
+    }
+
+    private fun names(games: List<Game>) = games.joinToString(", ") { it.name }
+
+    /** Says which saves this synchronisation brought. */
+    private fun arrived(linked: List<Linked>) {
+        val games = names(linked.flatMap { it.games }.filter { it.arrived })
+        if (games.isNotEmpty() && model.screen == Screen.HOME) show(model.copy(notice = "android.home.received", received = games))
+    }
+
+    /** Opens the emulator of the gate with what this console holds. */
+    fun playAnyway() {
+        val gate = model.gate ?: return
+        if (!model.busy) launch(gate.app, "", false)
+    }
+
+    private fun launch(id: String, arrived: String, offline: Boolean) {
+        show(atHome())
+        // The player went elsewhere meanwhile: nothing opens over it.
+        if (!top) return
+        val intent = model.emulators.find { it.id == id }?.let(folders::launcher)
+        playing = id
+        if (intent == null || runCatching { context.startActivity(intent) }.isFailure) {
+            playing = null
+            return show(model.copy(problem = "android.gate.no_launch"))
+        }
+        val texts = Texts(context)
+        val said = if (offline) texts["gate.offline"] else if (arrived.isNotEmpty()) texts["android.home.received", "games" to arrived] else return
+        Toast.makeText(context, said, Toast.LENGTH_LONG).show()
+    }
+
+    /** The page of Android where the player closes the emulator. */
+    fun closing(): Intent {
+        val gate = requireNotNull(model.gate)
+        prefs.edit().putBoolean("closed_once", true).apply()
+        show(model.copy(gate = gate.copy(asked = true)))
+        val e = model.emulators.first { it.id == gate.app }
+        val name = closure.open(e) ?: e.installed
+        return Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$name"))
+    }
+
+    /** The page of Android that gives the usage access. */
+    fun usage() = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
 
     /** The games read so far by the scan in progress. */
     fun readGames(): Long = core?.readGames() ?: 0
@@ -308,6 +484,7 @@ class Session(context: Context, private val config: () -> AppConfig) {
         if (!model.scanning) return
         turn++
         stale = false
+        due = false
         core?.interrupt()
         show(model.copy(scanning = false, notice = Mobile.ProblemStopped))
     }
@@ -323,6 +500,7 @@ class Session(context: Context, private val config: () -> AppConfig) {
 
     /** Shows a state of the folders, for the pictures of the tests. */
     internal fun preview(l: Linked) = show(model.copy(folders = listOf(l)))
+    internal fun preview(screen: Screen, gate: Gate? = null) = show(model.copy(screen = screen, gate = gate, busy = gate?.step == Step.FETCH, scanning = false, problem = null))
 
     fun others() = show(model.copy(others = true))
 
@@ -359,6 +537,7 @@ class Session(context: Context, private val config: () -> AppConfig) {
             } else {
                 val linked = model.folders.filter { it.id != emulator.id } + Linked(emulator.id)
                 stale = true
+                due = true // once the player is done
                 show(model.copy(screen = Screen.GAMES, busy = false, folders = linked.sortedBy { l -> model.emulators.indexOfFirst { it.id == l.id } }))
             }
         }
@@ -373,6 +552,7 @@ class Session(context: Context, private val config: () -> AppConfig) {
         show(model.copy(busy = true, problem = null, notice = null))
         call(work) { problem ->
             stale = problem.isEmpty()
+            due = due || stale
             show(
                 if (problem.isEmpty()) model.copy(screen = Screen.GAMES, busy = false)
                 else model.copy(busy = false, problem = problem),
@@ -442,7 +622,12 @@ class Session(context: Context, private val config: () -> AppConfig) {
                 show(blank(Screen.WELCOME))
                 settle { it.cancelJoin() }
             }
-            Screen.SETTINGS, Screen.EMULATORS, Screen.GAMES -> show(left.copy(screen = Screen.HOME, busy = false, problem = null, notice = null))
+            Screen.SETTINGS, Screen.EMULATORS, Screen.GAMES, Screen.GATE -> {
+                show(left.copy(screen = Screen.HOME, busy = false, problem = null, notice = null, gate = null))
+                if (left.screen == Screen.GATE && left.busy) due = true
+                // What goes on is given up: the synchronisation starts again.
+                if (due && top && (left.busy || !left.scanning || stale)) sync()
+            }
             Screen.FOLDER, Screen.GAME -> {
                 val to = if (left.linkedApp != null) Screen.GAMES else Screen.EMULATORS
                 show(left.copy(screen = to, busy = false, problem = null, notice = null, game = null))

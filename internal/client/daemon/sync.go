@@ -379,10 +379,14 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 	// The gate: one time limit for every call to the Service of a prepare
 	// (changes, downloads, queue).
 	sctx := ctx
-	if md == modePrepare {
+	if md == modePrepare && !o.driven() {
 		var cancel context.CancelFunc
 		sctx, cancel = context.WithTimeout(ctx, o.cfg.GateTimeout)
 		defer cancel()
+	}
+	o.gate, o.waited = nil, 0
+	if o.driven() {
+		o.restoreKnown(st)
 	}
 	// 1. Undo what a crash during a write left, detect and bind again, as
 	// scan does, without asking anything.
@@ -396,8 +400,21 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 			return SyncResult{}, err
 		}
 	}
+	if o.driven() {
+		// A detection cut short tells nothing of the saves.
+		if err := ctx.Err(); err != nil {
+			return SyncResult{}, err
+		}
+	}
 	o.bind(st, found)
 	ws := o.collect(st, found, only)
+	if md == modePrepare && o.driven() {
+		// The limit is the one of the network: the folders were read first.
+		var cancel context.CancelFunc
+		sctx, o.gate, cancel = newGate(ctx, o.cfg.GateTimeout)
+		defer cancel()
+		defer func() { o.gate = nil }()
+	}
 	for _, w := range ws {
 		if w.a != nil {
 			st.SaveOf(w.key)
@@ -533,7 +550,7 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 // measure builds the manifest of the folder of w; it reports false when w
 // failed.
 func (o *Ops) measure(w *work) bool {
-	m, err := manifestOf(spot{dir: w.dir, file: w.file}, w.a)
+	m, err := manifestOf(o.saveFS(), spot{dir: w.dir, file: w.file}, w.a)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		w.fail(CauseSaveAbsent, "the save folder is not on this device; nothing is sent nor written for it")
@@ -816,6 +833,9 @@ func holder(ws []*work, key protocol.SaveKey, id string) string {
 // (E02-REQ-49, E02-REQ-56). The run of an emulator the loop saw start
 // (modeStarted) is treated as modePoll.
 func (o *Ops) stabilize(ctx context.Context, st *state.State, ws []*work, md mode) error {
+	if o.driven() {
+		return o.stabilizeDriven(ctx, st, ws, md)
+	}
 	var cands []*work
 	for _, w := range ws {
 		if !isCandidate(st, w) {
@@ -998,7 +1018,7 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return err
 		}
-		if err := fsx.WriteArchiveFile(path, w.dir, w.m); err != nil {
+		if err := fsx.WriteArchiveFileOn(o.saveFS(), path, w.dir, w.m); err != nil {
 			if errors.Is(err, version.ErrChanged) {
 				w.unstable, w.cause, w.candidate = true, CauseUnstable, false
 				return nil
@@ -1022,7 +1042,7 @@ func (o *Ops) enqueue(st *state.State, w *work, finish bool, mark time.Duration)
 	// bound that Save to this Game, then to another one) is not replaced:
 	// it waits apart (INV-3).
 	if i := slices.IndexFunc(st.Queue, func(e state.QueueEntry) bool {
-		return e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID &&
+		return !e.Detached && e.Adapter == b.Adapter && e.ProfileID == b.ProfileID && e.TitleID == b.TitleID &&
 			(e.Ref == "" || e.Ref == entry.Ref)
 	}); i >= 0 {
 		old := st.Queue[i]
@@ -1051,6 +1071,12 @@ func (o *Ops) archivePath(id string) string {
 // isRunning returns the check of the emulator of a: nil when the catalogue
 // declares no process for this system.
 func (o *Ops) isRunning(a *adapters.Adapter) func() (bool, error) {
+	if o.driven() {
+		return func() (bool, error) {
+			s, err := o.emulatorState(a)
+			return s == EmulatorOpen, err
+		}
+	}
 	names := a.Processes[o.cfg.GOOS]
 	if len(names) == 0 {
 		return nil
@@ -1108,7 +1134,19 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 				continue
 			}
 		}
-		if md == modePrepare && ctx.Err() != nil {
+		if o.driven() {
+			if s, err := o.emulatorState(w.a); err != nil || s == EmulatorOpen {
+				// Asked before the wait: the player closes it first.
+				b.PendingWrite, w.cause = copyID(head), CauseEmulatorRunning
+				w.item.Action = ActionFetch
+				continue
+			}
+			if err := o.quietBeforeWrite(ctx, w); err != nil {
+				b.PendingWrite, w.cause = nil, CauseFetchFailed
+				continue
+			}
+		}
+		if (md == modePrepare || o.driven()) && ctx.Err() != nil {
 			// Story 4.3, INV-3, E04-REQ-100: a prepare past its gate, or
 			// whose caller left (syncsave run gave up waiting for a busy
 			// Daemon), writes nothing: the game may have started on the save
@@ -1121,25 +1159,33 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 		vault := filepath.Join(o.cfg.StateDir, vaultDir, b.Adapter, b.ProfileID, b.TitleID)
 		var res fsx.Result
 		var err error
+		resume := o.gate.pause() // a write once begun ends (E10-REQ-36)
 		if w.file != "" {
 			// A Save of one file (RetroArch): the file is replaced, behind the
 			// link its folder may be (E03-REQ-47).
 			res, err = fsx.ApplyFile(fsx.FileParams{
-				Dir: w.dir, File: w.file, Name: w.a.VersionFile(), ArchivePath: archive, TargetID: *head,
+				FS: o.saveFS(), Dir: w.dir, File: w.file, Name: w.a.VersionFile(), ArchivePath: archive, TargetID: *head,
 				ExpectID: b.BaseVersionID, VaultDir: vault, MaxSize: maxVersionBytes, IsRunning: o.isRunning(w.a),
 			})
 		} else {
 			res, err = fsx.Apply(fsx.Params{
-				Dir: w.dir, ArchivePath: archive, TargetID: *head, ExpectID: b.BaseVersionID,
+				FS: o.saveFS(), Dir: w.dir, ArchivePath: archive, TargetID: *head, ExpectID: b.BaseVersionID,
 				Patterns: w.a.SavePatterns, VaultDir: vault,
 				MaxSize: maxVersionBytes, IsRunning: o.isRunning(w.a),
 			})
 		}
+		resume()
 		switch {
 		case err == nil:
 			o.recordVault(b, res.Vaulted)
 			b.PendingWrite = nil
 			if !o.measure(w) {
+				continue
+			}
+			if o.driven() && !sameID(w.local, head) {
+				// Something else is in place already: it does not continue the
+				// Version received, so the base stays, and the next
+				// synchronisation opens a Conflict (INV-3, INV-4).
 				continue
 			}
 			b.BaseVersionID, b.BaseSizeBytes = copyID(head), ptrInt(w.size)
@@ -1545,7 +1591,7 @@ func (o *Ops) conflicted(st *state.State, ws []*work, e state.QueueEntry, p prot
 		if sameID(b.BaseVersionID, &e.VersionID) {
 			b.BaseVersionID, b.BaseSizeBytes = copyID(e.BaseVersionID), copyInt(e.BaseSizeBytes)
 		}
-		if b.Adapter == e.Adapter && b.ProfileID == e.ProfileID && b.TitleID == e.TitleID {
+		if !e.Detached && b.Adapter == e.Adapter && b.ProfileID == e.ProfileID && b.TitleID == e.TitleID {
 			b.ConflictID, b.ConflictVersionID = p.ConflictID, nil
 			if side {
 				b.ConflictVersionID = copyID(&e.VersionID)
@@ -1795,7 +1841,7 @@ func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, 
 		sb.State, sb.Cause = StateFailed, absentCause(found, b.Adapter)
 		return
 	}
-	m, err := manifestOf(sp, a)
+	m, err := manifestOf(o.saveFS(), sp, a)
 	if err != nil {
 		if sb.State == "" {
 			sb.State, sb.Cause = StateFailed, CauseReadError
@@ -1858,7 +1904,7 @@ func (o *Ops) ConfirmShrink(_ context.Context, adapter, titleID string) (Confirm
 		if !ok {
 			return ConfirmResult{}, opErr(CodeUnknownSave, "the save %s of %s is not on this device", title, a.DisplayName)
 		}
-		m, err := manifestOf(sp, a)
+		m, err := manifestOf(o.saveFS(), sp, a)
 		if err != nil {
 			return ConfirmResult{}, err
 		}

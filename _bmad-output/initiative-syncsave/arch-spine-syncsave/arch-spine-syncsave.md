@@ -230,6 +230,14 @@ sequenceDiagram
   - Le Démon ne propage jamais seul une suppression : des fichiers disparus localement ne sont jamais un changement local à envoyer. Seule une action du joueur crée une pierre tombale `[HYPOTHÈSE : pas de suppression automatique au MVP]`.
   - Une Sauvegarde absente localement n'a pas d'état propre parmi les sept du PRD `[DÉCISION DÉLÉGUÉE 2026-12-07 : alignement sur le PRD]`. SI une Tête existe et que le dossier de la Liaison existe encore, ALORS elle s'affiche « En retard » et la récupération la restaure. SI le dossier de la Liaison a disparu, ALORS elle s'affiche « Échec » et le Démon ne recrée pas le dossier (AD-08) `[HYPOTHÈSE : la raison affichée et son code sont fixés par E02]`.
   - Sur Android, le Cœur écrit à travers un pilote SAF, avec le même coffre, le même voisin temporaire et le même échange (spike 10.1). Il relit ce qu'il a écrit avant l'échange, et garde l'ancien contenu jusqu'à ce que le nouveau soit vu en place. Le voisin d'un fichier seul est un fichier. Il refuse d'écrire un dossier de sauvegarde qui contient un fichier de la liste de refus. Il n'écrit que si la fermeture de l'émulateur est établie, lue avant tout accès au dossier, car une lecture par SAF efface `FLAG_STOPPED` ; sinon il demande au joueur de le fermer. Aucune Version reçue n'est écrite en arrière-plan `[HYPOTHÈSE 2026-12-22]`.
+  - Construit par la story 10.2, sur Android :
+    - La fermeture tient par `FLAG_STOPPED` ou, avec l'accès à l'usage, par l'ordre des écrans de l'émulateur depuis le démarrage : aucun écran, ou une liste de jeux qui suit directement un jeu. Les noms viennent du catalogue (`left_screens`, `game_screens`) ; un écran inconnu compte comme un jeu ouvert. Tous les paquets installés de l'émulateur sont regardés.
+    - La preuve ne vaut que tant que SyncSave est l'application au premier plan (`onTopResumedActivityChanged`). Le Cœur la redemande avant l'écriture, avant la dernière mesure et juste après elle.
+    - Si le processus de l'émulateur peut encore tourner, le Cœur attend une durée de stabilité avant d'écrire, puis mesure de nouveau.
+    - Le pilote refuse toute opération qui ne porte pas sur la sauvegarde visée ou ses voisins temporaires (`mobile/writes.go`), quoi que le Cœur demande.
+    - Une écriture commencée finit, même si le joueur quitte l'écran ; la limite de 10 s ne compte que l'attente du Service.
+    - Un dossier remplacé par un autre oublie les bases de ses Liaisons : un contenu différent ouvre un Conflit. Les Versions en attente de l'ancien dossier partent quand même.
+    - Une écriture coupée se répare à l'ouverture suivante, sans preuve de fermeture : la réparation remet seulement en place un fichier absent `[HYPOTHÈSE 2026-12-28]`.
 - **Why :** un chemin mal détecté ressemble à une suppression ; la propager effacerait la progression sur tous les Appareils.
 
 ### AD-08 — Identité canonique et Liaisons locales

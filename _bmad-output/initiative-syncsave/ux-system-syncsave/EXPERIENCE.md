@@ -564,6 +564,17 @@ ECR-40 Appairage (console)
 
 La lecture des jeux ne bloque aucun écran, se compte et s'arrête. Un accès perdu s'affiche « Échec », à l'accueil aussi.
 
+`[HYPOTHÈSE 2026-12-28]` ECR-51 et ECR-53, construits par la 10.2 :
+
+- **Accueil** : « Jouer avec {émulateur} » est l'action principale ; une phrase dit l'état de l'ensemble, le plus important d'abord. L'accueil synchronise seul à l'ouverture et au retour d'un jeu, sans bloquer. « Synchroniser maintenant » reste là.
+- **Porte avant le jeu** : une seule chose à faire à la fois.
+  1. La récupération. Si tout va bien, l'émulateur s'ouvre sans autre question, et un message bref nomme la partie reçue.
+  2. « Fermez d'abord {émulateur} », seulement si une partie est à écrire. Le bouton ouvre la page d'Android ; au retour, la suite est automatique. L'écran rappelle de sauvegarder dans un jeu en pause. À partir de la deuxième fois, il propose l'accès à l'usage.
+  3. Deux parties : les deux sont gardées ; le choix se fait sur le PC en attendant la 10.6.
+  4. Partie non reçue : la cause, réessayer, ou jouer quand même.
+- Hors ligne, le jeu s'ouvre en moins de 10 s, avec `gate.offline` en message bref par-dessus l'émulateur, sans attente de 3 s.
+- **États** : les sept mots du vocabulaire, sur chaque jeu, avec une phrase qui les explique. Jaune pour une partie à sa place, rouge pour un échec ; le mot suffit sans la couleur.
+
 ## Parcours clés
 
 Protagonistes fictifs, sauf le fondateur (UJ-2). Chaque parcours cite les parcours du PRD par leur identifiant.

@@ -22,6 +22,12 @@ type AndroidApp struct {
 	// Permission is "", or is asked for by the installed package. The last
 	// one has none.
 	Starts []AndroidStart `json:"starts"`
+	// LeftScreens are its activities that a game shows again only by being
+	// left, GameScreens those that hold a game (story 10.2). They let the
+	// application see, with the usage access of Android, that a game was
+	// left; any other activity counts as a game that may be open.
+	LeftScreens []string `json:"left_screens,omitempty"`
+	GameScreens []string `json:"game_screens,omitempty"`
 }
 
 // AndroidStart is a place the picker of Android opens on: a folder of the
@@ -101,6 +107,16 @@ func (c *Catalog) validateAndroidApps() error {
 			if err := s.validate(); err != nil {
 				return fmt.Errorf("android_apps[%s]: starts[%d]: %w", app.ID, i, err)
 			}
+		}
+		screens := map[string]bool{}
+		for _, s := range slices.Concat(app.LeftScreens, app.GameScreens) {
+			if !packagePattern.MatchString(s) || screens[s] {
+				return fmt.Errorf("android_apps[%s]: %q is not a screen, or is named twice", app.ID, s)
+			}
+			screens[s] = true
+		}
+		if (len(app.LeftScreens) == 0) != (len(app.GameScreens) == 0) {
+			return fmt.Errorf("android_apps[%s]: left_screens and game_screens go together", app.ID)
 		}
 		if app.Starts[len(app.Starts)-1].Permission != "" {
 			return fmt.Errorf("android_apps[%s]: the last of starts must need no permission", app.ID)

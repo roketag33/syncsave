@@ -281,9 +281,16 @@ type Config struct {
 	CatalogClock Clock
 	// FS reads the folders of the emulators; nil means the file system of the
 	// device. On Android it holds the folders the player authorised (story
-	// 10.4). With a driver that is not Native, nothing is written in them:
-	// the interrupted writes are undone with the first write (story 10.2).
+	// 10.4), and a driver that is not Native (driven.go).
 	FS savefs.FS
+	// SaveFS measures and writes the saves themselves; nil means FS. On
+	// Android, FS keeps the listings of one operation, which a write must
+	// never rely on (story 10.2).
+	SaveFS savefs.FS
+	// Emulator tells whether the emulator of an Adapter is closed, when the
+	// save folders are reached through a driver: Processes then says nothing.
+	// nil, or an error, counts as open: nothing is written (E10-REQ-37).
+	Emulator func(adapter string) (EmulatorState, error)
 	// HashROM and FileID are those of detect.Env; nil means the cache of
 	// ROM hashes of the process, and no FileID.
 	HashROM func(rule, path string) (string, error)
@@ -416,6 +423,11 @@ type Ops struct {
 	// unread holds the adapters whose folders the last detection could not
 	// read (story 10.4).
 	unread map[string]bool
+	// gate is the one of the prepare in progress through a driver, else nil;
+	// waited is the longest stability window this run waited, in seconds
+	// (driven.go).
+	gate   *gate
+	waited int
 
 	// marks holds, by Version id, the monotonic time at which the emulator
 	// closed, for the Versions that Finish queued in this process (OKR-4).
@@ -749,7 +761,7 @@ func (o *Ops) detectRaw(st *state.State) (detect.Result, error) {
 // operation reports such a folder absent.
 func (o *Ops) detectRecovered(st *state.State) (detect.Result, error) {
 	found, err := o.detect(st)
-	if err != nil || !savefs.Or(o.cfg.FS).Native() {
+	if err != nil {
 		return found, err
 	}
 	if o.recoverLeftovers(st, found) {
@@ -771,7 +783,7 @@ func (o *Ops) recoverLeftovers(st *state.State, found detect.Result) bool {
 	for _, emu := range found.Emulators {
 		a := emu.Adapter
 		for _, p := range emu.Parents {
-			names, err := fsx.Leftovers(p.Dir)
+			names, err := fsx.LeftoversOn(savefs.Or(o.cfg.FS), p.Dir)
 			if err != nil {
 				o.cfg.Logger.Warn("the leftovers of an interrupted write cannot be listed", "adapter", a.ID)
 				continue
@@ -793,7 +805,7 @@ func (o *Ops) recoverLeftovers(st *state.State, found detect.Result) bool {
 				if h := knownHead(st, key, false); h != nil {
 					target = *h
 				}
-				rec, err := fsx.Recover(filepath.Join(p.Dir, name), a.SavePatterns, target)
+				rec, err := fsx.RecoverOn(o.saveFS(), filepath.Join(p.Dir, name), a.SavePatterns, target)
 				o.logRecovered(a.ID, title, rec)
 				if err != nil {
 					o.cfg.Logger.Warn("an interrupted write could not be undone", "adapter", a.ID, "title_id", title)

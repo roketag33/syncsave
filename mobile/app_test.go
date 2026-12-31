@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/roketag33/syncsave/i18n"
+	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/client/servicetest"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
@@ -191,6 +192,16 @@ func TestAppTextsComeFromTheCatalogue(t *testing.T) {
 	for _, app := range []string{"melonds", "retroarch", "eden", "added later"} {
 		for _, prefix := range []string{guidePrefix, wrongPrefix, emptyPrefix} {
 			named[textOf(prefix, app)] = true
+		}
+	}
+	for _, app := range []string{"melonds", "retroarch"} {
+		for _, st := range daemon.States {
+			for _, cause := range []string{"", daemon.CauseEmpty, protocol.CodeLicenceTrialEnded, daemon.CauseWriteError, daemon.CauseShrinkUnconfirmed, daemon.CauseReadError} {
+				for _, pending := range []bool{false, true} {
+					label, why := stateTexts(app, st, cause, pending)
+					named[label], named[why] = true, true
+				}
+			}
 		}
 	}
 	for k := range named {

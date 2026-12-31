@@ -121,6 +121,10 @@ type QueueEntry struct {
 	// player bound the Save to another Game (story 3.3). Empty in a
 	// state.json written before it existed.
 	Ref string `json:"ref,omitempty"`
+	// Detached marks a Version of a folder the player replaced by another one
+	// (story 10.2): it still leaves, but its Binding, which now names the
+	// save of the new folder, does not hold it.
+	Detached bool `json:"detached,omitempty"`
 }
 
 // UploadDelay is the time between an emulator closing and the Service

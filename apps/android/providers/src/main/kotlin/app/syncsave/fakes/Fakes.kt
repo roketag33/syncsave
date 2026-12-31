@@ -74,6 +74,7 @@ class Control : ContentProvider() {
                 file.parentFile!!.mkdirs()
                 file.writeBytes(extras.getByteArray("data")!!)
             }
+            "read" -> out.putByteArray("data", File(root, requireNotNull(extras).getString("path")!!).readBytes())
             "collide" -> b.collide = true
             "noRename" -> b.noRename = true
             "lie" -> b.lie = true

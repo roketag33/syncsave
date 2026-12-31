@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Plays the application of story 10.3 on the running emulator, against the
 # real Service on this host (internal/e2e/harness_test.go).
-# Usage: app.sh <folder of the APKs and of the test Service>.
+# Usage: app.sh <folder of the APKs and of the test Service> [<tests>], where
+# another list of tests than the whole one only serves to work on them.
 set -euo pipefail
 
 apks="$(cd "$1" && pwd)"
@@ -56,14 +57,20 @@ adb install -t "$apks/app-e2e-androidTest.apk"
 
 # The tests install and remove these ones themselves (story 10.4).
 for apk in "$apks"/emulators-*-debug.apk; do adb push "$apk" /data/local/tmp/ >/dev/null; done
-for tree in melonds-saves melonds-apart-saves melonds-apart-games retroarch-saves retroarch-games; do
+for tree in melonds-saves melonds-empty-saves melonds-apart-saves melonds-apart-games retroarch-saves retroarch-games; do
   curl -sf "http://127.0.0.1:8090/tree?case=${tree%-*}&role=${tree##*-}" -o tree.zip
   python3 -m zipfile -e tree.zip "trees/$tree"
 done
 adb push trees /data/local/tmp/ >/dev/null
 
-for test in ScreensTest FolderScreensTest AccountTest FoldersTest; do play "$test"; done
+all="ClosureTest PlayTest ScreensTest FolderScreensTest AccountTest FoldersTest"
+for test in ${2:-$all}; do play "$test"; done
 adb pull /sdcard/SyncSaveScreens/. screens/ >/dev/null || failed "no picture"
+
+if [ "${2:-$all}" != "$all" ]; then
+  echo "- INCOMPLETE: only $2" | tee -a "$summary"
+  exit "$status"
+fi
 
 # E10-REQ-12: another process, then another start of the system.
 adb shell am force-stop $package
