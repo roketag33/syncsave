@@ -458,6 +458,23 @@ sequenceDiagram
   - Le plugin Decky s'installe à la main depuis le fichier publié par le Service (genre `decky`, story 4.7) ; la boutique Decky reste possible plus tard `[HYPOTHÈSE]`. Le Démon du Deck se met à jour depuis le panneau, sur un geste du joueur, ou par un plugin plus récent ; il n'est jamais remplacé par un plus ancien (story 5.4).
 - **Why :** les versions publiées d'un dépôt GitHub privé ne sont pas téléchargeables par les joueurs.
 
+### AD-25 — Profils et parties : un emplacement de plus par partie
+- **Binds :** E02, E04, E07, E10. Demandé par l'utilisateur le 2026-12-31 (plusieurs sauvegardes par jeu et par profil), confié sans autre question `[DÉCISION DÉLÉGUÉE 2026-12-31]`.
+- **Prevents :** une seconde partie rangée dans l'historique de la première, donc élaguée ou écrasée ; un changement de partie qui efface une progression non envoyée ; un choix à refaire sur chaque Appareil.
+- **Mots :** un **Profil** est une personne du compte. Une **Partie** (*playthrough* dans le code) est une progression d'un Jeu, dans un Profil. Chaque Partie est une Sauvegarde à part entière au sens d'AD-08 : ses Versions, sa Tête, son historique, ses Conflits.
+- **Rule :**
+  - Le Profil et la Partie d'origine s'appellent `main`, existent sans être créés et gardent la clé d'avant : rien ne migre, et un client plus ancien continue sur eux.
+  - Les autres ont un identifiant de 8 signes `[a-z2-7]`, tiré au hasard par le client, unique dans le compte, Profils et Parties confondus. L'emplacement de la clé devient `<emplacement>_<identifiant>` : celui de la Partie, ou celui du Profil pour la Partie `main` de ce Profil. Un Adaptateur n'a donc ni `_` dans son emplacement, ni plus de 23 signes.
+  - Le Service garde la **Bibliothèque** du compte : Profils (nom, archivé), Parties (Profil, clé d'origine, nom, archivée) et, par Profil et par Jeu, la Partie active. Elle a une révision qui croît. Le client crée les identifiants : une écriture répétée ne crée rien de plus. La dernière écriture gagne, dans l'ordre du Service (INV-16). Archiver cache, sans supprimer aucune Version.
+  - Une seule Partie est active par Profil et par Jeu, et ce choix suit le compte : la Partie reprise sur un Appareil est celle que les autres ouvrent. L'Appareil choisit seulement son Profil.
+  - Chaque Liaison sait quelle Partie son dossier contient. Ce que l'émulateur y écrit va toujours à cette Partie-là, même si le compte en a activé une autre entre-temps.
+  - **Changer de Partie** ne se fait que si l'émulateur est fermé, que le contenu local est la base de la Liaison (déjà envoyé, sans Conflit ouvert) et que la Tête visée est sur l'Appareil. Le contenu remplacé va au coffre (INV-7), puis la Tête visée est écrite par le même chemin qu'une réception (AD-07). Une Partie sans Version vide l'emplacement local, après le coffre : le jeu commence une nouvelle partie. Sinon la Liaison garde sa Partie, le dit, et réessaie à la synchro suivante (INV-3).
+  - **Garder les deux**, dans un Conflit : la version choisie devient la Tête, l'autre devient la première Version d'une nouvelle Partie, inactive, nommée d'après son origine. Une Version entre dans la nouvelle Partie avant que le Conflit se ferme.
+- **Simplicité, à l'écran :** tant qu'un compte n'a qu'un Profil et un Jeu qu'une Partie, aucun de ces deux mots n'apparaît hors de l'action qui en crée une deuxième.
+- **Bornes** `[HYPOTHÈSE]` **:** 8 Profils par compte, 20 Parties par Jeu et par Profil, non archivés. Les Profils font partie de l'essai et de la licence : il n'existe pas de version gratuite dont les séparer.
+- **Reporté :** un profil d'émulateur (utilisateur Eden) par Profil SyncSave ; le choix de la Partie à l'écran de lancement d'une console.
+- **Why :** l'emplacement est déjà dans la clé, dans l'unicité du Service, dans l'historique et dans le flux : une Partie de plus n'ajoute ni table de Versions ni règle de Conflit.
+
 ### Réponses aux questions techniques du PRD
 
 `[DÉCISION DÉLÉGUÉE 2026-12-07]` Les réponses ci-dessous sont retenues (registre : AD-13, AD-15, AD-10 et les spikes nommés). Les spikes restent à faire par leur epic.
@@ -659,6 +676,9 @@ erDiagram
   JOUEUR ||--|| CONNEXION_STOCKAGE : "utilise"
   JOUEUR ||--o{ SAUVEGARDE : "possède"
   JOUEUR ||--o{ LIAISON_JEU_CONFIRMEE : "confirme"
+  JOUEUR ||--o{ PROFIL : "distingue"
+  PROFIL ||--o{ PARTIE : "joue"
+  PARTIE ||--|| SAUVEGARDE : "est rangée dans"
   SAUVEGARDE ||--|{ VERSION : "garde"
   SAUVEGARDE ||--o| VERSION : "a pour Tête"
   VERSION ||--o| VERSION : "a pour parente"
