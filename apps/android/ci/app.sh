@@ -109,17 +109,23 @@ becomes() {
   return 1
 }
 # The regular job of the saves, while SyncSave shows nothing.
-jobs_left() { adb shell dumpsys jobscheduler $package | tr -d '\r' | grep -Eq 'JOB #.*/1:'; }
+job_state() { adb shell cmd jobscheduler get-job-state $package 1 | tr -d '\r' | head -1; }
+jobs_left() {
+  local state
+  state="$(job_state || true)"
+  [[ "$state" == *waiting* || "$state" == *pending* || "$state" == *active* || "$state" == *ready* ]]
+}
 planned() {
   for _ in $(seq 30); do
     if jobs_left; then
       if adb shell dumpsys activity activities | grep -q "ResumedActivity.*$package/"; then failed "$1: the interface opened"; fi
-      echo "- $1: the saves are planned, SyncSave never opened" | tee -a "$summary"
+      echo "- $1: the saves are planned ($(job_state || true)), SyncSave never opened" | tee -a "$summary"
       return
     fi
     sleep 1
   done
-  adb shell dumpsys jobscheduler $package | head -60 || true
+  job_state || true
+  adb shell dumpsys jobscheduler | grep -A12 "JOB #.*$package" | head -40 || true
   failed "$1: nothing is planned"
 }
 updates_itself() {
@@ -150,6 +156,7 @@ updates_itself() {
   plays_alone "played after the update"
   # Whatever Android keeps of the jobs, SyncSave plans them again itself.
   adb shell cmd jobscheduler cancel $package || true
+  echo "after the cancellation: $(job_state || true)"
   if jobs_left; then failed "the jobs were not cancelled"; fi
   adb install -r "$apks/version-0.1.1.apk"
   planned "after a replacement that lost the jobs"
