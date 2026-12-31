@@ -627,10 +627,17 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 			continue
 		}
 		w.dir, w.file, w.name, w.vacant = sp.dir, sp.file, sp.name, sp.vacant
-		if !o.measure(w) || w.local == nil {
+		if !o.measure(w) {
 			continue
 		}
-		if w.b.Blind && !sameID(w.local, w.b.BaseVersionID) {
+		if w.b.Blind && sameID(w.local, w.b.BaseVersionID) && o.runs(w.a) {
+			// The game goes on from what the switch left: what comes next is its own.
+			w.b.Blind = false
+		}
+		if w.local == nil {
+			continue
+		}
+		if w.b.Blind && w.b.BaseVersionID != nil && !sameID(w.local, w.b.BaseVersionID) {
 			startAgain(st, w.b)
 		}
 		o.ofMain(st, w)
@@ -1193,6 +1200,16 @@ func (o *Ops) isRunning(a *adapters.Adapter) func() (bool, error) {
 		}
 		return false, nil
 	}
+}
+
+// runs reports whether the emulator of a is seen running now.
+func (o *Ops) runs(a *adapters.Adapter) bool {
+	running := o.isRunning(a)
+	if running == nil {
+		return false
+	}
+	yes, err := running()
+	return err == nil && yes
 }
 
 // propagate writes the known Head of each Save into its Bindings that
@@ -2078,6 +2095,11 @@ func (o *Ops) Tick(ctx context.Context) error {
 			}
 		}
 		o.running = running
+		// The end of a game counts once its save is dealt with.
+		if len(running) > 0 {
+			o.notice.play(true)
+		}
+		defer func() { o.notice.play(len(o.running) > 0) }()
 		for id := range running {
 			o.seen[id] = now
 		}

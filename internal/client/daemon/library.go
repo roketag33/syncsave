@@ -317,6 +317,7 @@ func (o *Ops) switchPlaythroughs(ctx context.Context, c *service.Client, st *sta
 				b.Place = b.At
 			}
 			o.switched(st, w, to)
+			b.Blind = blind
 			if err := o.save(st); err != nil {
 				return err
 			}
@@ -348,7 +349,7 @@ func (o *Ops) switchPlaythroughs(ctx context.Context, c *service.Client, st *sta
 			}
 			to.SizeBytes = ptrInt(w.size)
 			o.switched(st, w, to)
-			b.Blind = blind && to.VersionID != nil
+			b.Blind = blind
 			w.item.Written, w.item.Action = true, ActionFetch
 		case errors.Is(err, fsx.ErrEmulatorRunning):
 			b.Switch, w.cause = nil, CauseEmulatorRunning

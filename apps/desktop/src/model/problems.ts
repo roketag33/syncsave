@@ -157,15 +157,28 @@ export function isSettled(status: StatusResult): boolean {
   return status.saves.every((s) => s.bindings.every((b) => !waiting.includes(b.state)));
 }
 
+/** What waits for the player only: a game to launch here, the end of the one they play. */
+const waitsForThePlayer = ['game_not_launched', 'emulator_running'];
+
 /**
  * Whether the notification area says that something waits, or that there is no
- * network: it changes again when that ends, a few seconds or days later. A
- * game never launched here waits for the player only.
+ * network: it changes again when that ends, a few seconds or days later.
  */
 export function stillWaits(status: StatusResult): boolean {
   if (status.offline === true || (status.queue_length ?? 0) > 0) return true;
   const waiting: readonly StateCode[] = ['local_changes', 'behind', 'upload_pending', 'unverified'];
-  return status.saves.some((s) => s.bindings.some((b) => waiting.includes(b.state) && b.cause !== 'game_not_launched'));
+  return status.saves.some((s) => s.bindings.some((b) => waiting.includes(b.state) && !waitsForThePlayer.includes(b.cause ?? '')));
+}
+
+/** What the notification area and the notifications read in a status. */
+export function toldSignature(status: StatusResult): string {
+  return JSON.stringify([
+    status.offline,
+    status.queue_length,
+    status.licence,
+    status.update_failure,
+    status.saves.map((s) => [s.key, s.conflict?.conflict_id, s.bindings.map((b) => [b.adapter, b.state, b.cause])]),
+  ]);
 }
 
 /**

@@ -47,6 +47,8 @@ struct Launches {
     launches: Vec<Launch>,
     #[serde(default)]
     attention: String,
+    #[serde(default)]
+    playing: bool,
 }
 
 #[derive(Deserialize)]
@@ -56,11 +58,12 @@ struct Launch {
 }
 
 /// Compares an answer of `GET /v1/launches` with the mark the web view saw
-/// last. An answer that is not understood wakes nobody.
+/// last. An answer that is not understood wakes nobody, and nothing but a game
+/// that waits opens a window, even hidden, while the player plays.
 pub fn wakes(body: &str, mark: &str) -> Wake {
     match serde_json::from_str::<Launches>(body) {
         Ok(now) if now.launches.iter().any(|launch| launch.waiting) => Wake::Show,
-        Ok(now) if now.attention != mark => Wake::Look,
+        Ok(now) if now.attention != mark && !now.playing => Wake::Look,
         _ => Wake::Stay,
     }
 }
@@ -159,6 +162,11 @@ mod tests {
             r#"{"launches":[{"launch_id":"x","waiting":false,"conflicts":[]}],"attention":"ab12"}"#;
         assert_eq!(wakes(done, "ab12"), Wake::Stay);
         assert_eq!(wakes("not json", "ab12"), Wake::Stay);
+        // During a game, only the game that waits counts.
+        let playing = r#"{"launches":[],"attention":"ab12","playing":true}"#;
+        assert_eq!(wakes(playing, "other"), Wake::Stay);
+        let starts = r#"{"launches":[{"launch_id":"x","waiting":true,"conflicts":[]}],"attention":"ab12","playing":true}"#;
+        assert_eq!(wakes(starts, "ab12"), Wake::Show);
         // A Daemon of before has no mark: the window it slept with had none.
         assert_eq!(wakes(r#"{"launches":[]}"#, ""), Wake::Stay);
     }

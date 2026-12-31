@@ -2532,11 +2532,16 @@ export interface components {
             /**
              * @description Changes each time something concerns the player (a choice to make, a
              *     save that fails or waits for minutes, a licence, an update), and has
-             *     no other meaning. The desktop
-             *     application compares it while its window is closed; unlike
-             *     GET /v1/status, it measures no save. Empty when unknown.
+             *     no other meaning. The desktop application compares it while its
+             *     window is closed; unlike GET /v1/status, it measures no save. Empty
+             *     when unknown.
              */
             attention: string;
+            /**
+             * @description An emulator runs: the desktop application then opens no window, even
+             *     hidden, but for a launch that waits.
+             */
+            playing: boolean;
             /** @description The waiting launches, oldest first. */
             launches: components["schemas"]["LaunchState"][];
         };

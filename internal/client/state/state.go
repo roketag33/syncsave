@@ -66,8 +66,9 @@ type Binding struct {
 	// Found: the save was found where it is, or its folder moved: no switch put
 	// it there, and its content alone tells its Playthrough.
 	Found bool `json:"found,omitempty"`
-	// Blind: a switch wrote the base without seeing the save it replaced, which
-	// was not there any more. A content that comes next may be that save, back.
+	// Blind: a switch opened the Playthrough without seeing the save it
+	// replaced, which was not there any more. Until the game runs, a content
+	// that comes next may be that save, back.
 	Blind bool `json:"blind,omitempty"`
 	// LocalVersionID is the id of the content found by the last
 	// synchronisation; nil when no file was in scope.

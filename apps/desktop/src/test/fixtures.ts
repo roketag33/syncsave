@@ -369,7 +369,7 @@ export class FakeTransport implements Transport {
         return (await this.onRestore(options.body)) as T;
       case 'GET /v1/launches':
         if (this.launchesFailure) throw this.launchesFailure;
-        return { launches: structuredClone(this.launches), attention: this.attention } as T;
+        return { launches: structuredClone(this.launches), attention: this.attention, playing: false } as T;
       case 'POST /v1/launches/release':
         return (await this.onReleaseLaunch(options.body)) as T;
       case 'GET /v1/setup':

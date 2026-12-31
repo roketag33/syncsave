@@ -252,6 +252,90 @@ func TestACutInASecondSwitch(t *testing.T) {
 	}
 }
 
+// What somebody played stays theirs, though another person chooses their Profile
+// before it was sent.
+func TestAProgressStaysWithItsPerson(t *testing.T) {
+	for _, online := range []bool{true, false} {
+		svc := servicetest.New(t)
+		f := newFixture(t)
+		f.melon()
+		f.enroll(svc)
+		f.sync()
+		res, err := f.ops.PutProfile(context.Background(), protocol.Profile{Name: "Bob"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		bob := res.Profiles[1].ID
+		if !online {
+			svc.Down()
+		}
+		f.procs.set("melonds.exe")
+		f.tick()
+		retroWrite(t, f.melonFile(), progress1)
+		f.sync()
+		f.procs.set()
+		svc.Up()
+		if _, err := f.ops.UseProfile(context.Background(), bob); err != nil {
+			t.Fatal(err)
+		}
+		f.sync()
+		f.sync()
+		wantHead(t, svc, ndsKey, progress1)
+		if head, ok := svc.Head(slotKey(ndsKey, bob)); ok {
+			t.Errorf("online %v: the save went to the other person: %s", online, head)
+		}
+		wantFile(t, f.melonFile(), nil)
+	}
+}
+
+// A save that was away for a moment, put back after a playthrough was opened, is
+// still the one of the first playthrough.
+func TestASavePutBackBeginsNoPlaythrough(t *testing.T) {
+	f, svc := melonAlone(t)
+	if err := os.Remove(f.melonFile()); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	id := activeID(t, f.playthrough(newOne), ndsHash)
+	retroWrite(t, f.melonFile(), progress1)
+	f.sync()
+	f.sync()
+	if head, ok := svc.Head(slotKey(ndsKey, id)); ok {
+		t.Errorf("the new playthrough begins with %s", head)
+	}
+	wantHead(t, svc, ndsKey, progress1)
+	wantFile(t, f.melonFile(), nil)
+}
+
+// The save was deleted, then another playthrough opened and played: it goes on,
+// and nothing is asked.
+func TestAPlaythroughOpenedAfterADeletedSaveGoesOn(t *testing.T) {
+	f, svc := melonAlone(t)
+	id := activeID(t, f.playthrough(newOne), ndsHash)
+	retroWrite(t, f.melonFile(), progress2)
+	f.sync()
+	f.playthrough(daemon.PlaythroughRequest{Adapter: "melonds", TitleID: ndsHash, ID: protocol.MainID, Use: true})
+	if err := os.Remove(f.melonFile()); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	f.playthrough(daemon.PlaythroughRequest{Adapter: "melonds", TitleID: ndsHash, ID: id, Use: true})
+	wantFile(t, f.melonFile(), progress2)
+	f.tick()
+	f.procs.set("melonds.exe")
+	f.tick()
+	later := synthtest.NDSSave("the second playthrough goes on")
+	retroWrite(t, f.melonFile(), later)
+	f.procs.set()
+	f.tick()
+	f.sync()
+	wantHead(t, svc, slotKey(ndsKey, id), later)
+	wantHead(t, svc, ndsKey, progress1)
+	if n := f.openConflicts(); n != 0 {
+		t.Errorf("%d conflicts", n)
+	}
+}
+
 // The emulator is started from a folder that holds an old save, just after a
 // playthrough was opened: that save does not begin it.
 func TestAnOldCopyBeginsNoPlaythrough(t *testing.T) {
@@ -626,5 +710,38 @@ func TestAttentionTellsWhatLasts(t *testing.T) {
 	f.clock.advance(6 * time.Minute)
 	if mark(f) != quiet {
 		t.Error("everything is sent, and the mark says otherwise")
+	}
+}
+
+// A game in progress is told to the application, which opens nothing meanwhile;
+// what it holds until its end does not count as something that waits.
+func TestAttentionDuringAGame(t *testing.T) {
+	read := func(f *fixture) daemon.LaunchesResult {
+		res, err := f.ops.Launches(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	f, _ := melonAlone(t)
+	f.tick()
+	before := read(f)
+	if before.Playing {
+		t.Error("nobody plays")
+	}
+	f.procs.set("melonds.exe")
+	f.tick()
+	retroWrite(t, f.melonFile(), progress2)
+	f.sync()
+	held := read(f)
+	f.clock.advance(time.Hour)
+	if now := read(f); !now.Playing || now.Attention != held.Attention {
+		t.Errorf("an hour of play: %+v, first %+v", now, held)
+	}
+	f.procs.set()
+	f.tick()
+	f.sync()
+	if after := read(f); after.Playing || after.Attention != before.Attention {
+		t.Errorf("after the game: %+v, before %+v", after, before)
 	}
 }

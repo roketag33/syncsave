@@ -31,6 +31,20 @@ type notice struct {
 	// waits is since when something waits to be sent or received, or the
 	// Service does not answer; nil when nothing does.
 	waits *time.Duration
+	// playing: an emulator runs, or its last save is being dealt with.
+	playing bool
+}
+
+func (n *notice) play(on bool) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.playing = on
+}
+
+func (n *notice) plays() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.playing
 }
 
 // mark changes each time something concerns the player; "" while unknown.
@@ -57,7 +71,7 @@ func (n *notice) setUpdate(f *UpdateFailure) {
 // note keeps the notice of st. Called with mu held, or before the Ops serve.
 func (o *Ops) note(st *state.State) {
 	var lines []string
-	waits := len(st.Queue) > 0
+	waits, held := len(st.Queue) > 0, false
 	for i := range st.Saves {
 		if sv := &st.Saves[i]; inConflict(sv) && !sv.Postponed {
 			lines = append(lines, fmt.Sprintf("conflict %+v", sv.Key))
@@ -68,7 +82,13 @@ func (o *Ops) note(st *state.State) {
 		case StateFailed:
 			lines = append(lines, fmt.Sprintf("failed %s %s %s", b.Adapter, b.TitleID, b.Cause))
 		case StateLocalChanges, StateBehind, StateUploadPending, StateUnverified:
-			waits = true
+			// What waits for the end of the game is told apart: it is sent then,
+			// and lasts as long as the player plays.
+			if b.Cause == CauseEmulatorRunning {
+				held = true
+			} else {
+				waits = true
+			}
 		}
 	}
 	slices.Sort(lines)
@@ -77,7 +97,7 @@ func (o *Ops) note(st *state.State) {
 	if l.TrialDaysLeft != nil && *l.TrialDaysLeft <= noticeTrialDays {
 		days = fmt.Sprint(*l.TrialDaysLeft)
 	}
-	lines = append(lines, fmt.Sprintf("licence %s %s %s %v", l.LicenceState, l.Cause, days, l.HostingEnded))
+	lines = append(lines, fmt.Sprintf("licence %s %s %s %v", l.LicenceState, l.Cause, days, l.HostingEnded), fmt.Sprintf("held %v", held))
 
 	n, now := &o.notice, o.cfg.Clock.Now()
 	n.mu.Lock()

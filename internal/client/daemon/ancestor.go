@@ -2,10 +2,12 @@ package daemon
 
 import (
 	"context"
+	"slices"
 
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/fsx"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
@@ -35,18 +37,27 @@ func (o *Ops) elsewhere(at *state.Place, sp spot) bool {
 	if at.Dir != sp.dir || at.File != sp.file {
 		return true
 	}
-	if sp.vacant || at.Volume == "" || o.driven() {
-		return false
+	return !sp.vacant && !o.driven() && fsx.OtherVolume(at.Volume, o.cfg.Volume(sp.dir))
+}
+
+// ours reports whether the Playthrough of b is one of the Profile of this
+// device: what somebody played before the Profile changed stays theirs.
+func (o *Ops) ours(st *state.State, a *adapters.Adapter, b *state.Binding) bool {
+	profile := profileOf(st)
+	if b.SlotID == slotID(profile, protocol.MainID) {
+		return true
 	}
-	now := o.cfg.Volume(sp.dir)
-	return now != "" && now != at.Volume
+	base := o.keyWith(a, b.TitleID, "")
+	return st.Library != nil && slices.ContainsFunc(st.Library.Playthroughs, func(p protocol.Playthrough) bool {
+		return p.ID == b.SlotID && p.ProfileID == profile && p.Key == base
+	})
 }
 
 // ofMain gives a content found, whose Playthrough has no save yet, to the main
 // one: it was not played in the one the player just opened.
 func (o *Ops) ofMain(st *state.State, w *work) {
 	main := slotID(profileOf(st), protocol.MainID)
-	if !w.b.Found || w.local == nil || w.b.BaseVersionID != nil || w.b.SlotID == main || waitsUnsent(st, w.key) {
+	if !w.b.Found || w.local == nil || w.b.BaseVersionID != nil || w.b.SlotID == main || !o.ours(st, w.a, w.b) || waitsUnsent(st, w.key) {
 		return
 	}
 	if sv := saveState(st, w.key); sv != nil && sv.ServiceHead != nil {
@@ -68,21 +79,24 @@ func (o *Ops) ofMain(st *state.State, w *work) {
 // replaces it (INV-3); the lineage is the one the Service recorded, no date
 // enters it (INV-16). A content the account does not know stays without a base,
 // and meets the Head in a Conflict (INV-4). Another Playthrough than the one of
-// the folder is looked for only where the save was found: in a folder the
+// the folder is looked for once, where the save was found: in a folder the
 // player opened one in, a content seen before is the game that starts again.
+// There, only the last progress of another one is told, after a switch that did
+// not see the save it replaced: it is that save, back.
 func (o *Ops) recognise(ctx context.Context, c *service.Client, st *state.State, ws []*work) {
 	if !o.fresh {
 		return
 	}
 	var ids map[protocol.SaveKey]string // the id of each Save, read once
 	histories := map[string]map[string]*string{}
+	unread := false // something of the account could not be read
 	parents := func(key protocol.SaveKey) map[string]*string {
 		if ids == nil {
 			ids = map[protocol.SaveKey]string{}
-			if out, err := c.Saves(ctx); err == nil {
-				for _, si := range out.Saves {
-					ids[si.Key] = si.SaveID
-				}
+			out, err := c.Saves(ctx)
+			unread = unread || err != nil
+			for _, si := range out.Saves {
+				ids[si.Key] = si.SaveID
 			}
 		}
 		id := ids[key]
@@ -92,7 +106,9 @@ func (o *Ops) recognise(ctx context.Context, c *service.Client, st *state.State,
 		if _, read := histories[id]; !read {
 			// Without the history, the player decides.
 			histories[id] = nil
-			if h, err := c.History(ctx, id); err == nil {
+			h, err := c.History(ctx, id)
+			unread = unread || err != nil
+			if err == nil {
 				histories[id] = parentsOf(h)
 			}
 		}
@@ -102,18 +118,22 @@ func (o *Ops) recognise(ctx context.Context, c *service.Client, st *state.State,
 		if w.failed || w.local == nil || w.b.BaseVersionID != nil || w.b.Switch != nil || inConflict(saveState(st, w.key)) {
 			continue
 		}
-		slots := []string{w.b.SlotID}
+		own := []string{w.b.SlotID}
+		current, earlier := own, own
+		if (w.b.Found || w.b.Blind) && o.ours(st, w.a, w.b) {
+			current = o.slotsOf(st, w.a, w.b)
+		}
 		if w.b.Found {
-			slots = o.slotsOf(st, w.a, w.b)
+			earlier = current
 		}
 		slot, found := "", false
-		for _, s := range slots {
+		for _, s := range current {
 			if head, ok := st.KnownHeadOf(o.keyWith(w.a, w.b.TitleID, s)); ok && head == *w.local {
 				slot, found = s, true
 				break
 			}
 		}
-		for _, s := range slots {
+		for _, s := range earlier {
 			if found {
 				break
 			}
@@ -121,6 +141,9 @@ func (o *Ops) recognise(ctx context.Context, c *service.Client, st *state.State,
 			if head, ok := st.KnownHeadOf(key); ok && descends(parents(key), head, *w.local) {
 				slot, found = s, true
 			}
+		}
+		if found || !unread {
+			w.b.Found, w.b.Blind = false, false // its Playthrough is known from now on
 		}
 		if !found {
 			continue

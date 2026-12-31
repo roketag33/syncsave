@@ -40,7 +40,7 @@ import {
 import type { Translate } from '../i18n';
 import { rememberNotTaken, restoreKeptInConflict } from '../model/history';
 import { initialNotifyState, nextNotifications, recall, remember, stoppedNotifyMs, type NotifyState } from '../model/notifications';
-import { allProblems, isSettled, requestProblemId, stillWaits } from '../model/problems';
+import { allProblems, isSettled, requestProblemId, stillWaits, toldSignature } from '../model/problems';
 
 /** Where the window that goes keeps what it told, for the next one (rest mode of the shell). */
 export const notifyStorageKey = 'syncsave.notify_state';
@@ -537,6 +537,7 @@ export function useDaemon(
   }, [translate]);
   const notifyState = useRef<NotifyState | null>(null);
   const waitsSince = useRef<number | null>(null);
+  const lastTold = useRef('');
   const quietRef = useRef(onQuiet);
   useEffect(() => {
     quietRef.current = onQuiet;
@@ -555,8 +556,13 @@ export function useDaemon(
     if (stillWaits(notifyStatus)) waitsSince.current ??= notifyAt;
     else waitsSince.current = null;
     const waited = waitsSince.current === null || notifyAt - waitsSince.current >= waitsRestMs;
+    // The mark was read after the previous status: it stands for this one when
+    // nothing changed in between.
+    const told = toldSignature(notifyStatus);
+    const same = told === lastTold.current;
+    lastTold.current = told;
     // A problem not told yet keeps the window: it is told once it lasts.
-    if (mark.current !== null && waited && (state.problemsSince === null || state.problemsTold)) {
+    if (mark.current !== null && same && waited && (state.problemsSince === null || state.problemsTold)) {
       writeNotify(remember(state));
       quietRef.current?.(mark.current);
     }

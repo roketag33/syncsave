@@ -53,6 +53,7 @@ describe('the application at rest', () => {
     render(<App transport={fake} lang="fr" />);
     await screen.findByText('Synthetic Quest');
     await poll();
+    await poll();
     await waitFor(() => expect(fake.rests).toContain('ab12'));
   });
 
@@ -85,6 +86,7 @@ describe('the application at rest', () => {
     const first = quietFake();
     const view = render(<App transport={first} lang="fr" />);
     await poll();
+    await poll();
     await waitFor(() => expect(first.rests.length).toBeGreaterThan(0));
     expect(localStorage.getItem(notifyStorageKey)).not.toBeNull();
     view.unmount();
@@ -95,12 +97,14 @@ describe('the application at rest', () => {
     await waitFor(() => expect(second.notifications).toHaveLength(1));
     expect(second.notifications[0]?.body).toBe(t('desktop.notify.conflict', { n: 1 }));
     await poll();
+    await poll();
     await waitFor(() => expect(second.rests.length).toBeGreaterThan(0));
     woken.unmount();
 
     const third = quietFake();
     third.status = conflicted();
     render(<App transport={third} lang="fr" background />);
+    await poll();
     await poll();
     await waitFor(() => expect(third.rests.length).toBeGreaterThan(0));
     expect(third.notifications).toHaveLength(0);
@@ -117,6 +121,7 @@ describe('the application at rest', () => {
     const next = quietFake();
     next.status = conflicted();
     render(<App transport={next} lang="fr" background />);
+    await poll();
     await poll();
     await waitFor(() => expect(next.rests.length).toBeGreaterThan(0));
     expect(next.notifications).toHaveLength(0);
@@ -148,6 +153,20 @@ describe('the application at rest', () => {
     expect(fake.rests).toEqual([]);
     await advance(waitsRestMs);
     expect(fake.rests.length).toBeGreaterThan(0);
+  });
+
+  it('goes during a game that holds its save, once the mark it read counts it', async () => {
+    const fake = quietFake();
+    render(<App transport={fake} lang="fr" />);
+    await poll();
+    await poll();
+    fake.rests = [];
+    fake.status = statusOf([save(titleA, [binding('eden', 'local_changes', { cause: 'emulator_running' })])]);
+    fake.attention = 'held';
+    await poll();
+    await poll();
+    await waitFor(() => expect(fake.rests.length).toBeGreaterThan(0));
+    expect(new Set(fake.rests)).toEqual(new Set(['held']));
   });
 
   it('stays while a game waits for the choice', async () => {
