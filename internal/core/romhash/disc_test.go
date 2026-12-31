@@ -51,6 +51,9 @@ func TestNameRule(t *testing.T) {
 			t.Errorf("%s: %s, %v, want %s", name, got, err, id)
 		}
 	}
+	if NameHash("Quest: Who? Me") != NameHash("Quest_ Who_ Me") {
+		t.Error("the same title has two identities, on Linux and on Windows")
+	}
 	for _, name := range []string{"Invented Quest (USA).chd", "Invented Quest (Europe) (Disc 2).chd", "Invented Quest.chd"} {
 		if got, _ := File(RuleName, filepath.Join(dir, name)); got == id {
 			t.Errorf("%s has the identity of another game", name)

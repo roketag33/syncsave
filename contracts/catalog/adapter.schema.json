@@ -203,6 +203,22 @@
           "description": "retroarch_rom, melonds_sav and rom_sav only: the hash rule of the ROMs (rcheevos rules): plain, nes (iNES and FDS header skipped), snes (512-byte copier header skipped), nds (header, code and icon of a Nintendo DS ROM, story 3.7), n64 (the content in the byte order of the console) or name (the name of the ROM without its extension, letter case aside, for the consoles whose games are discs: the content of an image differs from one format to another).",
           "enum": ["plain", "nes", "snes", "nds", "n64", "name"]
         },
+        "save_folder_settings": {
+          "description": "rom_sav only: where the settings of the emulator name the folder of its saves, as \"<file under the root>:<section>/<key>\" of an INI file, in lower case after the file; the first one set counts. Without a value, the saves are in the folder save_layout names, or beside the ROMs when it is \".\".",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[0-9A-Za-z._-]+(/[0-9A-Za-z._-]+)*:[^/:A-Z]+/[^:A-Z]+$" }
+        },
+        "rom_folder_settings": {
+          "description": "rom_sav only: where the settings of the emulator name the folders of its ROMs, or ROMs it opened, written as save_folder_settings. They are read for their hash and never sent (INV-2).",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[0-9A-Za-z._-]+(/[0-9A-Za-z._-]+)*:[^/:A-Z]+/[^:A-Z]+$" }
+        },
+        "retired": {
+          "description": "The emulator is no longer made and others took its players with a copy of its saves: it is left out when one of them, of the same system and Save family, has saves on the device, unless the player linked it by hand.",
+          "const": true
+        },
         "firmware_roots": {
           "description": "retroarch_rom only (story 6.1, E06-REQ-08): roots proper to a firmware of firmwares, by its id, tried before the roots of its OS on a device that runs it. root is a root template, save_layout the folder of the save files under it (as save_layout of retroarch_rom), content the folders of the ROMs, read only for their hash and never sent (INV-2). The Core also checks that the firmware is declared and that the root, joined to its save_layout, stays off the deny list.",
           "type": "object",
@@ -250,7 +266,9 @@
               "save_layout": { "pattern": "^[^/{}]+(/[^/{}]+)*$" },
               "title_pattern": { "const": "^[0-9A-Za-z._-]{1,64}$" },
               "save_patterns": { "enum": [["*.srm"], ["*.sav"]] },
-              "alt_save_layout": false
+              "alt_save_layout": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false
             }
           }
         },
@@ -268,6 +286,8 @@
               "save_patterns": { "const": ["*.sav"] },
               "rom_extensions": { "minItems": 1 },
               "alt_save_layout": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "core_names": false,
               "firmware_roots": false
             }
@@ -305,6 +325,8 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "firmware_roots": false
             }
           }
@@ -322,6 +344,8 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "firmware_roots": false
             }
           }
@@ -339,6 +363,8 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "firmware_roots": false
             }
           }
@@ -360,6 +386,8 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "firmware_roots": false
             }
           }
@@ -379,6 +407,8 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "firmware_roots": false
             }
           }
@@ -400,6 +430,8 @@
               "core_names": false,
               "rom_extensions": false,
               "rom_hash": false,
+              "save_folder_settings": false,
+              "rom_folder_settings": false,
               "firmware_roots": false
             }
           },

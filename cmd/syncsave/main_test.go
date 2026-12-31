@@ -234,7 +234,7 @@ func TestLinkRecordsTheDetectionMethod(t *testing.T) {
 	if det := dv.state().Detections; det["eden"] != "auto" || det["lichii"] != "manual" {
 		t.Errorf("detections %v", det)
 	}
-	if r := dv.run("", "link", "yuzu", portable); r.code != 1 || !strings.Contains(r.stderr, "unknown emulator") {
+	if r := dv.run("", "link", "no-such-emulator", portable); r.code != 1 || !strings.Contains(r.stderr, "unknown emulator") {
 		t.Errorf("unknown emulator (code %d): %s", r.code, r.stderr)
 	}
 }
@@ -395,7 +395,7 @@ func TestCommandsGoThroughTheRunningDaemon(t *testing.T) {
 	if r := dv.run("", "status"); r.code != 0 || strings.Count(r.stdout, "on this PC: up_to_date") != 4 {
 		t.Errorf("status through the daemon (code %d): %s %s", r.code, r.stdout, r.stderr)
 	}
-	if r := dv.run("", "link", "yuzu", t.TempDir()); r.code != 1 || !strings.Contains(r.stderr, "unknown emulator") {
+	if r := dv.run("", "link", "no-such-emulator", t.TempDir()); r.code != 1 || !strings.Contains(r.stderr, "unknown emulator") {
 		t.Errorf("operation error through the daemon (code %d): %s", r.code, r.stderr)
 	}
 
@@ -985,7 +985,7 @@ func TestStatusShowsTheCatalogue(t *testing.T) {
 func TestPrintWithoutAKey(t *testing.T) {
 	var out bytes.Buffer
 	failed := printSync(&out, daemon.SyncResult{Items: []daemon.SyncItem{{
-		Adapter: "yuzu", ProfileID: "p", State: daemon.StateFailed, Cause: daemon.CauseUnknownAdapter,
+		Adapter: "no-such-emulator", ProfileID: "p", State: daemon.StateFailed, Cause: daemon.CauseUnknownAdapter,
 		Action: daemon.ActionNone, Error: "this emulator is no longer in the catalogue",
 	}}})
 	if !failed || !strings.Contains(out.String(), "no longer in the catalogue") || strings.Contains(out.String(), "(, , )") {
@@ -993,7 +993,7 @@ func TestPrintWithoutAKey(t *testing.T) {
 	}
 	out.Reset()
 	printStatus(&out, daemon.StatusResult{Saves: []daemon.StatusSave{{Bindings: []daemon.StatusBinding{{
-		Adapter: "yuzu", ProfileID: "p", State: daemon.StateFailed, Cause: daemon.CauseUnknownAdapter,
+		Adapter: "no-such-emulator", ProfileID: "p", State: daemon.StateFailed, Cause: daemon.CauseUnknownAdapter,
 	}}}}})
 	if strings.Contains(out.String(), "(, , )") || !strings.Contains(out.String(), "no longer in the catalogue") {
 		t.Errorf("status output %q", out.String())

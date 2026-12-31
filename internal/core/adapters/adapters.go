@@ -154,20 +154,27 @@ type FirmwareRoot struct {
 	Content    []string `json:"content,omitempty"`
 }
 
-// RetroArchGroup names every retroarch_rom Adapter at once in prepare and
+// RetroArchGroup names every Adapter of RetroArch at once in prepare and
 // finish (story 6.1): the hook of a firmware launches RetroArch without
 // knowing which core runs.
 const RetroArchGroup = "retroarch"
 
+// InRetroArch reports whether the emulator is a core of RetroArch: a
+// retroarch_rom Adapter, or one of a core that keeps folders of its own, whose
+// id starts with "retroarch-".
+func (a *Adapter) InRetroArch() bool {
+	return a.TranslationStrategy == StrategyRetroArchROM || strings.HasPrefix(a.ID, RetroArchGroup+"-")
+}
+
 // Group returns the Adapters that name resolves to for prepare and finish:
-// RetroArchGroup gives every retroarch_rom Adapter (a superset of the
+// RetroArchGroup gives every Adapter of RetroArch (a superset of the
 // Adapter of that id, the generic one), any other name the Adapter of that
 // id; nil when none.
 func (c *Catalog) Group(name string) []*Adapter {
 	if name == RetroArchGroup {
 		var out []*Adapter
 		for i := range c.Adapters {
-			if c.Adapters[i].TranslationStrategy == StrategyRetroArchROM {
+			if c.Adapters[i].InRetroArch() {
 				out = append(out, &c.Adapters[i])
 			}
 		}
@@ -220,6 +227,17 @@ type Adapter struct {
 	ROMExtensions []string `json:"rom_extensions,omitempty"`
 	// ROMHash is the rule of package romhash for these ROMs.
 	ROMHash string `json:"rom_hash,omitempty"`
+	// SaveFolderSettings and ROMFolderSettings are for rom_sav only (romsav.go):
+	// where the settings of the emulator name the folder of its saves and the
+	// folders, or the files, of its ROMs, as "<file under the root>:<section>/<key>"
+	// of an INI file, in lower case.
+	SaveFolderSettings []string `json:"save_folder_settings,omitempty"`
+	ROMFolderSettings  []string `json:"rom_folder_settings,omitempty"`
+	// Retired: the emulator is no longer made, and others took its players
+	// with a copy of its saves. It is left out when one of them, of the same
+	// system and Save family, has saves on the device: what it still holds is
+	// what the player left behind, not another progress to decide on.
+	Retired bool `json:"retired,omitempty"`
 	// FirmwareRoots are, by firmware id, roots tried before the roots of
 	// the OS of that firmware (story 6.1, E06-REQ-08); retroarch_rom only.
 	FirmwareRoots map[string][]FirmwareRoot `json:"firmware_roots,omitempty"`
@@ -757,6 +775,8 @@ func (a *Adapter) validateROMFields() error {
 			return fmt.Errorf("key_family %q needs translation_strategy %q, %q or %q", KeyFamilyROMHash, StrategyRetroArchROM, StrategyMelonDS, StrategyROMSave)
 		case len(a.CoreNames) > 0 || len(a.ROMExtensions) > 0 || a.ROMHash != "":
 			return fmt.Errorf("core_names, rom_extensions and rom_hash need translation_strategy %q", StrategyRetroArchROM)
+		case len(a.SaveFolderSettings) > 0 || len(a.ROMFolderSettings) > 0:
+			return fmt.Errorf("save_folder_settings and rom_folder_settings need translation_strategy %q", StrategyROMSave)
 		}
 		return nil
 	}

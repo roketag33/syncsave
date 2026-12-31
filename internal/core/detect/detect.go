@@ -260,10 +260,27 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 		}
 		res.Emulators = append(res.Emulators, emu)
 	}
+	res.Emulators = dropRetired(c, res.Emulators)
 	isolatePortSaves(env.FS, res.Emulators, env.Logger)
 	dropSharedFiles(res.Emulators, env)
 	nameSaves(res.Emulators, env)
 	return res, nil
+}
+
+// dropRetired leaves out the emulators no longer made whose players went on in
+// another one of this device (adapters.Adapter.Retired). One linked by hand
+// stays: the player asked for it.
+func dropRetired(c *adapters.Catalog, emus []Emulator) []Emulator {
+	return slices.DeleteFunc(slices.Clone(emus), func(old Emulator) bool {
+		if !old.Adapter.Retired || old.Method == MethodManual {
+			return false
+		}
+		return slices.ContainsFunc(emus, func(e Emulator) bool {
+			return !e.Adapter.Retired && e.Adapter.System == old.Adapter.System &&
+				c.SaveFamily(e.Adapter.FormatFamily) == c.SaveFamily(old.Adapter.FormatFamily) &&
+				slices.ContainsFunc(e.Saves, func(s Save) bool { return !s.Vacant })
+		})
+	})
 }
 
 // dropSharedFiles leaves each save file to the first Adapter that found it.

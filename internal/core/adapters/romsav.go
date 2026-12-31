@@ -3,6 +3,7 @@ package adapters
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/roketag33/syncsave/internal/core/romhash"
@@ -29,6 +30,10 @@ func validateROMSaveLayout(layout string) error {
 	}
 	return validateFolder(layout)
 }
+
+// settingPattern is a place of a setting: a file under the root, then a section
+// and a key of an INI file in lower case.
+var settingPattern = regexp.MustCompile(`^[0-9A-Za-z._-]+(/[0-9A-Za-z._-]+)*:[^/:A-Z]+/[^:A-Z]+$`)
 
 // SaveSuffix is what a save file of a melonds_sav or rom_sav Adapter has
 // behind the name of its ROM.
@@ -62,6 +67,12 @@ func (a *Adapter) validateROMSaveFields() error {
 		return fmt.Errorf("save_patterns of %s: %q is on the deny list of the Core", StrategyROMSave, a.SavePatterns[0])
 	case len(a.ROMExtensions) == 0:
 		return fmt.Errorf("translation_strategy %q needs rom_extensions", StrategyROMSave)
+	}
+	for _, s := range slices.Concat(a.SaveFolderSettings, a.ROMFolderSettings) {
+		file, _, _ := strings.Cut(s, ":")
+		if !settingPattern.MatchString(s) || slices.Contains(strings.Split(file, "/"), "..") || scope.Denied(file) {
+			return fmt.Errorf(`%q is not a setting: "file:section/key", in lower case after the file`, s)
+		}
 	}
 	return validateROMExtensions(a.ROMExtensions)
 }

@@ -82,7 +82,17 @@ func (s *swapReader) Read(p []byte) (int, error) {
 // it. Its file name does: two devices of a player hold the same dump, or
 // copies of it. Two different games under one name meet in a Conflict, which
 // keeps both (INV-4).
+//
+// The characters that Windows refuses in a file name count as "_", which the
+// emulators write there in their place: a file named after the title of a game
+// has not the same name on every system.
 func NameHash(base string) string {
+	base = strings.Map(func(r rune) rune {
+		if r < ' ' || strings.ContainsRune(`<>:"|?*/\`, r) {
+			return '_'
+		}
+		return r
+	}, base)
 	sum := sha256.Sum256([]byte(strings.ToLower(strings.TrimSpace(base))))
 	return hex.EncodeToString(sum[:16])
 }

@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,8 +30,13 @@ func TestEmbeddedCatalogDeclaresAndroid(t *testing.T) {
 		}
 	}
 	for _, a := range c.Adapters {
-		if a.Roots["android"] != nil {
+		// Only what exists nowhere else has one: a catalogue wants a root, and
+		// the player shows the folder on Android anyway.
+		if a.Roots["android"] != nil && len(a.Roots) > 1 {
 			t.Errorf("%s has a root for Android", a.ID)
+		}
+		if a.Roots["android"] != nil && !slices.ContainsFunc(c.AndroidApps, func(app AndroidApp) bool { return slices.Contains(app.Adapters, a.ID) }) {
+			t.Errorf("%s is of no application", a.ID)
 		}
 	}
 }

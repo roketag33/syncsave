@@ -75,7 +75,7 @@ func TestRetroArchVacantSaves(t *testing.T) {
 		{"one folder", device{cfg: flat, core: snes9x}, []string{direct}},
 		{"another core of the same saves", device{cfg: sorted, core: "/cores/bsnes_libretro.dll"},
 			[]string{"retroarch-bsnes: saves/bsnes/" + name + ".srm"}},
-		{"a core no Adapter names", device{cfg: sorted, core: "/cores/mesen-s_libretro.dll"}, nil},
+		{"a core no Adapter names", device{cfg: sorted, core: "/cores/invented_libretro.dll"}, nil},
 		{"no core named, none installed", device{cfg: sorted, core: "DETECT"}, nil},
 		{"the only core that opens it", device{cfg: sorted, core: "DETECT", files: map[string][]byte{
 			"cores/snes9x_libretro.dll": nil, "info/snes9x_libretro.info": []byte(infoS),
@@ -86,7 +86,7 @@ func TestRetroArchVacantSaves(t *testing.T) {
 		}}, []string{inCore}},
 		{"two cores open it", device{cfg: sorted, core: "DETECT", files: map[string][]byte{
 			"cores/snes9x_libretro.dll": nil, "info/snes9x_libretro.info": []byte(infoS),
-			"cores/mesen-s_libretro.dll": nil, "info/mesen-s_libretro.info": []byte(infoS),
+			"cores/invented_libretro.dll": nil, "info/invented_libretro.info": []byte(infoS),
 		}}, nil},
 		{"a core that says nothing of itself", device{cfg: sorted, core: "DETECT", files: map[string][]byte{
 			"cores/snes9x_libretro.dll": nil, "info/snes9x_libretro.info": []byte(infoS), "cores/odd_libretro.dll": nil,

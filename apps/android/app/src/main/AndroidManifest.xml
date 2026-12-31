@@ -30,6 +30,19 @@
         <package android:name="dev.eden.eden_emulator" />
         <package android:name="dev.eden.eden_emulator.nightly" />
         <package android:name="dev.legacy.eden_emulator" />
+        <package android:name="org.dolphinemu.dolphinemu" />
+        <package android:name="org.ppsspp.ppssppgold" />
+        <package android:name="org.ppsspp.ppsspp" />
+        <package android:name="org.ppsspp.ppsspplegacy" />
+        <package android:name="org.azahar_emu.azahar" />
+        <package android:name="io.github.lime3ds.android" />
+        <package android:name="org.citra.emu" />
+        <package android:name="info.cemu.cemu" />
+        <package android:name="dev.eglantine.eglantine_emulator" />
+        <package android:name="org.citron.citron_emu" />
+        <package android:name="org.citron.citron_emu.ea" />
+        <package android:name="com.explusalpha.Snes9xPlus" />
+        <package android:name="com.explusalpha.GbaEmu" />
     </queries>
     <application
         android:name=".SyncSaveApp"

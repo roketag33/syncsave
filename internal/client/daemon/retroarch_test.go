@@ -228,15 +228,15 @@ func TestRetroArchUnknownCoreIsHeld(t *testing.T) {
 	pl, err := json.Marshal(map[string]any{"version": "1.5", "items": []any{
 		map[string]any{
 			"path": rom, "label": "Other",
-			"core_path": filepath.Join(f.retroRoot(), "cores", "mupen64plus_next_libretro.dll"),
-			"core_name": "Nintendo - Nintendo 64 (Mupen64Plus-Next)",
+			"core_path": filepath.Join(f.retroRoot(), "cores", "invented_n64_libretro.dll"),
+			"core_name": "Nintendo - Nintendo 64 (Invented N64)",
 		},
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	retroWrite(t, filepath.Join(f.retroRoot(), "playlists", "Nintendo 64.lpl"), pl)
-	f.retroPlay("Mupen64Plus-Next", "Other.srm", []byte("n64 progress"))
+	f.retroPlay("Invented N64", "Other.srm", []byte("n64 progress"))
 	// A save directly in saves, its ROM in the content folder, without a
 	// playlist entry: its core is unknown as well.
 	f.retroROMs(map[string][]byte{"Flat Game.sfc": retroROM})
@@ -267,7 +267,8 @@ func TestRetroArchUnknownCoreIsHeld(t *testing.T) {
 }
 
 // E03-REQ-44: the save file goes and comes back byte for byte, whatever
-// its format: raw SRAM, RZIP or Zstandard compressed by RetroArch.
+// its format: raw SRAM, RZIP or Zstandard compressed by RetroArch. (The family
+// of Snes9x is also the one of emulators that read no compressed file.)
 func TestRetroArchRoundTripKeepsBytes(t *testing.T) {
 	raw := make([]byte, 512)
 	for i := range raw {
@@ -281,28 +282,28 @@ func TestRetroArchRoundTripKeepsBytes(t *testing.T) {
 	roms := map[string][]byte{"raw": retroROM, "rzip": retroROM2, "zstd": retroROM3}
 	svc := servicetest.New(t)
 	a, b := newFixture(t), newFixture(t)
-	a.retroROMs(map[string][]byte{"raw.sfc": retroROM, "rzip.sfc": retroROM2, "zstd.sfc": retroROM3})
-	b.retroROMs(map[string][]byte{"Raw Game.smc": retroROM, "Rzip Game.smc": retroROM2, "Zstd Game.smc": retroROM3})
+	a.retroROMs(map[string][]byte{"raw.md": retroROM, "rzip.md": retroROM2, "zstd.md": retroROM3})
+	b.retroROMs(map[string][]byte{"Raw Game.gen": retroROM, "Rzip Game.gen": retroROM2, "Zstd Game.gen": retroROM3})
 	names := map[string]string{"raw": "Raw Game", "rzip": "Rzip Game", "zstd": "Zstd Game"}
 	for f := range formats {
-		a.retroPlay("Snes9x", f+".srm", []byte("start "+f))
-		b.retroPlay("Snes9x", names[f]+".srm", []byte("start "+f))
+		a.retroPlay("Genesis Plus GX", f+".srm", []byte("start "+f))
+		b.retroPlay("Genesis Plus GX", names[f]+".srm", []byte("start "+f))
 	}
 	a.enroll(svc)
 	b.enrollToken(svc, servicetest.Token2)
 	a.sync()
 	b.sync()
 	for f, content := range formats {
-		a.retroPlay("Snes9x", f+".srm", content)
+		a.retroPlay("Genesis Plus GX", f+".srm", content)
 	}
 	a.sync()
 	items := b.sync()
 	for f, content := range formats {
-		k := "retroarch-snes9x/" + retroHash(roms[f])
+		k := "retroarch-genesis-plus-gx/" + retroHash(roms[f])
 		if it := items[k]; !it.Written || it.VersionID != fileVersion(t, content) {
 			t.Errorf("%s: %+v", f, it)
 		}
-		if got := b.retroRead("Snes9x", names[f]+".srm"); !bytes.Equal(got, content) {
+		if got := b.retroRead("Genesis Plus GX", names[f]+".srm"); !bytes.Equal(got, content) {
 			t.Errorf("%s: %d bytes written, want the %d bytes sent", f, len(got), len(content))
 		}
 	}

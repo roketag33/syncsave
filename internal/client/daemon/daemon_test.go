@@ -483,7 +483,7 @@ func TestScanSeveralProfiles(t *testing.T) {
 	if _, err := f.ops.SetProfile(context.Background(), "lichii", synthtest.ProfileA); !errors.As(err, &opErr) || opErr.Code != daemon.CodeEmulatorNotFound {
 		t.Errorf("emulator not found: %v", err)
 	}
-	if _, err := f.ops.SetProfile(context.Background(), "yuzu", synthtest.ProfileA); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
+	if _, err := f.ops.SetProfile(context.Background(), "no-such-emulator", synthtest.ProfileA); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
 		t.Errorf("unknown adapter: %v", err)
 	}
 }
@@ -574,7 +574,7 @@ func TestLinkRecordsManualDetection(t *testing.T) {
 
 	var opErr *daemon.OpError
 	for _, c := range []struct{ adapter, path, code string }{
-		{"yuzu", portable, daemon.CodeUnknownAdapter},
+		{"no-such-emulator", portable, daemon.CodeUnknownAdapter},
 		{"lichii", "relative/lichii", daemon.CodeInvalidPath},
 		{"lichii", filepath.Join(portable, "missing"), daemon.CodeInvalidPath},
 	} {
@@ -596,7 +596,7 @@ func TestPushRequiresEnrolment(t *testing.T) {
 	if _, err := f.ops.Finish(context.Background(), ""); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {
 		t.Errorf("finish: %v", err)
 	}
-	if _, err := f.ops.Finish(context.Background(), "yuzu"); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
+	if _, err := f.ops.Finish(context.Background(), "no-such-emulator"); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
 		t.Errorf("finish of an unknown emulator: %v", err)
 	}
 	if _, err := f.ops.Saves(context.Background()); !errors.As(err, &opErr) || opErr.Code != daemon.CodeNotEnrolled {

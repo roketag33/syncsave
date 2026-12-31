@@ -69,12 +69,12 @@ func TestEmbeddedCatalogDeclaresMuOS(t *testing.T) {
 			t.Errorf("%s: roots without a firmware", a.ID)
 		}
 	}
-	// The group is every retroarch_rom Adapter, the generic one included,
-	// however many the catalogue holds; no save folder Adapter (eden, a
+	// The group is every Adapter of RetroArch, the generic one included,
+	// however many the catalogue holds; no other save folder Adapter (eden, a
 	// port) is in it.
 	var retro []string
 	for _, a := range c.Adapters {
-		if a.TranslationStrategy == StrategyRetroArchROM {
+		if a.InRetroArch() {
 			retro = append(retro, a.ID)
 		}
 	}

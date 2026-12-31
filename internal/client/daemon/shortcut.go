@@ -151,7 +151,7 @@ func groupLinkName(group []*adapters.Adapter) string {
 		return group[0].ID
 	}
 	if !slices.ContainsFunc(group, func(a *adapters.Adapter) bool {
-		return a.TranslationStrategy != adapters.StrategyRetroArchROM
+		return !a.InRetroArch()
 	}) {
 		return adapters.RetroArchGroup
 	}

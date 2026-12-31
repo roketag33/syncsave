@@ -43,10 +43,10 @@ type melonSettings struct {
 	// savePath is the folder of the saves, "" when each save is beside its
 	// ROM.
 	savePath string
-	// romFolder is the last folder a ROM was opened from; recent are the
-	// last ROMs, "archive|entry" for a ROM in an archive.
-	romFolder string
-	recent    []string
+	// romFolders are the folders of the ROMs, the last one opened first; recent
+	// are the last ROMs, "archive|entry" for a ROM in an archive.
+	romFolders []string
+	recent     []string
 }
 
 // romFileGame is a ROM found for a save name: the folder of the ROM, or of its
@@ -148,7 +148,24 @@ func scanROMFiles(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) 
 		return s.emu, nil
 	}
 	dir := filepath.Join(fr.root, filepath.FromSlash(a.SaveLayout))
+	set, found := readROMFileSettings(a, fr.root, env)
+	if found {
+		s.addSettings(set)
+	}
 	switch {
+	case found && set.savePath != "":
+		dir = hostFolder(env.FS, set.savePath)
+		if dir == "" || scope.Denied(filepath.ToSlash(filepath.Base(dir))) {
+			env.Logger.Warn("the folder of the saves in the settings of the emulator is not a folder of this device", "adapter", a.ID)
+			return s.emu, nil
+		}
+		if err := s.scanFolder(dir); err != nil {
+			return Emulator{}, err
+		}
+		s.addVacant(dir)
+	case found && a.SaveLayout == ".":
+		s.scanBesideROMs()
+		s.addVacant("")
 	case a.SaveLayout != "." && isDir(env.FS, dir), fr.method != MethodManual:
 		if !isDir(env.FS, dir) {
 			return s.emu, nil
@@ -167,6 +184,40 @@ func scanROMFiles(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) 
 	}
 	sortFileSaves(s.emu.Saves)
 	return s.emu, nil
+}
+
+// readROMFileSettings reads what the settings of a rom_sav emulator tell of its
+// folders; found is false when the Adapter names none or no file holds them.
+func readROMFileSettings(a *adapters.Adapter, root string, env Env) (set melonSettings, found bool) {
+	files := map[string]map[string]string{}
+	value := func(setting string) string {
+		file, key, _ := strings.Cut(setting, ":")
+		values, read := files[file]
+		if !read {
+			if raw, ok := readSettings(env, filepath.Join(root, filepath.FromSlash(file))); ok {
+				values = iniValues(raw)
+			}
+			files[file] = values
+		}
+		found = found || values != nil
+		return strings.ReplaceAll(values[key], `\\`, `\`)
+	}
+	for _, setting := range a.SaveFolderSettings {
+		if v := value(setting); v != "" && set.savePath == "" {
+			set.savePath = v
+		}
+	}
+	for _, setting := range a.ROMFolderSettings {
+		v := value(setting)
+		switch {
+		case v == "":
+		case isRegular(env.FS, filepath.Clean(filepath.FromSlash(v))):
+			set.recent = append(set.recent, v)
+		default:
+			set.romFolders = append(set.romFolders, v)
+		}
+	}
+	return set, found
 }
 
 // scanGiven takes the root the player gave as the folder of the saves or of
@@ -234,7 +285,7 @@ func parseMelonTOML(raw []byte) (melonSettings, error) {
 	if _, err := toml.Decode(string(raw), &f); err != nil {
 		return melonSettings{}, err
 	}
-	return melonSettings{savePath: f.Instance0.SaveFilePath, romFolder: f.LastROMFolder, recent: f.RecentROM}, nil
+	return melonSettings{savePath: f.Instance0.SaveFilePath, romFolders: []string{f.LastROMFolder}, recent: f.RecentROM}, nil
 }
 
 // parseMelonINI reads the key=value lines of melonDS.ini.
@@ -248,7 +299,7 @@ func parseMelonINI(raw []byte) melonSettings {
 		case k == "SaveFilePath":
 			set.savePath = v
 		case k == "LastROMFolder":
-			set.romFolder = v
+			set.romFolders = append(set.romFolders, v)
 		case strings.HasPrefix(k, "RecentROM_"):
 			set.recent = append(set.recent, v)
 		}
@@ -277,7 +328,9 @@ func (s *romFileScan) addSettings(set melonSettings) {
 			folders = append(folders, dir)
 		}
 	}
-	add(set.romFolder)
+	for _, dir := range set.romFolders {
+		add(dir)
+	}
 	for _, r := range set.recent {
 		file, entry, archived := strings.Cut(r, melonArchiveSep)
 		if !filepath.IsAbs(file) {

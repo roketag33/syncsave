@@ -619,7 +619,7 @@ func TestShrinkNeedsConfirmation(t *testing.T) {
 	if _, err := f.ops.ConfirmShrink(context.Background(), "eden", synthtest.TitleB); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownSave {
 		t.Errorf("confirm an unknown save: %v", err)
 	}
-	if _, err := f.ops.ConfirmShrink(context.Background(), "yuzu", synthtest.TitleA); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
+	if _, err := f.ops.ConfirmShrink(context.Background(), "no-such-emulator", synthtest.TitleA); !errors.As(err, &opErr) || opErr.Code != daemon.CodeUnknownAdapter {
 		t.Errorf("confirm for an unknown emulator: %v", err)
 	}
 }

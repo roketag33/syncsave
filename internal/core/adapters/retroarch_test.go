@@ -41,8 +41,9 @@ func TestEmbeddedRetroArch(t *testing.T) {
 		// The Nintendo DS of story 3.7 comes last.
 		"melonds", "retroarch-melondsds", "retroarch-melonds",
 	}
-	if !slices.Equal(ids, wantIDs) {
-		t.Fatalf("adapters %v, want %v", ids, wantIDs)
+	// The emulators of the end of 2026 come after them (more_test.go).
+	if len(ids) < len(wantIDs) || !slices.Equal(ids[:len(wantIDs)], wantIDs) {
+		t.Fatalf("adapters %v, want %v first", ids, wantIDs)
 	}
 	cases := []struct {
 		id, system, family, rule string
@@ -155,7 +156,7 @@ func TestParseRejectsRetroArchMistakes(t *testing.T) {
 	}
 	// What stays allowed: another core and extension, a saves folder deeper.
 	allowed := map[string]func(m map[string]any){
-		"another core":        func(m map[string]any) { snes(m)["core_names"] = []any{"Snes9x", "Snes9x 2010"} },
+		"another core":        func(m map[string]any) { snes(m)["core_names"] = []any{"Snes9x", "Snes9x Invented"} },
 		"no rom extension":    func(m map[string]any) { delete(snes(m), "rom_extensions") },
 		"saves folder deeper": func(m map[string]any) { snes(m)["save_layout"] = "data/saves" },
 	}
@@ -190,7 +191,7 @@ func TestKeepsKeysOfRetroArch(t *testing.T) {
 		t.Error("rom_hash changed: expected an error")
 	}
 	cores := parse(func(m map[string]any) {
-		adapterOf(t, m, "retroarch-snes9x")["core_names"] = []any{"Snes9x", "Snes9x 2010"}
+		adapterOf(t, m, "retroarch-snes9x")["core_names"] = []any{"Snes9x", "Snes9x Invented"}
 	})
 	if err := cores.KeepsKeysOf(prev); err != nil {
 		t.Errorf("a core added: %v", err)

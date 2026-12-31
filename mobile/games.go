@@ -140,10 +140,6 @@ func (a *App) Choose(app, role string, d Documents) string {
 	if !ok || d == nil {
 		return ProblemGeneric
 	}
-	ad, ok := a.ops.Adapter(e.Adapters[0])
-	if !ok {
-		return ProblemGeneric
-	}
 	old := a.folders.mount(app, role, d)
 	at := mountOf(app, role)
 	var err error
@@ -153,7 +149,7 @@ func (a *App) Choose(app, role string, d Documents) string {
 		}
 	} else {
 		var root string
-		if root, err = detect.Locate(a.folders, ad, at); err == nil {
+		if root, err = a.locate(e, at); err == nil {
 			err = a.ops.LinkFolders(ctx, e.Adapters, root, !sameFolder(old, d))
 		}
 	}
@@ -170,6 +166,30 @@ func (a *App) Choose(app, role string, d Documents) string {
 		return textOf(wrongPrefix, app)
 	}
 	return ProblemFolder
+}
+
+// locate finds the root of an emulator in the folder at: the one of the first
+// of its Adapters whose layout is there. PPSSPP keeps its saves under the folder
+// PSP of the one it was given, or in that one itself when it has this name.
+func (a *App) locate(e adapters.AndroidApp, at string) (string, error) {
+	err := error(detect.ErrNoLayout)
+	tried := map[string]bool{}
+	for _, id := range e.Adapters {
+		ad, ok := a.ops.Adapter(id)
+		if !ok {
+			continue
+		}
+		first, _, _ := strings.Cut(ad.SaveLayout, "/")
+		if tried[first] {
+			continue
+		}
+		tried[first] = true
+		var root string
+		if root, err = detect.Locate(a.folders, ad, at); !errors.Is(err, detect.ErrNoLayout) {
+			return root, err
+		}
+	}
+	return "", err
 }
 
 // sameFolder reports whether two accesses lead to one folder; false when
