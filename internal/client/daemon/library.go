@@ -335,6 +335,9 @@ func (o *Ops) fetchMissing(ctx context.Context, c *service.Client, st *state.Sta
 // when head is nil. It must still hold the base of the Binding (INV-3).
 func (o *Ops) place(w *work, archive string, head *string) (fsx.Result, error) {
 	defer o.gate.pause()() // a write once begun ends (E10-REQ-36)
+	if w.vacant && head != nil {
+		return o.writeFirst(w, archive, *head)
+	}
 	b := w.b
 	vault := filepath.Join(o.cfg.StateDir, vaultDir, b.Adapter, b.ProfileID, b.TitleID)
 	target := ""

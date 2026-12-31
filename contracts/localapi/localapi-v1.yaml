@@ -2878,11 +2878,13 @@ components:
         Since story 8.4, with `failed`: `storage_changed` (the storage of the
         Player was replaced again while the Daemon took the new one; the
         Version stays queued and the next sync reads the credential again).
+        With `behind`: `game_not_launched` (a Save of the account waits for
+        the first launch of its game on this device, which creates the place
+        of the save: no entry in the imkvdb index of a Ryujinx fork, or no
+        certain place in Eden; nothing is written meanwhile, the index is
+        never written).
         Since story 3.2, with `failed`, for a Ryujinx fork:
-        `game_not_launched` (a Save of the account has no entry in the
-        imkvdb index of the fork on this device: the player launches the
-        game once in the fork, which creates its save; nothing is written
-        meanwhile, the index is never written), `save_index_unreadable`
+        `save_index_unreadable`
         (the imkvdb index of the fork cannot be read or is truncated) and
         `save_index_unknown_format` (the index is not of a known format);
         with the last two, nothing is sent nor written for the fork.

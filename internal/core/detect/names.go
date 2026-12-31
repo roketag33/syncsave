@@ -65,6 +65,8 @@ var (
 type NameCache struct {
 	mu    sync.Mutex
 	files map[string]namedFile
+	// zips are the ROMs found in archives (vacant_retroarch.go).
+	zips map[string]zippedROM
 }
 
 type namedFile struct {

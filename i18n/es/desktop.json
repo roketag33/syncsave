@@ -346,5 +346,7 @@
   "desktop.library.error.invalid_request": "Elige un nombre de 1 a 64 caracteres.",
   "desktop.library.error.service_unreachable": "Sin conexión con el servicio de sincronización. No ha cambiado nada: inténtalo de nuevo en un momento.",
   "desktop.library.error.generic": "No ha funcionado. Tus partidas están intactas: inténtalo de nuevo.",
-  "desktop.playthroughs.rename_label": "Nuevo nombre de la partida"
+  "desktop.playthroughs.rename_label": "Nuevo nombre de la partida",
+  "desktop.games.not_launched": "Nunca iniciado aquí",
+  "desktop.games.not_launched_body": "Inicia este juego una vez en este dispositivo: después podrás seguir tu partida aquí."
 }

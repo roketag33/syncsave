@@ -94,14 +94,21 @@ func absentCause(found detect.Result, id string) string {
 // launchNeeded adds to saves, for each Ryujinx fork detected whose profile
 // is chosen or that has none, and for each Save of the account (st.
 // AccountSaves) of its system, slot and Save family that it has no Binding
-// for, a failed Binding of the fork: game_not_launched, or the failure of
+// for, a Binding of the fork that waits, game_not_launched, or failed with
 // its index (E03-REQ-23, E03-REQ-25). Nothing is written for it: the Daemon
 // never adds an entry to the index (E03-REQ-21). A fork of several profiles
 // without a choice adds nothing: the choice is asked already.
+//
+// Eden and its forks have the same wait for a game they show when the place of
+// its save is not certain (detect.Emulator.Unplaced), and no emulator of this
+// device holds the Save: with one, the player has it already. A game they do
+// not show is not said to be missing: this device may not have it.
 func (o *Ops) launchNeeded(st *state.State, found detect.Result, saves []StatusSave) []StatusSave {
+	held := slices.Clone(saves)
 	for _, emu := range found.Emulators {
 		a := emu.Adapter
-		if a.TranslationStrategy != adapters.StrategyRyujinxIMKVDB {
+		eden := a.TranslationStrategy == adapters.StrategyEdenProfileUUID
+		if !eden && a.TranslationStrategy != adapters.StrategyRyujinxIMKVDB {
 			continue
 		}
 		profile, ok := forkProfile(st, emu)
@@ -119,11 +126,18 @@ func (o *Ops) launchNeeded(st *state.State, found detect.Result, saves []StatusS
 			if slices.ContainsFunc(st.Bindings, func(b state.Binding) bool { return b.Adapter == a.ID && b.TitleID == key.TitleID }) {
 				continue
 			}
+			if eden && (!slices.Contains(emu.Unplaced, key.TitleID) || slices.ContainsFunc(held, func(s StatusSave) bool { return s.Key == key })) {
+				continue
+			}
 			if _, launched := findSave(emu, profile, key.TitleID); launched {
 				// Launched since the last binding: the next sync binds it.
 				continue
 			}
-			sb := StatusBinding{Adapter: a.ID, DisplayName: a.DisplayName, ProfileID: profile, State: StateFailed, Cause: cause}
+			// Nothing failed: the save of the account waits for the player.
+			sb := StatusBinding{Adapter: a.ID, DisplayName: a.DisplayName, ProfileID: profile, State: StateBehind, Cause: cause}
+			if cause != CauseGameNotLaunched {
+				sb.State = StateFailed
+			}
 			i := slices.IndexFunc(saves, func(s StatusSave) bool { return s.Key == key })
 			if i < 0 {
 				i = len(saves)

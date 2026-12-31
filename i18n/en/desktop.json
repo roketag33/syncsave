@@ -346,5 +346,7 @@
   "desktop.library.error.invalid_request": "Choose a name of 1 to 64 characters.",
   "desktop.library.error.service_unreachable": "No connection to the sync service. Nothing changed: try again in a moment.",
   "desktop.library.error.generic": "That did not work. Your playthroughs are intact: try again.",
-  "desktop.playthroughs.rename_label": "New name of the playthrough"
+  "desktop.playthroughs.rename_label": "New name of the playthrough",
+  "desktop.games.not_launched": "Never played here",
+  "desktop.games.not_launched_body": "Start this game once on this device: you can then go on with your playthrough here."
 }

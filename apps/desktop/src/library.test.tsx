@@ -187,3 +187,15 @@ describe('profiles', () => {
     await waitFor(() => expect(fake.callsTo('POST', '/v1/library/profiles').map((c) => c.options.body)).toEqual([{ id: 'main', name: 'Alex' }]));
   });
 });
+
+describe('a game that never ran on this device', () => {
+  it('is no failure and no delay: the row says what to do', async () => {
+    const fake = new FakeTransport();
+    fake.status = statusOf([save(titleA, [binding('eden', 'behind', { cause: 'game_not_launched' })])]);
+    fake.games = [game(titleA, 'Synthetic Quest')];
+    render(<App transport={fake} lang="fr" />);
+    expect(await screen.findByText(t('desktop.games.not_launched'))).toBeInTheDocument();
+    expect(screen.getByText(t('desktop.games.not_launched_body'))).toBeInTheDocument();
+    expect(await screen.findByText(t('desktop.status.ok'))).toBeInTheDocument();
+  });
+});

@@ -57,6 +57,8 @@ function lineOf(save: StatusSave, index: number, t: Translate): GameLine {
   if (state === 'failed') {
     const failed = bindings.find((b) => b.state === 'failed');
     cause = t(causeKey(save.key ? failed?.cause : (failed?.cause ?? 'unknown_adapter')));
+  } else if (state === 'behind' && bindings.every((b) => b.cause === 'game_not_launched')) {
+    cause = t(causeKey('game_not_launched'));
   }
   return {
     id: save.key ? keyId(save.key) : `keyless/${index}`,

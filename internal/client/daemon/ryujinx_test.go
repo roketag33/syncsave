@@ -200,8 +200,8 @@ func TestForkGameNotLaunched(t *testing.T) {
 		st := c.status()
 		for _, key := range []protocol.SaveKey{keyA(), keyB()} {
 			sb := findStatus(st, key, "ryujinx")
-			if sb == nil || sb.State != daemon.StateFailed || sb.Cause != daemon.CauseGameNotLaunched || sb.DisplayName != "Ryujinx (Ryubing)" {
-				t.Errorf("status of %s: %+v, want failed (game_not_launched)", key.TitleID, sb)
+			if sb == nil || sb.State != daemon.StateBehind || sb.Cause != daemon.CauseGameNotLaunched || sb.DisplayName != "Ryujinx (Ryubing)" {
+				t.Errorf("status of %s: %+v, want behind (game_not_launched)", key.TitleID, sb)
 			}
 		}
 		sameTree(t, before, snapshot(t, c.appdata))

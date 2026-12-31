@@ -346,5 +346,7 @@
   "desktop.library.error.invalid_request": "Choisissez un nom de 1 à 64 caractères.",
   "desktop.library.error.service_unreachable": "Pas de connexion au service de synchro. Rien n'a changé : réessayez dans un instant.",
   "desktop.library.error.generic": "Cela n'a pas fonctionné. Vos parties sont intactes : réessayez.",
-  "desktop.playthroughs.rename_label": "Nouveau nom de la partie"
+  "desktop.playthroughs.rename_label": "Nouveau nom de la partie",
+  "desktop.games.not_launched": "Jamais lancé ici",
+  "desktop.games.not_launched_body": "Lancez ce jeu une fois sur cet appareil : vous pourrez ensuite y reprendre votre partie."
 }

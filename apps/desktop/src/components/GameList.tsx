@@ -3,7 +3,7 @@
 // before the first save (E04-REQ-15). The name of a game opens its detail
 // and history (ECR-17); the row of Bindings without a key has none.
 import type { Translate } from '../i18n';
-import { formatActivity, pills, type GameRow } from '../model/games';
+import { formatActivity, pillOf, type GameRow } from '../model/games';
 import { StatusPill } from './StatusPill';
 
 export function GameList({
@@ -50,7 +50,7 @@ export function GameList({
       </thead>
       <tbody>
         {rows.map((row) => {
-          const pill = pills[row.state];
+          const pill = pillOf(row);
           return (
             <tr key={row.id} data-testid="game-row" data-state={row.state}>
               <th scope="row" className="games__name">
@@ -62,6 +62,7 @@ export function GameList({
                   </button>
                 )}
                 {openName(row) ? <span className="games__secondary">{openName(row)}</span> : null}
+                {row.notLaunched ? <span className="games__secondary">{t('desktop.games.not_launched_body')}</span> : null}
                 {row.emulatorRunning ? (
                   <span className="games__secondary">{t('desktop.games.emulator_running', { emulator: row.emulatorRunning })}</span>
                 ) : null}

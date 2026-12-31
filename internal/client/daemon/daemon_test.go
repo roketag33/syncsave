@@ -119,9 +119,15 @@ type fakeProcs struct {
 	mu      sync.Mutex
 	running map[string]bool
 	err     error
+	// onList, when set, runs at each reading of the list: a test does there
+	// what an emulator does between two steps of a write.
+	onList func()
 }
 
 func (p *fakeProcs) list() (map[string]bool, error) {
+	if p.onList != nil {
+		p.onList()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.err != nil {

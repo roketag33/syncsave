@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/romhash"
@@ -42,6 +43,13 @@ const (
 	cfgPlaylists = "playlist_directory"
 	cfgSaves     = "savefile_directory"
 	cfgSortSaves = "sort_savefiles_enable"
+	// Read for the place of a save that does not exist yet
+	// (vacant_retroarch.go).
+	cfgSortByContent = "sort_savefiles_by_content_enable"
+	cfgInContentDir  = "savefiles_in_content_dir"
+	cfgCores         = "libretro_directory"
+	cfgCoreInfo      = "libretro_info_path"
+	cfgOverrides     = "rgui_config_directory"
 )
 
 // Assumption, from the ticket, to be confirmed by the user: a ROM is
@@ -84,6 +92,13 @@ type retroRoot struct {
 	content []string
 	index   map[string][]string
 	indexed bool
+	// cores are the cores installed, read at the first need.
+	cores     []installedCore
+	coresRead bool
+	// searched and spent are the ROMs that the search of the games without a
+	// save took so far, and the time it spent on them, for every Adapter.
+	searched int
+	spent    time.Duration
 	// denied counts the save files and folders skipped by the deny list.
 	denied int
 }
@@ -94,6 +109,9 @@ type playlistEntry struct {
 	// the name of the content in its archive, "" for a file; core is the
 	// core of the entry, "" when it names none.
 	name, file, entry, core string
+	// fallback is the core its playlist gives to the entries that name none;
+	// it only tells where a save that does not exist yet will go.
+	fallback string
 }
 
 // candidate is a save file an Adapter may hold.
@@ -256,6 +274,7 @@ func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, fr foundRoot, env E
 			},
 		})
 	}
+	emu.Saves = append(emu.Saves, r.vacantSaves(c, a, emu.Saves, env)...)
 	sort.SliceStable(emu.Saves, func(i, j int) bool {
 		x, y := emu.Saves[i], emu.Saves[j]
 		if x.TitleID != y.TitleID {
@@ -467,7 +486,7 @@ func readConfig(fsys savefs.FS, root string) map[string]string {
 			continue
 		}
 		switch k = strings.TrimSpace(k); k {
-		case cfgContent, cfgPlaylists, cfgSaves, cfgSortSaves:
+		case cfgContent, cfgPlaylists, cfgSaves, cfgSortSaves, cfgSortByContent, cfgInContentDir, cfgCores, cfgCoreInfo, cfgOverrides:
 			cfg[k] = strings.Trim(strings.TrimSpace(v), `"`)
 		}
 	}
@@ -588,7 +607,9 @@ func (r *retroRoot) readPlaylistDir(dir string) int {
 			continue
 		}
 		var pl struct {
-			Items []struct {
+			CorePath string `json:"default_core_path"`
+			CoreName string `json:"default_core_name"`
+			Items    []struct {
 				Path     string `json:"path"`
 				CorePath string `json:"core_path"`
 				CoreName string `json:"core_name"`
@@ -609,6 +630,7 @@ func (r *retroRoot) readPlaylistDir(dir string) int {
 			}
 			r.entries[base] = append(r.entries[base], playlistEntry{
 				name: name, file: r.expand(file), entry: entry, core: entryCore(it.CorePath, it.CoreName),
+				fallback: entryCore(pl.CorePath, pl.CoreName),
 			})
 		}
 	}
@@ -798,7 +820,21 @@ func hashROMs(roms []romRef, a *adapters.Adapter, env Env) (hash string, isROM b
 // romCandidates returns the candidate ROMs of a base name: from its
 // playlist entries, else from the content folder.
 func (r *retroRoot) romCandidates(base string, exts []string) []romRef {
-	accepted := func(name string) bool { return slices.Contains(exts, strings.ToLower(filepath.Ext(name))) }
+	if out := r.playlistROMs(base, exts); len(out) > 0 {
+		return out
+	}
+	return r.contentROMs(base, exts)
+}
+
+// hasExt reports whether the extension of name is one of exts.
+func hasExt(name string, exts []string) bool {
+	return slices.Contains(exts, strings.ToLower(filepath.Ext(name)))
+}
+
+// playlistROMs returns the candidate ROMs of a base name that its playlist
+// entries name.
+func (r *retroRoot) playlistROMs(base string, exts []string) []romRef {
+	accepted := func(name string) bool { return hasExt(name, exts) }
 	var out []romRef
 	add := func(rr romRef) {
 		if !slices.Contains(out, rr) {
@@ -827,9 +863,12 @@ func (r *retroRoot) romCandidates(base string, exts []string) []romRef {
 			add(romRef{file: e.file})
 		}
 	}
-	if len(out) > 0 || len(r.content) == 0 {
-		return out
-	}
+	return out
+}
+
+// contentFiles maps the base names of the files of the content folders to
+// their paths; the folders are read at the first need.
+func (r *retroRoot) contentFiles() map[string][]string {
 	if !r.indexed {
 		r.index = map[string][]string{}
 		for _, d := range r.content {
@@ -839,12 +878,19 @@ func (r *retroRoot) romCandidates(base string, exts []string) []romRef {
 		}
 		r.indexed = true
 	}
-	for _, p := range r.index[base] {
+	return r.index
+}
+
+// contentROMs returns the candidate ROMs of a base name in the content
+// folders.
+func (r *retroRoot) contentROMs(base string, exts []string) []romRef {
+	var out []romRef
+	for _, p := range r.contentFiles()[base] {
 		switch {
-		case accepted(p):
-			add(romRef{file: p})
+		case hasExt(p, exts):
+			out = append(out, romRef{file: p})
 		case romhash.IsZip(p):
-			add(romRef{file: p, archive: true})
+			out = append(out, romRef{file: p, archive: true})
 		}
 	}
 	return out

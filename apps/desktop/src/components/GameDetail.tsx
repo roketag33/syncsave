@@ -7,7 +7,7 @@ import type { HistoryEntry, HistoryResult } from '../api/client';
 import { errorCode } from '../hooks/useDaemon';
 import type { Translate } from '../i18n';
 import { buildCards, historyRows, saveKeyId } from '../model/conflicts';
-import { pills, type GameRow, type RowSave } from '../model/games';
+import { pillOf, type GameRow, type RowSave } from '../model/games';
 import { historyItems, notTakenFor, restoreBlocked } from '../model/history';
 import { StatusPill } from './StatusPill';
 import { VersionCard } from './VersionCard';
@@ -152,7 +152,7 @@ export function GameDetail({
     };
   }, [savesKey, reload, history]);
 
-  const pill = pills[row.state];
+  const pill = pillOf(row);
   return (
     <section className="game-detail" aria-labelledby="game-detail-title" data-testid="game-detail">
       <div className="problems__head">
