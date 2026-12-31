@@ -202,5 +202,5 @@
   "android.update.done": "{product} está al día.",
   "android.update.failed": "La actualización no se ha completado. Nada ha cambiado en esta consola. Inténtalo un poco más tarde.",
   "android.update.no_space": "Falta espacio en esta consola. Libera un poco y vuelve a intentarlo.",
-  "android.update.refused": "Android ha rechazado esta actualización. Nada ha cambiado en esta consola y {product} sigue funcionando."
+  "android.update.refused": "Esta actualización se ha rechazado por seguridad. Nada ha cambiado en esta consola y {product} sigue funcionando."
 }
