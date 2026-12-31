@@ -9,6 +9,7 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -107,5 +108,15 @@ class SyncJob : JobService() {
     override fun onStopJob(job: JobParameters): Boolean {
         if (job.jobId == Later.UPDATE) session.stopBackgroundUpdate() else session.stopBackground()
         return true
+    }
+}
+
+/** Another version of SyncSave took the place of the one before: its jobs are
+ *  planned again, without a window nor a notification. */
+class Replaced : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val wait = goAsync()
+        (context.applicationContext as SyncSaveApp).session.planAgain { wait.finish() }
     }
 }

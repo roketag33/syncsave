@@ -100,6 +100,20 @@ becomes() {
   failed "still version $(installed), not $1"
   return 1
 }
+# The regular job of the saves, while SyncSave shows nothing.
+jobs_left() { adb shell dumpsys jobscheduler $package | tr -d '\r' | grep -Eq 'JOB #.*/1:'; }
+planned() {
+  for _ in $(seq 30); do
+    if jobs_left; then
+      if adb shell dumpsys activity activities | grep -q "ResumedActivity.*$package/"; then failed "$1: the interface opened"; fi
+      echo "- $1: the saves are planned, SyncSave never opened" | tee -a "$summary"
+      return
+    fi
+    sleep 1
+  done
+  adb shell dumpsys jobscheduler $package | head -60 || true
+  failed "$1: nothing is planned"
+}
 updates_itself() {
   local api
   api="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
@@ -120,10 +134,15 @@ updates_itself() {
   fi
   becomes 0.1.1 || return 0
   echo "- API $api: updated from a press on Update to $(installed)$([ "$api" -lt 31 ] && echo ", confirmed once to Android" || echo ", without a question")" | tee -a "$summary"
-  sleep 3
+  planned "after the update"
   adb shell am kill $package
   sleep 1
   plays_alone "played after the update"
+  # Whatever Android keeps of the jobs, SyncSave plans them again itself.
+  adb shell cmd jobscheduler cancel $package || true
+  if jobs_left; then failed "the jobs were not cancelled"; fi
+  adb install -r "$apks/version-0.1.1.apk"
+  planned "after a replacement that lost the jobs"
   play AfterUpdateTest
 
   # The next one comes alone, while nobody uses the console; never while the

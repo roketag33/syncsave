@@ -231,6 +231,21 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         later.arrange(on && model.linked && folders.any())
     }
 
+    /** Plans what Android runs without the interface, as the opening does. */
+    private fun plan(linked: Boolean) {
+        later.arrange(linked && folders.any() && savesInBackground)
+        later.arrangeUpdates(linked && updates.possible && updates.automatic)
+    }
+
+    /** After an update of SyncSave, which nobody opened yet. */
+    fun planAgain(done: () -> Unit) = worker.execute {
+        val linked = runCatching { core().account().linked }.getOrNull()
+        main.post {
+            if (linked != null) plan(linked)
+            done()
+        }
+    }
+
     /** Asked by Android: synchronises on the same thread as everything else,
      *  unless the interface shows, which does it itself. done tells whether
      *  something still waits to be sent. */
@@ -402,8 +417,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             it.account() to folders.emulators(it)
         }) { (it, emulators) ->
             show(model.copy(emulators = emulators, folders = emulators.filter { e -> folders.linked(e.id) }.map { e -> Linked(e.id) }))
-            later.arrange(it.linked && folders.any() && savesInBackground)
-            later.arrangeUpdates(updates.possible && it.linked && updates.automatic)
+            plan(it.linked)
             if (visible && updates.justDone()) Toast.makeText(context, Texts(context)["android.update.done"], Toast.LENGTH_LONG).show()
             if (it.problem.isNotEmpty()) {
                 show(model.copy(busy = false, problem = it.problem))
