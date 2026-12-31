@@ -180,10 +180,11 @@ func (o *Ops) describeFolder(st *state.State, emu detect.Emulator, e *FolderEmul
 			held[x.ev.Ref.Ref] = true
 		}
 	}
+	emptied := o.emptied(st, emu)
 	for _, g := range o.games(st, detect.Result{Emulators: []detect.Emulator{emu}}) {
 		fg := FolderGame{GameResult: g.res, Nameless: held[g.res.Ref]}
-		for _, s := range emu.SavesOf(e.Profile) {
-			if s.TitleID != g.res.Ref {
+		for _, s := range append(emu.SavesOf(e.Profile), emptied...) {
+			if s.TitleID != g.res.Ref || s.ProfileID != e.Profile {
 				continue
 			}
 			fg.Paths = append(fg.Paths, filepath.Join(s.Dir, s.File))
@@ -196,6 +197,9 @@ func (o *Ops) describeFolder(st *state.State, emu detect.Emulator, e *FolderEmul
 			if i := slices.IndexFunc(st.Bindings, func(b state.Binding) bool { return keyOf(b) == k }); i >= 0 {
 				b := st.Bindings[i]
 				fg.State, fg.Cause, fg.Pending = b.State, b.Cause, b.PendingWrite != nil
+				// The Save of the Playthrough that the folder holds.
+				key := o.keyWith(emu.Adapter, b.TitleID, b.SlotID)
+				fg.Key = &key
 			}
 		}
 		e.Games = append(e.Games, fg)

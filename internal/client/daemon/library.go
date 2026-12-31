@@ -3,9 +3,11 @@ package daemon
 import (
 	"cmp"
 	"context"
+	"crypto/md5"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base32"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/detect"
 	"github.com/roketag33/syncsave/internal/core/fsx"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
@@ -362,6 +365,31 @@ func (o *Ops) place(w *work, archive string, head *string) (fsx.Result, error) {
 		return fsx.Clear(p)
 	}
 	return fsx.Apply(p)
+}
+
+// emptied are the games of emu whose current Playthrough has no save yet: the
+// folder shows nothing of them, and the player must still see them.
+func (o *Ops) emptied(st *state.State, emu detect.Emulator) []detect.Save {
+	var out []detect.Save
+	for _, b := range st.Bindings {
+		p := b.Place
+		if p == nil || b.Adapter != emu.Adapter.ID || slices.ContainsFunc(emu.Saves, func(s detect.Save) bool {
+			return s.ProfileID == b.ProfileID && s.TitleID == b.TitleID
+		}) {
+			continue
+		}
+		s := detect.Save{
+			ProfileID: b.ProfileID, TitleID: b.TitleID, Dir: p.Dir, File: p.File, Name: p.Name, Vacant: true,
+			Key: o.keyWith(emu.Adapter, b.TitleID, ""),
+		}
+		if raw, err := hex.DecodeString(b.TitleID); err == nil && len(raw) == md5.Size {
+			s.ROMHash = b.TitleID // the hash of its ROM named it (AD-08)
+		} else {
+			s.Ref = b.TitleID
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // Library lists the Profiles of the account and the Playthroughs of the games

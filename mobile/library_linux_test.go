@@ -101,4 +101,25 @@ func TestAPlaythroughOnTheConsole(t *testing.T) {
 		t.Errorf("back to the first one: %+v", g)
 	}
 	p.unchanged(before)
+
+	// Two devices go on with the second one apart: it is decided here too.
+	p.game(p.a.UsePlaythrough(g.Adapter, g.Title, g.Playthroughs[1].ID))
+	p.pcSync()
+	theirs := p.pcPlays("on the PC, second playthrough")
+	p.plays("on the console, second playthrough")
+	if g = p.game(p.a.Play("melonds")); g.State != daemon.StateConflict {
+		t.Fatalf("two progresses of one playthrough: %+v", g)
+	}
+	var sides []sideView
+	if res := p.a.Sides(g.Key); res.Problem != "" || json.Unmarshal([]byte(res.List), &sides) != nil || len(sides) != 2 {
+		t.Fatalf("sides of %s: %+v", g.Key, res)
+	}
+	for _, s := range sides {
+		if !s.Here {
+			g = p.game(p.a.Decide(s.Version, false))
+		}
+	}
+	if g.State != daemon.StateUpToDate || p.onConsole() != theirs {
+		t.Errorf("decided: %+v", g)
+	}
 }

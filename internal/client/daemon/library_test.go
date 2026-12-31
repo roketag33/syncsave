@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
@@ -112,6 +113,12 @@ func TestPlaythroughsKeepTheirOwnProgress(t *testing.T) {
 	}
 	wantFile(t, f.melonFile(), nil)
 	f.vaulted("melonds", ndsHash, fileVersion(t, progress1))
+	// The game keeps its name while its playthrough has no save yet.
+	if games, err := f.ops.Games(context.Background()); err != nil || !slices.ContainsFunc(games.Games, func(g daemon.GameResult) bool {
+		return g.Ref == ndsHash && g.Name != "" && !g.Held
+	}) {
+		t.Errorf("games %+v, %v", games, err)
+	}
 	if it := f.sync()[melonItem]; it.State != daemon.StateUpToDate || it.Error != "" {
 		t.Errorf("before the first save of the new playthrough: %+v", it)
 	}

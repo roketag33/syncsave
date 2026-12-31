@@ -536,6 +536,7 @@ func (o *Ops) games(st *state.State, found detect.Result) []game {
 		if profile == "" {
 			continue
 		}
+		emu.Saves = append(slices.Clone(emu.Saves), o.emptied(st, emu)...)
 		for _, x := range o.identities(st, emu) {
 			if x.s.ProfileID != profile {
 				continue
