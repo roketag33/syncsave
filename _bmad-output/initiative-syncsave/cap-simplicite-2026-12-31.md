@@ -26,7 +26,7 @@ Dit par l'utilisateur pendant le premier essai réel, sur son PC et sa Retroid. 
 | Plusieurs sauvegardes par jeu | des parties nommées, dont une en cours, sur tous les appareils (AD-25) | rien |
 | Choisir avant de jouer | dans la page du jeu, sur PC et console | un choix au lancement même |
 | Sauvegarder sans y penser, PC | le moteur tourne avec la session, en priorité basse ; fenêtre fermée, la vue web s'éteint et ne revient que pour prévenir d'un choix ou d'un échec | rien |
-| Sauvegarder sans y penser, Android | en cours (story 10.5) : un travail périodique, sans notification permanente | Android ne garantit pas l'heure : 15 minutes au mieux |
+| Sauvegarder sans y penser, Android | de brefs travaux d'Android (story 10.5) : à la sortie de l'application, cinq minutes après le lancement d'un jeu, puis tous les quarts d'heure ; ni service ouvert ni notification permanente ; réglage pour l'arrêter | Android ne garantit pas l'heure : 15 minutes au mieux ; une sauvegarde venue d'ailleurs n'est écrite qu'émulateur arrêté |
 | Profils | dans les Réglages ; « Qui joue ? » apparaît dès qu'il y en a deux | réservés à la version payante `[HYPOTHÈSE]` : aujourd'hui ouverts à tous |
 
 ## Émulateurs gérés
