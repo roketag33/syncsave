@@ -306,6 +306,8 @@ type Recovered struct {
 //     over). Otherwise dir changed since, or target is unknown (""): the
 //     old folder is renamed as an orphan, which detection ignores, and kept.
 //
+// What an interrupted ApplyFirst left is removed.
+//
 // patterns are the save patterns of the Adapter of dir.
 func Recover(dir string, patterns []string, target string) (Recovered, error) {
 	return RecoverOn(savefs.Host{}, dir, patterns, target)
@@ -329,6 +331,10 @@ func RecoverOn(fsys savefs.FS, dir string, patterns []string, target string) (Re
 	for _, e := range entries {
 		name := e.Name()
 		switch {
+		case isSibling(name, firstPrefix, base):
+			if err := fsys.RemoveAll(filepath.Join(parent, name)); err != nil {
+				return rec, err
+			}
 		case isSibling(name, newPrefix, base):
 			news = append(news, filepath.Join(parent, name))
 		case isSibling(name, oldPrefix, base):
@@ -395,7 +401,7 @@ func RecoverOn(fsys savefs.FS, dir string, patterns []string, target string) (Re
 }
 
 // Leftovers returns, sorted and once each, the names of the save folders of
-// parent that an interrupted Apply left a new or an old sibling for. A
+// parent that an interrupted Apply or ApplyFirst left a sibling for. A
 // missing parent has none.
 func Leftovers(parent string) ([]string, error) {
 	return LeftoversOn(savefs.Host{}, parent)
@@ -416,7 +422,7 @@ func LeftoversOn(fsys savefs.FS, parent string) ([]string, error) {
 		if !e.IsDir() {
 			continue
 		}
-		for _, prefix := range []string{newPrefix, oldPrefix} {
+		for _, prefix := range []string{newPrefix, oldPrefix, firstPrefix} {
 			rest, ok := strings.CutPrefix(e.Name(), prefix)
 			if !ok {
 				continue
@@ -442,7 +448,7 @@ func isSibling(name, prefix, base string) bool {
 // SiblingOf returns the name of the save that name is a temporary neighbour
 // of: what a write creates beside a save, and nothing else, has such a name.
 func SiblingOf(name string) (string, bool) {
-	for _, prefix := range []string{newPrefix, oldPrefix, orphanPrefix} {
+	for _, prefix := range []string{newPrefix, oldPrefix, firstPrefix, orphanPrefix} {
 		if base, ok := cutSibling(name, prefix); ok {
 			return base, true
 		}

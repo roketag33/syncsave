@@ -39,9 +39,11 @@ func unknownCore(ref string) *Message {
 }
 
 // spot is where a Save lives on this device: its folder, and for a Save of
-// one file (RetroArch) the name of that file in the folder.
+// one file (RetroArch) the name of that file in the folder. vacant: nothing is
+// there yet, the first save of the game will be (detect.Save.Vacant).
 type spot struct {
 	dir, file string
+	vacant    bool
 }
 
 // spotOf returns the spot of the Save of a Binding in what detection found.
@@ -52,7 +54,7 @@ func spotOf(found detect.Result, b state.Binding) (spot, bool) {
 		}
 		for _, s := range emu.Saves {
 			if s.ProfileID == b.ProfileID && s.TitleID == b.TitleID {
-				return spot{dir: s.Dir, file: s.File}, true
+				return spot{dir: s.Dir, file: s.File, vacant: s.Vacant}, true
 			}
 		}
 	}
@@ -62,12 +64,17 @@ func spotOf(found detect.Result, b state.Binding) (spot, bool) {
 // manifestOf builds the manifest of a Save: the one file of a Save of one
 // file, under its canonical name in a Version (a.VersionFile: save.srm,
 // card.ps2, save.gci...), or the files of a save folder that the patterns of
-// its Adapter accept.
-func manifestOf(fsys savefs.FS, sp spot, a *adapters.Adapter) (version.Manifest, error) {
+// its Adapter accept. A vacant Save has no file, nor a folder perhaps.
+func manifestOf(fsys savefs.FS, sp spot, a *adapters.Adapter) (m version.Manifest, err error) {
 	if sp.file != "" {
-		return version.BuildFileOn(fsys, sp.dir, sp.file, a.VersionFile())
+		m, err = version.BuildFileOn(fsys, sp.dir, sp.file, a.VersionFile())
+	} else {
+		m, err = version.BuildOn(fsys, sp.dir, a.SavePatterns)
 	}
-	return version.BuildOn(fsys, sp.dir, a.SavePatterns)
+	if sp.vacant && errors.Is(err, fs.ErrNotExist) {
+		return version.Manifest{Format: version.Format, Files: []version.File{}}, nil
+	}
+	return m, err
 }
 
 // romCacheMax bounds the cache of ROM hashes: past it, the cache starts
@@ -115,36 +122,6 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 	return env
 }
 
-// wanted lists, for each Adapter that finds a game by the hash of its ROM, the
-// Saves of the account this device may receive: not the ones it already had,
-// whose deletion here is not undone, nor the ones ignored here.
-func (o *Ops) wanted(st *state.State) map[string]map[string]bool {
-	had := map[bindingKey]bool{}
-	for _, b := range append(slices.Clone(st.Bindings), st.KeptBases...) {
-		if b.BaseVersionID != nil {
-			had[bindingKey{adapter: b.Adapter, title: b.TitleID}] = true
-		}
-	}
-	out := map[string]map[string]bool{}
-	for i := range o.cat.Adapters {
-		a := &o.cat.Adapters[i]
-		if a.KeyFamily != adapters.KeyFamilyROMHash {
-			continue
-		}
-		for _, key := range st.AccountSaves {
-			if key.System != a.System || key.Slot != a.Slot || key.FormatFamily != o.cat.SaveFamily(a.FormatFamily) ||
-				had[bindingKey{adapter: a.ID, title: key.TitleID}] || st.Ignored(key.System, key.TitleID) {
-				continue
-			}
-			if out[a.ID] == nil {
-				out[a.ID] = map[string]bool{}
-			}
-			out[a.ID][key.TitleID] = true
-		}
-	}
-	return out
-}
-
 // recordFiles records in st what detection found of each save file named by
 // the hash of its ROM (RetroArch, and melonDS since story 3.7): the Adapter of its core when an Adapter names it, and the hash of
 // its ROM when found. A file the detection found without either keeps what
@@ -161,7 +138,10 @@ func recordFiles(fsys savefs.FS, st *state.State, found detect.Result) {
 			continue
 		}
 		for _, s := range emu.Saves {
-			if s.File == "" || s.Vacant {
+			// The place RetroArch will give to a save is recorded before the
+			// save: once written, it stays with the Adapter that found it even
+			// if only the default core of a playlist told which one.
+			if s.File == "" || (s.Vacant && a.TranslationStrategy != adapters.StrategyRetroArchROM) {
 				continue
 			}
 			f := state.RetroArchFile{Path: filepath.Join(s.Dir, s.File), ROMHash: s.ROMHash}

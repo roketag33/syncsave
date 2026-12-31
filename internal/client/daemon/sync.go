@@ -393,6 +393,7 @@ type work struct {
 	key    protocol.SaveKey
 	dir    string
 	file   string // the file in dir of a Save of one file (RetroArch); "" for a folder
+	vacant bool   // the save does not exist yet: its first write creates it (vacant.go)
 	m      version.Manifest
 	local  *string
 	size   int64
@@ -596,7 +597,7 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 			w.fail(absentFailure(found, w.b.Adapter))
 			continue
 		}
-		w.dir, w.file = sp.dir, sp.file
+		w.dir, w.file, w.vacant = sp.dir, sp.file, sp.vacant
 		o.measure(w)
 	}
 	return ws
@@ -605,7 +606,7 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 // measure builds the manifest of the folder of w; it reports false when w
 // failed.
 func (o *Ops) measure(w *work) bool {
-	m, err := manifestOf(o.saveFS(), spot{dir: w.dir, file: w.file}, w.a)
+	m, err := manifestOf(o.saveFS(), spot{dir: w.dir, file: w.file, vacant: w.vacant}, w.a)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		w.fail(CauseSaveAbsent, "the save folder is not on this device; nothing is sent nor written for it")
@@ -1215,7 +1216,9 @@ func (o *Ops) propagate(ctx context.Context, c *service.Client, st *state.State,
 		var res fsx.Result
 		var err error
 		resume := o.gate.pause() // a write once begun ends (E10-REQ-36)
-		if w.file != "" {
+		if w.vacant {
+			res, err = o.writeFirst(w, archive, *head)
+		} else if w.file != "" {
 			// A Save of one file (RetroArch): the file is replaced, behind the
 			// link its folder may be (E03-REQ-47).
 			res, err = fsx.ApplyFile(fsx.FileParams{
