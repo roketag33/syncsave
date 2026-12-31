@@ -252,10 +252,16 @@ class Folders(private val context: Context, private val closure: Closure) {
     /** Runs a synchronisation of the Core. */
     fun sync(core: App, run: (App) -> Synced) = read(core) { val r = run(it); Triple(r.linked, r.problem, r.offline) }
 
-    /** Synchronises without the interface (story 10.5). playing was opened from
-     *  here, and may have been closed since. */
-    fun background(core: App, playing: String?): Reading {
-        val aside = emulators(core).filter { it.id != playing && sleeps(it) }.map { it.id }.toSet()
+    /** The emulator was just opened from here: it is to be read, even stopped
+     *  since. */
+    fun opened(app: String) = rest.edit().remove(app).apply()
+
+    /** Synchronises without the interface (story 10.5). */
+    fun background(core: App): Reading {
+        // A folder whose access is lost stays as it was too: the interface says
+        // it.
+        val given = given()
+        val aside = emulators(core).filter { sleeps(it) || tree(it.id, Mobile.RoleSaves) !in given }.map { it.id }.toSet()
         closure.background = true
         try {
             return read(core, aside) { val r = it.background(aside.joinToString(",")); Triple(r.linked, r.problem, r.offline) }
@@ -263,6 +269,8 @@ class Folders(private val context: Context, private val closure: Closure) {
             closure.background = false
         }
     }
+
+    private fun given() = context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.toSet()
 
     /** Whether to leave alone an emulator that serves its own folder: reading
      *  it would start its process. Android stopped it and nothing waited there.
@@ -277,7 +285,7 @@ class Folders(private val context: Context, private val closure: Closure) {
         val edit = rest.edit()
         for (l in linked) {
             val quiet = !offline && l.failure == null && l.profiles.isEmpty() && l.games.all { it.state == "" || it.state == "up_to_date" }
-            if (l.id in aside) edit.putInt(l.id, rest.getInt(l.id, 0) + 1) else if (quiet) edit.putInt(l.id, 0) else edit.remove(l.id)
+            if (l.id in aside && rest.contains(l.id)) edit.putInt(l.id, rest.getInt(l.id, 0) + 1) else if (quiet) edit.putInt(l.id, 0) else edit.remove(l.id)
         }
         edit.commit()
     }
@@ -286,7 +294,7 @@ class Folders(private val context: Context, private val closure: Closure) {
         val emulators = emulators(core)
         // Before any access to a folder, which may wake its emulator.
         closure.read(emulators.filter { linked(it.id) })
-        val given = context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.toSet()
+        val given = given()
         for (e in emulators) for (role in listOf(Mobile.RoleSaves, Mobile.RoleGames)) {
             core.mount(e.id, role, tree(e.id, role)?.takeIf { it in given && e.id !in aside }?.let(::documents))
         }
