@@ -64,6 +64,9 @@ type appView struct {
 	// LeftScreens and GameScreens are its activities (adapters.AndroidApp).
 	LeftScreens []string `json:"left_screens"`
 	GameScreens []string `json:"game_screens"`
+	// Systems are the systems it plays, whose names the folders of the games
+	// often take.
+	Systems []string `json:"systems"`
 	// NamedByGame: its games are recognised by the hash of their ROM.
 	NamedByGame bool `json:"named_by_game"`
 }
@@ -83,6 +86,11 @@ func (a *App) Emulators() (string, error) {
 				Root       string `json:"root"`
 				Permission string `json:"permission"`
 			}{s.Storage, s.Authority, s.Root, s.Permission})
+		}
+		for _, id := range app.Adapters {
+			if ad, ok := a.ops.Adapter(id); ok && !slices.Contains(v.Systems, ad.System) {
+				v.Systems = append(v.Systems, ad.System)
+			}
 		}
 		if ad, ok := a.ops.Adapter(app.Adapters[0]); ok {
 			v.NamedByGame = ad.KeyFamily == adapters.KeyFamilyROMHash

@@ -26,8 +26,9 @@ import (
 const callLimit = 9 * time.Second
 
 // gateLimit bounds the wait for the Service before a game: the game opens
-// within 10 s, the reading of the folders included (E10-REQ-36).
-const gateLimit = 8 * time.Second
+// within 10 s (E10-REQ-36). The folders are read before and after that wait,
+// which takes about 2 s on a slow device, and the emulator then opens.
+const gateLimit = 6 * time.Second
 
 // Problems shown to the player: keys of the message catalogue.
 const (

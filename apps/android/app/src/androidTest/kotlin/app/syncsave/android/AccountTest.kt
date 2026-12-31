@@ -8,6 +8,7 @@ import app.syncsave.core.mobile.App
 import app.syncsave.core.mobile.AppConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.FixMethodOrder
 import org.junit.Test
@@ -94,7 +95,7 @@ class AccountTest {
         pad("join")
         await("the failure") { it.problem == "android.error.offline" }
         assertEquals("retry", focused())
-        awaitText(text("android.error.offline"))
+        awaitText(text("android.offline.waiting"))
         host("mode", "m" to "up")
         pad("retry")
         val code = await("a code") { it.code != null && it.problem == null }.code
@@ -123,6 +124,48 @@ class AccountTest {
         host("mode", "m" to "up")
         startWithThePad()
         report("sans réseau : dit, réessayé ; un Service muet rend l'écran en $waited ms")
+    }
+
+    /** A console that wakes up: its screen comes before its Wi-Fi. The code,
+     *  then the home screen, come back without a press. */
+    @Test
+    fun c_theNetworkComesBack() {
+        val connection = Connection(app) {}
+        fun airplane(on: Boolean) {
+            shell("cmd connectivity airplane-mode ${if (on) "enable" else "disable"}")
+            eventually("the network, airplane mode $on", 90) { true.takeIf { connection.there != on } }
+        }
+        fresh()
+        try {
+            airplane(true)
+            host("mode", "m" to "down")
+            pad("join")
+            await("the failure") { it.problem == "android.error.offline" && !it.busy }
+            assertEquals("retry", focused())
+            awaitText(text("android.offline.waiting"))
+            host("mode", "m" to "up")
+            // Without a network, nothing is asked in a loop.
+            SystemClock.sleep(7_000)
+            assertNull(onMain { app.session.model.code })
+            airplane(false)
+            val code = await("the code", 10) { it.code != null && it.problem == null }.code!!
+            host("pair", "code" to code)
+            awaitScreen(Screen.HOME)
+            await("the licence") { it.licence.startsWith("android.licence.trial") }
+
+            airplane(true)
+            host("mode", "m" to "down")
+            pad("check")
+            await("the failure") { it.problem == "android.error.offline" && !it.busy }
+            awaitText(text("android.offline.waiting"))
+            host("mode", "m" to "up")
+            airplane(false)
+            await("the end of the failure", 10) { it.problem == null && !it.busy }
+        } finally {
+            host("mode", "m" to "up")
+            airplane(false)
+        }
+        report("retour du réseau : le code d'appairage, puis l'accueil, reviennent sans appui")
     }
 
     /** E10-REQ-15, 17: name, language, account space, removal, by the pad. */

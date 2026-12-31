@@ -62,9 +62,7 @@ class PlayTest {
         app.packageManager.getApplicationInfo(name, 0).flags and ApplicationInfo.FLAG_STOPPED != 0
 
     private fun link(emulator: String, vararg path: String) {
-        pad("find")
-        await("the emulators") { it.screen == Screen.EMULATORS && !it.busy }
-        pad("emulator-$emulator")
+        openFolder(emulator)
         pad("pick")
         pickFolder(*path)
         awaitGames(emulator)
@@ -82,7 +80,9 @@ class PlayTest {
 
     private fun document(id: String, path: String): Uri {
         val tree = treeUri(id, "saves")
-        return DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree) + "/" + path)
+        // The picker opened on the folder of the DS games, inside Roms.
+        val roms = DocumentsContract.getTreeDocumentId(tree).removeSuffix("/nds")
+        return DocumentsContract.buildDocumentUriUsingTree(tree, "$roms/$path")
     }
 
     private fun words(data: ByteArray) = data.dropLastWhile { it == 0.toByte() || it == 0xFF.toByte() }.toByteArray().decodeToString()
@@ -134,7 +134,7 @@ class PlayTest {
         am("start -W -n $LIST")
         assertFalse("melonDS did not run", stopped(MELON))
         open()
-        link("melonds", "Roms")
+        link("melonds")
         val before = others("Roms", DS_SAVE)
         pad("done")
 
@@ -176,7 +176,7 @@ class PlayTest {
     fun b_theUsageAccessSparesClosing() {
         startWithThePc("melonds")
         store("melonds", "saves", "Roms")
-        link("melonds", "Roms")
+        link("melonds")
         pad("done")
         synced()
         host("play", "case" to "melonds", "words" to "level 2, on the PC")
@@ -215,7 +215,7 @@ class PlayTest {
     fun c_aMuteServiceDoesNotHoldTheGame() {
         startWithThePc("melonds")
         store("melonds", "saves", "Roms")
-        link("melonds", "Roms")
+        link("melonds")
         pad("done")
         synced()
         val held = saved("melonds", DS_SAVE)
@@ -241,14 +241,14 @@ class PlayTest {
         startWithThePc("melonds")
         host("play", "case" to "melonds", "words" to "level 7, on the PC")
         store("melonds", "saves", "Roms")
-        link("melonds", "Roms")
+        link("melonds")
         val before = state("Roms")
         pad("done")
         assertEquals("conflict", game(synced(), "melonds", "Comet Quest").state)
         awaitText(text("android.home.conflict"))
         pad("play-melonds")
         await("the two saves", 30) { it.gate?.step == Step.CONFLICT && !it.busy }
-        assertEquals("here", focused())
+        assertEquals("choose", focused())
         pad("here")
         awaitEmulator(MELON)
         assertEquals("nothing may be written", before, state("Roms"))
@@ -266,7 +266,7 @@ class PlayTest {
     fun e_oneStatePerGame() {
         startWithThePc("melonds")
         store("melonds", "saves", "Roms")
-        link("melonds", "Roms")
+        link("melonds")
         pad("done")
         synced()
         saves("melonds", "nds/Île perdue.sav", "cut short".toByteArray())
@@ -295,7 +295,7 @@ class PlayTest {
         if (title != null) {
             pad("show")
             pad("pick")
-            pickFolder("Roms")
+            pickFolder() // it opens on Roms
             await("the games recognised", 60) { m -> !m.scanning && m.folders[0].games.isNotEmpty() && m.folders[0].games.all { it.status == "known" } }
         }
         // The console joins with the save of the PC, then the PC goes on.
@@ -343,13 +343,54 @@ class PlayTest {
         report("RetroArch de Google Play : partie reçue puis renvoyée")
     }
 
+    /** AD-25, INV-4: the player chooses on the console itself and keeps both,
+     *  goes from one to the other, then begins a third one. */
+    @Test
+    fun i_theConsoleDecides() {
+        startWithThePc("melonds")
+        host("play", "case" to "melonds", "words" to "level 7, on the PC")
+        store("melonds", "saves", "Roms")
+        link("melonds")
+        val mine = saved("melonds", DS_SAVE)
+        pad("done")
+        synced()
+        pad("play-melonds")
+        await("the two saves", 30) { it.gate?.step == Step.CONFLICT && !it.busy }
+        assertEquals("choose", focused())
+        pad("choose")
+        val sides = await("the two versions", 30) { it.screen == Screen.CONFLICT && it.sides.size == 2 && !it.busy }.sides
+        picture("parties-1-choice")
+        pad("both")
+        awaitText(text("android.conflict.both_on"))
+        pad("take-${sides.indexOfFirst { !it.here }}")
+        awaitEmulator(MELON, 60)
+        assertEquals("level 7, on the PC", saved("melonds", DS_SAVE))
+        am("force-stop $MELON")
+        open()
+        val at = synced().folders.first { it.id == "melonds" }.games.indexOfFirst { it.name == "Comet Quest" }
+        pad("app-melonds")
+        pad("game-$at")
+        val other = await("its playthroughs") { it.screen == Screen.GAME && it.game?.playthroughs?.size == 2 }
+            .game!!.playthroughs.first { !it.active }
+        picture("parties-2-game")
+        pad("open-${other.id}")
+        await("the other playthrough", 60) { m -> !m.busy && m.screen == Screen.GAME && m.game?.playthroughs.orEmpty().any { it.active && it.id == other.id } }
+        assertEquals(mine, saved("melonds", DS_SAVE))
+        pad("add")
+        picture("parties-3-new")
+        pad("zero")
+        await("a third playthrough", 60) { m -> !m.busy && m.screen == Screen.GAME && m.game?.playthroughs?.size == 3 }
+        assertFalse("the game begins from nothing", shell("ls /sdcard/Roms/nds").lines().any { it == DS_SAVE.removePrefix("nds/") })
+        report("deux parties gardées depuis la console, puis d'une partie à l'autre, puis une nouvelle")
+    }
+
     /** The home button, and the emulator opened from elsewhere: the proof
      *  falls as soon as SyncSave is not on top. */
     @Test
     fun h_theProofFallsWithTheScreen() {
         startWithThePc("melonds")
         store("melonds", "saves", "Roms")
-        link("melonds", "Roms")
+        link("melonds")
         pad("done")
         synced()
         val e = onMain { app.session.model.emulators.first { it.id == "melonds" } }

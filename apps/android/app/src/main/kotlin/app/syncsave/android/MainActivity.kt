@@ -27,6 +27,9 @@ import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import app.syncsave.core.mobile.Mobile
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 
 /** The screens ECR-50 to ECR-53 and ECR-56, for a gamepad and for a finger. */
 class MainActivity : Activity() {
@@ -152,6 +155,9 @@ class MainActivity : Activity() {
             Screen.GAMES -> games(content, m)
             Screen.GAME -> game(content, m)
             Screen.GATE -> gate(content, m)
+            Screen.CONFLICT -> conflict(content, m)
+            Screen.PLAYTHROUGH -> playthrough(content, m)
+            Screen.PLAYERS -> players(content, m)
         }
         if (ui.landscape && m.screen in PLAIN) {
             // On a screen almost square, what a short screen says stands a
@@ -180,7 +186,8 @@ class MainActivity : Activity() {
 
         // The focus stays where it was; a new screen or a new failure puts it
         // on the action to take.
-        val same = before?.screen == m.screen && (before.linkedApp?.read == m.linkedApp?.read || m.screen != Screen.GAMES) && !(m.problem != null && before.problem == null)
+        // A new step of the gate, or the emulators just found, is a new screen.
+        val same = before?.screen == m.screen && before.gate?.step == m.gate?.step && !(m.screen == Screen.EMULATORS && before.busy) && (before.linkedApp?.read == m.linkedApp?.read || m.screen != Screen.GAMES) && !(m.problem != null && before.problem == null)
         val first = (if (m.problem != null) listOf("retry") else FIRST[m.screen].orEmpty())
             .firstNotNullOfOrNull { root.findViewWithTag<View>(it) } ?: firstButton(root)
         first?.isFocusedByDefault = true
@@ -216,7 +223,8 @@ class MainActivity : Activity() {
         m.problem?.let {
             val panel = ui.panel(Colors.ERROR, ui.row())
             panel.addView(ui.title("!", 27, Colors.ERROR), ui.wrap().apply { marginEnd = ui.dp(12) })
-            panel.addView(ui.body(t(it)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            // Where SyncSave tries again by itself, it says so.
+            panel.addView(ui.body(t(if (session.goesOn(m)) "android.offline.waiting" else it)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             panel.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             into.addView(panel, ui.full(10))
             into.addView(ui.button("retry", again, main = true) {
@@ -383,7 +391,10 @@ class MainActivity : Activity() {
             }
             Step.CONFLICT -> {
                 say(t("android.gate.conflict_title", "games" to g.games), t("android.why.conflict"))
-                anyway("android.gate.here", true)
+                g.conflict?.let { (id, game) ->
+                    into.addView(ui.button("choose", t("android.conflict.choose"), main = true) { session.decide(id, game, Gate(g.app, g.play)) }, ui.full(8))
+                }
+                anyway("android.gate.here", false)
             }
             Step.FAILED -> {
                 say(t("android.gate.failed_title", "games" to g.games), t(g.why))
@@ -430,8 +441,10 @@ class MainActivity : Activity() {
     }
 
     private fun emulators(into: LinearLayout, m: Model) {
-        header(into, t("android.emulators.title"), t("android.back"))
+        // The question comes once it is known that there is one to ask.
+        header(into, t(if (m.busy) "android.home.find" else "android.emulators.title"), t("android.back"))
         messages(into, m)
+        if (m.busy) return
         val (here, elsewhere) = m.emulators.partition { it.installed != null }
         if (here.isEmpty()) into.addView(ui.body(t("android.emulators.none")), ui.full(8))
         here.forEachIndexed { i, e ->
@@ -455,7 +468,10 @@ class MainActivity : Activity() {
         if (m.problem == null && !m.busy) {
             into.addView(ui.button("pick", t("android.folder.open"), main = true) { pick() }, ui.full(10))
         }
-        into.addView(ui.body(t("android.folder.how")), ui.full(10))
+        // After a refusal, the folder found is not the right one.
+        val found = if (m.problem == null) session.foundFolder() else null
+        into.addView(ui.body(if (found != null) t("android.folder.ready", "folder" to found) else t("android.folder.how")), ui.full(10))
+        if (m.only && !m.busy) into.addView(ui.button("others", t("android.emulators.other")) { session.others() }, ui.full(8))
         val promise = ui.panel()
         promise.addView(ui.body(t("android.folder.promise"), 18))
         into.addView(promise, ui.full(10))
@@ -587,7 +603,12 @@ class MainActivity : Activity() {
         into.addView(if (g.why.isEmpty()) ui.body(text) else ui.body(text, 18, Colors.MIST), ui.full(6))
         val plain = m.problem == null
         when (g.status) {
-            "known" -> into.addView(ui.button("done", t("android.games.done"), main = plain) { session.back() }, ui.full(12))
+            "known" -> {
+                val choose = g.state == "conflict"
+                if (choose) into.addView(ui.button("choose", t("android.conflict.choose"), main = plain) { session.decide(m.app, g) }, ui.full(12))
+                into.addView(ui.button("done", t("android.games.done"), main = plain && !choose) { session.back() }, ui.full(if (choose) 6 else 12))
+                if (!choose && g.title.isNotEmpty()) playthroughs(into, g)
+            }
             "confirm" -> {
                 into.addView(ui.button("show", t("android.games.show"), main = plain) { session.folder(Mobile.RoleGames) }, ui.full(12))
                 into.addView(ui.button("confirm", t("android.game.confirm")) { session.confirm(g) }, ui.full(6))
@@ -597,11 +618,88 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun nameOf(p: Playthrough) = p.name.ifEmpty { t("android.playthroughs.main") }
+
+    /** The progresses of a game; with one, only the way to begin another. */
+    private fun playthroughs(into: LinearLayout, g: Game) {
+        if (g.playthroughs.size > 1) {
+            into.addView(ui.title(t("android.playthroughs.title"), 27), ui.full(14))
+            for (p in g.playthroughs) {
+                if (p.active) {
+                    val panel = ui.panel(Colors.SAVE)
+                    panel.addView(ui.body(nameOf(p), 21, strong = true))
+                    panel.addView(ui.body(t("android.playthroughs.active"), 18, Colors.SAVE))
+                    into.addView(panel, ui.full(6))
+                } else {
+                    val text = if (p.started) nameOf(p) else nameOf(p) + "\n" + t("android.playthroughs.not_started")
+                    into.addView(ui.button("open-${p.id}", text) { session.open(p) }, ui.full(6))
+                }
+            }
+            g.playthroughs.find { it.active }?.let { p ->
+                into.addView(ui.button("name", t("android.playthroughs.rename")) { session.namePlaythrough(p) }, ui.full(6))
+            }
+        }
+        into.addView(ui.button("add", t("android.playthroughs.add")) { session.open(Screen.PLAYTHROUGH) }, ui.full(6))
+    }
+
+    /** Begins another playthrough: two ways, and no name to type. */
+    private fun playthrough(into: LinearLayout, m: Model) {
+        val g = m.game ?: return
+        header(into, t("android.playthroughs.add"), t("android.cancel"))
+        messages(into, m)
+        into.addView(ui.body(t("android.playthroughs.add_body"), 21), ui.full(8))
+        if (m.busy) return
+        val name = t("android.playthroughs.next", "n" to g.playthroughs.size + 1)
+        into.addView(ui.button("zero", t("android.playthroughs.from_zero"), main = m.problem == null) { session.begin(name, false) }, ui.full(12))
+        into.addView(ui.button("copy", t("android.playthroughs.from_copy")) { session.begin(name, true) }, ui.full(6))
+    }
+
+    private fun lasted(ms: Long): String {
+        val minutes = maxOf(1, ms / 60_000)
+        return if (minutes < 60) "$minutes min" else "%d h %02d".format(minutes / 60, minutes % 60)
+    }
+
+    /** The versions of a game, side by side: none is recommended (INV-16). */
+    private fun conflict(into: LinearLayout, m: Model) {
+        val g = m.game ?: return
+        header(into, t("android.conflict.title", "game" to title(g)), t("android.back"))
+        messages(into, m)
+        if (m.sides.isEmpty()) return
+        val dates = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.forLanguageTag(texts.language))
+        val build = { into: LinearLayout, i: Int, s: Side ->
+            val panel = ui.panel()
+            panel.addView(ui.title(if (s.here) t("android.conflict.here") else t("android.conflict.from", "device" to s.device), 27))
+            if (s.played > 0) panel.addView(ui.body(t("android.conflict.played", "duration" to lasted(s.played))), ui.full(4))
+            if (s.received > 0) panel.addView(ui.body(t("android.conflict.received", "date" to dates.format(Date(s.received))), 18, Colors.MIST), ui.full(2))
+            into.addView(panel, ui.full(if (i < 2) 0 else 8))
+            if (!m.busy) into.addView(ui.button("take-$i", t("android.conflict.take"), main = false) { session.take(s) }, ui.full(6))
+        }
+        columns(into, 0.5f, top = true) { left, right -> m.sides.forEachIndexed { i, s -> build(if (i % 2 == 0) left else right, i, s) } }
+        if (m.busy) return
+        into.addView(ui.button("both", t(if (m.both) "android.conflict.both_on" else "android.conflict.both_off")) { session.both() }, ui.full(8))
+        into.addView(ui.body(t(if (m.both) "android.conflict.both_body" else "android.conflict.left_body"), 18, Colors.MIST), ui.full(4))
+    }
+
+    private fun nameOf(p: Player) = p.name.ifEmpty { t("android.profiles.main") }
+
+    /** Who plays on this console. */
+    private fun players(into: LinearLayout, m: Model) {
+        header(into, t("android.profiles.title"), t("android.back"))
+        messages(into, m)
+        into.addView(ui.body(t("android.profiles.body")), ui.full(8))
+        if (m.busy) return
+        for (p in m.players) {
+            into.addView(ui.button("player-${p.id}", nameOf(p) + if (p.id == m.player && m.players.size > 1) "\n" + t("android.playthroughs.active") else "") { session.play(p) }, ui.full(6))
+        }
+        into.addView(ui.button("add", t("android.profiles.add")) { session.newPlayer() }, ui.full(8))
+    }
+
     private fun settings(into: LinearLayout, m: Model) {
         header(into, t("console.settings.title"), t("android.back"))
         messages(into, m)
         into.addView(ui.body(licence(m)), ui.full(8))
         into.addView(ui.button("name", t("android.settings.name", "name" to m.name)) { session.open(Screen.RENAME) }, ui.full(8))
+        into.addView(ui.button("players", t("android.profiles.title")) { session.players() }, ui.full(6))
         into.addView(languageButton(m), ui.full(6))
         into.addView(ui.button("account", t("android.settings.account")) { session.open(Screen.ACCOUNT) }, ui.full(6))
         into.addView(ui.button("about", t("android.settings.about")) { session.open(Screen.ABOUT) }, ui.full(6))
@@ -618,7 +716,11 @@ class MainActivity : Activity() {
             header(into, field, ui.button("back", t("android.cancel")) { session.back() })
             messages(into, m)
         } else {
-            header(into, t("android.rename.title"), t("android.cancel"))
+            header(into, t(when (m.naming) {
+                Naming.DEVICE -> "android.rename.title"
+                Naming.PLAYER -> "android.profiles.name"
+                Naming.PLAYTHROUGH -> "android.playthroughs.name"
+            }), t("android.cancel"))
             messages(into, m)
             into.addView(field, ui.full(8))
         }
@@ -714,7 +816,7 @@ class MainActivity : Activity() {
         const val PAIRING = "pairing"
         const val ASKED = "asked"
         const val PICK = 1
-        val PLAIN = setOf(Screen.SETTINGS, Screen.UNPAIR, Screen.ABOUT, Screen.EMULATORS, Screen.FOLDER, Screen.GAME, Screen.GATE)
+        val PLAIN = setOf(Screen.SETTINGS, Screen.UNPAIR, Screen.ABOUT, Screen.EMULATORS, Screen.FOLDER, Screen.GAME, Screen.GATE, Screen.PLAYTHROUGH, Screen.PLAYERS)
         val ROOTS = setOf(Screen.LOADING, Screen.WELCOME, Screen.HOME)
 
         /** The buttons each screen puts the focus on: the first it has. */
@@ -723,8 +825,9 @@ class MainActivity : Activity() {
             Screen.HOME to listOf("play-melonds", "app-melonds", "play-retroarch", "app-retroarch", "play-eden", "app-eden", "find"), Screen.SETTINGS to listOf("name"),
             Screen.RENAME to listOf("key-65"), Screen.ACCOUNT to listOf("browser"), Screen.UNPAIR to listOf("cancel"), Screen.ABOUT to listOf("back"),
             Screen.EMULATORS to listOf("emulator-melonds", "emulator-retroarch", "emulator-eden"), Screen.FOLDER to listOf("pick"),
-            Screen.GATE to listOf("close", "retry", "here", "back"),
-            Screen.GAMES to listOf("allow", "show", "done", "again", "stop", "profile-0"), Screen.GAME to listOf("done", "show", "unignore"),
+            Screen.GATE to listOf("close", "retry", "choose", "here", "back"), Screen.CONFLICT to listOf("take-0"),
+            Screen.PLAYTHROUGH to listOf("zero"), Screen.PLAYERS to listOf("add"),
+            Screen.GAMES to listOf("allow", "show", "done", "again", "stop", "profile-0"), Screen.GAME to listOf("choose", "done", "show", "unignore"),
         )
     }
 }

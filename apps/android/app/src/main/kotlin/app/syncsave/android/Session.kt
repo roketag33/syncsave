@@ -13,9 +13,14 @@ import app.syncsave.core.mobile.App
 import app.syncsave.core.mobile.AppConfig
 import app.syncsave.core.mobile.Mobile
 import app.syncsave.core.mobile.Pairing
+import app.syncsave.core.mobile.Profiles
+import app.syncsave.core.mobile.Synced
 import java.util.concurrent.Executors
 
-enum class Screen { LOADING, WELCOME, PAIR, HOME, SETTINGS, RENAME, ACCOUNT, UNPAIR, ABOUT, EMULATORS, FOLDER, GAMES, GAME, GATE }
+enum class Screen { LOADING, WELCOME, PAIR, HOME, SETTINGS, RENAME, ACCOUNT, UNPAIR, ABOUT, EMULATORS, FOLDER, GAMES, GAME, GATE, CONFLICT, PLAYTHROUGH, PLAYERS }
+
+/** What the keyboard names. */
+enum class Naming { DEVICE, PLAYER, PLAYTHROUGH }
 
 /** What stands between the player and the save received (ECR-53). */
 enum class Step { FETCH, CLOSE, CONFLICT, FAILED }
@@ -32,6 +37,8 @@ data class Gate(
     val asked: Boolean = false,
     /** Offer the usage access, which spares closing it. */
     val offer: Boolean = false,
+    /** The first game to decide, and its emulator. */
+    val conflict: Pair<String, Game>? = null,
 )
 
 /** What the screen shows. Texts are keys of the message catalogue. */
@@ -60,6 +67,8 @@ data class Model(
     val emulators: List<Emulator> = emptyList(),
     /** Those that are not installed show too. */
     val others: Boolean = false,
+    /** The only emulator there is to link: which one was not asked. */
+    val only: Boolean = false,
     /** The emulator of the screen, the folder asked for, and the game. */
     val app: String = "",
     val role: String = Mobile.RoleSaves,
@@ -67,6 +76,15 @@ data class Model(
     val gate: Gate? = null,
     /** The names of the games whose save just arrived. */
     val received: String = "",
+    /** The versions of the game to decide, the synchronisation that goes on
+     *  after the choice, and whether the other version is a playthrough too. */
+    val sides: List<Side> = emptyList(),
+    val then: Gate? = null,
+    val both: Boolean = false,
+    /** Who may play, and who plays on this console. */
+    val players: List<Player> = emptyList(),
+    val player: String = "",
+    val naming: Naming = Naming.DEVICE,
 ) {
     val emulator: Emulator? get() = emulators.find { it.id == app }
     val linkedApp: Linked? get() = folders.find { it.id == app }
@@ -87,6 +105,19 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     private var pairAtStart = false
     private var retry: () -> Unit = {}
     private val poll = Runnable { pollPairing() }
+
+    /** The network came back since the last call started: what failed without
+     *  it is tried again, once per return. */
+    @Volatile private var returned = false
+    private val again = Runnable { reconnect() }
+    private val connection = Connection(context) {
+        returned = true
+        main.removeCallbacks(again)
+        main.postDelayed(again, SETTLE)
+    }
+
+    /** Pairing calls that failed in a row. */
+    private var failures = 0
     private val closure = Closure(context)
     private val folders = Folders(context, closure)
 
@@ -131,6 +162,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     /** Runs work on the Core, then its answer, unless the player left. */
     private fun <T> call(work: (App) -> T, answer: (T) -> Unit) {
         main.removeCallbacks(poll)
+        returned = false
         val mine = ++turn
         core?.interrupt()
         if (model.scanning) show(model.copy(scanning = false))
@@ -145,7 +177,10 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                     val at = if (model.screen == Screen.GATE) atHome() else model
                     show(at.copy(busy = false, scanning = false, problem = "android.error.generic"))
                 }
-                if (mine == turn && model.linked) next()
+                if (mine != turn) return@post
+                if (model.linked) next()
+                // It came back during the call, too late for it.
+                if (mine == turn && returned) main.postDelayed(again, SETTLE)
             }
         }
     }
@@ -208,6 +243,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     /** The activity shows: what waited goes on. */
     fun started(wasPairing: Boolean) {
         visible = true
+        connection.watch()
         when (model.screen) {
             Screen.LOADING -> pairAtStart = wasPairing
             Screen.PAIR -> if (!model.busy) pollPairing()
@@ -218,7 +254,29 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     fun stopped() {
         visible = false
+        connection.rest()
         main.removeCallbacks(poll)
+        main.removeCallbacks(again)
+    }
+
+    /** What failed goes on without the player: the pairing always, the home
+     *  screen when the network is what lacks. */
+    fun goesOn(m: Model) = m.problem == Mobile.ProblemOffline && (m.screen == Screen.PAIR || m.screen == Screen.HOME && !connection.there)
+
+    /** The network is back: goes on with what waited for it. */
+    private fun reconnect() {
+        if (!visible || model.busy || model.scanning) return
+        val offline = model.problem == Mobile.ProblemOffline
+        when {
+            model.screen == Screen.PAIR && (offline || model.problem == Mobile.ProblemGeneric) -> {
+                failures = 0
+                pollPairing()
+            }
+            model.screen != Screen.HOME || !offline -> {}
+            !folders.any() -> refresh()
+            top -> sync()
+            else -> due = true
+        }
     }
 
     /** The activity is the one the player acts on, or not any more. */
@@ -295,6 +353,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     fun join() {
         if (model.busy) return
         retry = ::join
+        failures = 0
         show(blank(Screen.PAIR).copy(busy = true))
         call({ it.join() }, ::paired)
     }
@@ -317,20 +376,31 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                 val valid = known && SystemClock.elapsedRealtime() < codeDeadline
                 show(model.copy(busy = false, problem = p.problem, code = model.code.takeIf { valid }))
                 // Any other refusal waits for the player.
-                if (visible && p.problem == "android.error.offline") main.postDelayed(poll, POLL_AFTER_FAILURE)
+                if (visible && p.problem == Mobile.ProblemOffline) main.postDelayed(poll, pause())
             }
             p.code.isEmpty() -> {
-                // The Core has no pairing in progress.
+                // The Core has no pairing in progress. After a failure, the
+                // screen stays as it is while a code is asked again.
+                if (model.problem != null && !model.busy) return call({ it.join() }, ::paired)
                 show(model.copy(busy = false))
                 join()
             }
             else -> {
                 codeDeadline = SystemClock.elapsedRealtime() + p.expiresInMS
                 retry = ::pollPairing
+                failures = 0
                 show(model.copy(busy = false, problem = null, code = p.code))
                 if (visible) main.postDelayed(poll, POLL_EVERY)
             }
         }
+    }
+
+    /** How long to wait after a failure: less and less often, and hardly ever
+     *  without a network, whose return is told. */
+    private fun pause(): Long {
+        failures++
+        if (!connection.there) return POLL_AT_MOST
+        return minOf(POLL_AT_MOST, POLL_AFTER_FAILURE shl minOf(3, maxOf(0, failures - 2)))
     }
 
     /** The answer of the call left behind may have linked or unlinked this
@@ -360,9 +430,9 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     private fun read(r: Reading) {
         if (r.problem != null) return show(model.copy(scanning = false, emulators = r.emulators, problem = r.problem))
         // The game on the screen stays there, with what is known of it now.
-        val shown = model.game?.let { g -> r.linked.find { it.id == model.app }?.games?.find { it.system == g.system && it.ref == g.ref } }
-        val screen = if (model.screen == Screen.GAME && shown == null) Screen.GAMES else model.screen
-        show(model.copy(screen = screen, scanning = false, emulators = r.emulators, folders = r.linked, game = shown))
+        val again = model.game?.let { g -> r.linked.find { it.id == model.app }?.games?.find { it.system == g.system && it.ref == g.ref } }
+        val screen = if (model.screen in GAME_SCREENS && again == null) Screen.GAMES else model.screen
+        show(model.copy(screen = screen, scanning = false, emulators = r.emulators, folders = r.linked, game = again))
     }
 
     // The synchronisation (story 10.2).
@@ -425,7 +495,10 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                 ))
             }
             unwritten.isNotEmpty() -> step(gate.copy(step = Step.FAILED, games = names(unwritten), why = unwritten[0].why))
-            gate.play && conflicts.isNotEmpty() -> step(gate.copy(step = Step.CONFLICT, games = names(conflicts)))
+            gate.play && conflicts.isNotEmpty() -> step(gate.copy(
+                step = Step.CONFLICT, games = names(conflicts),
+                conflict = concerned.first { l -> conflicts.any { it in l.games } }.let { l -> l.id to l.games.first { it.state == "conflict" } },
+            ))
             gate.play -> launch(gate.app, names(games.filter { it.arrived }), r.offline)
             else -> {
                 show(atHome().copy(problem = if (r.offline) "android.error.offline" else null))
@@ -489,12 +562,15 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         show(model.copy(scanning = false, notice = Mobile.ProblemStopped))
     }
 
-    /** The emulators installed now. */
+    /** The emulators installed now; the only one that is not linked yet comes
+     *  without a question. */
     fun emulators() {
         if (model.busy) return
         show(model.copy(screen = Screen.EMULATORS, busy = true, problem = null, notice = null))
         call({ folders.emulators(it) }) { found ->
-            show(model.copy(busy = false, emulators = found, others = found.none { it.installed != null }))
+            val only = found.filter { it.installed != null && !folders.linked(it.id) }.singleOrNull()
+            val at = model.copy(busy = false, emulators = found, others = found.none { it.installed != null }, only = only != null)
+            show(if (only == null) at else at.copy(screen = Screen.FOLDER, app = only.id, role = Mobile.RoleSaves))
         }
     }
 
@@ -502,15 +578,19 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     internal fun preview(l: Linked) = show(model.copy(folders = listOf(l)))
     internal fun preview(screen: Screen, gate: Gate? = null) = show(model.copy(screen = screen, gate = gate, busy = gate?.step == Step.FETCH, scanning = false, problem = null))
 
-    fun others() = show(model.copy(others = true))
+    /** Every emulator of the catalogue. */
+    fun others() = show(model.copy(screen = Screen.EMULATORS, others = true, only = false, problem = null, notice = null))
 
     /** An emulator: its games once linked, else its folder to choose. */
     fun emulator(id: String) {
         val linked = model.folders.any { it.id == id }
-        show(model.copy(screen = if (linked) Screen.GAMES else Screen.FOLDER, app = id, role = Mobile.RoleSaves, problem = null, notice = null))
+        show(model.copy(screen = if (linked) Screen.GAMES else Screen.FOLDER, app = id, role = Mobile.RoleSaves, only = false, problem = null, notice = null))
     }
 
     fun folder(role: String) = show(model.copy(screen = Screen.FOLDER, role = role, problem = null, notice = null))
+
+    /** The folder the picker opens on, when it is the one to choose. */
+    fun foundFolder(): String? = model.emulator?.let { folders.found(it, model.role) }
 
     fun picker() = folders.picker(requireNotNull(model.emulator), model.role)
 
@@ -538,7 +618,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                 val linked = model.folders.filter { it.id != emulator.id } + Linked(emulator.id)
                 stale = true
                 due = true // once the player is done
-                show(model.copy(screen = Screen.GAMES, busy = false, folders = linked.sortedBy { l -> model.emulators.indexOfFirst { it.id == l.id } }))
+                show(model.copy(screen = Screen.GAMES, busy = false, only = false, folders = linked.sortedBy { l -> model.emulators.indexOfFirst { it.id == l.id } }))
             }
         }
     }
@@ -567,12 +647,88 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     fun problem(key: String) = show(model.copy(problem = key))
 
+    // Two progresses of a game, its playthroughs, and who plays (AD-25).
+
+    /** Shows the versions of a game in conflict; then is what goes on once the
+     *  player has chosen. */
+    fun decide(emulator: String, g: Game, then: Gate = Gate("", play = false)) {
+        if (model.busy) return
+        retry = { decide(emulator, g, then) }
+        show(model.copy(screen = Screen.CONFLICT, app = emulator, game = g, then = then, sides = emptyList(), both = false, busy = true, problem = null, notice = null))
+        call({ it.sides(g.key) }) {
+            show(model.copy(busy = false, sides = sides(it.list), problem = it.problem.ifEmpty { null }))
+        }
+    }
+
+    fun both() = show(model.copy(both = !model.both))
+
+    fun take(side: Side) {
+        val then = model.then ?: return
+        val both = model.both
+        change({ it.decide(side.version, both) }) { fetch(then) }
+    }
+
+    /** Runs a change of the playthroughs, or a choice between two versions,
+     *  then shows the games again. */
+    private fun change(work: (App) -> Synced, done: (Reading) -> Unit) {
+        if (model.busy) return
+        retry = { change(work, done) }
+        show(model.copy(busy = true, problem = null, notice = null))
+        call({ core -> folders.sync(core, work) }) { r ->
+            show(model.copy(busy = false, problem = r.problem))
+            if (r.problem != null) return@call
+            stale = false
+            read(r)
+            done(r)
+        }
+    }
+
+    /** A save that waits for its emulator to be closed goes on by the gate. */
+    private fun placed(r: Reading) {
+        if (r.linked.any { l -> l.games.any { it.pending } }) fetch(Gate("", play = false))
+    }
+
+    fun open(p: Playthrough) {
+        val g = model.game ?: return
+        change({ it.usePlaythrough(g.adapter, g.title, p.id) }, ::placed)
+    }
+
+    fun begin(name: String, copied: Boolean) {
+        val g = model.game ?: return
+        change({ it.startPlaythrough(g.adapter, g.title, name, copied) }) {
+            if (model.screen == Screen.PLAYTHROUGH) show(model.copy(screen = Screen.GAME))
+            placed(it)
+        }
+    }
+
+    fun namePlaythrough(p: Playthrough) =
+        show(model.copy(screen = Screen.RENAME, naming = Naming.PLAYTHROUGH, draft = p.name, problem = null, notice = null))
+
+    private fun shown(p: Profiles) = model.copy(players = players(p.list), player = p.current.ifEmpty { model.player }, busy = false, problem = p.problem.ifEmpty { null })
+
+    fun players() {
+        if (model.busy) return
+        retry = ::players
+        show(model.copy(screen = Screen.PLAYERS, busy = true, problem = null, notice = null))
+        call({ it.profiles() }) { show(shown(it)) }
+    }
+
+    fun newPlayer() = show(model.copy(screen = Screen.RENAME, naming = Naming.PLAYER, draft = "", problem = null, notice = null))
+
+    fun play(p: Player) {
+        if (p.id == model.player) return
+        change({ it.useProfile(p.id) }) {
+            show(model.copy(player = p.id))
+            placed(it)
+        }
+    }
+
     // The settings.
 
     fun open(screen: Screen) {
         if (model.busy) return
         val name = if (screen == Screen.RENAME) model.name else ""
-        show(model.copy(screen = screen, problem = null, notice = null, link = null, draft = name))
+        show(model.copy(screen = screen, problem = null, notice = null, link = null, draft = name, naming = Naming.DEVICE))
         if (screen == Screen.ACCOUNT) accountLink()
     }
 
@@ -604,6 +760,18 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         retry = ::rename
         show(model.copy(busy = true, problem = null))
         val name = model.draft
+        when (model.naming) {
+            Naming.DEVICE -> {}
+            Naming.PLAYER -> return call({ it.nameProfile("", name) }) {
+                show(if (it.problem.isEmpty()) shown(it).copy(screen = Screen.PLAYERS) else model.copy(busy = false, problem = it.problem))
+            }
+            Naming.PLAYTHROUGH -> {
+                val g = model.game
+                val p = g?.playthroughs?.find { it.active } ?: return show(model.copy(busy = false))
+                show(model.copy(busy = false))
+                return change({ it.renamePlaythrough(g.adapter, g.title, p.id, name) }) { show(model.copy(screen = Screen.GAME)) }
+            }
+        }
         call({ it.rename(name) }) {
             if (it.problem.isEmpty()) {
                 show(model.with(it).copy(screen = Screen.SETTINGS, busy = false, notice = "android.rename.done"))
@@ -629,12 +797,30 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                 if (due && top && (left.busy || !left.scanning || stale)) sync()
             }
             Screen.FOLDER, Screen.GAME -> {
-                val to = if (left.linkedApp != null) Screen.GAMES else Screen.EMULATORS
+                val to = if (left.linkedApp != null) Screen.GAMES else if (left.only) Screen.HOME else Screen.EMULATORS
                 show(left.copy(screen = to, busy = false, problem = null, notice = null, game = null))
                 if (left.busy) {
                     stale = folders.any()
                     settle()
+                } else if (to == Screen.HOME) next()
+            }
+            Screen.CONFLICT, Screen.PLAYTHROUGH -> {
+                // A choice left aside opens nothing: both versions stay.
+                val to = if (left.then?.play == true || left.linkedApp == null) Screen.HOME else Screen.GAME
+                show(left.copy(screen = to, busy = false, problem = null, notice = null, then = null, gate = null))
+                if (left.busy) {
+                    stale = folders.any()
+                    settle()
                 }
+            }
+            Screen.RENAME -> {
+                val to = when (left.naming) {
+                    Naming.DEVICE -> Screen.SETTINGS
+                    Naming.PLAYER -> Screen.PLAYERS
+                    Naming.PLAYTHROUGH -> Screen.GAME
+                }
+                show(left.copy(screen = to, busy = false, problem = null, notice = null))
+                if (left.busy) settle()
             }
             else -> {
                 show(left.copy(screen = Screen.SETTINGS, busy = false, problem = null, notice = null, link = null))
@@ -647,6 +833,13 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     companion object {
         const val POLL_EVERY = 2_000L
         const val POLL_AFTER_FAILURE = 5_000L
+        const val POLL_AT_MOST = 30_000L
+
+        /** A network just back is not ready at once, and tells it twice. */
+        const val SETTLE = 500L
         const val MAX_NAME = 64
+
+        /** The screens of one game. */
+        val GAME_SCREENS = setOf(Screen.GAME, Screen.PLAYTHROUGH)
     }
 }
