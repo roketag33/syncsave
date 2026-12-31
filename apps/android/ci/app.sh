@@ -69,6 +69,10 @@ adb push trees /data/local/tmp/ >/dev/null
 
 all="ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest FoldersTest UpdateTest"
 control=http://127.0.0.1:8090
+# Android 11 ends SyncSave when it gives this one (UpdateTest).
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ]; then
+  adb shell appops set $package REQUEST_INSTALL_PACKAGES allow
+fi
 for test in ${2:-$all}; do play "$test"; done
 adb pull /sdcard/SyncSaveScreens/. screens/ >/dev/null || failed "no picture"
 
@@ -138,6 +142,8 @@ updates_itself() {
   fi
   becomes 0.1.1 || return 0
   echo "- API $api: updated from a press on Update to $(installed)$([ "$api" -lt 31 ] && echo ", confirmed once to Android" || echo ", without a question")" | tee -a "$summary"
+  # Android itself refuses the key of someone else, whoever asks.
+  if adb install -r "$apks/other-key.apk"; then failed "an APK of another key was installed"; fi
   planned "after the update"
   adb shell am kill $package
   sleep 1

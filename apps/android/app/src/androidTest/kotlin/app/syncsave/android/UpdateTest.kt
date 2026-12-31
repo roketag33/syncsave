@@ -13,7 +13,6 @@ import org.junit.Assert.assertTrue
 import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runners.MethodSorters
-import java.util.regex.Pattern
 
 /** The version the console has. */
 fun version(): String = app.packageManager.getPackageInfo(app.packageName, 0).versionName!!.removeSuffix("-e2e")
@@ -30,12 +29,14 @@ class UpdateTest {
         host("publish", "version" to version, *more)
     }
 
-    private fun permission(given: Boolean) {
-        shell("appops set ${app.packageName} REQUEST_INSTALL_PACKAGES ${if (given) "allow" else "default"}")
+    /** Android 11 ends the process when it gives this permission, and any
+     *  Android when it takes it back: app.sh gives it before on Android 11, and
+     *  no test takes it back. */
+    private fun allow() {
+        shell("appops set ${app.packageName} REQUEST_INSTALL_PACKAGES allow")
     }
 
     private fun startLinked(language: String = "en") {
-        permission(false)
         fresh(language)
         pad("start")
         awaitScreen(Screen.HOME)
@@ -112,19 +113,20 @@ class UpdateTest {
         publish("0.1.1", "apk" to "version-0.1.1.apk", "wrong" to "content")
         nextDay()
         await("the newer version") { it.update == "0.1.1" }
-        pad("update")
-        awaitText(text("android.update.allow_title"))
-        picture("update-allow")
-        assertEquals("allow", focused())
-        pad("allow")
-        eventually("the page of Android", 60) { device.currentPackageName?.takeIf { it.contains("settings") } }
-        device.pressBack()
-        activity()
-        assertEquals(UpdateStep.ALLOW, onMain { app.session.model }.updating)
-
-        permission(true)
-        press(KeyEvent.KEYCODE_BUTTON_B)
-        awaitScreen(Screen.HOME)
+        if (Build.VERSION.SDK_INT > 30) {
+            pad("update")
+            awaitText(text("android.update.allow_title"))
+            picture("update-allow")
+            assertEquals("allow", focused())
+            pad("allow")
+            eventually("the page of Android", 60) { device.currentPackageName?.takeIf { it.contains("settings") } }
+            device.pressBack()
+            activity()
+            assertEquals(UpdateStep.ALLOW, onMain { app.session.model }.updating)
+            allow()
+            press(KeyEvent.KEYCODE_BUTTON_B)
+            awaitScreen(Screen.HOME)
+        }
         pad("update")
         await("the refusal", 60) { it.screen == Screen.UPDATE && it.updating == UpdateStep.FAILED }
         awaitText(text("android.update.failed"))
@@ -137,22 +139,17 @@ class UpdateTest {
 
     /** E10-REQ-69: the right file, signed by another Android key. */
     @Test
-    fun c_anotherAndroidKeyIsRefusedByAndroid() {
+    fun c_anotherAndroidKeyIsRefused() {
         startLinked()
-        permission(true)
+        if (Build.VERSION.SDK_INT > 30) allow()
         publish("0.1.1", "apk" to "other-key.apk")
         nextDay()
         await("the newer version") { it.update == "0.1.1" }
         pad("update")
-        val yes = By.text(Pattern.compile("update|install", Pattern.CASE_INSENSITIVE)).pkg(Pattern.compile(".*packageinstaller"))
-        eventually("the refusal of Android", 90) {
-            if (Build.VERSION.SDK_INT < 31) runCatching { device.findObject(yes)?.click() }
-            Thread.sleep(500)
-            true.takeIf { onMain { app.session.model }.updating == UpdateStep.FAILED }
-        }
+        await("the refusal", 60) { it.updating == UpdateStep.FAILED }
         assertEquals("android.update.refused", onMain { app.session.model }.updateProblem)
         nothingChanged()
-        report("autre clé Android : refusée par Android, compte et version gardés")
+        report("autre clé Android : refusée, compte et version gardés")
     }
 
     /** The words of each step, on the screens of the consoles. */

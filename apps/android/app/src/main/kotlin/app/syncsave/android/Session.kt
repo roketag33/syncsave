@@ -321,7 +321,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         if (updates.allowed()) download()
     }
 
-    fun updatePermission(): Intent = updates.permission()
+    fun updatePermission(): Intent = updates.permission().also { updates.waits = true }
 
     /** The page of Android that gives the permission does not open. */
     fun updateStuck() = show(model.copy(updating = UpdateStep.FAILED, updateProblem = Mobile.ProblemUpdateKey))
@@ -331,6 +331,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     private fun download() {
         val mine = ++updateTurn
+        updates.waits = false
         show(model.copy(updating = UpdateStep.DOWNLOAD))
         // SyncSave on the screen: no game is played.
         val install = updates.Install(
@@ -436,6 +437,8 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                     // read first.
                     due = folders.any()
                     if (!due) refresh()
+                    // Back from the page of Android that gives the permission.
+                    if (visible && updates.waits && updates.allowed()) update()
                 }
             } else {
                 show(blank(Screen.WELCOME))
@@ -1030,6 +1033,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             // Android has it: it ends by itself, or asks.
             Screen.UPDATE -> if (left.updating != UpdateStep.INSTALL) {
                 if (left.updating == UpdateStep.DOWNLOAD) cancelUpdate()
+                updates.waits = false
                 leaveUpdate()
             }
             Screen.SETTINGS, Screen.EMULATORS, Screen.GAMES, Screen.GATE -> {

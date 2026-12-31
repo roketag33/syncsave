@@ -63,6 +63,12 @@ class Updates(private val context: Context) {
     /** The player let SyncSave install applications. */
     fun allowed() = possible && packages.canRequestPackageInstalls()
 
+    /** The player went to give it. Android 11 ends the process at that moment:
+     *  the next one goes on with the update. */
+    var waits: Boolean
+        get() = prefs.getBoolean("waits", false)
+        set(value) = prefs.edit().putBoolean("waits", value).commit().let {}
+
     /** The page of Android that gives it. */
     fun permission() = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
 
