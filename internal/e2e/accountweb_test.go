@@ -32,6 +32,7 @@ import (
 	"github.com/roketag33/syncsave/internal/server/billing/billingtest"
 	"github.com/roketag33/syncsave/internal/server/blob/fsblob"
 	"github.com/roketag33/syncsave/internal/server/pgtest"
+	"github.com/roketag33/syncsave/internal/server/releases"
 	"github.com/roketag33/syncsave/internal/server/store"
 	"github.com/roketag33/syncsave/internal/server/web"
 	"github.com/roketag33/syncsave/internal/synthtest"
@@ -70,10 +71,11 @@ func startAccountServiceWith(t *testing.T, licenceKey ed25519.PrivateKey) *servi
 	if err != nil {
 		t.Fatal(err)
 	}
+	releasesDir := t.TempDir()
 	licencePub := licenceKey.Public().(ed25519.PublicKey)
 	keys := web.NewAttemptLimiter(web.MaxWrongAttemptsPerHour, nil)
 	sync, err := api.New(api.Options{Store: st, Blobs: blobs, Catalogs: st, GameBindings: st, LicenceKey: licenceKey,
-		Purchases: st, AccountWeb: st, KeyAttempts: keys})
+		Purchases: st, AccountWeb: st, KeyAttempts: keys, Releases: releases.New(releasesDir)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +93,7 @@ func startAccountServiceWith(t *testing.T, licenceKey ed25519.PrivateKey) *servi
 	mux.Handle("/", pages)
 	requests := &requestLog{}
 	h := requests.wrap(mux)
-	s := &service{st: st, pool: pool, blobRoot: root, h: h, srv: httptest.NewServer(h), requests: requests, licencePub: licencePub}
+	s := &service{st: st, pool: pool, blobRoot: root, h: h, srv: httptest.NewServer(h), requests: requests, licencePub: licencePub, releases: releasesDir}
 	s.url, s.addr = s.srv.URL, s.srv.Listener.Addr().String()
 	t.Cleanup(func() { s.srv.Close() })
 	return s

@@ -54,6 +54,7 @@ func TestE2EDownloadPageLinksGiveTheAnnouncedFiles(t *testing.T) {
 		{releasesign.KindDesktop, releasesign.TargetLinuxAMD64, "SyncSave_0.3.0_amd64.AppImage"},
 		{releasesign.KindDecky, releasesign.TargetLinuxAMD64, "SyncSave-0.3.0-decky.zip"},
 		{releasesign.KindMuOS, releasesign.TargetLinuxARM64, "SyncSave-0.3.0-arm64.muxzip"},
+		{releasesign.KindAndroid, releasesign.TargetAndroidARM64, "SyncSave-0.3.0-android.apk"},
 	} {
 		data := bytes.Repeat([]byte("synthetic "+f[2]), 1000)
 		sum := sha256.Sum256(data)
@@ -116,8 +117,8 @@ func TestE2EDownloadPageLinksGiveTheAnnouncedFiles(t *testing.T) {
 			t.Errorf("%s: the version is missing", lang)
 		}
 		links, digests := link.FindAllStringSubmatch(page, -1), digest.FindAllStringSubmatch(page, -1)
-		if len(links) != 4 || len(digests) != 4 {
-			t.Fatalf("%s: %d links and %d digests, want 4 and 4", lang, len(links), len(digests))
+		if len(links) != 5 || len(digests) != 5 {
+			t.Fatalf("%s: %d links and %d digests, want 5 and 5", lang, len(links), len(digests))
 		}
 		for i, l := range links {
 			got := get(l[1])

@@ -37,7 +37,9 @@ published="$(jq -r '.version | gsub("[^0-9.]"; "?")' <<<"$old")"
 case "$order" in
 newer) echo "$published is published, $VERSION may replace it" ;;
 same)
-  if [ "$(jq -r '.files[] | [.kind, .target, .name, .size, .sha256] | map(tostring) | join(" ")' <<<"$old" | LC_ALL=C sort)" != "$(LC_ALL=C sort "$list")" ]; then
+  # The Android application is signed later, by a key nobody holds here: the
+  # container of roketlab compares it too.
+  if [ "$(jq -r '.files[] | select(.kind != "android") | [.kind, .target, .name, .size, .sha256] | map(tostring) | join(" ")' <<<"$old" | LC_ALL=C sort)" != "$(LC_ALL=C sort "$list")" ]; then
     fail "$VERSION is already published with other files: raise the version"
   fi
   echo "$VERSION is already published with the same files: the publication is taken up again"

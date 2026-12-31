@@ -3,6 +3,7 @@ package app.syncsave.android
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -16,9 +17,10 @@ import app.syncsave.core.mobile.Mobile
 import app.syncsave.core.mobile.Pairing
 import app.syncsave.core.mobile.Profiles
 import app.syncsave.core.mobile.Synced
+import app.syncsave.core.mobile.Update
 import java.util.concurrent.Executors
 
-enum class Screen { LOADING, WELCOME, PAIR, HOME, SETTINGS, RENAME, ACCOUNT, UNPAIR, ABOUT, EMULATORS, FOLDER, GAMES, GAME, GATE, CONFLICT, PLAYTHROUGH, PLAYERS }
+enum class Screen { LOADING, WELCOME, PAIR, HOME, SETTINGS, RENAME, ACCOUNT, UNPAIR, ABOUT, EMULATORS, FOLDER, GAMES, GAME, GATE, CONFLICT, PLAYTHROUGH, PLAYERS, UPDATE }
 
 /** What the keyboard names. */
 enum class Naming { DEVICE, PLAYER, PLAYTHROUGH }
@@ -86,6 +88,13 @@ data class Model(
     val players: List<Player> = emptyList(),
     val player: String = "",
     val naming: Naming = Naming.DEVICE,
+    /** The newer version of SyncSave there is, "" when none; the update the
+     *  player asked for, and what stopped it. */
+    val update: String = "",
+    val updating: UpdateStep = UpdateStep.ALLOW,
+    val updateProblem: String? = null,
+    /** Android asks the player to confirm: always before Android 12. */
+    val updateAsks: Boolean = Build.VERSION.SDK_INT < 31,
 ) {
     val emulator: Emulator? get() = emulators.find { it.id == app }
     val linkedApp: Linked? get() = folders.find { it.id == app }
@@ -122,6 +131,14 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     private val closure = Closure(context)
     private val folders = Folders(context, closure)
     private val later = Later(context)
+    private val updates = Updates(context)
+
+    /** The updates have their own thread: a download never holds a save. */
+    private val updater = Executors.newSingleThreadExecutor()
+
+    /** Number of the last update: one given up installs nothing. */
+    @Volatile private var updateTurn = 0
+    private var looking = false
 
     /** The folders are to be read when nothing else goes on. */
     private var stale = false
@@ -129,6 +146,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     /** A synchronisation is to run once the home screen shows, on top. */
     private var due = false
     private var top = false
+    @Volatile private var topSince = 0L
 
     /** The emulator opened by "Play": its saves leave when the player comes
      *  back, even in another process. */
@@ -139,7 +157,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     /** The folder chosen while the application was starting again. */
     private var picked: Triple<String, String, Uri>? = null
 
-    var model = Model()
+    var model = Model(update = if (updates.possible && updates.automatic) updates.found else "")
         private set
     var listener: ((Model) -> Unit)? = null
 
@@ -243,6 +261,125 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         if (inBackground) core?.interrupt()
     }
 
+    // The updates of SyncSave itself (story 10.7).
+
+    /** This build updates itself, and does it alone. */
+    val updatesItself: Boolean get() = updates.possible
+    val updatesAlone: Boolean get() = updates.automatic
+
+    fun updateAlone(on: Boolean) {
+        updates.automatic = on
+        later.arrangeUpdates(on && model.linked)
+        if (on) lookForUpdate(true) else show(model.copy(update = ""))
+    }
+
+    /** The Core, from the thread of the updates. */
+    private fun coreNow(): App = core ?: worker.submit<App> { core() }.get()
+
+    /** Once a day, asks the Service whether there is a newer version. A
+     *  failure is not told: the next opening asks again. */
+    private fun lookForUpdate(now: Boolean = false) {
+        if (!updates.possible || !updates.automatic || looking || !visible || !model.linked || !now && !updates.due()) return
+        looking = true
+        updater.execute {
+            val found = runCatching { coreNow().checkUpdate() }.getOrNull()
+            main.post {
+                looking = false
+                if (found != null && found.problem.isEmpty()) known(found.version)
+            }
+        }
+    }
+
+    private fun known(version: String) {
+        updates.asked()
+        updates.found = version
+        show(model.copy(update = if (updates.automatic) version else ""))
+    }
+
+    /** "Update": one press downloads, then installs. Android first wants to
+     *  hear once that SyncSave may install. */
+    fun update() {
+        if (model.busy) return
+        show(model.copy(screen = Screen.UPDATE, updating = UpdateStep.ALLOW, updateProblem = null, problem = null, notice = null))
+        if (updates.allowed()) download()
+    }
+
+    fun updatePermission(): Intent = updates.permission()
+
+    /** The page of Android that gives the permission does not open. */
+    fun updateStuck() = show(model.copy(updating = UpdateStep.FAILED, updateProblem = Mobile.ProblemUpdateKey))
+
+    /** The progress of the download, -1 when unknown. */
+    fun updatePercent(): Long = core?.updatePercent() ?: -1
+
+    private fun download() {
+        val mine = ++updateTurn
+        show(model.copy(updating = UpdateStep.DOWNLOAD))
+        // SyncSave on the screen: no game is played.
+        val install = updates.Install(
+            may = {
+                (mine == updateTurn && visible).also { if (it) main.post { if (mine == updateTurn) show(model.copy(updating = UpdateStep.INSTALL)) } }
+            },
+            ask = { question ->
+                main.post {
+                    show(model.copy(updateAsks = true))
+                    runCatching { context.startActivity(question.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            },
+            since = { if (top) SystemClock.elapsedRealtime() - topSince else 0 },
+        )
+        updater.execute {
+            val done = if (mine == updateTurn) runCatching { coreNow().applyUpdate(install) }.getOrNull() else null
+            main.post { if (mine == updateTurn) updated(done) }
+        }
+    }
+
+    private fun updated(done: Update?) {
+        updateTurn++
+        val problem = if (done == null) Mobile.ProblemUpdate else done.problem
+        when {
+            problem.isNotEmpty() -> show(model.copy(updating = UpdateStep.FAILED, updateProblem = problem))
+            else -> {
+                // Put off, the line stays; else there was nothing newer.
+                if (done?.later != true) known("")
+                leaveUpdate()
+            }
+        }
+    }
+
+    private fun leaveUpdate() {
+        if (model.screen == Screen.UPDATE) show(model.copy(screen = Screen.HOME, updateProblem = null))
+        next()
+    }
+
+    /** Gives up a download; what Android works on goes on. */
+    private fun cancelUpdate() {
+        updateTurn++
+        core?.interruptUpdate()
+    }
+
+    /** Asked by Android, which found the console idle: finds a newer version,
+     *  and installs it where no question is needed. */
+    fun backgroundUpdate(done: () -> Unit) {
+        if (!updates.possible || !updates.automatic || visible) return done()
+        val mine = ++updateTurn
+        val may = { mine == updateTurn && !visible && updates.nobodyPlays() }
+        updater.execute {
+            runCatching {
+                val found = coreNow().checkUpdate()
+                if (found.problem.isNotEmpty()) return@runCatching
+                main.post { known(found.version) }
+                if (found.version.isEmpty() || !updates.alone || !updates.allowed() || !may()) return@runCatching
+                coreNow().applyUpdate(updates.Install(may))
+            }
+            main.post(done)
+        }
+    }
+
+    fun stopBackgroundUpdate() {
+        if (!visible) cancelUpdate()
+    }
+
     /** What only waits for the network or a quiet moment, not for a licence. */
     private fun unsent(l: Linked) = l.games.any { it.state in UNSENT && it.why != "android.why.licence" }
 
@@ -266,10 +403,13 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         }) { (it, emulators) ->
             show(model.copy(emulators = emulators, folders = emulators.filter { e -> folders.linked(e.id) }.map { e -> Linked(e.id) }))
             later.arrange(it.linked && folders.any() && savesInBackground)
+            later.arrangeUpdates(updates.possible && it.linked && updates.automatic)
+            if (visible && updates.justDone()) Toast.makeText(context, Texts(context)["android.update.done"], Toast.LENGTH_LONG).show()
             if (it.problem.isNotEmpty()) {
                 show(model.copy(busy = false, problem = it.problem))
             } else if (it.linked) {
                 home(it)
+                lookForUpdate()
                 val chosen = picked
                 picked = null
                 if (chosen != null) {
@@ -299,14 +439,15 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     private fun home(a: Account, notice: String? = null) =
         show(blank(Screen.HOME).copy(notice = notice, capitals = model.capitals).with(a))
 
-    /** A screen that keeps what is known of the folders only. */
-    private fun blank(screen: Screen) = Model(screen, emulators = model.emulators, folders = model.folders)
+    /** A screen that keeps what is known of the folders and of the updates only. */
+    private fun blank(screen: Screen) = Model(screen, emulators = model.emulators, folders = model.folders, update = model.update)
 
     /** The activity shows: what waited goes on. */
     fun started(wasPairing: Boolean) {
         visible = true
         later.opened()
         connection.watch()
+        lookForUpdate()
         when (model.screen) {
             Screen.LOADING -> pairAtStart = wasPairing
             Screen.PAIR -> if (!model.busy) pollPairing()
@@ -320,6 +461,11 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         val left = due || stale || model.scanning || model.screen == Screen.GATE && model.busy || model.folders.any(::unsent)
         if (left && savesInBackground && model.linked && folders.any()) later.soon()
         connection.rest()
+        // The player leaves, perhaps for a game: nothing is downloaded meanwhile.
+        if (model.screen == Screen.UPDATE && model.updating == UpdateStep.DOWNLOAD) {
+            cancelUpdate()
+            leaveUpdate()
+        }
         main.removeCallbacks(poll)
         main.removeCallbacks(again)
     }
@@ -330,6 +476,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     /** The network is back: goes on with what waited for it. */
     private fun reconnect() {
+        lookForUpdate()
         if (!visible || model.busy || model.scanning) return
         val offline = model.problem == Mobile.ProblemOffline
         when {
@@ -346,6 +493,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     /** The activity is the one the player acts on, or not any more. */
     fun top(isTop: Boolean) {
+        if (isTop && !top) topSince = SystemClock.elapsedRealtime()
         top = isTop
         closure.top(isTop)
         if (!isTop) return
@@ -354,6 +502,8 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             // Back from the page of Android that closes the emulator: it goes
             // on without another question (E10-REQ-38).
             model.screen == Screen.GATE && gate?.step == Step.CLOSE && !model.busy -> fetch(gate)
+            // Back from the page of Android that gives the permission.
+            model.screen == Screen.UPDATE && model.updating == UpdateStep.ALLOW && updates.allowed() -> download()
             model.linked && folders.any() -> {
                 due = true // a game may have been played meanwhile
                 if (playing != null && model.scanning && model.screen == Screen.HOME) sync() else next()
@@ -406,6 +556,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             if (it.problem.isEmpty()) {
                 prefs.edit().remove("name").apply()
                 later.arrange(false)
+                later.arrangeUpdates(false)
                 show(blank(Screen.WELCOME).copy(notice = "android.unpaired"))
             } else {
                 val offline = it.problem == "android.error.offline"
@@ -644,6 +795,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     /** Shows a state of the folders, for the pictures of the tests. */
     internal fun preview(l: Linked) = show(model.copy(folders = listOf(l)))
+    internal fun preview(step: UpdateStep, problem: String? = null) = show(model.copy(screen = Screen.UPDATE, updating = step, updateProblem = problem))
     internal fun preview(screen: Screen, gate: Gate? = null) = show(model.copy(screen = screen, gate = gate, busy = gate?.step == Step.FETCH, scanning = false, problem = null))
 
     /** Every emulator of the catalogue. */
@@ -858,6 +1010,11 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             Screen.PAIR -> {
                 show(blank(Screen.WELCOME))
                 settle { it.cancelJoin() }
+            }
+            // Android has it: it ends by itself, or asks.
+            Screen.UPDATE -> if (left.updating != UpdateStep.INSTALL) {
+                if (left.updating == UpdateStep.DOWNLOAD) cancelUpdate()
+                leaveUpdate()
             }
             Screen.SETTINGS, Screen.EMULATORS, Screen.GAMES, Screen.GATE -> {
                 show(left.copy(screen = Screen.HOME, busy = false, problem = null, notice = null, gate = null))

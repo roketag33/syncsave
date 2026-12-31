@@ -24,11 +24,22 @@ class Later(private val context: Context) {
     private fun job(id: Int) = JobInfo.Builder(id, ComponentName(context, SyncJob::class.java))
         .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true)
 
-    /** Keeps the regular job, or takes every job away. */
+    /** Keeps the regular job, or takes every job of the saves away. */
     fun arrange(on: Boolean) {
-        if (!on) return jobs.cancelAll()
+        if (!on) return listOf(REGULAR, SOON, PLAYED).forEach(jobs::cancel)
         // Scheduled again, it would start its wait again.
         if (jobs.getPendingJob(REGULAR) == null) jobs.schedule(job(REGULAR).setPeriodic(EVERY).build())
+    }
+
+    /** The newer version of SyncSave comes once a day at most, while nobody uses
+     *  the console, over a network that is not counted (story 10.7). */
+    fun arrangeUpdates(on: Boolean) {
+        if (!on) return jobs.cancel(UPDATE)
+        if (jobs.getPendingJob(UPDATE) != null) return
+        jobs.schedule(
+            JobInfo.Builder(UPDATE, ComponentName(context, SyncJob::class.java)).setPeriodic(DAY).setPersisted(true)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED).setRequiresDeviceIdle(true).setRequiresBatteryNotLow(true).build(),
+        )
     }
 
     private fun once(id: Int, after: Long) {
@@ -69,29 +80,32 @@ class Later(private val context: Context) {
         const val REGULAR = 1
         const val SOON = 2
         const val PLAYED = 3
+        const val UPDATE = 4
         private const val CHANNEL = "attention"
         private const val MINUTE = 60_000L
 
         /** The shortest period Android accepts. */
         const val EVERY = 15 * MINUTE
+        private const val DAY = 24 * 60 * MINUTE
         private const val PLAY = 5 * MINUTE
         private const val LEAVE = MINUTE / 2
         private const val RETRY = MINUTE
     }
 }
 
-/** Runs a synchronisation for Android, in the one session of the process. */
+/** Runs a synchronisation or an update for Android, in the one session of the process. */
 class SyncJob : JobService() {
     private val session get() = (application as SyncSaveApp).session
 
     override fun onStartJob(job: JobParameters): Boolean {
-        session.background { waits -> jobFinished(job, waits && job.jobId != Later.REGULAR) }
+        if (job.jobId == Later.UPDATE) session.backgroundUpdate { jobFinished(job, false) }
+        else session.background { waits -> jobFinished(job, waits && job.jobId != Later.REGULAR) }
         return true
     }
 
     /** True: what was cut goes on later. */
     override fun onStopJob(job: JobParameters): Boolean {
-        session.stopBackground()
+        if (job.jobId == Later.UPDATE) session.stopBackgroundUpdate() else session.stopBackground()
         return true
     }
 }

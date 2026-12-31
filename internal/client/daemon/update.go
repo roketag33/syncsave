@@ -206,6 +206,8 @@ func (o *Ops) updateKind() string {
 	switch {
 	case o.cfg.Packaging == PackagingDesktop:
 		return releasesign.KindDesktop
+	case o.cfg.Packaging == PackagingAndroid:
+		return releasesign.KindAndroid
 	case o.cfg.AppDir != "":
 		return releasesign.KindMuOS
 	}

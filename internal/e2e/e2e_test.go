@@ -45,6 +45,9 @@ type service struct {
 	// licencePub is the public key of the licence tokens the Service signs
 	// (story 7.2); its private key is generated in memory for the test.
 	licencePub ed25519.PublicKey
+	// releases is the folder of the published version, empty at first
+	// (startAccountServiceWith only).
+	releases string
 }
 
 // request is a request the Service received: its method, its path, its

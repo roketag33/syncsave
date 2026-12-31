@@ -28,7 +28,7 @@ on:
         default: '["30/google_apis", "34/google_apis", "36/google_apis"]'
       app_tests:
         description: Tests of the application, to work on some of them
-        default: ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest FoldersTest
+        default: ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest FoldersTest UpdateTest
 
 permissions:
   contents: read
@@ -113,6 +113,28 @@ jobs:
             -PversionCode="$GITHUB_RUN_NUMBER" -PversionName="0.1.0-dev.$GITHUB_RUN_NUMBER" \
             :app:assembleDebug :app:assembleE2e :app:assembleE2eAndroidTest :emulators:assembleDebug
 
+      # Story 10.7: the two versions that follow, and one signed by another
+      # Android key, to update the test application for real.
+      - name: Build the next versions of the test application
+        env:
+          SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+        run: |
+          url="$(sh packaging/service-url.sh)"
+          mkdir -p next
+          cp -r apps/android/app/build/outputs/apk/e2e first
+          cd apps/android
+          for i in 1 2; do
+            gradle --no-daemon -PserviceUrl="$url" -PversionCode="$((GITHUB_RUN_NUMBER + i))" -PversionName="0.1.$i" :app:assembleE2e
+            cp app/build/outputs/apk/e2e/app-e2e.apk "../../next/version-0.1.$i.apk"
+          done
+          cd ../..
+          rm -r apps/android/app/build/outputs/apk/e2e
+          mv first apps/android/app/build/outputs/apk/e2e
+          keytool -genkeypair -keystore other.p12 -storepass not-secret -alias other -keyalg RSA -dname CN=other >/dev/null 2>&1
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" sign --ks other.p12 --ks-pass pass:not-secret \
+            --out next/other-key.apk next/version-0.1.1.apk
+          rm -f other.p12 next/*.idsig
+
       - name: Check the application
         run: |
           bash apps/android/ci/check-app.sh apps/android/app/build/outputs/apk/debug/app-debug.apk \
@@ -140,6 +162,7 @@ jobs:
           if-no-files-found: error
           path: |
             harness
+            next/*.apk
             apps/android/app/build/outputs/apk/debug/app-debug.apk
             apps/android/app/build/outputs/apk/e2e/app-e2e.apk
             apps/android/app/build/outputs/apk/androidTest/e2e/app-e2e-androidTest.apk

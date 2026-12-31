@@ -71,6 +71,7 @@ var platforms = []platform{
 	{ID: "linux", Kind: releasesign.KindDesktop, Target: releasesign.TargetLinuxAMD64, StepKeys: stepKeys("linux", 4)},
 	{ID: "steamdeck", Kind: releasesign.KindDecky, Target: releasesign.TargetLinuxAMD64, StepKeys: stepKeys("steamdeck", 5)},
 	{ID: "muos", Kind: releasesign.KindMuOS, Target: releasesign.TargetLinuxARM64, StepKeys: stepKeys("muos", 3)},
+	{ID: "android", Kind: releasesign.KindAndroid, Target: releasesign.TargetAndroidARM64, StepKeys: stepKeys("android", 3)},
 }
 
 // stepKeys returns the message keys of the n steps of a platform.

@@ -185,5 +185,22 @@
   "android.library.nothing_to_copy": "There is no playthrough to copy yet.",
   "android.conflict.both_on": "Keep both: yes",
   "android.conflict.both_off": "Keep both: no",
-  "android.library.copy_later": "Close the emulator first and let the sync end: the copy takes what you saved last."
+  "android.library.copy_later": "Close the emulator first and let the sync end: the copy takes what you saved last.",
+  "android.settings.updates_on": "Automatic updates: yes",
+  "android.settings.updates_off": "Automatic updates: no",
+  "android.update.ready": "A new version of {product} is ready.",
+  "android.update.start": "Update",
+  "android.update.title": "Update",
+  "android.update.allow_title": "Android asks for your permission",
+  "android.update.allow_body": "Just once: on the page that opens, allow {product} to install apps, then come back here. The update starts by itself.",
+  "android.update.allow": "Continue",
+  "android.update.download": "Downloading: {n}%",
+  "android.update.installing": "Installing…",
+  "android.update.keep": "Your saves, your folders and your settings stay in place.",
+  "android.update.closing": "{product} will close to install itself. You can open it again right away.",
+  "android.update.confirm": "Android will ask you to confirm. Accept, then open {product} again.",
+  "android.update.done": "{product} is up to date.",
+  "android.update.failed": "The update did not go through. Nothing changed on this console. Try again a little later.",
+  "android.update.no_space": "This console is short of space. Free some up, then try again.",
+  "android.update.refused": "Android refused this update. Nothing changed on this console, and {product} keeps working."
 }

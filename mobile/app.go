@@ -56,11 +56,20 @@ type AppConfig struct {
 	// LicenceKeys replaces the trusted licence keys, for the test build
 	// only; "" means the embedded ones.
 	LicenceKeys string
+	// Updates is true for a build that updates itself (story 10.7): the
+	// published application and the test build, never the trial one.
+	Updates bool
+	// Version is the version X.Y.Z of the application, compared with the one
+	// the Service publishes; read with Updates only.
+	Version string
+	// ReleaseKeys replaces the trusted distribution keys, for the test build
+	// only; "" means the embedded ones.
+	ReleaseKeys string
 }
 
 // App runs the operations of the Daemon in the process of the application
 // (E10-REQ-01): no local API listens. Its operations run one at a time;
-// only Interrupt may be called meanwhile. Nothing is logged: neither the
+// only Interrupt and those of updates.go may be called meanwhile. Nothing is logged: neither the
 // device token nor a pairing code leaves this package but on the screen.
 type App struct {
 	ops     *daemon.Ops
@@ -69,14 +78,24 @@ type App struct {
 	roms    *romHashes
 	watch   *watch
 
-	mu     sync.Mutex
-	cancel context.CancelFunc
+	// applying is held by the update that uses installer.
+	applying  sync.Mutex
+	installer *installer
+
+	mu           sync.Mutex
+	cancel       context.CancelFunc
+	cancelUpdate context.CancelFunc
 }
 
 // NewApp returns the operations of c.
 func NewApp(c *AppConfig) (*App, error) {
 	fsys, closed := newFolders(), &watch{}
 	roms := newROMHashes(fsys, c.StateDir)
+	keys, err := updateKeys(c)
+	if err != nil {
+		return nil, err
+	}
+	inst := &installer{}
 	cfg := daemon.Config{
 		StateDir: c.StateDir, GOOS: runtime.GOOS, DefaultServerURL: c.ServiceURL,
 		ServiceTimeout: callLimit,
@@ -84,8 +103,13 @@ func NewApp(c *AppConfig) (*App, error) {
 		BootID:         func() string { return c.BootID },
 		FS:             fsys, HashROM: roms.hash, FileID: fsys.identify,
 		Clock: c.clock, SaveFS: saveFiles{fsys}, Emulator: closed.state, GateTimeout: gateLimit,
-		// The updates of the application come with story 10.7.
-		ReleaseKeys: &releasesign.KeySet{},
+		ReleaseKeys: keys, Packaging: daemon.PackagingAndroid, Installer: inst,
+		// The application is published for this processor alone; the test
+		// build, on the x86_64 emulators, reads the same file.
+		Target: releasesign.TargetAndroidARM64,
+	}
+	if c.Updates {
+		cfg.DaemonVersion = c.Version
 	}
 	if c.LicenceKeys != "" {
 		keys, err := licence.ParseKeys([]byte(c.LicenceKeys))
@@ -97,11 +121,12 @@ func NewApp(c *AppConfig) (*App, error) {
 	if err := state.Protect(c.StateDir, ""); err != nil {
 		return nil, err
 	}
+	forgetUpdate(c.StateDir)
 	ops, err := daemon.New(cfg)
 	if err != nil {
 		return nil, err
 	}
-	return &App{ops: ops, folders: fsys, roms: roms, watch: closed, service: strings.TrimRight(strings.TrimSpace(c.ServiceURL), "/")}, nil
+	return &App{ops: ops, folders: fsys, roms: roms, watch: closed, installer: inst, service: strings.TrimRight(strings.TrimSpace(c.ServiceURL), "/")}, nil
 }
 
 // call returns the context of one operation.

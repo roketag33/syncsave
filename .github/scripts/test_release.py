@@ -412,6 +412,9 @@ class Published(Case):
     def test_same_version(self):
         self.assertEqual(self.compare("1.10.0"), 0, self.output)
         self.assertIn("taken up again", self.output)
+        # Story 10.7: the job that compares knows no signed APK yet.
+        apk = ("android", "android-arm64", "SyncSave-1.10.0-android.apk", 30, "a" * 64)
+        self.assertEqual(self.compare("1.10.0", files=[*self.FILES, apk]), 0, self.output)
         changed = [self.FILES[0], self.FILES[1][:4] + ("f" * 64,)]
         self.assertNotEqual(self.compare("1.10.0", files=changed), 0)
         self.assertIn("other files", self.output)
