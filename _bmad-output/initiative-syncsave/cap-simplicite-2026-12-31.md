@@ -11,26 +11,33 @@ Dit par l'utilisateur pendant le premier essai réel, sur son PC et sa Retroid. 
 - Choisir la sauvegarde que l'on veut, peut-être avant de lancer le jeu.
 - « C'est tout, pas plus. Pour l'instant, on reste là-dessus. »
 
-## Où on en est
+## Où on en est (fin du 2026-12-31, branche `appli-bureau-voyage`)
 
 | Étape du joueur | Aujourd'hui | Ce qui manque |
 |---|---|---|
-| Installer sur A, créer un compte | un bouton, rien à remplir | — |
-| Installer sur B, se connecter | un code affiché sur B, saisi sur A | réessayer seul quand le Wi-Fi revient (vu sur la Retroid, au réveil) |
-| Trouver les jeux, PC | automatique | dire « rien trouvé » plus tôt et proposer le dossier |
-| Trouver les jeux, Android | le joueur choisit un dossier par émulateur (règle d'Android) | ouvrir le sélecteur sur le bon dossier : à la racine, Android affiche « Impossible d'utiliser ce dossier » ; sauter le choix quand un seul émulateur est installé ; Dolphin |
-| Reconnaître les jeux | leur nom est lu sur l'appareil, sans question | noms PSP, PS2 et Wii |
-| Recevoir ses parties sur un appareil neuf | melonDS, depuis le 2026-12-31 | RetroArch, Dolphin, Eden et Lichii : il faut encore y avoir joué une fois |
-| Deux parties différentes | on choisit, l'autre va dans l'historique | « garder les deux » ; choisir depuis la console, qui renvoie au PC (story 10.6) |
-| Plusieurs sauvegardes par jeu | l'historique seulement | des parties nommées, dont une active |
-| Choisir avant de jouer | par le détail du jeu, sur PC | au lancement |
-| Profils | rien | version payante `[HYPOTHÈSE]` |
+| Installer sur A, créer un compte | un bouton, rien à remplir | rien |
+| Installer sur B, se connecter | un code affiché sur B, saisi sur A ; tout reprend seul au retour du Wi-Fi | rien |
+| Trouver les jeux, PC | automatique ; un émulateur portable est trouvé la première fois qu'il s'ouvre, ou dans le dossier montré | rien |
+| Trouver les jeux, Android | un dossier par émulateur (règle d'Android) ; le sélecteur s'ouvre au bon endroit, un seul émulateur vient sans question | DraStic, My Boy!, Pizza Boy : dossiers fermés ou format à convertir |
+| Reconnaître les jeux | leur nom est lu sur l'appareil, sans question : Switch, DS, 3DS, GameCube, Wii, Wii U, PSP, PS3, Vita et tout ce qui porte le nom de la ROM | noms des cartes PS2 |
+| Recevoir ses parties sur un appareil neuf | RetroArch, melonDS, Eden, Lichii, Dolphin GameCube, PPSSPP, portages, mGBA | sur Android, le dossier du jeu doit exister ; Wii, 3DS et Wii U : lancer le jeu une fois |
+| Deux parties différentes | une ancienne version du compte se met à jour seule ; sinon on choisit, ou on garde les deux, sur PC comme sur la console | rien |
+| Plusieurs sauvegardes par jeu | des parties nommées, dont une en cours, sur tous les appareils (AD-25) | rien |
+| Choisir avant de jouer | dans la page du jeu, sur PC et console | un choix au lancement même |
+| Profils | dans les Réglages ; « Qui joue ? » apparaît dès qu'il y en a deux | réservés à la version payante `[HYPOTHÈSE]` : aujourd'hui ouverts à tous |
 
-## Ordre proposé `[HYPOTHÈSE]`
+## Émulateurs gérés
 
-1. **Recevoir partout** : la réception sur un appareil neuf pour RetroArch, Dolphin, Eden et Lichii. Sans elle, « j'installe sur B et je reprends » est faux.
-2. **La console sans friction** : sélecteur au bon endroit, un seul émulateur sans question, nouvel essai automatique, choix entre deux parties sur la console, Dolphin.
-3. **Garder les deux** : des parties nommées par jeu, une active, et le choix avant de jouer. Touche au modèle de données (un Jeu, plusieurs lignées de Versions) : à passer par l'architecture d'abord.
-4. **Profils**, dans la version payante.
+79 fiches au catalogue, chemins vérifiés dans le code de chaque émulateur. Aucun essai réel hors Eden, Lichii, Dolphin GameCube, melonDS et la détection de Cemu.
 
-Questions à lui poser : combien de parties par jeu dans la version gratuite ; les profils partagent-ils les appareils.
+- **PC et Linux** : Eden, Lichii, Eglantine, Citron, Ryujinx, Azahar, Cemu, Dolphin, melonDS, mGBA, VBA-M, Snes9x, DuckStation, PCSX2, PPSSPP, RPCS3, Vita3K, shadPS4, les trois portages Zelda, et RetroArch (46 cœurs).
+- **Android** : melonDS, RetroArch, Eden, Eglantine, Citron, Dolphin, PPSSPP, Azahar, Citra MMJ, Cemu, Snes9x EX+, GBA.emu.
+- **Abandonnés, gérés tant que leur successeur n'a pas de sauvegarde** : yuzu, Suyu, Sudachi, Citra, Lime3DS.
+
+## Règles qui en sortent
+
+- Un jeu sur disque est reconnu par le nom de son fichier, pas par son contenu : le même disque compressé autrement resterait sinon un autre jeu.
+- Un émulateur abandonné ne crée jamais de choix à lui seul.
+- Un jeu jamais lancé sur un appareil n'est pas un échec : il attend, et seulement si l'émulateur montre ce jeu.
+
+Questions à lui poser : combien de parties par jeu dans la version gratuite ; les profils réservés ou non à la version payante.
