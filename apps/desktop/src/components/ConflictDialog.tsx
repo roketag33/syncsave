@@ -45,6 +45,8 @@ export function ConflictDialog({
   const titleId = useId();
   const bodyId = useId();
   const cards = useMemo(() => buildCards(entry.versions, { t, lang, names }), [entry.versions, t, lang, names]);
+  // Two emulators of this device: "you played on two devices" would be false.
+  const sameDevice = entry.versions.length > 1 && entry.versions.every((v) => v.this_device);
   const [selected, setSelected] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -112,7 +114,7 @@ export function ConflictDialog({
       <h2 id={titleId} className="modal__title">
         {t('conflict.title', { game: gameLabel(gameNames, entry.key, t) })}
       </h2>
-      <p id={bodyId}>{t('conflict.body')}</p>
+      <p id={bodyId}>{t(sameDevice ? 'desktop.conflict.body_same_device' : 'conflict.body')}</p>
       {offline ? <p className="modal__note">{t('desktop.conflict.offline')}</p> : null}
       {unsent && !offline ? <p className="modal__note">{t('desktop.conflict.unsent_first')}</p> : null}
       {changed ? (

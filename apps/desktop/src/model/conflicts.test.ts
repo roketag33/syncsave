@@ -56,7 +56,7 @@ describe('orderCards', () => {
 });
 
 describe('buildCards', () => {
-  it('shows every line of the card, in order, and the origin of each Version', () => {
+  it('shows the lines a card knows, in order, and the origin of each Version', () => {
     const cards = buildCards(
       [
         conflictVersion({ version_id: versionA, device_name: 'Synthetic Deck', received_at: '2026-12-01T10:00:00Z' }),
@@ -66,7 +66,8 @@ describe('buildCards', () => {
     );
     expect(cards.map((c) => c.versionId)).toEqual([versionB, versionA]);
     expect(cards.map((c) => c.origin)).toEqual([t('conflict.this_device'), t('conflict.from_device', { device: 'Synthetic Deck' })]);
-    for (const card of cards) expect(card.rows.map((r) => r.id)).toEqual([...conflictRows]);
+    // What no card knows helps no choice: session, date, size and files are left out.
+    for (const card of cards) expect(card.rows.map((r) => r.id)).toEqual(['emulator', 'upload']);
     expect(rowOf(cards[0], 'emulator')?.value).toBe('Eden');
     expect(rowOf(cards[0], 'upload')?.value).toBe(t('desktop.card.not_sent'));
     expect(rowOf(cards[1], 'upload')?.value).toBe(t('desktop.card.sent', { date: formatDate('2026-12-01T10:00:00Z', 'fr') ?? '' }));

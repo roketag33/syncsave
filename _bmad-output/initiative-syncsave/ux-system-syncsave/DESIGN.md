@@ -1,9 +1,9 @@
 ---
 name: "SyncSave (nom de travail)"
 description: "Synchro de sauvegardes de jeux émulés : calme, factuelle, lisible à la manette et sur petit écran. Sombre par défaut. Identité de marque en attente du nom définitif (OQ-2)."
-version: 1.3.0
+version: 1.4.0
 status: draft
-updated: 2026-12-22
+updated: 2026-12-31
 colors:
   surface-base: '#111318'
   surface-raised: '#1A1D23'
@@ -199,6 +199,8 @@ Ce contrat fixe les jetons visuels partagés par les applications : bureau (E04)
 > Version 1.2.0 : aucun jeton n'a changé. Ce contrat reste la référence typographique ; le code s'y aligne `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Ajouts : la règle des options à venir (composants) et celle des champs de saisie de la page (typographie).
 >
 > Version 1.3.0 : le site reçoit son propre style, « le voyage », choisi par l'utilisateur le 2026-12-22. Les applications gardent les jetons de la 1.2.0.
+>
+> Version 1.4.0 : l'application de bureau prend le style du site, à la demande de l'utilisateur le 2026-12-31 (section [Application de bureau](#application-de-bureau-e04)). Les jetons de la 1.2.0 ne valent plus que pour le plugin Decky et les consoles à firmware alternatif.
 
 ## Brand & Style
 
@@ -270,7 +272,7 @@ Pas d'ombres portées pour la hiérarchie : on sépare par le ton (`surface-base
 
 ## Site (E01) : « le voyage »
 
-Direction choisie par l'utilisateur le 2026-12-22, après trois maquettes : une même partie voyage du PC au Steam Deck puis à la console, du coucher du soleil au matin. Elle s'applique à toutes les pages du Service (accueil, téléchargement, précommande, achat, compte, textes légaux), jamais aux applications, sauf celle d'Android.
+Direction choisie par l'utilisateur le 2026-12-22, après trois maquettes : une même partie voyage du PC au Steam Deck puis à la console, du coucher du soleil au matin. Elle s'applique à toutes les pages du Service (accueil, téléchargement, précommande, achat, compte, textes légaux), jamais aux applications, sauf celles d'Android et de bureau.
 
 **Application Android (10.3).** `[HYPOTHÈSE 2026-12-28 : le style du site plutôt que les jetons des autres applications]` Elle reprend les couleurs, les cadres en marches, les deux polices et des dessins du site, en plus sobre : fond `{site-colors.deep}`, un seul dessin par écran, aucun mouvement. Titres et boutons en Jersey 15, dans des tailles multiples de la moitié de sa grille ; le reste en Alegreya Sans, 17 dp au moins, 19 dp pour le corps. Focus : anneau de 4 dp en `{site-colors.snow}`, toujours visible, au doigt aussi.
 
@@ -298,6 +300,17 @@ Direction choisie par l'utilisateur le 2026-12-22, après trois maquettes : une 
 **Mouvement.** Il répond à un geste, puis s'arrête : 1,1 s pour le trajet. Rien ne bouge seul. Sans mouvement si le système le demande.
 
 **Technique.** Aucun script, aucun style en ligne, rien d'un tiers : images et polices viennent du Service, avec une empreinte dans leur adresse. Trois étiquettes HTML par appareil et trois boutons radio suffisent au geste, au clavier comme au toucher.
+
+## Application de bureau (E04)
+
+Demandée par l'utilisateur le 2026-12-31 : l'application doit ressembler au site, « plus chaleureux ». Elle en prend les couleurs, les cadres en marches, les deux polices et les dessins ; les fichiers sont ceux de `web/landing/static`, embarqués par Vite, sans copie.
+
+- **Une seule audace, la mise en route.** Les quatre étapes sont un voyage dans le paysage du site : coucher du soleil, nuit, aube, matin. Le personnage marche quand l'étape change (1,1 s), puis s'arrête ; rien ne bouge sans animation demandée au système.
+- **Fenêtre principale.** L'état global est le titre, en police pixel. Le dessin à droite dit la même chose : au campement quand les sauvegardes sont à l'abri, perdu dans le bois hors ligne ou en échec.
+- **Toujours sombre.** `[HYPOTHÈSE 2026-12-31 : plus de variante claire, comme le site]`
+- **Tailles.** Police pixel en 27 et 40,5 px seulement (54 px pour le code d'appairage) ; Alegreya Sans en 18 px, 16 px pour les textes secondaires. Un pixel de cadre vaut 3 px ; un pixel de dessin vaut 3, 4, 5 ou 6 px selon la largeur.
+- **États.** Les couleurs d'état restent propres à l'application, toujours avec une icône et un mot : à jour `#8FDBA0`, en mouvement `#9FD3E0`, à trancher `{site-colors.missing}`, échec `{site-colors.error}`, neutre `{site-colors.mist}`. Le jaune `{site-colors.save}` reste celui de la sauvegarde : version choisie, version actuelle.
+- **Titre qui reçoit le focus.** Un titre prend le focus pour les lecteurs d'écran, sans anneau : ce n'est pas une commande.
 
 ## Do's and Don'ts
 

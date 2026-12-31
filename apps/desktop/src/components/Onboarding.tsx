@@ -14,7 +14,7 @@ import { errorCode, type Outcome } from '../hooks/useDaemon';
 import { googleOffered, useGoogleDrive } from '../hooks/useGoogleDrive';
 import { languages, type Lang, type Translate } from '../i18n';
 import { emulatorNames, findEntry, laterRef } from '../model/conflicts';
-import { gameLabel, gameNames as namesOfGames, pills, type GameInfo } from '../model/games';
+import { gameLabel, gameNames as namesOfGames, pills, programName, type GameInfo } from '../model/games';
 import { causeKey } from '../model/problems';
 import { ConflictDialog } from './ConflictDialog';
 import { ConflictList } from './ConflictList';
@@ -77,6 +77,24 @@ export function emulatorChoices(received: readonly { adapter: string; display_na
   return out;
 }
 
+/** An emulator as the player knows it, with the Adapters that read its saves. */
+interface EmulatorFamily {
+  name: string;
+  adapters: string[];
+}
+
+/** The emulators found, one per program. */
+export function emulatorFamilies(found: readonly { adapter: string; display_name: string }[]): EmulatorFamily[] {
+  const out: EmulatorFamily[] = [];
+  for (const e of found) {
+    const name = programName(e.display_name);
+    const family = out.find((f) => f.name === name);
+    if (family) family.adapters.push(e.adapter);
+    else out.push({ name, adapters: [e.adapter] });
+  }
+  return out;
+}
+
 /** The title of a step: it takes the keyboard focus when the step opens (E04-REQ-20). */
 function StepTitle({ id, children }: { id: string; children: string }) {
   const ref = useRef<HTMLHeadingElement>(null);
@@ -85,6 +103,22 @@ function StepTitle({ id, children }: { id: string; children: string }) {
     <h2 id={id} tabIndex={-1} ref={ref} className="setup__title">
       {children}
     </h2>
+  );
+}
+
+/**
+ * The world of the site behind the setup: one place per step, from sunset to
+ * sunrise, where the traveller walks when the step changes. A picture only.
+ */
+function Voyage({ step }: { step: SetupStep }) {
+  return (
+    <div className={`voyage voyage--${step}`} aria-hidden="true">
+      <div className="voyage__world">
+        <i className="voyage__moon" />
+        <i className="voyage__save" />
+        <i className="voyage__traveller" />
+      </div>
+    </div>
   );
 }
 
@@ -224,11 +258,14 @@ export function Onboarding({
   }
 
   return (
-    <main className="app__main setup" data-testid="onboarding" data-step={step}>
-      <p className="setup__progress" data-testid="setup-progress">
-        {t('desktop.setup.step', { step: stepNumbers[step], total: stepCount })} · {t(stepNameKeys[step])}
-      </p>
-      {content}
+    <main className="setup" data-testid="onboarding" data-step={step}>
+      <Voyage step={step} />
+      <div className="setup__panel">
+        <p className="setup__progress" data-testid="setup-progress">
+          {t('desktop.setup.step', { step: stepNumbers[step], total: stepCount })} · {t(stepNameKeys[step])}
+        </p>
+        {content}
+      </div>
     </main>
   );
 }
@@ -406,9 +443,11 @@ export function WelcomeStep({
   return (
     <section className="setup__step" aria-labelledby="setup-welcome-title">
       <StepTitle id="setup-welcome-title">{t('desktop.setup.welcome_title')}</StepTitle>
-      <p>{t('desktop.setup.welcome_body')}</p>
-      <p className="setup__secondary">{t('account.no_password')}</p>
-      <label className="setup__field">
+      <div>
+        <p>{t('desktop.setup.welcome_body')}</p>
+        <p className="setup__secondary">{t('account.no_password')}</p>
+      </div>
+      <label className="setup__field setup__language">
         <span>{t('desktop.setup.language')}</span>
         <select value={lang} onChange={(e) => onLang(e.target.value as Lang)} data-testid="setup-language">
           {languages.map((l) => (
@@ -418,37 +457,55 @@ export function WelcomeStep({
           ))}
         </select>
       </label>
-      <div className="setup__actions">
-        <button
-          type="button"
-          className="button button--primary"
-          onClick={() => void start()}
-          aria-disabled={busy || keyBusy || undefined}
-        >
-          {t('account.start')}
-        </button>
-        <button
-          type="button"
-          className="button button--secondary"
-          onClick={() => void startJoin()}
-          aria-disabled={busy || keyBusy || undefined}
-        >
-          {t('account.join')}
-        </button>
-        <button
-          type="button"
-          className="button button--secondary"
-          onClick={() => {
-            if (busy || keyBusy) return;
-            setKeyOpen((open) => !open);
-          }}
-          aria-expanded={keyOpen}
-          aria-disabled={busy || keyBusy || undefined}
-          data-testid="setup-key"
-        >
-          {t('account.key')}
-        </button>
-      </div>
+      <ul className="setup__choices">
+        <li>
+          <button
+            type="button"
+            className="button button--primary"
+            onClick={() => void start()}
+            aria-disabled={busy || keyBusy || undefined}
+            aria-describedby="setup-start-hint"
+          >
+            {t('account.start')}
+          </button>
+          <p id="setup-start-hint" className="setup__secondary">
+            {t('desktop.setup.start_hint')}
+          </p>
+        </li>
+        <li>
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={() => void startJoin()}
+            aria-disabled={busy || keyBusy || undefined}
+            aria-describedby="setup-join-hint"
+          >
+            {t('account.join')}
+          </button>
+          <p id="setup-join-hint" className="setup__secondary">
+            {t('desktop.setup.join_hint')}
+          </p>
+        </li>
+        <li>
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={() => {
+              if (busy || keyBusy) return;
+              setKeyOpen((open) => !open);
+            }}
+            aria-expanded={keyOpen}
+            aria-disabled={busy || keyBusy || undefined}
+            aria-describedby="setup-key-hint"
+            data-testid="setup-key"
+          >
+            {t('account.key')}
+          </button>
+          <p id="setup-key-hint" className="setup__secondary">
+            {t('desktop.setup.key_hint')}
+          </p>
+        </li>
+      </ul>
       {keyOpen ? (
         <LicenceKeyForm
           api={api}
@@ -723,8 +780,13 @@ export function DetectionStep({
   };
 
   const active = games.filter((g) => g.status !== 'ignored');
-  const toConfirm = active.filter((g) => g.status === 'to_confirm');
-  const gamesOf = (adapterId: string) => active.filter((g) => g.adapters.includes(adapterId)).length;
+  // Only a Game whose save is held needs an answer. One whose name alone is
+  // missing is known by its id: its save leaves without a question, and the
+  // player may name it.
+  const toConfirm = active.filter((g) => g.held);
+  const found = active.filter((g) => !g.held);
+  const emulators = emulatorFamilies(scan?.emulators ?? []);
+  const emulatorsOf = (g: GameInfo) => emulators.filter((e) => e.adapters.some((id) => g.adapters.includes(id)));
 
   return (
     <section className="setup__step" aria-labelledby="setup-detection-title">
@@ -753,14 +815,29 @@ export function DetectionStep({
       ) : null}
       {scan !== null && scan.emulators.length > 0 ? (
         <>
-          <p data-testid="detection-found">{t('detection.found', { n: scan.emulators.length, m: active.length })}</p>
-          <ul className="setup__list" data-testid="detection-emulators">
-            {scan.emulators.map((e) => (
-              <li key={e.adapter} data-adapter={e.adapter}>
-                {t('desktop.setup.emulator_games', { name: e.display_name, n: gamesOf(e.adapter) })}
+          <p data-testid="detection-found">{t('detection.found', { n: emulators.length, m: active.length })}</p>
+          <ul className="setup__emulators" data-testid="detection-emulators">
+            {emulators.map((e) => (
+              <li key={e.name}>
+                {t('desktop.setup.emulator_games', { name: e.name, n: active.filter((g) => emulatorsOf(g).includes(e)).length })}
               </li>
             ))}
           </ul>
+          {found.length > 0 ? (
+            <ul className="setup__games" data-testid="detection-games">
+              {found.map((g) => (
+                <FoundGame
+                  key={`${g.system}/${g.ref}`}
+                  game={g}
+                  emulators={emulatorsOf(g).map((e) => e.name)}
+                  api={api}
+                  t={t}
+                  onDone={() => void loadGames().catch((err: unknown) => fail(err, setScanError))}
+                  onUnreachable={onUnreachable}
+                />
+              ))}
+            </ul>
+          ) : null}
         </>
       ) : null}
       {noneFound ? <p data-testid="detection-none">{t('desktop.setup.none_found')}</p> : null}
@@ -824,20 +901,8 @@ export function DetectionStep({
   );
 }
 
-/** A game to confirm (ECR-25): yes, another game named by the player, or ignore. */
-function ConfirmRow({
-  game,
-  api,
-  t,
-  onDone,
-  onUnreachable,
-}: {
-  game: GameInfo;
-  api: LocalApi;
-  t: Translate;
-  onDone: () => void;
-  onUnreachable: () => void;
-}) {
+/** The two answers about a Game, sent once at a time. */
+function useGameAnswer(api: LocalApi, game: GameInfo, onDone: () => void, onUnreachable: () => void) {
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -845,63 +910,119 @@ function ConfirmRow({
       mounted.current = false;
     };
   }, []);
-  const [other, setOther] = useState(false);
-  const [name, setName] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const act = async (call: () => Promise<unknown>) => {
     if (busy) return;
     setBusy(true);
-    setError(null);
+    setFailed(false);
     try {
       await call();
       if (mounted.current) onDone();
     } catch (err) {
       if (err instanceof DaemonUnreachableError) onUnreachable();
-      else if (mounted.current) setError(errorCode(err));
+      else if (mounted.current) setFailed(true);
     } finally {
       if (mounted.current) setBusy(false);
     }
   };
   const ref = { system: game.system, ref: game.ref };
+  return {
+    failed,
+    confirm: (name?: string) => act(() => api.confirmGame(name === undefined ? ref : { ...ref, name })),
+    ignore: () => act(() => api.ignoreGame(ref)),
+  };
+}
+
+/** The name the player gives to a Game. */
+function NameForm({ t, onName }: { t: Translate; onName: (name: string) => void }) {
+  const [name, setName] = useState('');
+  return (
+    <form
+      className="setup__field"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (name.trim() !== '') onName(name.trim());
+      }}
+    >
+      <label className="setup__name">
+        <span>{t('desktop.setup.confirm_other_name')}</span>
+        <input type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={128} autoComplete="off" />
+      </label>
+      <button type="submit" className="button button--secondary" disabled={name.trim() === ''}>
+        {t('desktop.setup.confirm_send')}
+      </button>
+    </form>
+  );
+}
+
+function AnswerFailed({ t }: { t: Translate }) {
+  return (
+    <p className="setup__error" role="alert">
+      {t('desktop.setup.error.generic')}
+    </p>
+  );
+}
+
+interface GameRowProps {
+  game: GameInfo;
+  api: LocalApi;
+  t: Translate;
+  onDone: () => void;
+  onUnreachable: () => void;
+}
+
+/** A Game found, with its emulators; without a name, the player may give one. */
+function FoundGame({ game, emulators, api, t, onDone, onUnreachable }: GameRowProps & { emulators: readonly string[] }) {
+  const [naming, setNaming] = useState(false);
+  const { failed, confirm } = useGameAnswer(api, game, onDone, onUnreachable);
+  return (
+    <li className="setup__game" data-testid="found-game" data-ref={game.ref}>
+      <span className="setup__game-name">{game.name ?? t('desktop.games.unnamed', { title_id: game.ref })}</span>
+      <span className="setup__secondary">{emulators.join(', ')}</span>
+      {!game.name && !naming ? (
+        <button type="button" className="link-button" onClick={() => setNaming(true)}>
+          {t('desktop.setup.give_name')}
+        </button>
+      ) : null}
+      {!game.name && naming ? <NameForm t={t} onName={(name) => void confirm(name)} /> : null}
+      {failed ? <AnswerFailed t={t} /> : null}
+    </li>
+  );
+}
+
+/** The question of a Game whose name alone is unknown; any other message is a cause no answer lifts. */
+const unknownTitleKey = 'catalog.unknown_title';
+
+/** A held Game (ECR-25): yes, another game named by the player, or leave it aside. */
+function ConfirmRow({ game, api, t, onDone, onUnreachable }: GameRowProps) {
+  const [other, setOther] = useState(false);
+  const { failed, confirm, ignore } = useGameAnswer(api, game, onDone, onUnreachable);
+  const cause = game.message && game.message.key !== unknownTitleKey ? game.message : null;
+  let question;
+  if (cause) question = t(cause.key, cause.args);
+  else if (game.name) question = t('desktop.setup.is_it', { name: game.name });
+  else question = t('desktop.setup.which_game', { ref: game.ref });
   return (
     <li className="setup__confirm-row" data-testid="confirm-row" data-ref={game.ref}>
-      <p>{game.name ? t('desktop.setup.is_it', { name: game.name }) : t('catalog.unknown_title', { titleid: game.ref })}</p>
+      <p>{question}</p>
+      {!cause && (other || !game.name) ? <NameForm t={t} onName={(name) => void confirm(name)} /> : null}
       <div className="setup__actions">
-        {game.name ? (
-          <button type="button" className="button button--secondary" onClick={() => void act(() => api.confirmGame(ref))}>
-            {t('desktop.setup.confirm_yes')}
-          </button>
+        {!cause && game.name && !other ? (
+          <>
+            <button type="button" className="button button--secondary" onClick={() => void confirm()}>
+              {t('desktop.setup.confirm_yes')}
+            </button>
+            <button type="button" className="button button--secondary" onClick={() => setOther(true)}>
+              {t('desktop.setup.confirm_other')}
+            </button>
+          </>
         ) : null}
-        <button type="button" className="button button--secondary" onClick={() => setOther(true)}>
-          {t('desktop.setup.confirm_other')}
-        </button>
-        <button type="button" className="button button--ghost" onClick={() => void act(() => api.ignoreGame(ref))}>
+        <button type="button" className="button button--ghost" onClick={() => void ignore()}>
           {t('desktop.setup.confirm_ignore')}
         </button>
       </div>
-      {other ? (
-        <form
-          className="setup__field"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (name.trim() !== '') void act(() => api.confirmGame({ ...ref, name: name.trim() }));
-          }}
-        >
-          <label>
-            <span>{t('desktop.setup.confirm_other_name')}</span>
-            <input type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={128} autoComplete="off" />
-          </label>
-          <button type="submit" className="button button--secondary" disabled={name.trim() === ''}>
-            {t('desktop.setup.confirm_send')}
-          </button>
-        </form>
-      ) : null}
-      {error !== null ? (
-        <p className="setup__error" role="alert">
-          {t('desktop.setup.error.generic')}
-        </p>
-      ) : null}
+      {failed ? <AnswerFailed t={t} /> : null}
     </li>
   );
 }

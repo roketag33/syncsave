@@ -32,8 +32,11 @@ export function Header({
     : global.loading
       ? { icon: 'clock' as const, tone: 'neutral' as const }
       : globalPill[global.icon];
+  const lost = global.offline || global.icon === 'error' || global.icon === 'offline';
   return (
     <header className="header">
+      {/* A picture of the state the text says: at the camp, or lost. */}
+      <div className={lost ? 'header__scene header__scene--lost' : 'header__scene'} aria-hidden="true" />
       <div className="header__status" role="status" aria-live="polite" data-testid="global-status">
         <StatusPill icon={pill.icon} tone={pill.tone} label={t(global.textKey, global.textArgs)} animated={global.animated} />
         {global.offline && global.textKey !== 'desktop.status.offline' ? (

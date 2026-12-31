@@ -83,8 +83,16 @@ export interface RowSave {
 
 export const unknownRowId = 'unknown';
 
+/**
+ * The program an Adapter reads, as the player knows it: "Dolphin (GameCube,
+ * GCI)" and "Dolphin (Wii)" are both Dolphin.
+ */
+export function programName(displayName: string): string {
+  return displayName.replace(/\s*\(.*\)$/, '') || displayName;
+}
+
 function emulatorName(b: StatusBinding): string {
-  return b.display_name && b.display_name.trim() !== '' ? b.display_name : b.adapter;
+  return b.display_name && b.display_name.trim() !== '' ? programName(b.display_name) : b.adapter;
 }
 
 export function rowState(bindings: readonly StatusBinding[], conflict: boolean): StateCode {
