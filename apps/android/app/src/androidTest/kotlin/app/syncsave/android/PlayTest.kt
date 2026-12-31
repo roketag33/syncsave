@@ -107,14 +107,20 @@ class PlayTest {
         eventually("the page of Android", 30) { device.currentPackageName?.takeIf { it.contains("settings") } }
         val stop = By.text(Pattern.compile("force stop", Pattern.CASE_INSENSITIVE)).enabled(true)
         val ok = By.text(Pattern.compile("ok|force stop", Pattern.CASE_INSENSITIVE)).clickable(true)
-        eventually("the end of $name", 60) {
-            if (!stopped(name)) {
-                runCatching { device.findObject(stop)?.click() }
-                SystemClock.sleep(1_000)
-                runCatching { device.findObject(ok)?.click() }
-                SystemClock.sleep(1_000)
+        try {
+            eventually("the end of $name", 60) {
+                if (!stopped(name)) {
+                    runCatching { device.findObject(stop)?.click() }
+                    SystemClock.sleep(1_000)
+                    runCatching { device.findObject(ok)?.click() }
+                    SystemClock.sleep(1_000)
+                }
+                true.takeIf { stopped(name) }
             }
-            true.takeIf { stopped(name) }
+        } catch (e: AssertionError) {
+            shell("screencap -p /sdcard/SyncSaveScreens/failed-force-stop.png")
+            val seen = device.findObjects(By.text(Pattern.compile(".+"))).map { "${it.text} ${it.isEnabled}" }
+            throw AssertionError("on ${device.currentPackageName}: $seen", e)
         }
         eventually("SyncSave again", 30) {
             if (device.currentPackageName?.contains("settings") == true) device.pressBack()

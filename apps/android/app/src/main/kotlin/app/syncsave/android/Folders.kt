@@ -155,7 +155,14 @@ class Folders(private val context: Context, private val closure: Closure) {
     /** The one chosen before, when it is in the shared storage. */
     private fun before(emulator: Emulator, role: String) = tree(emulator.id, role)?.takeIf { it.authority == SHARED_STORAGE }
 
-    private fun start(emulator: Emulator, role: String) = if (role == Mobile.RoleGames) emulator.games else emulator.start
+    /** The last folder refused: the picker does not open on it again. */
+    @Volatile private var refused: Uri? = null
+
+    private fun start(emulator: Emulator, role: String): Start {
+        val start = if (role == Mobile.RoleGames) emulator.games else emulator.start
+        val useless = start.folder != null && refused?.let { DocumentsContract.getTreeDocumentId(it) == DocumentsContract.getDocumentId(start.uri) } == true
+        return if (useless) Start(storage("primary", "")) else start
+    }
 
     /** The folder found where the picker opens, null when the player has to
      *  look for it. */
@@ -183,6 +190,7 @@ class Folders(private val context: Context, private val closure: Closure) {
         // knows of its saves.
         if (tree(emulator.id, role) == uri) core.mount(emulator.id, role, documents(uri))
         val problem = core.choose(emulator.id, role, documents(uri))
+        refused = uri.takeIf { problem.isNotEmpty() }
         if (problem.isEmpty()) {
             val edit = prefs.edit().putString(key(emulator.id, role), uri.toString())
             if (role == Mobile.RoleSaves) edit.putString("${emulator.id}.package", emulator.installed)

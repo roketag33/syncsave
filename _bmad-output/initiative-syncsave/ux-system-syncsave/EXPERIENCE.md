@@ -567,7 +567,7 @@ La lecture des jeux ne bloque aucun écran, se compte et s'arrête. Un accès pe
 `[HYPOTHÈSE 2026-12-31]` Après le premier essai sur une vraie console :
 
 - **Un seul émulateur à relier** : son dossier vient sans question ; « Un autre émulateur » mène à la liste, et B à l'accueil.
-- **Sélecteur** : il s'ouvre sur le dossier des jeux du système (`ROMs/nds`), sur la console puis sur la carte SD, sinon sur le dossier de tous les jeux, sinon à la racine. Trouvé, le dossier est nommé à l'écran ; après un refus, l'écran redit comment le chercher.
+- **Sélecteur** : il s'ouvre sur le dossier des jeux du système (`ROMs/nds`), sur la console puis sur la carte SD, sinon sur le dossier de tous les jeux, sinon à la racine. Trouvé, le dossier est nommé à l'écran ; s'il est refusé, le sélecteur ne s'y rouvre pas.
 - **Sans réseau** : l'appairage et l'accueil reprennent seuls au retour du réseau, et le disent. « Réessayer » reste là.
 - **Porte** : à chaque étape, l'anneau va sur l'action à faire.
 
