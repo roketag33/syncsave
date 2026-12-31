@@ -49,6 +49,7 @@ Lu le 2026-12-31 dans la documentation officielle.
 ## Limites
 
 - L'application se ferme pour s'installer, et Android ne la laisse pas se rouvrir seule.
+- Android 11 ferme SyncSave au moment où le joueur donne l'accord ; à sa réouverture, la mise à jour repart sans nouvelle pression. Reprendre l'accord ferme l'application sur toutes les versions (constaté sur émulateurs).
 - « Au repos » est jugé par Android. Une console toujours éteinte, jamais en veille, ne se met à jour que par le bouton.
 - Play Protect peut ajouter son propre avis sur une vraie console ; les émulateurs de la CI ne le montrent pas.
 - Rien n'a été essayé sur la Retroid, ni avec la vraie clé, qui n'existe pas encore.
@@ -62,7 +63,7 @@ Lu le 2026-12-31 dans la documentation officielle.
 | E10-REQ-66 | `packaging/android/test-sign.sh`, clés jetables | |
 | E10-REQ-67, 73 | `TestUpdateOfTheApplication` | `UpdateTest.a_` ; `app.sh`, `updates_itself` : 0.1.0-dev vers 0.1.1, par le bouton |
 | E10-REQ-68, INV-16 | `TestUpdateRefusedBeforeAndroid` | `UpdateTest.a_`, `b_` |
-| E10-REQ-69, 72 | | `UpdateTest.c_` |
+| E10-REQ-69, 72 | | `UpdateTest.c_` : SyncSave refuse avant Android ; `app.sh` : Android refuse aussi |
 | E10-REQ-70 | `TestUpdateOfTheApplication` | `AfterUpdateTest` |
 | E10-REQ-71 | `TestUpdateHoldsTheOtherOperations` | |
 | E10-REQ-74 | | `app.sh` : 0.1.1 vers 0.1.2, écran éteint ; rien écran allumé ; rien sous Android 11 |
