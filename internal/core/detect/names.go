@@ -118,11 +118,14 @@ func nameSaves(emus []Emulator, env Env) {
 		if a.KeyFamily == adapters.KeyFamilySwitchTitleID && len(emu.Saves) > 0 && env.FS.Native() {
 			listed = switchNames(emu.Root, env)
 		}
+		if a.System == systemN3DS && len(emu.Saves) > 0 && env.FS.Native() {
+			listed = n3dsNames(emu.Root, env)
+		}
 		for j := range emu.Saves {
 			s := &emu.Saves[j]
 			var name string
 			switch {
-			case a.KeyFamily == adapters.KeyFamilySwitchTitleID:
+			case a.KeyFamily == adapters.KeyFamilySwitchTitleID, a.System == systemN3DS:
 				name = listed[s.TitleID]
 			case a.TranslationStrategy == adapters.StrategyDolphinGCI:
 				name = gciGameName(env, filepath.Join(s.Dir, s.File))
