@@ -4,10 +4,10 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
-import { notifyStorageKey, pollMaxMs, pollVisibleMs, waitsRestMs } from './hooks/useDaemon';
+import { notifyStorageKey, pollHiddenMs, pollMaxMs, pollVisibleMs, waitsRestMs } from './hooks/useDaemon';
 import { createTranslator } from './i18n';
 import { stoppedNotifyMs } from './model/notifications';
-import { FakeTransport, binding, conflictEntry, conflictVersion, game, save, statusOf, titleA, titleB, versionA, versionB } from './test/fixtures';
+import { FakeTransport, binding, conflictEntry, conflictVersion, game, save, setupState, statusOf, titleA, titleB, versionA, versionB } from './test/fixtures';
 
 const t = createTranslator('fr');
 
@@ -177,5 +177,35 @@ describe('the application at rest', () => {
     await poll();
     await poll();
     expect(fake.rests).toEqual([]);
+  });
+
+  it('with a setup left unfinished, tells and goes as well; the setup is back when somebody looks', async () => {
+    const fake = quietFake();
+    fake.setup = setupState({ setup_pending: true });
+    fake.status = conflicted();
+    render(<App transport={fake} lang="fr" background />);
+    await rested(fake);
+    expect(fake.notifications.map((n) => n.body)).toEqual([t('desktop.notify.conflict', { n: 1 })]);
+    expect(screen.queryByTestId('onboarding')).toBeNull();
+    act(() => void window.dispatchEvent(new Event('focus')));
+    expect(await screen.findByTestId('onboarding')).toBeInTheDocument();
+  });
+
+  it('goes from a setup whose window was closed, but not before there is an account', async () => {
+    const fake = quietFake();
+    fake.attention = 'ab12';
+    fake.setup = setupState({ setup_pending: true });
+    const linked = render(<App transport={fake} lang="fr" />);
+    await screen.findByTestId('onboarding');
+    await advance(pollHiddenMs * 2);
+    expect(fake.rests).toContain('ab12');
+    linked.unmount();
+
+    const fresh = quietFake();
+    fresh.setup = setupState({ enrolled: false, setup_pending: true });
+    render(<App transport={fresh} lang="fr" background />);
+    await screen.findByTestId('onboarding');
+    await advance(pollHiddenMs * 4);
+    expect(fresh.rests).toEqual([]);
   });
 });

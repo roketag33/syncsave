@@ -56,7 +56,7 @@ Le fondateur publie une version des clients depuis GitHub, sans binaire sur son 
 - **E04-REQ-150 — Reprise :** WHEN la publication est relancée pour la version publiée avec des fichiers identiques, le workflow doit reprendre au contrôle public.
 - **E04-REQ-151 — Clé jamais montrée :** La clé privée ne doit apparaître dans aucun journal, aucun artefact et aucune image.
 - **E04-REQ-152 — Clé hors de roketlab :** Aucune clé privée de distribution ni du catalogue ne doit se trouver sur roketlab.
-- **E04-REQ-153 — Envoi d'image retenté :** IF l'envoi d'une image vers GHCR échoue, THEN le workflow doit le retenter, trois essais au plus. `[HYPOTHÈSE : trois]`
+- **E04-REQ-153 — Envoi d'image retenté :** IF l'envoi d'une image vers GHCR échoue, THEN le workflow doit le retenter, trois essais sans avancer au plus, dix en tout ; un essai qui a envoyé une nouvelle couche ne compte pas (constaté le 2026-12-31). `[HYPOTHÈSE : trois et dix]`
 - **E04-REQ-154 — Runbook :** Le runbook de roketlab doit décrire publier, corriger une mauvaise version, changer ou perdre une clé, et garder une copie des clés.
 - **E04-REQ-155 — Scripts essayés :** La CI doit essayer les scripts du conteneur de publication avec des clés jetables.
 
