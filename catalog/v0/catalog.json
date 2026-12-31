@@ -15,6 +15,7 @@
         "windows": ["{APPDATA}/eden"],
         "linux": ["{XDG_DATA_HOME}/eden", "{HOME}/.local/share/eden", "{HOME}/.var/app/dev.eden_emu.eden/data/eden"]
       },
+      "portable": ["user"],
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
       "alt_save_layout": "nand/user/save/account/{profile}/{title_id}/0",
       "profile_pattern": "^[0-9A-Fa-f]{32}$",
@@ -38,6 +39,7 @@
         "windows": ["{APPDATA}/lichii"],
         "linux": ["{XDG_DATA_HOME}/lichii", "{HOME}/.local/share/lichii"]
       },
+      "portable": ["user"],
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
       "profile_pattern": "^[0-9A-Fa-f]{32}$",
       "title_pattern": "^[0-9A-Fa-f]{16}$",
@@ -60,6 +62,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -92,6 +95,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -124,6 +128,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -156,6 +161,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -188,6 +194,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -220,6 +227,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -252,6 +260,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -284,6 +293,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -314,6 +324,7 @@
         "windows": ["{APPDATA}/Ryujinx"],
         "linux": ["{XDG_CONFIG_HOME}/Ryujinx", "{HOME}/.config/Ryujinx", "{HOME}/.var/app/io.github.ryubing.Ryujinx/config/Ryujinx"]
       },
+      "portable": ["portable"],
       "save_layout": "bis/user/save/{save_data_id}/0",
       "profile_pattern": "^[0-9a-f]{32}$",
       "title_pattern": "^[0-9A-F]{16}$",
@@ -336,6 +347,7 @@
         "windows": ["{APPDATA}/Dolphin Emulator", "{USERPROFILE}/Documents/Dolphin Emulator"],
         "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"]
       },
+      "portable": ["User"],
       "save_layout": "GC",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Z]{6}$",
@@ -358,6 +370,7 @@
         "windows": ["{APPDATA}/Dolphin Emulator", "{USERPROFILE}/Documents/Dolphin Emulator"],
         "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"]
       },
+      "portable": ["User"],
       "save_layout": "GC",
       "profile_pattern": "^device$",
       "title_pattern": "^MemoryCard[AB]\\.(USA|EUR|JAP)\\.raw$",
@@ -380,6 +393,7 @@
         "windows": ["{APPDATA}/Dolphin Emulator", "{USERPROFILE}/Documents/Dolphin Emulator"],
         "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"]
       },
+      "portable": ["User"],
       "save_layout": "Wii/title/00010000/{title_id}/data",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9a-f]{8}$",
@@ -402,6 +416,7 @@
         "windows": ["{USERPROFILE}/Documents/PCSX2"],
         "linux": ["{XDG_CONFIG_HOME}/PCSX2", "{HOME}/.config/PCSX2", "{HOME}/.var/app/net.pcsx2.PCSX2/config/PCSX2"]
       },
+      "portable": ["."],
       "save_layout": "memcards",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Za-z._-]{1,60}\\.ps2$",
@@ -424,6 +439,7 @@
         "windows": ["{USERPROFILE}/Documents/PCSX2"],
         "linux": ["{XDG_CONFIG_HOME}/PCSX2", "{HOME}/.config/PCSX2", "{HOME}/.var/app/net.pcsx2.PCSX2/config/PCSX2"]
       },
+      "portable": ["."],
       "save_layout": "memcards/{title_id}",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Za-z._-]{1,60}\\.ps2$",
@@ -446,6 +462,7 @@
         "windows": ["{USERPROFILE}/Documents/PPSSPP"],
         "linux": ["{XDG_CONFIG_HOME}/ppsspp", "{HOME}/.config/ppsspp", "{HOME}/.var/app/org.ppsspp.PPSSPP/config/ppsspp"]
       },
+      "portable": ["memstick"],
       "save_layout": "PSP/SAVEDATA/{title_id}",
       "profile_pattern": "^device$",
       "title_pattern": "^[A-Z]{4}[0-9]{5}[0-9A-Za-z._-]{0,55}$",
@@ -540,6 +557,7 @@
         "windows": ["{USERPROFILE}/scoop/apps/melonds/current", "{APPDATA}/EmuDeck/Emulators/melonDS", "{LOCALAPPDATA}/Microsoft/WinGet/Packages/melonDS.melonDS_Microsoft.Winget.Source_8wekyb3d8bbwe", "{SYSTEMDRIVE}/melonDS", "{USERPROFILE}/Documents/melonDS"],
         "linux": ["{XDG_CONFIG_HOME}/melonDS", "{HOME}/.config/melonDS", "{HOME}/.var/app/net.kuribo64.melonDS/config/melonDS"]
       },
+      "portable": ["."],
       "save_layout": ".",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -564,6 +582,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -596,6 +615,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -628,6 +648,7 @@
         "windows": ["{APPDATA}/eglantine", "{USERPROFILE}/scoop/apps/eglantine/current/user"],
         "linux": ["{XDG_DATA_HOME}/eglantine", "{HOME}/.local/share/eglantine"]
       },
+      "portable": ["user"],
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
       "alt_save_layout": "nand/user/save/account/{profile}/{title_id}/0",
       "profile_pattern": "^[0-9A-Fa-f]{32}$",
@@ -651,6 +672,7 @@
         "windows": ["{APPDATA}/citron", "{APPDATA}/EmuDeck/Emulators/citron/user"],
         "linux": ["{XDG_DATA_HOME}/citron", "{HOME}/.local/share/citron"]
       },
+      "portable": ["user"],
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
       "alt_save_layout": "nand/user/save/account/{profile}/{title_id}/0",
       "profile_pattern": "^[0-9A-Fa-f]{32}$",
@@ -674,6 +696,7 @@
         "windows": ["{APPDATA}/sudachi", "{USERPROFILE}/scoop/apps/sudachi/current/user"],
         "linux": ["{XDG_DATA_HOME}/sudachi", "{HOME}/.local/share/sudachi"]
       },
+      "portable": ["user"],
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
       "profile_pattern": "^[0-9A-Fa-f]{32}$",
       "title_pattern": "^[0-9A-Fa-f]{16}$",
@@ -697,6 +720,7 @@
         "windows": ["{APPDATA}/suyu"],
         "linux": ["{XDG_DATA_HOME}/suyu", "{HOME}/.local/share/suyu"]
       },
+      "portable": ["user"],
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
       "profile_pattern": "^[0-9A-Fa-f]{32}$",
       "title_pattern": "^[0-9A-Fa-f]{16}$",
@@ -720,6 +744,7 @@
         "windows": ["{APPDATA}/yuzu", "{APPDATA}/EmuDeck/Emulators/yuzu/yuzu-windows-msvc/user"],
         "linux": ["{XDG_DATA_HOME}/yuzu", "{HOME}/.local/share/yuzu", "{HOME}/.var/app/org.yuzu_emu.yuzu/data/yuzu"]
       },
+      "portable": ["user"],
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
       "profile_pattern": "^[0-9A-Fa-f]{32}$",
       "title_pattern": "^[0-9A-Fa-f]{16}$",
@@ -743,6 +768,7 @@
         "windows": ["{APPDATA}/Azahar", "{APPDATA}/EmuDeck/Emulators/azahar/user", "{USERPROFILE}/scoop/apps/azahar/current/user"],
         "linux": ["{XDG_DATA_HOME}/azahar-emu", "{HOME}/.local/share/azahar-emu", "{HOME}/.var/app/org.azahar_emu.Azahar/data/azahar-emu"]
       },
+      "portable": ["user"],
       "save_layout": "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9a-f]{8}$",
@@ -765,6 +791,7 @@
         "windows": ["{APPDATA}/Lime3DS", "{USERPROFILE}/scoop/apps/lime3ds/current/user"],
         "linux": ["{XDG_DATA_HOME}/lime3ds-emu", "{HOME}/.local/share/lime3ds-emu", "{HOME}/.var/app/io.github.lime3ds.Lime3DS/data/lime3ds-emu"]
       },
+      "portable": ["user"],
       "save_layout": "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9a-f]{8}$",
@@ -788,6 +815,7 @@
         "windows": ["{APPDATA}/Citra"],
         "linux": ["{XDG_DATA_HOME}/citra-emu", "{HOME}/.local/share/citra-emu", "{HOME}/.var/app/org.citra_emu.citra/data/citra-emu"]
       },
+      "portable": ["user"],
       "save_layout": "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9a-f]{8}$",
@@ -811,6 +839,7 @@
         "windows": ["{APPDATA}/Cemu", "{APPDATA}/EmuDeck/Emulators/cemu/portable", "{APPDATA}/EmuDeck/Emulators/cemu"],
         "linux": ["{XDG_DATA_HOME}/Cemu", "{HOME}/.local/share/Cemu", "{HOME}/.var/app/info.cemu.Cemu/data/Cemu"]
       },
+      "portable": ["portable", "."],
       "save_layout": "mlc01/usr/save/00050000/{title_id}",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Fa-f]{8}$",
@@ -833,6 +862,7 @@
         "windows": ["{SYSTEMDRIVE}/RPCS3", "{USERPROFILE}/scoop/apps/rpcs3/current", "{APPDATA}/EmuDeck/Emulators/RPCS3"],
         "linux": ["{XDG_CONFIG_HOME}/rpcs3", "{HOME}/.config/rpcs3", "{HOME}/.var/app/net.rpcs3.RPCS3/config/rpcs3"]
       },
+      "portable": ["portable", "."],
       "save_layout": "dev_hdd0/home/00000001/savedata/{title_id}",
       "profile_pattern": "^device$",
       "title_pattern": "^[A-Z]{4}[0-9]{5}[0-9A-Z_-]{0,22}$",
@@ -855,6 +885,7 @@
         "windows": ["{APPDATA}/Vita3K/Vita3K"],
         "linux": ["{XDG_DATA_HOME}/Vita3K/Vita3K", "{HOME}/.local/share/Vita3K/Vita3K"]
       },
+      "portable": ["portable/fs"],
       "save_layout": "ux0/user/00/savedata/{title_id}",
       "profile_pattern": "^device$",
       "title_pattern": "^[A-Z]{4}[0-9]{5}$",
@@ -877,6 +908,7 @@
         "windows": ["{APPDATA}/shadPS4", "{APPDATA}/EmuDeck/Emulators/ShadPS4-qt/user", "{USERPROFILE}/scoop/apps/shadps4/current/user"],
         "linux": ["{XDG_DATA_HOME}/shadPS4", "{HOME}/.local/share/shadPS4", "{HOME}/.var/app/net.shadps4.shadPS4/data/shadPS4"]
       },
+      "portable": ["user"],
       "save_layout": "home/1000/savedata/{title_id}",
       "profile_pattern": "^device$",
       "title_pattern": "^[A-Z]{4}[0-9]{5}$",
@@ -920,6 +952,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves/PPSSPP/PSP/SAVEDATA/{title_id}",
       "profile_pattern": "^device$",
       "title_pattern": "^[A-Z]{4}[0-9]{5}[0-9A-Za-z._-]{0,55}$",
@@ -942,6 +975,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves/Azahar/Azahar/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9a-f]{8}$",
@@ -964,6 +998,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves/Citra/Citra/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9a-f]{8}$",
@@ -987,6 +1022,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves/dolphin-emu/User/Wii/title/00010000/{title_id}/data",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9a-f]{8}$",
@@ -1009,6 +1045,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves/dolphin-emu/User/GC",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Z]{6}$",
@@ -1031,6 +1068,7 @@
         "windows": ["{USERPROFILE}/Documents/DuckStation", "{LOCALAPPDATA}/DuckStation", "{APPDATA}/EmuDeck/Emulators/duckstation", "{USERPROFILE}/scoop/apps/duckstation/current"],
         "linux": ["{XDG_CONFIG_HOME}/duckstation", "{HOME}/.local/share/duckstation", "{HOME}/.var/app/org.duckstation.DuckStation/config/duckstation"]
       },
+      "portable": ["."],
       "save_layout": "memcards",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1055,6 +1093,7 @@
         "windows": ["{APPDATA}/mGBA", "{APPDATA}/EmuDeck/Emulators/mGBA", "{USERPROFILE}/scoop/apps/mgba/current"],
         "linux": ["{XDG_CONFIG_HOME}/mgba", "{HOME}/.config/mgba", "{HOME}/.var/app/io.mgba.mGBA/config/mgba"]
       },
+      "portable": ["."],
       "save_layout": ".",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1081,6 +1120,7 @@
         "windows": ["{LOCALAPPDATA}/visualboyadvance-m"],
         "linux": ["{XDG_CONFIG_HOME}/visualboyadvance-m", "{HOME}/.config/visualboyadvance-m"]
       },
+      "portable": ["."],
       "save_layout": ".",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1126,6 +1166,7 @@
         "windows": ["{SYSTEMDRIVE}/snes9x", "{USERPROFILE}/scoop/apps/snes9x/current"],
         "linux": ["{XDG_CONFIG_HOME}/snes9x", "{HOME}/.config/snes9x", "{HOME}/.var/app/com.snes9x.Snes9x/config/snes9x"]
       },
+      "portable": ["."],
       "save_layout": "Saves",
       "profile_pattern": "^device$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1169,6 +1210,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1201,6 +1243,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1233,6 +1276,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1265,6 +1309,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1297,6 +1342,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1329,6 +1375,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1361,6 +1408,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1393,6 +1441,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1425,6 +1474,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1457,6 +1507,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1489,6 +1540,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1521,6 +1573,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1553,6 +1606,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1585,6 +1639,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1617,6 +1672,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1649,6 +1705,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1681,6 +1738,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1713,6 +1771,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1745,6 +1804,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1777,6 +1837,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1809,6 +1870,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1841,6 +1903,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1873,6 +1936,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1905,6 +1969,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1937,6 +2002,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -1969,6 +2035,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -2001,6 +2068,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -2033,6 +2101,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -2065,6 +2134,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -2097,6 +2167,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -2129,6 +2200,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",
@@ -2161,6 +2233,7 @@
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
         "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
       },
+      "portable": ["."],
       "save_layout": "saves",
       "profile_pattern": "^retroarch$",
       "title_pattern": "^[0-9A-Za-z._-]{1,64}$",

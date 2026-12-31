@@ -330,6 +330,9 @@ type Config struct {
 	// Processes lists the running executables in lower case; it defaults
 	// to procs.Running. An error counts as "an emulator may run".
 	Processes func() (map[string]bool, error)
+	// ProgramFolder is the folder of the executable of a running process, ""
+	// when unknown; it defaults to procs.Folder.
+	ProgramFolder func(name string) string
 	// GateTimeout bounds every call to the Service of a prepare (the gate,
 	// E02-REQ-44); 0 means 10 s.
 	GateTimeout time.Duration
@@ -619,6 +622,12 @@ func New(cfg Config) (*Ops, error) {
 	}
 	if cfg.Processes == nil {
 		cfg.Processes = procs.Running
+		if cfg.ProgramFolder == nil {
+			cfg.ProgramFolder = procs.Folder
+		}
+	}
+	if cfg.ProgramFolder == nil {
+		cfg.ProgramFolder = func(string) string { return "" }
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
@@ -1107,12 +1116,7 @@ func (o *Ops) Link(_ context.Context, adapter, path string) (ScanResult, error) 
 	if err != nil {
 		return ScanResult{}, err
 	}
-	// The player showed the folder of a program, whose Adapters read it all.
-	for i := range o.cat.Adapters {
-		if same := &o.cat.Adapters[i]; same.Program() == a.Program() {
-			st.ManualRoots[same.ID] = filepath.Clean(path)
-		}
-	}
+	o.linkByHand(st, a, path)
 	return o.scanAndSave(st)
 }
 

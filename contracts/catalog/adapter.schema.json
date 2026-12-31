@@ -215,6 +215,12 @@
           "uniqueItems": true,
           "items": { "type": "string", "pattern": "^[0-9A-Za-z._-]+(/[0-9A-Za-z._-]+)*:[^/:A-Z]+/[^:A-Z]+$" }
         },
+        "portable": {
+          "description": "The folders where the emulator keeps its data beside its own executable, \".\" for the one of the executable: tried in this order once the device saw from where the emulator starts, and when the player shows the folder of the emulator.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^(\\.|[^/{}]+(/[^/{}]+)*)$" }
+        },
         "retired": {
           "description": "The emulator is no longer made and others took its players with a copy of its saves: it is left out when one of them, of the same system and Save family, has saves on the device, unless the player linked it by hand.",
           "const": true

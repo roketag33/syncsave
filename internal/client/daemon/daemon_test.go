@@ -122,7 +122,11 @@ type fakeProcs struct {
 	// onList, when set, runs at each reading of the list: a test does there
 	// what an emulator does between two steps of a write.
 	onList func()
+	// folders are the folders of the executables, by the name of the process.
+	folders map[string]string
 }
+
+func (p *fakeProcs) folder(name string) string { return p.folders[strings.ToLower(name)] }
 
 func (p *fakeProcs) list() (map[string]bool, error) {
 	if p.onList != nil {
@@ -201,7 +205,7 @@ func (f *fixture) reopen() {
 		SleepClock: sleepClock,
 		StateDir:   f.stateDir, GOOS: goos, Getenv: getenv,
 		BootTime: f.bootTime, BootID: f.bootID,
-		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list,
+		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list, ProgramFolder: f.procs.folder,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,

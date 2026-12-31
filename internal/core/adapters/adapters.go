@@ -240,6 +240,10 @@ type Adapter struct {
 	// of an INI file, in lower case.
 	SaveFolderSettings []string `json:"save_folder_settings,omitempty"`
 	ROMFolderSettings  []string `json:"rom_folder_settings,omitempty"`
+	// Portable are the folders where the emulator keeps its data beside its own
+	// executable, "." for the one of the executable: tried, in this order, once
+	// the device saw from where the emulator starts (detect.Env.Programs).
+	Portable []string `json:"portable,omitempty"`
 	// Retired: the emulator is no longer made, and others took its players
 	// with a copy of its saves. It is left out when one of them, of the same
 	// system and Save family, has saves on the device: what it still holds is
@@ -545,6 +549,14 @@ func (a *Adapter) validate() error {
 	}
 	if err != nil {
 		return err
+	}
+	for _, dir := range a.Portable {
+		if dir == "." {
+			continue
+		}
+		if err := validateFolder(dir); err != nil {
+			return fmt.Errorf("portable: %w", err)
+		}
 	}
 	if a.AltSaveLayout != "" {
 		if a.TranslationStrategy != StrategyEdenProfileUUID {

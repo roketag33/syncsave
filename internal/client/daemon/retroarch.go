@@ -104,7 +104,7 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 			f, ok := pins[p]
 			return f.Adapter, f.ROMHash, ok
 		},
-		FS: savefs.Or(o.cfg.FS), ContentRoots: st.ContentRoots, FileID: o.cfg.FileID,
+		FS: savefs.Or(o.cfg.FS), ContentRoots: st.ContentRoots, Programs: st.Programs, FileID: o.cfg.FileID,
 		Names: &o.names, Wanted: o.wanted(st),
 	}
 	if o.cfg.HashROM != nil {

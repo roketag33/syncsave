@@ -269,6 +269,10 @@ type State struct {
 	// IgnoredGames are the Saves the player ignored on this Device: neither
 	// sent nor written (INV-1). Ignoring is never sent to the Service.
 	IgnoredGames []GameRef `json:"ignored_games,omitempty"`
+	// Programs maps an adapter id to the folder of the executable of its
+	// emulator, once this device saw it run: a portable one keeps its data there.
+	// It is never sent.
+	Programs map[string]string `json:"programs,omitempty"`
 	// DeviceNames maps a system, then the id of a Game, to the name this
 	// device last read for it in the files of an emulator: a log that names
 	// it is replaced after a few games. It is never sent.

@@ -93,6 +93,7 @@ func TestAndroidAppsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Adapters = c.Adapters[:1]
+	c.Adapters[0].Portable = nil
 	if err := c.CheckFeaturesDaemon(); err == nil || !strings.Contains(err.Error(), "android_apps") {
 		t.Errorf("android_apps at 0.1.0: %v", err)
 	}

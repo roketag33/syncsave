@@ -2018,6 +2018,11 @@ func (o *Ops) Tick(ctx context.Context) error {
 				}
 			}
 		}
+		if o.learnPrograms(st, running) {
+			if err := o.save(st); err != nil {
+				return err
+			}
+		}
 		var closed, started []string
 		for id := range o.running {
 			if !running[id] {

@@ -10,6 +10,10 @@ import "strings"
 // means the list cannot be read: callers then assume that an emulator runs.
 func Running() (map[string]bool, error) { return running() }
 
+// Folder returns the folder of the executable of a running process, by its
+// name, "" when it is not known.
+func Folder(name string) string { return folder(name) }
+
 func add(set map[string]bool, name string) {
 	if name = strings.ToLower(strings.TrimSpace(name)); name != "" {
 		set[name] = true

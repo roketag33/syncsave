@@ -196,7 +196,9 @@ func (o *Ops) describeFolder(st *state.State, emu detect.Emulator, e *FolderEmul
 			k := bindingKey{emu.Adapter.ID, e.Profile, g.res.Key.TitleID}
 			if i := slices.IndexFunc(st.Bindings, func(b state.Binding) bool { return keyOf(b) == k }); i >= 0 {
 				b := st.Bindings[i]
-				fg.State, fg.Cause, fg.Pending = b.State, b.Cause, b.PendingWrite != nil
+				// A change of Playthrough waits for the emulator too, even towards
+				// one without a Version.
+				fg.State, fg.Cause, fg.Pending = b.State, b.Cause, b.PendingWrite != nil || b.Cause == CauseEmulatorRunning
 				// The Save of the Playthrough that the folder holds.
 				key := o.keyWith(emu.Adapter, b.TitleID, b.SlotID)
 				fg.Key = &key

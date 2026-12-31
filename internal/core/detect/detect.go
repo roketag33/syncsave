@@ -60,6 +60,10 @@ type Env struct {
 	// ManualRoots maps an adapter id to a root folder linked by hand. A
 	// manual root takes precedence over the default locations.
 	ManualRoots map[string]string
+	// Programs maps an adapter id to the folder of its executable, once the
+	// device saw it run: a portable emulator keeps its data there
+	// (adapters.Adapter.Portable).
+	Programs map[string]string
 	// ContentRoots maps an adapter id to the folders of its ROMs, when they
 	// are not where its saves are: read for the hash of a ROM only, never for
 	// a save (story 10.4).
@@ -339,7 +343,61 @@ func Firmware(c *adapters.Catalog, env Env) string {
 	return ""
 }
 
-// findRoot returns the root of an Adapter: a root linked by hand, else the
+// portableRoot returns the folder of the data that an emulator keeps beside its
+// executable, in dir; false when none is there.
+func portableRoot(fsys savefs.FS, a *adapters.Adapter, dir string) (string, bool) {
+	for _, sub := range a.Portable {
+		if root := filepath.Join(dir, filepath.FromSlash(sub)); holdsData(fsys, a, root) {
+			return root, true
+		}
+	}
+	return "", false
+}
+
+// holdsData reports whether root is a folder of data of the emulator: the first
+// folder of its layout is there, or its settings.
+func holdsData(fsys savefs.FS, a *adapters.Adapter, root string) bool {
+	if first, _, _ := strings.Cut(a.SaveLayout, "/"); first != "." {
+		return isDir(fsys, filepath.Join(root, first))
+	}
+	if a.TranslationStrategy == adapters.StrategyMelonDS {
+		_, found, _ := readMelonSettings(fsys, root)
+		return found
+	}
+	return slices.ContainsFunc(slices.Concat(a.SaveFolderSettings, a.ROMFolderSettings), func(s string) bool {
+		file, _, _ := strings.Cut(s, ":")
+		return isRegular(fsys, filepath.Join(root, filepath.FromSlash(file)))
+	})
+}
+
+// RootOf returns the root of an Adapter on this device, false when none is found.
+func RootOf(a *adapters.Adapter, env Env) (string, bool) {
+	env.FS = savefs.Or(env.FS)
+	fr, ok := findRoot(a, env)
+	return fr.root, ok
+}
+
+// RootIn returns the root of an emulator in a folder the player showed on a
+// computer: its data, those it keeps beside its executable there, or the only
+// ones under it; else the folder itself.
+func RootIn(fsys savefs.FS, a *adapters.Adapter, dir string) string {
+	fsys = savefs.Or(fsys)
+	if holdsData(fsys, a, dir) {
+		return dir
+	}
+	if root, ok := portableRoot(fsys, a, dir); ok {
+		return root
+	}
+	if a.SaveLayout != "." && a.TranslationStrategy != adapters.StrategyROMSave {
+		if root, err := Locate(fsys, a, dir); err == nil {
+			return root
+		}
+	}
+	return dir
+}
+
+// findRoot returns the root of an Adapter: a root linked by hand, else the one
+// beside the executable the device saw run, else the
 // first existing root of the firmware of the device (E06-REQ-08), else the
 // first existing root of its OS.
 func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
@@ -351,6 +409,11 @@ func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 		}
 		// A manual root that no longer exists never hides the default
 		// locations (INV-14).
+	}
+	if dir := env.Programs[a.ID]; dir != "" {
+		if root, ok := portableRoot(env.FS, a, dir); ok {
+			return foundRoot{root: root, end: filepath.ToSlash(filepath.Base(root)), method: MethodAuto, layout: a.SaveLayout, content: env.ContentRoots[a.ID]}, true
+		}
 	}
 	for _, fr := range a.FirmwareRootsOf(env.Firmware) {
 		expanded, ok := adapters.ExpandRoot(fr.Root, env.Getenv)
