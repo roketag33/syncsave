@@ -610,6 +610,62 @@ func TestAccountExport(t *testing.T) {
 	}
 }
 
+// E07-REQ-68, AD-25: each Playthrough of a Game is a Save of its own, whose
+// slot ends with an id: the export gives each its folder, even when they hold
+// the same files or the same Version, and lists the ones kept elsewhere.
+func TestAccountExportPlaythroughs(t *testing.T) {
+	e := newAccountEnv(t)
+	const profile, run, kept = "aaaaaaaa", "bbbbbbbb", "cccccccc"
+	key := func(title, profileID, id string) protocol.SaveKey {
+		return protocol.SaveKey{System: "nds", TitleID: title, FormatFamily: "nds-raw-sram",
+			Slot: protocol.PlaythroughSlot("battery", profileID, id)}
+	}
+	e.writeVersion(key("SYNTH-1", protocol.MainID, protocol.MainID), map[string]string{"game.sav": "main"}, protocol.BlobLocationService)
+	e.writeVersion(key("SYNTH-1", protocol.MainID, run), map[string]string{"game.sav": "second run"}, protocol.BlobLocationService)
+	e.writeVersion(key("SYNTH-1", profile, protocol.MainID), map[string]string{"game.sav": "main"}, protocol.BlobLocationService)
+	e.writeVersion(key("SYNTH-2", profile, protocol.MainID), map[string]string{"game.sav": "other game"}, protocol.BlobLocationService)
+	e.writeVersion(key("SYNTH-1", profile, kept), map[string]string{"game.sav": "elsewhere"}, protocol.BlobLocationPlayer)
+
+	rec := e.form("/en/account/export", e.open("en"), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("export: %d", rec.Code)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"nds/nds-raw-sram/SYNTH-1--battery/game.sav":          "main",
+		"nds/nds-raw-sram/SYNTH-1--battery_bbbbbbbb/game.sav": "second run",
+		"nds/nds-raw-sram/SYNTH-1--battery_aaaaaaaa/game.sav": "main",
+		"nds/nds-raw-sram/SYNTH-2--battery_aaaaaaaa/game.sav": "other game",
+	}
+	// Counted from the entries: a map would hide two of the same name.
+	if len(zr.File) != len(want)+1 {
+		t.Errorf("%d zip entries, want %d", len(zr.File), len(want)+1)
+	}
+	for _, f := range zr.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(r)
+		_ = r.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f.Name == exportMissingName {
+			if !strings.Contains(string(b), "nds/nds-raw-sram/SYNTH-1--battery_cccccccc\n") {
+				t.Errorf("%s = %q", exportMissingName, b)
+			}
+			continue
+		}
+		if content, ok := want[f.Name]; !ok || content != string(b) {
+			t.Errorf("%s = %q, want %q", f.Name, b, content)
+		}
+	}
+}
+
 // E07-REQ-68: without a BlobStore the export answers 503 and says to export
 // from a device.
 func TestAccountExportWithoutBlobs(t *testing.T) {
