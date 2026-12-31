@@ -16,9 +16,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/protocol"
 )
@@ -61,6 +63,12 @@ type Binding struct {
 	// is another one: its content is compared with the account from the start,
 	// never taken for what became of the base.
 	At *Place `json:"at,omitempty"`
+	// Found: the save was found where it is, or its folder moved: no switch put
+	// it there, and its content alone tells its Playthrough.
+	Found bool `json:"found,omitempty"`
+	// Blind: a switch wrote the base without seeing the save it replaced, which
+	// was not there any more. A content that comes next may be that save, back.
+	Blind bool `json:"blind,omitempty"`
 	// LocalVersionID is the id of the content found by the last
 	// synchronisation; nil when no file was in scope.
 	LocalVersionID *string `json:"local_version_id,omitempty"`
@@ -88,6 +96,9 @@ type Switch struct {
 	SlotID    string  `json:"slot_id"`
 	VersionID *string `json:"version_id"`
 	SizeBytes *int64  `json:"size_bytes,omitempty"`
+	// Held: the vault cannot tell afterwards whether this write was done: it
+	// had the content to replace already, or that content was not there.
+	Held bool `json:"held,omitempty"`
 }
 
 // Place is the folder of a save of one file, the name of the file, and the
@@ -96,6 +107,8 @@ type Place struct {
 	Dir  string `json:"dir"`
 	File string `json:"file"`
 	Name string `json:"name,omitempty"`
+	// Volume is the disk that held the save (fsx.Volume), "" when unknown.
+	Volume string `json:"volume,omitempty"`
 }
 
 // SaveState is what the Daemon knows of a Save.
@@ -564,6 +577,17 @@ func Save(dir string, s *State) error {
 	return WriteFileAtomic(filepath.Join(dir, FileName), raw)
 }
 
+// replace renames name to path. Windows refuses it while another program reads
+// path, an antivirus for instance, which takes a moment: it is tried again.
+func replace(name, path string) error {
+	err := os.Rename(name, path)
+	for try := 0; err != nil && runtime.GOOS == "windows" && errors.Is(err, fs.ErrPermission) && try < 20; try++ {
+		time.Sleep(25 * time.Millisecond)
+		err = os.Rename(name, path)
+	}
+	return err
+}
+
 // WriteFileAtomic writes data to path through a temporary sibling and a
 // rename. os.CreateTemp creates the file with mode 0600.
 func WriteFileAtomic(path string, data []byte) error {
@@ -588,7 +612,7 @@ func WriteFileAtomic(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(name, path); err != nil {
+	if err := replace(name, path); err != nil {
 		return err
 	}
 	ok = true

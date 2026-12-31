@@ -320,14 +320,14 @@ func (o *Ops) UpdateApply(ctx context.Context) (UpdateResult, error) {
 		if errors.Is(err, muos.ErrInvalidPackage) {
 			res.Code = CodeUpdateInvalidPackage
 		}
-		o.updateFailure = &UpdateFailure{Code: res.Code, Version: res.AvailableVersion}
+		o.setUpdateFailure(&UpdateFailure{Code: res.Code, Version: res.AvailableVersion})
 		o.mu.Unlock()
 		_ = os.Remove(path)
 		o.cfg.Logger.Warn("update not installed", "code", res.Code, "version", res.AvailableVersion, "kind", res.Kind)
 		return res, nil
 	}
 	res.State, res.RestartRequired = UpdateInstalled, true
-	o.updateFailure = nil
+	o.setUpdateFailure(nil)
 	o.mu.Unlock()
 	o.cfg.Logger.Info("update installed", "version", res.AvailableVersion, "kind", res.Kind, "target", res.Target)
 	// Only a Daemon that replaced its own executable restarts: systemd
@@ -525,9 +525,9 @@ func (o *Ops) recordUpdate(res UpdateResult) {
 	defer o.mu.Unlock()
 	switch res.State {
 	case UpdateRefused:
-		o.updateFailure = &UpdateFailure{Code: res.Code, Version: res.AvailableVersion}
+		o.setUpdateFailure(&UpdateFailure{Code: res.Code, Version: res.AvailableVersion})
 	case UpdateUpToDate, UpdateAvailable, UpdateInstalled:
-		o.updateFailure = nil
+		o.setUpdateFailure(nil)
 	}
 	// Story 6.4: a postponed update waits for the first UpdateTick without
 	// a game; a postponement is not a refusal and leaves the last one.
@@ -583,6 +583,12 @@ func (o *Ops) UpdateTick(ctx context.Context) error {
 		o.mu.Unlock()
 	}
 	return err
+}
+
+// setUpdateFailure keeps the last refusal, or none; call it under the lock.
+func (o *Ops) setUpdateFailure(f *UpdateFailure) {
+	o.updateFailure = f
+	o.notice.setUpdate(f)
 }
 
 // updateFailureCopy returns a copy of the last refusal; call it under the

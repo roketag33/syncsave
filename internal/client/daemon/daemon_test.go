@@ -1,6 +1,7 @@
 package daemon_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io/fs"
@@ -19,6 +20,7 @@ import (
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/catalogsign"
+	"github.com/roketag33/syncsave/internal/core/fsx"
 	"github.com/roketag33/syncsave/internal/core/licence"
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
@@ -32,6 +34,8 @@ type fixture struct {
 	cat      *adapters.Catalog
 	clock    *fakeClock
 	procs    *fakeProcs
+	// disk names the disk of every folder; "" for the real one.
+	disk string
 	// serviceTimeout and logger go to the next reopen (0 and nil: the
 	// defaults).
 	serviceTimeout time.Duration
@@ -205,7 +209,7 @@ func (f *fixture) reopen() {
 		SleepClock: sleepClock,
 		StateDir:   f.stateDir, GOOS: goos, Getenv: getenv,
 		BootTime: f.bootTime, BootID: f.bootID,
-		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list, ProgramFolder: f.procs.folder,
+		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list, ProgramFolder: f.procs.folder, Volume: f.volumeOf,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Hostname: f.hostname,
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
@@ -247,6 +251,8 @@ func (f *fixture) idOf(emulator, title string) string {
 }
 
 // binding returns the stored Binding of an emulator for a title.
+func (f *fixture) volumeOf(dir string) string { return cmp.Or(f.disk, fsx.Volume(dir)) }
+
 func (f *fixture) binding(adapter, title string) state.Binding {
 	f.t.Helper()
 	for _, b := range f.state().Bindings {

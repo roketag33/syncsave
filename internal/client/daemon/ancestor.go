@@ -19,7 +19,45 @@ func startAgain(st *state.State, b *state.Binding) {
 			e.Detached = true
 		}
 	}
-	*b = state.Binding{Adapter: b.Adapter, ProfileID: b.ProfileID, TitleID: b.TitleID, SlotID: b.SlotID, Awaited: b.Awaited, Place: b.Place, At: b.At, Vault: b.Vault}
+	*b = state.Binding{Adapter: b.Adapter, ProfileID: b.ProfileID, TitleID: b.TitleID, SlotID: b.SlotID, Awaited: b.Awaited, Place: b.Place, At: b.At, Found: true, Vault: b.Vault}
+}
+
+// sameDisk reports whether the disk that held the save at p is still there: a
+// save that is missing was then deleted, not taken away with its disk. A folder
+// of Android that went away cannot be read at all.
+func (o *Ops) sameDisk(p *state.Place) bool {
+	return o.driven() || p != nil && p.Volume != "" && o.cfg.Volume(p.Dir) == p.Volume
+}
+
+// elsewhere reports whether sp is not the place at: another path, or the same
+// one on another disk.
+func (o *Ops) elsewhere(at *state.Place, sp spot) bool {
+	if at.Dir != sp.dir || at.File != sp.file {
+		return true
+	}
+	if sp.vacant || at.Volume == "" || o.driven() {
+		return false
+	}
+	now := o.cfg.Volume(sp.dir)
+	return now != "" && now != at.Volume
+}
+
+// ofMain gives a content found, whose Playthrough has no save yet, to the main
+// one: it was not played in the one the player just opened.
+func (o *Ops) ofMain(st *state.State, w *work) {
+	main := slotID(profileOf(st), protocol.MainID)
+	if !w.b.Found || w.local == nil || w.b.BaseVersionID != nil || w.b.SlotID == main || waitsUnsent(st, w.key) {
+		return
+	}
+	if sv := saveState(st, w.key); sv != nil && sv.ServiceHead != nil {
+		return
+	}
+	if _, ok := st.KnownHeadOf(w.key); ok {
+		return
+	}
+	w.b.SlotID = main
+	w.key = o.keyWith(w.a, w.b.TitleID, main)
+	w.item.Key = w.key
 }
 
 // recognise finds, for each save without a base, the Playthrough and the
@@ -29,7 +67,9 @@ func startAgain(st *state.State, b *state.Binding) {
 // The Service has that content already, so nothing is lost when the Head
 // replaces it (INV-3); the lineage is the one the Service recorded, no date
 // enters it (INV-16). A content the account does not know stays without a base,
-// and meets the Head in a Conflict (INV-4).
+// and meets the Head in a Conflict (INV-4). Another Playthrough than the one of
+// the folder is looked for only where the save was found: in a folder the
+// player opened one in, a content seen before is the game that starts again.
 func (o *Ops) recognise(ctx context.Context, c *service.Client, st *state.State, ws []*work) {
 	if !o.fresh {
 		return
@@ -62,7 +102,10 @@ func (o *Ops) recognise(ctx context.Context, c *service.Client, st *state.State,
 		if w.failed || w.local == nil || w.b.BaseVersionID != nil || w.b.Switch != nil || inConflict(saveState(st, w.key)) {
 			continue
 		}
-		slots := o.slotsOf(st, w.a, w.b)
+		slots := []string{w.b.SlotID}
+		if w.b.Found {
+			slots = o.slotsOf(st, w.a, w.b)
+		}
 		slot, found := "", false
 		for _, s := range slots {
 			if head, ok := st.KnownHeadOf(o.keyWith(w.a, w.b.TitleID, s)); ok && head == *w.local {

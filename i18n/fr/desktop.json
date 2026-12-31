@@ -311,6 +311,7 @@
   "desktop.notify.conflict_one": "Une sauvegarde attend votre choix.",
   "desktop.notify.conflict_other": "{n} sauvegardes attendent votre choix.",
   "desktop.notify.failure": "La synchro échoue depuis plus de 15 minutes. Ouvrez {product} pour voir les problèmes.",
+  "desktop.notify.stopped": "La synchro est arrêtée. Ouvrez {product} pour la relancer.",
   "desktop.notify.storage": "Votre stockage est déconnecté. Vos sauvegardes restent sur cet appareil en attendant.",
   "desktop.notify.trial_one": "Votre essai se termine dans 1 jour.",
   "desktop.notify.trial_other": "Votre essai se termine dans {n} jours.",

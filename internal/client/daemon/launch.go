@@ -3,14 +3,11 @@ package daemon
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
@@ -231,34 +228,11 @@ func (o *Ops) Launches(_ context.Context) (LaunchesResult, error) {
 		}
 		return strings.Compare(a.id, b.id)
 	})
-	out := LaunchesResult{Launches: make([]LaunchState, 0, len(ls)), Attention: o.attention()}
+	out := LaunchesResult{Launches: make([]LaunchState, 0, len(ls)), Attention: o.notice.mark(now)}
 	for _, l := range ls {
 		out.Launches = append(out.Launches, stateOfLaunch(l))
 	}
 	return out, nil
-}
-
-// attention sums up, from the state kept on disk, what the player must know.
-func (o *Ops) attention() string {
-	st, err := state.Load(o.cfg.StateDir)
-	if err != nil {
-		return ""
-	}
-	var lines []string
-	for i := range st.Saves {
-		if sv := &st.Saves[i]; inConflict(sv) && !sv.Postponed {
-			lines = append(lines, fmt.Sprintf("conflict %+v", sv.Key))
-		}
-	}
-	for _, b := range st.Bindings {
-		if b.State == StateFailed {
-			lines = append(lines, fmt.Sprintf("failed %s %s %s", b.Adapter, b.TitleID, b.Cause))
-		}
-	}
-	slices.Sort(lines)
-	lines = append(lines, "licence "+st.LicenceRefusal)
-	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
-	return hex.EncodeToString(sum[:8])
 }
 
 // ReleaseLaunch ends the wait of the launch id; an unknown launch is

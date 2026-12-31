@@ -411,7 +411,7 @@ type work struct {
 	dir    string
 	file   string // the file in dir of a Save of one file (RetroArch); "" for a folder
 	vacant bool   // the save does not exist yet: its first write creates it (vacant.go)
-	gone   bool   // the save was at b.At and is not there any more: the player deleted it
+	gone   bool   // the save was at b.At, whose disk is there, and is not any more: the player deleted it
 	m      version.Manifest
 	local  *string
 	size   int64
@@ -615,14 +615,25 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 		if !ok {
 			cause, message := absentFailure(found, w.b.Adapter)
 			w.fail(cause, message)
-			w.gone = cause == CauseSaveAbsent && w.b.At != nil
+			w.gone = cause == CauseSaveAbsent && w.b.At != nil && o.sameDisk(w.b.At)
 			continue
 		}
-		if at := w.b.At; at != nil && (at.Dir != sp.dir || at.File != sp.file) {
+		if at := w.b.At; at != nil && o.elsewhere(at, sp) {
 			startAgain(st, w.b)
 		}
+		if sp.vacant && w.b.BaseVersionID != nil && !o.sameDisk(w.b.At) {
+			// The disk of the save is away: what is there now is not its place.
+			w.fail(CauseSaveAbsent, "the disk of this save is not there; nothing is sent nor written for it")
+			continue
+		}
 		w.dir, w.file, w.name, w.vacant = sp.dir, sp.file, sp.name, sp.vacant
-		o.measure(w)
+		if !o.measure(w) || w.local == nil {
+			continue
+		}
+		if w.b.Blind && !sameID(w.local, w.b.BaseVersionID) {
+			startAgain(st, w.b)
+		}
+		o.ofMain(st, w)
 	}
 	return ws
 }
@@ -650,7 +661,15 @@ func (o *Ops) measure(w *work) bool {
 		w.fail(CauseNonPortablePath, "a file name of this save cannot be written on every system")
 		return false
 	}
-	w.b.At = &state.Place{Dir: w.dir, File: w.file, Name: w.name}
+	at := state.Place{Dir: w.dir, File: w.file, Name: w.name}
+	switch old := w.b.At; {
+	case o.driven():
+	case len(m.Files) > 0:
+		at.Volume = o.cfg.Volume(w.dir)
+	case old != nil && old.Dir == at.Dir && old.File == at.File:
+		at.Volume = old.Volume
+	}
+	w.b.At = &at
 	w.m, w.size, w.local = m, m.SizeBytes(), nil
 	w.item.ExcludedFiles = m.Excluded()
 	if len(m.Files) > 0 {

@@ -1,11 +1,13 @@
 package daemon_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/client/servicetest"
@@ -94,6 +96,189 @@ func TestANewPlaythroughAfterADeletedSave(t *testing.T) {
 	f.sync()
 	f.playthrough(daemon.PlaythroughRequest{Adapter: "melonds", TitleID: ndsHash, ID: protocol.MainID, Use: true})
 	wantFile(t, f.melonFile(), progress1)
+}
+
+// The saves are on a card that is taken out: what is played or opened meanwhile
+// never makes them pass for the ones of another playthrough when it is back.
+func TestACardTakenOutMixesNoPlaythrough(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// away is the disk seen without the card: another card in the same slot
+		// may have the same name.
+		away   string
+		unsent bool
+	}{{"mount point", "console", false}, {"mount point, unsent", "console", true}, {"another card", "card", false}, {"another card, unsent", "card", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, svc := melonAlone(t)
+			f.disk = "card"
+			f.sync()
+			id := activeID(t, f.playthrough(newOne), ndsHash)
+			retroWrite(t, f.melonFile(), progress2)
+			f.sync()
+			use := func(id string) {
+				f.playthrough(daemon.PlaythroughRequest{Adapter: "melonds", TitleID: ndsHash, ID: id, Use: true})
+			}
+			use(protocol.MainID)
+			wantFile(t, f.melonFile(), progress1)
+			onCard := progress1
+			if tc.unsent {
+				onCard = synthtest.NDSSave("played on the card since")
+			}
+			if err := os.Remove(f.melonFile()); err != nil {
+				t.Fatal(err)
+			}
+			f.disk = tc.away
+			f.sync()
+			use(id)
+			f.sync()
+			if tc.away != "card" {
+				wantFile(t, f.melonFile(), nil)
+			}
+			f.disk = "card"
+			retroWrite(t, f.melonFile(), onCard)
+			it := f.sync()[melonItem]
+			wantHead(t, svc, slotKey(ndsKey, id), progress2)
+			switch {
+			case !tc.unsent:
+				// The first playthrough, already at the Service, gives its place.
+				wantHead(t, svc, ndsKey, progress1)
+				f.sync()
+				wantFile(t, f.melonFile(), progress2)
+			case tc.away == "card":
+				wantFile(t, f.melonFile(), onCard)
+				if it.State != daemon.StateConflict {
+					t.Errorf("%+v", it)
+				}
+			default:
+				wantHead(t, svc, ndsKey, onCard)
+			}
+		})
+	}
+}
+
+// The card was out when this device got the save of the account: the one of the
+// card, never synchronised, does not pass for what follows it.
+func TestACardComesBackWithAnotherSave(t *testing.T) {
+	f, svc := melonAlone(t)
+	f.disk = "console"
+	f.sync()
+	f.disk = "card"
+	onCard := synthtest.NDSSave("an old progress on the card")
+	retroWrite(t, f.melonFile(), onCard)
+	if it := f.sync()[melonItem]; it.State != daemon.StateConflict {
+		t.Errorf("%+v", it)
+	}
+	wantHead(t, svc, ndsKey, progress1)
+	wantFile(t, f.melonFile(), onCard)
+}
+
+// A game that begins writes the same blank save each time: it stays in the
+// playthrough the player opened, whatever the first one began with.
+func TestABlankSaveStaysInThePlaythroughOpened(t *testing.T) {
+	blank := synthtest.NDSSave("blank")
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	f.melon()
+	retroWrite(t, f.melonFile(), blank)
+	f.enroll(svc)
+	f.sync()
+	retroWrite(t, f.melonFile(), progress1)
+	f.sync()
+	wantHead(t, svc, ndsKey, progress1)
+
+	id := activeID(t, f.playthrough(newOne), ndsHash)
+	f.procs.set("melonds.exe")
+	f.tick()
+	retroWrite(t, f.melonFile(), blank)
+	f.tick()
+	f.sync()
+	retroWrite(t, f.melonFile(), progress2)
+	f.procs.set()
+	f.tick()
+	f.sync()
+	wantHead(t, svc, ndsKey, progress1)
+	wantHead(t, svc, slotKey(ndsKey, id), progress2)
+	if n := f.openConflicts(); n != 0 {
+		t.Errorf("%d conflicts", n)
+	}
+}
+
+// The device stops while it opens another playthrough, after the vault had the
+// first one already: what is played then takes the place of none, and begins
+// none.
+func TestACutInASecondSwitch(t *testing.T) {
+	for _, begun := range []bool{true, false} {
+		f, svc := melonAlone(t)
+		id := activeID(t, f.playthrough(newOne), ndsHash)
+		retroWrite(t, f.melonFile(), progress2)
+		f.sync()
+		use := func(id string) {
+			f.playthrough(daemon.PlaythroughRequest{Adapter: "melonds", TitleID: ndsHash, ID: id, Use: true})
+		}
+		use(protocol.MainID)
+		// The state on the disk while the write goes on.
+		var cut []byte
+		f.procs.onList = func() {
+			raw, err := os.ReadFile(filepath.Join(f.stateDir, state.FileName))
+			if err == nil && bytes.Contains(raw, []byte(`"switch":`)) {
+				cut = raw
+			}
+		}
+		opened := id
+		if begun {
+			use(id)
+		} else {
+			opened = activeID(t, f.playthrough(daemon.PlaythroughRequest{Adapter: "melonds", TitleID: ndsHash, Name: "Troisième", Use: true}), ndsHash)
+		}
+		f.procs.onList = nil
+		if cut == nil {
+			t.Fatal("no switch seen")
+		}
+		if err := os.WriteFile(filepath.Join(f.stateDir, state.FileName), cut, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		played := synthtest.NDSSave("the first playthrough goes on")
+		retroWrite(t, f.melonFile(), played)
+		f.sync()
+		wantHead(t, svc, slotKey(ndsKey, id), progress2)
+		wantHead(t, svc, ndsKey, progress1)
+		wantFile(t, f.melonFile(), played)
+		if head, ok := svc.Head(slotKey(ndsKey, opened)); ok != begun {
+			t.Errorf("begun %v: the head of the playthrough opened is %q", begun, head)
+		}
+		if n := f.openConflicts(); n != 1 {
+			t.Errorf("begun %v: %d conflicts, want the choice of the player", begun, n)
+		}
+	}
+}
+
+// The emulator is started from a folder that holds an old save, just after a
+// playthrough was opened: that save does not begin it.
+func TestAnOldCopyBeginsNoPlaythrough(t *testing.T) {
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	f.enroll(svc)
+	run := func(dir string) {
+		f.procs.folders = map[string]string{"cemu.exe": dir}
+		f.procs.set("cemu.exe")
+		f.tick()
+		f.procs.set()
+		f.tick()
+	}
+	first, second := filepath.Join(t.TempDir(), "Cemu"), filepath.Join(t.TempDir(), "Cemu old")
+	cemuSave(t, first, "the first playthrough")
+	f.tick()
+	run(first)
+	head, _ := svc.Head(wiiUKey)
+	id := activeID(t, f.playthrough(daemon.PlaythroughRequest{Adapter: "cemu", TitleID: wiiUTitle, Name: "Deuxième", Use: true}), wiiUTitle)
+	cemuSave(t, second, "an old save of last year")
+	run(second)
+	if got, ok := svc.Head(slotKey(wiiUKey, id)); ok {
+		t.Errorf("the new playthrough begins with %s", got)
+	}
+	if now, _ := svc.Head(wiiUKey); now != head || f.openConflicts() != 1 {
+		t.Errorf("head changed %v, %d conflicts", now != head, f.openConflicts())
+	}
 }
 
 // A power cut in a switch, then a session before the next synchronisation: what
@@ -406,5 +591,40 @@ func TestAttentionChangesWhenThePlayerIsNeeded(t *testing.T) {
 	}
 	if mark(b) == told {
 		t.Error("a choice put off still calls")
+	}
+}
+
+// What waits a few minutes, and an update that failed, wake it as well; what
+// waits a moment does not. The mark is known from the start of the Daemon.
+func TestAttentionTellsWhatLasts(t *testing.T) {
+	mark := func(f *fixture) string {
+		res, err := f.ops.Launches(context.Background())
+		if err != nil || res.Attention == "" {
+			t.Fatalf("%+v, %v", res, err)
+		}
+		return res.Attention
+	}
+	f, svc := synced(t)
+	quiet := mark(f)
+	svc.Down()
+	f.play("eden", synthtest.TitleA, "played without the network")
+	f.sync()
+	if mark(f) != quiet {
+		t.Error("a save that waits for a moment wakes the application")
+	}
+	f.clock.advance(6 * time.Minute)
+	waits := mark(f)
+	if waits == quiet {
+		t.Error("a save that waits for minutes is not told")
+	}
+	f.reopen()
+	if mark(f) != quiet {
+		t.Error("the wait starts again with the Daemon")
+	}
+	svc.Up()
+	f.sync()
+	f.clock.advance(6 * time.Minute)
+	if mark(f) != quiet {
+		t.Error("everything is sent, and the mark says otherwise")
 	}
 }

@@ -39,8 +39,8 @@ import {
 } from '../model/games';
 import type { Translate } from '../i18n';
 import { rememberNotTaken, restoreKeptInConflict } from '../model/history';
-import { initialNotifyState, nextNotifications, recall, remember, type NotifyState } from '../model/notifications';
-import { allProblems, isSettled, requestProblemId } from '../model/problems';
+import { initialNotifyState, nextNotifications, recall, remember, stoppedNotifyMs, type NotifyState } from '../model/notifications';
+import { allProblems, isSettled, requestProblemId, stillWaits } from '../model/problems';
 
 /** Where the window that goes keeps what it told, for the next one (rest mode of the shell). */
 export const notifyStorageKey = 'syncsave.notify_state';
@@ -86,6 +86,11 @@ const keyOnly = (key: string) => key;
 
 export const pollVisibleMs = 2_000;
 export const pollHiddenMs = 30_000;
+/**
+ * The window stays while something waits, until the mark of GET /v1/launches
+ * counts it (5 minutes): the notification area is then right when it ends.
+ */
+export const waitsRestMs = 6 * 60_000;
 /** Upper bound of the adaptive interval. */
 export const pollMaxMs = 60_000;
 /** The next poll waits at least this many times the last answer took. */
@@ -531,6 +536,7 @@ export function useDaemon(
     translateRef.current = translate;
   }, [translate]);
   const notifyState = useRef<NotifyState | null>(null);
+  const waitsSince = useRef<number | null>(null);
   const quietRef = useRef(onQuiet);
   useEffect(() => {
     quietRef.current = onQuiet;
@@ -546,12 +552,26 @@ export function useDaemon(
     notifyState.current = state;
     if (state.trialTold !== prev.trialTold) writeTrialTold(state.trialTold);
     for (const n of notifications) void transport.notify(tr('product.name'), tr(n.bodyKey, n.args)).catch(() => undefined);
+    if (stillWaits(notifyStatus)) waitsSince.current ??= notifyAt;
+    else waitsSince.current = null;
+    const waited = waitsSince.current === null || notifyAt - waitsSince.current >= waitsRestMs;
     // A problem not told yet keeps the window: it is told once it lasts.
-    if (mark.current !== null && (state.problemsSince === null || state.problemsTold)) {
+    if (mark.current !== null && waited && (state.problemsSince === null || state.problemsTold)) {
       writeNotify(remember(state));
       quietRef.current?.(mark.current);
     }
   }, [notifyStatus, notifyAt, notifyRequestError, transport, background]);
+
+  // A Daemon that stays silent: nothing is saved, and nobody sees the window.
+  const { unreachable } = view;
+  useEffect(() => {
+    if (!unreachable) return;
+    const told = setTimeout(() => {
+      const tr = translateRef.current;
+      if (tr !== undefined) void transport.notify(tr('product.name'), tr('desktop.notify.stopped')).catch(() => undefined);
+    }, stoppedNotifyMs);
+    return () => clearTimeout(told);
+  }, [unreachable, transport]);
 
   /** A stopped Daemon met by a request: the stopped screen shows at once. */
   const markUnreachable = useCallback(() => {

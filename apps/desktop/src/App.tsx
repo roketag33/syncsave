@@ -145,7 +145,7 @@ function MainWindow({
   }, [view.unreachable, view.status, onConnected]);
   const [gameId, setGameId] = useState<string | null>(null);
   const [modal, setModal] = useState<ModalState>(null);
-  const working = modal !== null || libraryBusy || view.syncInFlight || view.restart === 'restarting';
+  const working = modal !== null || view.launches.length > 0 || libraryBusy || view.syncInFlight || view.restart === 'restarting';
   useEffect(() => {
     occupied.current = working;
   }, [working]);

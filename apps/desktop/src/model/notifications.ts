@@ -13,6 +13,8 @@ import { newConflictKeys, statusConflictKeys } from './conflicts';
 
 /** Problems told once they last longer than this, on the monotonic clock. */
 export const failureNotifyMs = 15 * 60_000;
+/** A Daemon that does not answer for this long is told, once: the shell starts it again before. */
+export const stoppedNotifyMs = 5 * 60_000;
 /** A trial is about to end with this many days left or fewer (days counted by the Service). */
 export const trialSoonDays = 3;
 /** Causes of a failed Binding that mean the storage went away. */
@@ -52,16 +54,19 @@ export function remember(state: NotifyState): string {
   return JSON.stringify(kept);
 }
 
-/** The state to go on with; from nothing when what was kept is not readable. */
+/**
+ * The state a window opened in the background goes on with. Nobody saw it
+ * open: what was not told before is new, also when nothing was kept.
+ */
 export function recall(raw: string | null, trialTold: string | null): NotifyState {
-  const state = initialNotifyState(trialTold);
+  const state: NotifyState = { ...initialNotifyState(trialTold), conflicts: [], storageAway: false };
   try {
     const kept = JSON.parse(raw ?? '') as Partial<Remembered>;
     return {
       ...state,
-      conflicts: Array.isArray(kept.conflicts) ? kept.conflicts.filter((k): k is string => typeof k === 'string') : null,
+      conflicts: Array.isArray(kept.conflicts) ? kept.conflicts.filter((k): k is string => typeof k === 'string') : [],
       problemsTold: kept.problemsTold === true,
-      storageAway: typeof kept.storageAway === 'boolean' ? kept.storageAway : null,
+      storageAway: kept.storageAway === true,
     };
   } catch {
     return state;

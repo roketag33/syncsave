@@ -71,6 +71,12 @@ struct TrayState(Mutex<Option<TrayModel>>);
 /// What closing the main window does, decided once at setup.
 struct ModeState(WindowMode);
 
+/// Whether closing the main window hides it: the tray icon brings it back.
+fn hides<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.try_state::<ModeState>()
+        .is_some_and(|mode| mode.0 == WindowMode::Hide)
+}
+
 /// One window is opened at a time.
 struct Opening(Mutex<()>);
 
@@ -202,13 +208,10 @@ fn started(rest: State<'_, Rest>) -> Start {
 /// window goes.
 #[tauri::command]
 async fn rest(app: AppHandle, mark: String) -> bool {
-    let hides = app
-        .try_state::<ModeState>()
-        .is_some_and(|mode| mode.0 == WindowMode::Hide);
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         return false;
     };
-    if !hides || window.is_visible().unwrap_or(true) {
+    if !hides(&app) || window.is_visible().unwrap_or(true) {
         return false;
     }
     if !app.state::<Rest>().may(Instant::now(), mark) {
@@ -439,11 +442,7 @@ fn open_window<R: Runtime>(app: &AppHandle<R>, visible: bool) {
                 return;
             }
             let rest = app.state::<Rest>();
-            if visible {
-                rest.shown();
-            } else {
-                rest.hidden(Instant::now(), true);
-            }
+            rest.opening(!visible);
             let Some(config) = app.config().app.windows.first() else {
                 return;
             };
@@ -451,9 +450,10 @@ fn open_window<R: Runtime>(app: &AppHandle<R>, visible: bool) {
                 .and_then(|builder| builder.visible(visible).build());
             match built {
                 Ok(window) if visible => {
+                    rest.shown();
                     let _ = window.set_focus();
                 }
-                Ok(_) => {}
+                Ok(_) => rest.hidden(Instant::now(), true),
                 Err(_) => log_line("could not open the main window", ""),
             }
         });
@@ -499,29 +499,56 @@ fn sync_now<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// While there is no window, looks at the Daemon in its place.
+/// While nobody sees the window, there or not, looks at the Daemon: one that
+/// stopped starts again, whatever the web view does. Without a window, tells
+/// what concerns the player as well.
 fn watch_at_rest(app: AppHandle, supervisor: Arc<Supervisor>) {
     let spawned = std::thread::Builder::new()
         .name("rest-watch".to_owned())
-        .spawn(move || loop {
-            std::thread::sleep(rest::WATCH_EVERY);
-            let Some(mark) = app.state::<Rest>().mark() else {
-                continue;
-            };
-            let wake = match supervisor.relay("GET", "/v1/launches", None) {
-                Ok(answer) if answer.status == 200 => rest::wakes(&answer.body, &mark),
-                Ok(_) => Wake::Stay,
-                // A Daemon that stopped starts again; if it does not, the
-                // window says so.
-                Err(_) => match supervisor.ensure().state {
-                    daemon::ConnState::Connected => Wake::Stay,
-                    daemon::ConnState::Unreachable => Wake::Look,
-                },
-            };
-            match wake {
-                Wake::Stay => {}
-                Wake::Look => open_window(&app, false),
-                Wake::Show => show_main(&app),
+        .spawn(move || {
+            let mut mute = 0;
+            loop {
+                std::thread::sleep(rest::WATCH_EVERY);
+                let window = app.get_webview_window(MAIN_WINDOW);
+                if window
+                    .as_ref()
+                    .is_some_and(|w| w.is_visible().unwrap_or(true))
+                {
+                    mute = 0;
+                    continue;
+                }
+                // No mark and no window: one that failed to open.
+                let mark = app.state::<Rest>().mark().unwrap_or_default();
+                let wake = match supervisor.relay("GET", "/v1/launches", None) {
+                    Ok(answer) if answer.status == 200 => {
+                        mute = 0;
+                        rest::wakes(&answer.body, &mark)
+                    }
+                    // It answers, late or something else: it runs.
+                    Ok(_) | Err(daemon::RelayError::Timeout) => {
+                        mute = 0;
+                        Wake::Stay
+                    }
+                    Err(_) => {
+                        mute += 1;
+                        let now = if rest::is_mute(mute) {
+                            supervisor.restart()
+                        } else {
+                            supervisor.ensure()
+                        };
+                        match now.state {
+                            daemon::ConnState::Connected => Wake::Stay,
+                            // It does not start: a window tells it.
+                            daemon::ConnState::Unreachable => Wake::Look,
+                        }
+                    }
+                };
+                // A web view that is there tells it itself.
+                match wake {
+                    Wake::Show if window.is_none() => show_main(&app),
+                    Wake::Look if window.is_none() => open_window(&app, false),
+                    _ => {}
+                }
             }
         });
     if spawned.is_err() {
@@ -618,7 +645,8 @@ pub fn run() {
                 let done = match (background, mode) {
                     (false, _) => window.show(),
                     (true, WindowMode::Hide) => {
-                        app.state::<Rest>().hidden(Instant::now(), false);
+                        // What is open since the last time is told.
+                        app.state::<Rest>().hidden(Instant::now(), true);
                         Ok(())
                     }
                     (true, WindowMode::Minimize) => window.minimize().and_then(|()| window.show()),
@@ -642,11 +670,11 @@ pub fn run() {
         .build(tauri::generate_context!());
     match built {
         Ok(app) => app.run(move |app, event| match event {
-            // At rest, the last window is gone and the application stays; only
+            // With a tray icon, the application stays without its window; only
             // Quit, which gives a code, ends it.
             RunEvent::ExitRequested {
                 api, code: None, ..
-            } if app.state::<Rest>().at_rest() => api.prevent_exit(),
+            } if hides(app) => api.prevent_exit(),
             // A Daemon the app launched stops with it.
             RunEvent::Exit => at_exit.kill_if_launched(),
             _ => {}

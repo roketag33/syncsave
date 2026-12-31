@@ -311,6 +311,7 @@
   "desktop.notify.conflict_one": "Una partida espera tu elección.",
   "desktop.notify.conflict_other": "{n} partidas esperan tu elección.",
   "desktop.notify.failure": "La sincronización falla desde hace más de 15 minutos. Abre {product} para ver los problemas.",
+  "desktop.notify.stopped": "La sincronización está detenida. Abre {product} para reanudarla.",
   "desktop.notify.storage": "Tu almacenamiento está desconectado. Tus partidas se quedan en este dispositivo mientras tanto.",
   "desktop.notify.trial_one": "Tu prueba termina en 1 día.",
   "desktop.notify.trial_other": "Tu prueba termina en {n} días.",

@@ -237,6 +237,12 @@ func (o *Ops) settleSwitch(st *state.State, w *work) {
 		b.Switch = nil
 	case sameID(w.local, s.VersionID):
 		o.switched(st, w, s)
+	case w.local == nil:
+		b.Switch = nil // nothing was put there
+	case s.Held:
+		// The save keeps the Playthrough it had, without its base: the player
+		// decides.
+		b.Switch, b.BaseVersionID, b.BaseSizeBytes = nil, nil, nil
 	case b.BaseVersionID != nil && !o.vaultHolds(b, *b.BaseVersionID):
 		b.Switch = nil
 	default:
@@ -286,6 +292,8 @@ func (o *Ops) switchPlaythroughs(ctx context.Context, c *service.Client, st *sta
 			continue
 		}
 		to := state.Switch{SlotID: o.chosenSlotID(st, w.a, b.TitleID)}
+		blind := w.local == nil && b.BaseVersionID != nil
+		to.Held = blind || b.BaseVersionID != nil && o.vaultHolds(b, *b.BaseVersionID)
 		key := o.keyWith(w.a, b.TitleID, to.SlotID)
 		archive := ""
 		if head, ok := st.KnownHeadOf(key); ok {
@@ -340,6 +348,7 @@ func (o *Ops) switchPlaythroughs(ctx context.Context, c *service.Client, st *sta
 			}
 			to.SizeBytes = ptrInt(w.size)
 			o.switched(st, w, to)
+			b.Blind = blind && to.VersionID != nil
 			w.item.Written, w.item.Action = true, ActionFetch
 		case errors.Is(err, fsx.ErrEmulatorRunning):
 			b.Switch, w.cause = nil, CauseEmulatorRunning
@@ -368,6 +377,7 @@ func (o *Ops) switched(st *state.State, w *work, to state.Switch) {
 	b := w.b
 	b.SlotID, b.BaseVersionID, b.BaseSizeBytes = to.SlotID, copyID(to.VersionID), copyInt(to.SizeBytes)
 	b.Switch, b.PendingWrite, b.ShrinkConfirmed, b.ConflictID, b.ConflictVersionID = nil, nil, nil, "", nil
+	b.Found, b.Blind = false, false
 	w.key = o.keyWith(w.a, b.TitleID, b.SlotID)
 	w.item.Key = w.key
 	w.switching, w.candidate, w.cause = false, false, ""

@@ -311,6 +311,7 @@
   "desktop.notify.conflict_one": "A save needs your choice.",
   "desktop.notify.conflict_other": "{n} saves need your choice.",
   "desktop.notify.failure": "Syncing has been failing for more than 15 minutes. Open {product} to see the problems.",
+  "desktop.notify.stopped": "Syncing has stopped. Open {product} to start it again.",
   "desktop.notify.storage": "Your storage is disconnected. Your saves stay on this device until it is back.",
   "desktop.notify.trial_one": "Your trial ends in 1 day.",
   "desktop.notify.trial_other": "Your trial ends in {n} days.",

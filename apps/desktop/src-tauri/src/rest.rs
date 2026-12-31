@@ -24,6 +24,12 @@ pub const HIDDEN_FOR: Duration = Duration::from_secs(20);
 /// window did.
 pub const WATCH_EVERY: Duration = Duration::from_secs(30);
 
+/// Whether a Daemon of ours that runs and says nothing is replaced after this
+/// many looks without an answer; before, it may only be slow beside a game.
+pub fn is_mute(looks: u32) -> bool {
+    looks > 0 && looks.is_multiple_of(4)
+}
+
 /// What the shell does after a look at the Daemon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wake {
@@ -81,6 +87,12 @@ struct Inner {
 pub struct Rest(Mutex<Inner>);
 
 impl Rest {
+    /// A window is about to open, hidden (`quiet`) or not: what it asks when it
+    /// starts. The watch goes on until it is there.
+    pub fn opening(&self, quiet: bool) {
+        lock(&self.0).quiet = quiet;
+    }
+
     /// The window was hidden, or opened hidden (`quiet`).
     pub fn hidden(&self, now: Instant, quiet: bool) {
         let mut inner = lock(&self.0);
@@ -113,11 +125,6 @@ impl Rest {
     /// The mark to compare with, while there is no window.
     pub fn mark(&self) -> Option<String> {
         lock(&self.0).mark.clone()
-    }
-
-    /// Whether there is no window.
-    pub fn at_rest(&self) -> bool {
-        lock(&self.0).mark.is_some()
     }
 
     /// Keeps a tray action for the window about to open.
@@ -168,16 +175,25 @@ mod tests {
         );
         // Hidden again: the first time counts.
         rest.hidden(start + HIDDEN_FOR / 2, false);
-        assert!(!rest.at_rest());
+        assert_eq!(rest.mark(), None);
         assert!(rest.may(start + HIDDEN_FOR, "m".to_owned()));
         assert_eq!(rest.mark().as_deref(), Some("m"));
-        assert!(rest.at_rest());
+        // A window about to open does not end the watch: it may fail to.
+        rest.opening(true);
+        assert!(rest.quiet());
+        assert_eq!(rest.mark().as_deref(), Some("m"));
         rest.shown();
-        assert!(!rest.at_rest());
+        assert_eq!(rest.mark(), None);
         assert!(
             !rest.may(start + HIDDEN_FOR * 9, "m".to_owned()),
             "it shows again"
         );
+    }
+
+    #[test]
+    fn a_slow_daemon_has_time_to_answer() {
+        let replaced: Vec<u32> = (0..10).filter(|n| is_mute(*n)).collect();
+        assert_eq!(replaced, [4, 8]);
     }
 
     #[test]

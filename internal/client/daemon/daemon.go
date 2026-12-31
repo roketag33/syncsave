@@ -336,6 +336,8 @@ type Config struct {
 	// ProgramFolder is the folder of the executable of a running process, ""
 	// when unknown; it defaults to procs.Folder.
 	ProgramFolder func(name string) string
+	// Volume names the disk of a folder; it defaults to fsx.Volume.
+	Volume func(dir string) string
 	// GateTimeout bounds every call to the Service of a prepare (the gate,
 	// E02-REQ-44); 0 means 10 s.
 	GateTimeout time.Duration
@@ -532,6 +534,8 @@ type Ops struct {
 	// under mu, is the last refused update check or apply (INV-9).
 	updateMu      sync.Mutex
 	updateFailure *UpdateFailure
+	// notice is what the application compares while its window is closed.
+	notice notice
 	// updateDownload is the download of an update in progress (story 5.4).
 	updateDownload atomic.Pointer[updateDownload]
 
@@ -635,6 +639,9 @@ func New(cfg Config) (*Ops, error) {
 	if cfg.ProgramFolder == nil {
 		cfg.ProgramFolder = func(string) string { return "" }
 	}
+	if cfg.Volume == nil {
+		cfg.Volume = fsx.Volume
+	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
@@ -735,6 +742,9 @@ func New(cfg Config) (*Ops, error) {
 		}
 	}
 	o.loadCatalog()
+	if st, err := state.Load(cfg.StateDir); err == nil {
+		o.note(st)
+	}
 	return o, nil
 }
 
@@ -866,7 +876,11 @@ func (o *Ops) save(st *state.State) error {
 			st.LastServiceTime = licence.FormatTime(t)
 		}
 	}
-	return state.Save(o.cfg.StateDir, st)
+	if err := state.Save(o.cfg.StateDir, st); err != nil {
+		return err
+	}
+	o.note(st)
+	return nil
 }
 
 // Scan finds the emulators, keeps the chosen profiles and binds the save
@@ -998,7 +1012,7 @@ func (o *Ops) bind(st *state.State, found detect.Result) ScanResult {
 			// What a folder found now holds is no Playthrough begun elsewhere: it
 			// is of the main one, until its content says otherwise (recognise).
 			// A save to receive is the one of the active Playthrough.
-			b.SlotID = slotID(profileOf(st), protocol.MainID)
+			b.SlotID, b.Found = slotID(profileOf(st), protocol.MainID), !s.Vacant
 			if s.Vacant {
 				b.SlotID = o.chosenSlotID(st, emu.Adapter, s.TitleID)
 			}

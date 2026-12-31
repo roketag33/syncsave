@@ -158,6 +158,17 @@ export function isSettled(status: StatusResult): boolean {
 }
 
 /**
+ * Whether the notification area says that something waits, or that there is no
+ * network: it changes again when that ends, a few seconds or days later. A
+ * game never launched here waits for the player only.
+ */
+export function stillWaits(status: StatusResult): boolean {
+  if (status.offline === true || (status.queue_length ?? 0) > 0) return true;
+  const waiting: readonly StateCode[] = ['local_changes', 'behind', 'upload_pending', 'unverified'];
+  return status.saves.some((s) => s.bindings.some((b) => waiting.includes(b.state) && b.cause !== 'game_not_launched'));
+}
+
+/**
  * The toasts to show: a toast of a failure only while its entry is still in
  * Problems, never longer (E04-REQ-14); an information toast, without a
  * problem, until its time is over.

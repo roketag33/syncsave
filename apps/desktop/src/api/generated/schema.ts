@@ -2531,7 +2531,8 @@ export interface components {
         LaunchesResult: {
             /**
              * @description Changes each time something concerns the player (a choice to make, a
-             *     save that fails, a licence), and has no other meaning. The desktop
+             *     save that fails or waits for minutes, a licence, an update), and has
+             *     no other meaning. The desktop
              *     application compares it while its window is closed; unlike
              *     GET /v1/status, it measures no save. Empty when unknown.
              */
