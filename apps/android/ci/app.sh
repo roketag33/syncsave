@@ -23,6 +23,10 @@ play() {
   adb shell am instrument -w -e class "app.syncsave.android.$1" "$runner" | tee instrument.log
   echo "::endgroup::"
   adb logcat -d >>logcat.txt || true
+  if ! grep -q '^OK (' instrument.log; then
+    adb logcat -d -b crash | tail -40 || true
+    adb logcat -d -b events | grep -E "am_(kill|crash|proc_died).*$package" | tail -8 || true
+  fi
   adb logcat -d -v raw -s SyncSaveTrial:I | grep '^API ' | sed 's/^/- /' | tee -a "$summary" || true
   adb logcat -c || true
   if ! grep -q '^OK (' instrument.log; then
@@ -41,7 +45,7 @@ wait_for_device() {
 }
 
 mkdir -p screens
-(cd "$root/internal/e2e" && SYNCSAVE_HARNESS=1 exec "$apks/harness" -test.run '^TestHarness$' -test.timeout 55m -test.v) >harness.log 2>&1 &
+(cd "$root/internal/e2e" && SYNCSAVE_HARNESS=1 SYNCSAVE_HARNESS_APKS="$apks" exec "$apks/harness" -test.run '^TestHarness$' -test.timeout 55m -test.v) >harness.log 2>&1 &
 trap 'curl -s http://127.0.0.1:8090/quit || true; wait || true' EXIT
 timeout 180 bash -c 'until curl -sf http://127.0.0.1:8090/devices >/dev/null; do sleep 1; done' || { cat harness.log; exit 1; }
 
@@ -63,22 +67,16 @@ for tree in melonds-saves melonds-empty-saves melonds-apart-saves melonds-apart-
 done
 adb push trees /data/local/tmp/ >/dev/null
 
-all="ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest FoldersTest"
+# FoldersTest leaves the console linked, for what follows.
+all="ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest"
+control=http://127.0.0.1:8090
+# Android 11 ends SyncSave when it gives this one (UpdateTest).
+if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ]; then
+  adb shell appops set $package REQUEST_INSTALL_PACKAGES allow
+fi
 for test in ${2:-$all}; do play "$test"; done
 adb pull /sdcard/SyncSaveScreens/. screens/ >/dev/null || failed "no picture"
 
-if [ "${2:-$all}" != "$all" ]; then
-  echo "- INCOMPLETE: only $2" | tee -a "$summary"
-  exit "$status"
-fi
-
-# E10-REQ-12: another process, then another start of the system.
-adb shell am force-stop $package
-play AfterKillTest
-
-# Story 10.5: a game played while SyncSave has no process leaves by the job of
-# Android, before and after another start of the system, never opened.
-control=http://127.0.0.1:8090
 encoded() { python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$1"; }
 plays_alone() {
   if [ -n "$(adb shell pidof $package | tr -d '\r')" ]; then failed "$1: SyncSave still runs"; fi
@@ -96,6 +94,117 @@ plays_alone() {
   adb shell dumpsys jobscheduler $package | head -80 || true
   failed "$1: not sent"
 }
+
+# Story 10.7: the test application really goes from a version to the next one,
+# then to another one, as a player does it. Android ends the application, and
+# with it any instrumented test: this host presses the buttons.
+installed() { adb shell dumpsys package $package | sed -n 's/^ *versionName=//p' | tr -d '\r' | head -1; }
+tap() { python3 "$root/apps/android/ci/tap.py" "$@" || { adb exec-out screencap -p >"screens/failed-tap.png"; failed "no button $1"; return 1; }; }
+becomes() {
+  for _ in $(seq 90); do
+    if [ "$(installed)" = "$1-e2e" ]; then return; fi
+    sleep 1
+  done
+  adb exec-out screencap -p >"screens/failed-update-$1.png" || true
+  failed "still version $(installed), not $1"
+  return 1
+}
+# The regular job of the saves, while SyncSave shows nothing.
+job_state() { adb shell cmd jobscheduler get-job-state $package 1 | tr -d '\r' | head -1; }
+jobs_left() {
+  local state
+  state="$(job_state || true)"
+  [[ "$state" == *waiting* || "$state" == *pending* || "$state" == *active* || "$state" == *ready* ]]
+}
+planned() {
+  for _ in $(seq 30); do
+    if jobs_left; then
+      if adb shell dumpsys activity activities | grep -q "ResumedActivity.*$package/"; then failed "$1: the interface opened"; fi
+      echo "- $1: the saves are planned ($(job_state || true)), SyncSave never opened" | tee -a "$summary"
+      return
+    fi
+    sleep 1
+  done
+  job_state || true
+  adb shell dumpsys jobscheduler | grep -A12 "JOB #.*$package" | head -40 || true
+  failed "$1: nothing is planned"
+}
+updates_itself() {
+  local api
+  api="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+  # Linked, with a folder and settings of its own; version 0.1.1 is found.
+  play BeforeUpdateTest
+  adb shell am force-stop $package
+  adb shell appops set $package REQUEST_INSTALL_PACKAGES default
+  adb shell am start -W -n $package/app.syncsave.android.MainActivity
+  tap "Update" || return 0
+  tap "Continue" || return 0
+  sleep 3
+  adb exec-out screencap -p >screens/update-permission.png
+  tap "Allow from this source" || return 0
+  sleep 1
+  adb shell input keyevent KEYCODE_BACK
+  if [ "$api" -lt 31 ]; then
+    tap "Update|Install" com.android.packageinstaller com.google.android.packageinstaller || return 0
+  fi
+  becomes 0.1.1 || return 0
+  echo "- API $api: updated from a press on Update to $(installed)$([ "$api" -lt 31 ] && echo ", confirmed once to Android" || echo ", without a question")" | tee -a "$summary"
+  # Android itself refuses the key of someone else, whoever asks.
+  if adb install -r "$apks/other-key.apk"; then failed "an APK of another key was installed"; fi
+  planned "after the update"
+  # Android ends a process at rest only: the one that planned just worked.
+  for _ in $(seq 30); do
+    adb shell am kill $package
+    if [ -z "$(adb shell pidof $package | tr -d '\r')" ]; then break; fi
+    sleep 1
+  done
+  plays_alone "played after the update"
+  # Whatever Android keeps of the jobs, SyncSave plans them again itself.
+  adb shell cmd jobscheduler cancel $package || true
+  echo "after the cancellation: $(job_state || true)"
+  if jobs_left; then failed "the jobs were not cancelled"; fi
+  adb install -r "$apks/version-0.1.1.apk"
+  planned "after a replacement that lost the jobs"
+  play AfterUpdateTest
+
+  # The next one comes alone, while nobody uses the console; never while the
+  # screen is on, for a game may run.
+  curl -sf "$control/publish?version=0.1.2&apk=version-0.1.2.apk"
+  adb shell input keyevent KEYCODE_HOME
+  sleep 2
+  adb shell cmd jobscheduler run -f $package 4
+  sleep 20
+  [ "$(installed)" = 0.1.1-e2e ] || failed "updated while the screen is on"
+  adb shell input keyevent KEYCODE_SLEEP
+  sleep 3
+  adb shell cmd jobscheduler run -f $package 4
+  if [ "$api" -ge 31 ]; then
+    becomes 0.1.2 || true
+    echo "- API $api: updated alone to $(installed), the screen off, without a question" | tee -a "$summary"
+  else
+    sleep 20
+    [ "$(installed)" = 0.1.1-e2e ] || failed "updated without the player"
+    echo "- API $api: found alone, not installed: Android asks first" | tee -a "$summary"
+  fi
+  adb shell input keyevent KEYCODE_WAKEUP
+  adb shell wm dismiss-keyguard || true
+  sleep 3
+  play AfterUpdateTest
+}
+
+if [ "${2:-$all}" != "$all" ]; then
+  if grep -q UpdateTest <<<"$2"; then updates_itself; fi
+  adb pull /sdcard/SyncSaveScreens/. screens/ >/dev/null || true
+  echo "- INCOMPLETE: only $2" | tee -a "$summary"
+  exit "$status"
+fi
+
+# E10-REQ-12: another process, then another start of the system.
+adb shell am force-stop $package
+play AfterKillTest
+
+# Story 10.5: a game played while SyncSave has no process leaves by the job of
+# Android, before and after another start of the system, never opened.
 curl -sf "$control/play?case=melonds&words=$(encoded "comet at level 3")"
 adb shell am start -W -n $package/app.syncsave.android.MainActivity
 sleep 8
@@ -115,6 +224,9 @@ adb shell am kill $package
 sleep 2
 plays_alone "played after a start of the system"
 play AfterKillTest
+
+updates_itself
+adb pull /sdcard/SyncSaveScreens/. screens/ >/dev/null || true
 
 # E10-REQ-01: the application listens on no port.
 adb shell am start -W -n $package/app.syncsave.android.MainActivity

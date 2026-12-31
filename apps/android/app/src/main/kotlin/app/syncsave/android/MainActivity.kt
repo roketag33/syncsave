@@ -158,6 +158,7 @@ class MainActivity : Activity() {
             Screen.CONFLICT -> conflict(content, m)
             Screen.PLAYTHROUGH -> playthrough(content, m)
             Screen.PLAYERS -> players(content, m)
+            Screen.UPDATE -> update(content, m)
         }
         if (ui.landscape && m.screen in PLAIN) {
             // On a screen almost square, what a short screen says stands a
@@ -181,13 +182,13 @@ class MainActivity : Activity() {
         }
         setContentView(root)
         handleBack(m.screen !in ROOTS)
-        if (m.screen == Screen.PAIR) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (m.screen == Screen.PAIR || m.screen == Screen.UPDATE) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         // The focus stays where it was; a new screen or a new failure puts it
         // on the action to take.
         // A new step of the gate, or the emulators just found, is a new screen.
-        val same = before?.screen == m.screen && before.gate?.step == m.gate?.step && !(m.screen == Screen.EMULATORS && before.busy) && (before.linkedApp?.read == m.linkedApp?.read || m.screen != Screen.GAMES) && !(m.problem != null && before.problem == null)
+        val same = before?.screen == m.screen && before.gate?.step == m.gate?.step && before.updating == m.updating && !(m.screen == Screen.EMULATORS && before.busy) && (before.linkedApp?.read == m.linkedApp?.read || m.screen != Screen.GAMES) && !(m.problem != null && before.problem == null)
         val first = (if (m.problem != null) listOf("retry") else FIRST[m.screen].orEmpty())
             .firstNotNullOfOrNull { root.findViewWithTag<View>(it) } ?: firstButton(root)
         first?.isFocusedByDefault = true
@@ -321,6 +322,10 @@ class MainActivity : Activity() {
             left.addView(ui.title(m.name, 27), ui.full(6))
             left.addView(ui.body(licence(m), color = if (m.licencePaused) Colors.SNOW else Colors.MIST), ui.full(2))
             messages(left, m)
+            if (m.update.isNotEmpty()) {
+                left.addView(ui.body(t("android.update.ready"), 18), ui.full(8))
+                left.addView(ui.button("update", t("android.update.start")) { session.update() }, ui.full(6))
+            }
             val panel = ui.panel()
             val line = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
             line.addView(ui.art("save", ui.dp(20), ui.dp(20)), ui.wrap().apply { marginEnd = ui.dp(8) })
@@ -403,6 +408,45 @@ class MainActivity : Activity() {
             }
         }
         m.notice?.let { into.addView(ui.body(t(it), color = Colors.ERROR), ui.full(8)) }
+    }
+
+    /** The update of SyncSave: one press, and what happens next is said. */
+    private fun update(into: LinearLayout, m: Model) {
+        val back = when (m.updating) {
+            UpdateStep.INSTALL -> null
+            UpdateStep.FAILED -> t("android.back")
+            else -> t("android.cancel")
+        }
+        header(into, t("android.update.title"), back)
+        val next = t(if (m.updateAsks) "android.update.confirm" else "android.update.closing")
+        when (m.updating) {
+            UpdateStep.ALLOW -> {
+                into.addView(ui.title(t("android.update.allow_title"), 27, Colors.SAVE), ui.full(8))
+                into.addView(ui.body(t("android.update.allow_body"), 21), ui.full(6))
+                into.addView(ui.button("allow", t("android.update.allow"), main = true) {
+                    try {
+                        startActivity(session.updatePermission())
+                    } catch (_: ActivityNotFoundException) {
+                        session.updateStuck()
+                    }
+                }, ui.full(10))
+            }
+            UpdateStep.DOWNLOAD -> {
+                val line = ui.title("", 27, Colors.SAVE)
+                progress = line
+                into.addView(line, ui.full(8))
+                into.addView(ui.body(next, 21), ui.full(6))
+            }
+            UpdateStep.INSTALL -> {
+                into.addView(ui.title(t("android.update.installing"), 27, Colors.SAVE), ui.full(8))
+                into.addView(ui.body(next, 21), ui.full(6))
+            }
+            UpdateStep.FAILED -> {
+                into.addView(ui.body(t(m.updateProblem ?: Mobile.ProblemUpdate), 21), ui.full(8))
+                into.addView(ui.button("retry", t("android.retry"), main = true) { session.update() }, ui.full(10))
+            }
+        }
+        if (m.updating != UpdateStep.FAILED) into.addView(ui.body(t("android.update.keep"), 18, Colors.MIST), ui.full(10))
     }
 
     /** Goes to a page of Android. */
@@ -705,6 +749,13 @@ class MainActivity : Activity() {
             session.saveInBackground(!on)
             render(session.model)
         }, ui.full(6))
+        if (session.updatesItself) {
+            val alone = session.updatesAlone
+            into.addView(ui.button("updates", t(if (alone) "android.settings.updates_on" else "android.settings.updates_off")) {
+                session.updateAlone(!alone)
+                render(session.model)
+            }, ui.full(6))
+        }
         into.addView(ui.button("account", t("android.settings.account")) { session.open(Screen.ACCOUNT) }, ui.full(6))
         into.addView(ui.button("about", t("android.settings.about")) { session.open(Screen.ABOUT) }, ui.full(6))
         into.addView(ui.button("unpair", t("console.settings.unpair")) { session.open(Screen.UNPAIR) }, ui.full(6))
@@ -813,14 +864,19 @@ class MainActivity : Activity() {
     private fun updateCountdown() {
         val left = maxOf(0, session.codeDeadline - SystemClock.elapsedRealtime() + 999) / 1000
         countdown?.text = t("console.pairing.expires", "time" to "%d:%02d".format(left / 60, left % 60))
-        progress?.text = t("android.scan.reading", "n" to session.readGames())
+        val percent = session.updatePercent()
+        progress?.text = when {
+            shown?.screen != Screen.UPDATE -> t("android.scan.reading", "n" to session.readGames())
+            percent < 0 -> t("console.loading")
+            else -> t("android.update.download", "n" to percent)
+        }
     }
 
     private companion object {
         const val PAIRING = "pairing"
         const val ASKED = "asked"
         const val PICK = 1
-        val PLAIN = setOf(Screen.SETTINGS, Screen.UNPAIR, Screen.ABOUT, Screen.EMULATORS, Screen.FOLDER, Screen.GAME, Screen.GATE, Screen.PLAYTHROUGH, Screen.PLAYERS)
+        val PLAIN = setOf(Screen.SETTINGS, Screen.UNPAIR, Screen.ABOUT, Screen.EMULATORS, Screen.FOLDER, Screen.GAME, Screen.GATE, Screen.PLAYTHROUGH, Screen.PLAYERS, Screen.UPDATE)
         val ROOTS = setOf(Screen.LOADING, Screen.WELCOME, Screen.HOME)
 
         /** The buttons each screen puts the focus on: the first it has. */
@@ -830,7 +886,7 @@ class MainActivity : Activity() {
             Screen.RENAME to listOf("key-65"), Screen.ACCOUNT to listOf("browser"), Screen.UNPAIR to listOf("cancel"), Screen.ABOUT to listOf("back"),
             Screen.EMULATORS to listOf("emulator-melonds", "emulator-retroarch", "emulator-eden"), Screen.FOLDER to listOf("pick"),
             Screen.GATE to listOf("close", "retry", "choose", "here", "back"), Screen.CONFLICT to listOf("take-0"),
-            Screen.PLAYTHROUGH to listOf("zero"), Screen.PLAYERS to listOf("add"),
+            Screen.PLAYTHROUGH to listOf("zero"), Screen.PLAYERS to listOf("add"), Screen.UPDATE to listOf("allow", "retry", "back"),
             Screen.GAMES to listOf("allow", "show", "done", "again", "stop", "profile-0"), Screen.GAME to listOf("choose", "done", "show", "unignore"),
         )
     }

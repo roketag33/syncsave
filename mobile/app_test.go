@@ -207,7 +207,7 @@ func TestAppTextsComeFromTheCatalogue(t *testing.T) {
 	for _, k := range []string{ProblemOffline, ProblemNoService, ProblemTooMany, ProblemName, ProblemGeneric} {
 		named[k] = true
 	}
-	for _, k := range []string{ProblemFolder, ProblemWrongGames, ProblemStopped, ProblemTooManyProfiles, ProblemTooManyPlaythroughs, ProblemNothingToCopy, ProblemCopyLater, ProblemConflictClosed, ProblemUnsent} {
+	for _, k := range []string{ProblemFolder, ProblemWrongGames, ProblemStopped, ProblemTooManyProfiles, ProblemTooManyPlaythroughs, ProblemNothingToCopy, ProblemCopyLater, ProblemConflictClosed, ProblemUnsent, ProblemUpdate, ProblemUpdateSpace, ProblemUpdateKey} {
 		named[k] = true
 	}
 	for _, app := range []string{"melonds", "retroarch", "eden", "added later"} {

@@ -587,7 +587,7 @@ func TestSignRefusesBadInput(t *testing.T) {
 		"name of the envelope":      {"0.3.0", []string{daemon + manifest}},
 		"unknown kind":              {"0.3.0", []string{"tool:linux-amd64:" + good}},
 		"unknown target":            {"0.3.0", []string{"daemon:darwin-arm64:" + good}},
-		"well-formed unknown kind":  {"0.3.0", []string{daemon + good, "android:android-arm64:" + other}},
+		"well-formed unknown kind":  {"0.3.0", []string{daemon + good, "ios:ios-arm64:" + other}},
 		"same kind and target":      {"0.3.0", []string{daemon + good, daemon + other}},
 		"same name twice":           {"0.3.0", []string{daemon + good, "desktop:linux-amd64:" + good}},
 		"names that differ by case": {"0.3.0", []string{daemon + lower, "desktop:linux-amd64:" + upper}},

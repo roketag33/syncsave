@@ -500,7 +500,7 @@ func TestUnknownKindAndTarget(t *testing.T) {
 	_, priv := newKey(t)
 	long := "a" + strings.Repeat("9", 31)
 	for name, f := range map[string]releasesign.File{
-		"kind and target": fileOf("android", "android-arm64", "SyncSave-1.2.3.apk", []byte("apk")),
+		"kind and target": fileOf("ios", "ios-arm64", "SyncSave-1.2.3.ipa", []byte("ipa")),
 		"kind":            fileOf("flatpak", releasesign.TargetLinuxAMD64, "SyncSave.flatpak", []byte("x")),
 		"target":          fileOf(releasesign.KindDaemon, "darwin-arm64", "syncsave-darwin", []byte("x")),
 		"one letter":      fileOf("a", "b", "x", []byte("x")),
@@ -524,22 +524,22 @@ func TestUnknownKindAndTarget(t *testing.T) {
 		}
 	}
 	// The other rules hold for an ignored file too.
-	apk := func() releasesign.File { return fileOf("android", "android-arm64", "a.apk", []byte("x")) }
+	ipa := func() releasesign.File { return fileOf("ios", "ios-arm64", "a.ipa", []byte("x")) }
 	for name, edit := range map[string]func(f *releasesign.File){
-		"name":          func(f *releasesign.File) { f.Name = "../a.apk" },
+		"name":          func(f *releasesign.File) { f.Name = "../a.ipa" },
 		"name in use":   func(f *releasesign.File) { f.Name = "syncsave-linux-amd64" },
 		"size":          func(f *releasesign.File) { f.Size = 0 },
 		"size too much": func(f *releasesign.File) { f.Size = releasesign.MaxFileBytes + 1 },
 		"sha256":        func(f *releasesign.File) { f.SHA256 = "00" },
 	} {
-		f := apk()
+		f := ipa()
 		edit(&f)
 		_, err := checkByHand(t, with(f))
 		wantCode(t, name, err, releasesign.CodeInvalidManifest)
 	}
-	twice := with(apk())
-	second := apk()
-	second.Name = "b.apk"
+	twice := with(ipa())
+	second := ipa()
+	second.Name = "b.ipa"
 	twice.Files = append(twice.Files, second)
 	_, err := checkByHand(t, twice)
 	wantCode(t, "same unknown pair twice", err, releasesign.CodeInvalidManifest)
@@ -564,5 +564,22 @@ func TestMalformedKindOrTarget(t *testing.T) {
 		wantCode(t, "kind "+name, err, releasesign.CodeInvalidManifest)
 		_, err = checkByHand(t, with(fileOf(releasesign.KindDaemon, label, "x", []byte("x"))))
 		wantCode(t, "target "+name, err, releasesign.CodeInvalidManifest)
+	}
+}
+
+// E10-REQ-64: the APK of the Android application is a file of a release.
+func TestAndroidFileIsSigned(t *testing.T) {
+	pub, priv := newKey(t)
+	apk := fileOf(releasesign.KindAndroid, releasesign.TargetAndroidARM64, "SyncSave-1.2.3-android.apk", []byte("apk"))
+	env, err := releasesign.Sign(with(apk), priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := releasesign.Check(env, releasesign.NewKeySet(pub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := c.Manifest.Lookup("android", "android-arm64"); !ok || got != apk {
+		t.Errorf("android file: %+v", got)
 	}
 }

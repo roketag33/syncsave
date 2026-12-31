@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -23,6 +24,7 @@ import (
 	"github.com/roketag33/syncsave/internal/androidpc"
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/core/licence"
+	"github.com/roketag33/syncsave/internal/core/releasesign"
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/server/store"
 )
@@ -48,6 +50,66 @@ func TestHarnessLicenceKeyIsTheOneOfTheApplication(t *testing.T) {
 	if !slices.Equal(keys.IDs(), []string{want}) {
 		t.Errorf("keys of the application: %v, want %s", keys.IDs(), want)
 	}
+}
+
+// harnessReleaseKey signs the versions of the test Service. Its seed is
+// public: only the e2e variant of the application trusts it.
+func harnessReleaseKey() ed25519.PrivateKey {
+	seed := sha256.Sum256([]byte("syncsave android e2e release key, not a secret"))
+	return ed25519.NewKeyFromSeed(seed[:])
+}
+
+// The e2e variant of the application trusts the release key of the harness,
+// which no other client knows.
+func TestHarnessReleaseKeyIsTheOneOfTheApplication(t *testing.T) {
+	raw, err := os.ReadFile(filepath.FromSlash("../../apps/android/app/src/e2e/assets/release-keys.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys, err := releasesign.ParseKeys(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := releasesign.KeyID(harnessReleaseKey().Public().(ed25519.PublicKey))
+	if !slices.Equal(keys.IDs(), []string{want}) {
+		t.Errorf("keys of the application: %v, want %s", keys.IDs(), want)
+	}
+	embedded, err := releasesign.EmbeddedKeys()
+	if err != nil || slices.Contains(embedded.IDs(), want) {
+		t.Errorf("the players trust the key of the harness: %v, %v", embedded.IDs(), err)
+	}
+}
+
+// publish makes the Service serve a version of the Android application
+// (story 10.7). wrong is "key" for a manifest signed by another key,
+// "content" for a file that is not the one signed.
+func publish(svc *service, apk, version, wrong string) error {
+	data := []byte("an APK")
+	if apk != "" {
+		var err error
+		if data, err = os.ReadFile(filepath.Join(os.Getenv("SYNCSAVE_HARNESS_APKS"), filepath.Base(apk))); err != nil {
+			return err
+		}
+	}
+	name := "SyncSave-" + version + "-android.apk"
+	sum := sha256.Sum256(data)
+	key := harnessReleaseKey()
+	if wrong == "key" {
+		key = harnessLicenceKey()
+	}
+	env, err := releasesign.Sign(releasesign.Manifest{Format: releasesign.ManifestFormat, Version: version, Files: []releasesign.File{
+		{Kind: releasesign.KindAndroid, Target: releasesign.TargetAndroidARM64, Name: name, Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])},
+	}}, key)
+	if err != nil {
+		return err
+	}
+	if wrong == "content" {
+		data[len(data)/2] ^= 1
+	}
+	if err := os.WriteFile(filepath.Join(svc.releases, name), data, 0o644); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(svc.releases, releasesign.ManifestFileName), env, 0o644)
 }
 
 // harness is the Service the application talks to, and its PC.
@@ -241,6 +303,8 @@ func (h *harness) control(r *http.Request) (string, error) {
 			return oe.Code, nil
 		}
 		return res.DeviceType, err
+	case "/publish":
+		return "", publish(svc, q.Get("apk"), q.Get("version"), q.Get("wrong"))
 	case "/play": // The PC plays the save of a case, and sends it.
 		if game == nil || game.name != q.Get("case") {
 			var err error

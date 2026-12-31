@@ -79,6 +79,9 @@ const (
 	// 4.7), on linux-amd64: a player installs it by hand from the download
 	// page, no Daemon installs it.
 	KindDecky = "decky"
+	// KindAndroid is the APK of the Android application (story 10.7), signed
+	// by its Android key besides this manifest; it installs itself.
+	KindAndroid = "android"
 )
 
 // Targets of a file.
@@ -87,6 +90,7 @@ const (
 	TargetLinuxAMD64   = "linux-amd64"
 	TargetLinuxARM64   = "linux-arm64"
 	TargetLinuxARMv7   = "linux-armv7"
+	TargetAndroidARM64 = "android-arm64"
 )
 
 // The kinds and targets this source knows. Only signing is limited to them
@@ -94,8 +98,8 @@ const (
 // already installed still reads the manifest of a later version that names
 // a file for a new platform (E04-REQ-122).
 var (
-	kinds   = []string{KindDaemon, KindDesktop, KindMuOS, KindDecky}
-	targets = []string{TargetWindowsAMD64, TargetLinuxAMD64, TargetLinuxARM64, TargetLinuxARMv7}
+	kinds   = []string{KindDaemon, KindDesktop, KindMuOS, KindDecky, KindAndroid}
+	targets = []string{TargetWindowsAMD64, TargetLinuxAMD64, TargetLinuxARM64, TargetLinuxARMv7, TargetAndroidARM64}
 )
 
 // Stable codes of a refusal, exposed as they are by the Daemon.
@@ -247,8 +251,8 @@ func EmbeddedKeys() (*KeySet, error) { return ParseKeys(keys.Distribution()) }
 
 // File is a binary named by a manifest.
 type File struct {
-	// Kind is KindDaemon, KindDesktop, KindMuOS or KindDecky, or a kind made
-	// after this binary, which ignores it.
+	// Kind is KindDaemon, KindDesktop, KindMuOS, KindDecky or KindAndroid, or
+	// a kind made after this binary, which ignores it.
 	Kind string `json:"kind"`
 	// Target is one of the targets, such as linux-amd64, or a target made
 	// after this binary, which ignores it.

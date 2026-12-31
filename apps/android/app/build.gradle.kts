@@ -17,11 +17,13 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SERVICE_URL", "\"${given("serviceUrl", "")}\"")
         buildConfigField("boolean", "E2E", "false")
+        // Compared with the version the Service publishes (story 10.7).
+        buildConfigField("String", "RELEASE_VERSION", "\"${given("versionName", "0.1.0-dev")}\"")
+        buildConfigField("boolean", "UPDATES", "false")
     }
     signingConfigs {
         // Public on purpose (keys/README): it lets one trial version update
-        // another. It signs the .debug and .e2e identifiers only; the key of
-        // the published application comes with story 10.7.
+        // another. It signs the .debug and .e2e identifiers only.
         getByName("debug") {
             storeFile = rootProject.file("keys/trial-not-secret.p12")
             storeType = "PKCS12"
@@ -31,6 +33,12 @@ android {
         }
     }
     buildTypes {
+        // The published application (story 10.7). Built without a signature:
+        // only release.yml holds its key (packaging/android).
+        getByName("release") {
+            ndk { abiFilters += "arm64-v8a" }
+            buildConfigField("boolean", "UPDATES", "true")
+        }
         // What a player installs by hand to try: consoles are arm64.
         getByName("debug") {
             applicationIdSuffix = ".debug"
@@ -49,6 +57,7 @@ android {
             }
             buildConfigField("String", "SERVICE_URL", "\"http://127.0.0.1:8080\"")
             buildConfigField("boolean", "E2E", "true")
+            buildConfigField("boolean", "UPDATES", "true")
         }
     }
     testBuildType = "e2e"

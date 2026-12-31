@@ -185,5 +185,22 @@
   "android.library.nothing_to_copy": "Todavía no hay ninguna partida que copiar.",
   "android.conflict.both_on": "Conservar las dos: sí",
   "android.conflict.both_off": "Conservar las dos: no",
-  "android.library.copy_later": "Cierra antes el emulador y espera a que termine la sincronización: la copia toma lo último que guardaste."
+  "android.library.copy_later": "Cierra antes el emulador y espera a que termine la sincronización: la copia toma lo último que guardaste.",
+  "android.settings.updates_on": "Actualizaciones automáticas: sí",
+  "android.settings.updates_off": "Actualizaciones automáticas: no",
+  "android.update.ready": "Hay una nueva versión de {product} lista.",
+  "android.update.start": "Actualizar",
+  "android.update.title": "Actualización",
+  "android.update.allow_title": "Android pide tu permiso",
+  "android.update.allow_body": "Solo una vez: en la página que se abre, permite que {product} instale aplicaciones y vuelve aquí. La actualización empieza sola.",
+  "android.update.allow": "Continuar",
+  "android.update.download": "Descarga: {n} %",
+  "android.update.installing": "Instalando…",
+  "android.update.keep": "Tus partidas guardadas, tus carpetas y tus ajustes se quedan en su sitio.",
+  "android.update.closing": "{product} se cerrará para instalarse. Podrás abrirlo de nuevo enseguida.",
+  "android.update.confirm": "Android te pedirá que confirmes. Acepta y vuelve a abrir {product}.",
+  "android.update.done": "{product} está al día.",
+  "android.update.failed": "La actualización no se ha completado. Nada ha cambiado en esta consola. Inténtalo un poco más tarde.",
+  "android.update.no_space": "Falta espacio en esta consola. Libera un poco y vuelve a intentarlo.",
+  "android.update.refused": "Esta actualización se ha rechazado por seguridad. Nada ha cambiado en esta consola y {product} sigue funcionando."
 }

@@ -185,5 +185,22 @@
   "android.library.nothing_to_copy": "Il n'y a pas encore de partie à copier.",
   "android.conflict.both_on": "Garder les deux : oui",
   "android.conflict.both_off": "Garder les deux : non",
-  "android.library.copy_later": "Fermez d'abord l'émulateur et attendez la fin de la synchro : la copie prend ce que vous avez sauvegardé en dernier."
+  "android.library.copy_later": "Fermez d'abord l'émulateur et attendez la fin de la synchro : la copie prend ce que vous avez sauvegardé en dernier.",
+  "android.settings.updates_on": "Mises à jour automatiques : oui",
+  "android.settings.updates_off": "Mises à jour automatiques : non",
+  "android.update.ready": "Une nouvelle version de {product} est prête.",
+  "android.update.start": "Mettre à jour",
+  "android.update.title": "Mise à jour",
+  "android.update.allow_title": "Android demande votre accord",
+  "android.update.allow_body": "Une seule fois : sur la page qui s'ouvre, autorisez {product} à installer des applications, puis revenez ici. La mise à jour part toute seule.",
+  "android.update.allow": "Continuer",
+  "android.update.download": "Téléchargement : {n} %",
+  "android.update.installing": "Installation…",
+  "android.update.keep": "Vos sauvegardes, vos dossiers et vos réglages restent en place.",
+  "android.update.closing": "{product} se fermera pour s'installer. Vous pourrez le rouvrir aussitôt.",
+  "android.update.confirm": "Android vous demandera de confirmer. Acceptez, puis rouvrez {product}.",
+  "android.update.done": "{product} est à jour.",
+  "android.update.failed": "La mise à jour n'a pas abouti. Rien n'a changé sur cette console. Réessayez un peu plus tard.",
+  "android.update.no_space": "Il manque de la place sur cette console. Libérez-en un peu, puis réessayez.",
+  "android.update.refused": "Cette mise à jour a été refusée par sécurité. Rien n'a changé sur cette console, et {product} continue de fonctionner."
 }

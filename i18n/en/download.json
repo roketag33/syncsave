@@ -37,5 +37,10 @@
   "download.muos_action": "Download for muOS",
   "download.muos_step_1": "Copy the file to the ARCHIVE folder of your console's SD card. Don't unzip it.",
   "download.muos_step_2": "On the console, open Applications, then Archive Manager, and pick the file.",
-  "download.muos_step_3": "Go back to Applications, open {product} and let it guide you."
+  "download.muos_step_3": "Go back to Applications, open {product} and let it guide you.",
+  "download.android_title": "Android",
+  "download.android_action": "Download for Android",
+  "download.android_step_1": "You need Android 11 or later. Open this page on your console and download the file.",
+  "download.android_step_2": "Open the file. Android asks once for permission to install from your browser: accept.",
+  "download.android_step_3": "Open {product} and let it guide you. From then on, it tells you about new versions."
 }

@@ -187,3 +187,17 @@ L'utilisateur a trouvé l'interface froide (« elle devrait ressembler au site �
 | Mise à jour pendant un jeu `[HYPOTHÈSE]` | Ni téléchargement ni installation. Un jeu qui démarre coupe le téléchargement, un envoi le met en attente. Ce que le joueur a demandé reprend après le jeu, même réglage coupé. Avant, l'application de bureau s'installait pendant un jeu (5.4). | « Jouer dans des bonnes conditions. » |
 | Annonce d'une version `[HYPOTHÈSE]` | Une notification par version, jamais pendant un jeu, fenêtre ouverte ou non. | Demande de l'utilisateur ; l'installation automatique ferme et rouvre l'application, il faut l'avoir dit. |
 | Installation qui échoue `[HYPOTHÈSE]` | Dite dans Problèmes ; pas de nouvel essai automatique avant 24 h, le bouton reste. | Ne pas télécharger ni relancer en boucle. |
+
+## Le 2026-12-31 : mise à jour de l'application Android (10.7)
+
+L'utilisateur a demandé que l'application se mette à jour seule, console portable comprise, « avec peut-être un petit bouton ».
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Quand l'application s'installe seule `[HYPOTHÈSE]` | Une fois par jour au plus, console au repos et écran éteint, Wi-Fi non compté, batterie pas faible. Écran allumé : seulement sur une pression de « Mettre à jour ». | « Jamais pendant un jeu » : Android ne dit pas de façon sûre qu'un jeu tourne ; un écran éteint, si. |
+| Accord demandé une fois `[HYPOTHÈSE]` | L'accord d'installer est demandé à la première pression sur « Mettre à jour », pas à la première ouverture. | Une question de moins au départ, posée quand elle a un sens. |
+| Réglage sur non `[HYPOTHÈSE]` | Plus aucune recherche, donc plus de ligne sur l'accueil. Le remettre sur oui cherche aussitôt. | Un seul réglage, sans second bouton « chercher ». |
+| Clé Android absente `[HYPOTHÈSE]` | La version est publiée sans Android, avec un avertissement ; une clé fausse ou à moitié réglée arrête tout. | Les autres paquets n'attendent pas ; une mauvaise clé couperait tous les joueurs des mises à jour. |
+| Empreinte de la clé dans le dépôt `[HYPOTHÈSE]` | `packaging/keys/android.sha256`, publique, écrite par le script de création. | Refuser une autre clé avant de signer quoi que ce soit. |
+| Page de téléchargement `[HYPOTHÈSE]` | Elle propose Android dès qu'une version porte l'APK. La page d'accueil garde « Android : bientôt ». | Il faut une première installation ; l'annonce aux joueurs attend le contrôle sur une vraie console. |
+| Passage de la version d'essai à l'officielle | Nouvelle installation et nouvel appairage ; l'essai se désinstalle ensuite. | Autre identifiant et autre clé : pour Android, ce sont deux applications. |

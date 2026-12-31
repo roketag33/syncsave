@@ -27,8 +27,8 @@ var (
 	platformPattern  = regexp.MustCompile(`data-platform="([a-z]+)"`)
 	fileLinkPattern  = regexp.MustCompile(`href="(/v1/releases/files/[^"]+)"`)
 	datePattern      = regexp.MustCompile(`20[0-9]{2}`)
-	allPlatforms     = []string{"windows", "linux", "steamdeck", "muos"}
-	platformNames    = map[string]string{"windows": "SyncSave_0.3.0_x64-setup.exe", "linux": "SyncSave_0.3.0_amd64.AppImage", "steamdeck": "SyncSave-0.3.0-decky.zip", "muos": "SyncSave-0.3.0-arm64.muxzip"}
+	allPlatforms     = []string{"windows", "linux", "steamdeck", "muos", "android"}
+	platformNames    = map[string]string{"windows": "SyncSave_0.3.0_x64-setup.exe", "linux": "SyncSave_0.3.0_amd64.AppImage", "steamdeck": "SyncSave-0.3.0-decky.zip", "muos": "SyncSave-0.3.0-arm64.muxzip", "android": "SyncSave-0.3.0-android.apk"}
 	downloadTestPubl = "0.3.0"
 )
 
@@ -176,8 +176,8 @@ func TestDownloadPage(t *testing.T) {
 		if got := matches(platformPattern, raw); !slices.Equal(got, allPlatforms) {
 			t.Fatalf("%s: platforms %v, want %v", lang, got, allPlatforms)
 		}
-		if n := len(matches(fileLinkPattern, raw)); n != 4 {
-			t.Errorf("%s: %d file links, want 4: the Daemon alone is not offered", lang, n)
+		if n := len(matches(fileLinkPattern, raw)); n != 5 {
+			t.Errorf("%s: %d file links, want 5: the Daemon alone is not offered", lang, n)
 		}
 		for _, p := range platforms {
 			part := block(t, body, p.ID)
@@ -290,15 +290,15 @@ func TestDownloadWithoutAFile(t *testing.T) {
 	}
 	rec := ts.get("/fr/download")
 	checkPage(t, "two files missing", rec)
-	if got := matches(platformPattern, rec.Body.String()); !slices.Equal(got, []string{"windows", "steamdeck"}) {
-		t.Errorf("platforms %v, want windows and steamdeck", got)
+	if got := matches(platformPattern, rec.Body.String()); !slices.Equal(got, []string{"windows", "steamdeck", "android"}) {
+		t.Errorf("platforms %v, want windows, steamdeck and android", got)
 	}
 	if logs := ts.logs.String(); !strings.Contains(logs, platformNames["linux"]) || strings.Contains(logs, filepath.Base(f.dir)+string(filepath.Separator)) {
 		t.Errorf("log = %s", logs)
 	}
 
 	// No file at all: the version, and no dead link.
-	for _, id := range []string{"windows", "steamdeck"} {
+	for _, id := range []string{"windows", "steamdeck", "android"} {
 		if err := os.Remove(filepath.Join(f.dir, platformNames[id])); err != nil {
 			t.Fatal(err)
 		}

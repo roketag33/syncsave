@@ -963,7 +963,7 @@ jobs:
 
       - name: shellcheck
         run: |
-          shellcheck -x .github/scripts/*.sh deploy/roketlab/release/*.sh packaging/*.sh packaging/keys/*.sh
+          shellcheck -x .github/scripts/*.sh deploy/roketlab/release/*.sh packaging/*.sh packaging/keys/*.sh packaging/android/*.sh
 
       - name: one version, any divergence refused
         run: node packaging/version.mjs --test
@@ -1208,6 +1208,78 @@ jobs:
       # The same versions, the application at rest, without a gesture.
       - name: update the application nobody looks at
         run: go test -count=1 -v -timeout 12m -tags updatetest -run TestAutomaticNSIS ./packaging/updatetest/
+
+  # Story 10.7: the APK of this version, without a signature. release.yml takes
+  # it over from the green ci of main and signs it, once the Android key exists.
+  # Its trials on emulators are in android.yml.
+  android-unsigned:
+    name: Android application (unsigned)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+      NDK_VERSION: 29.0.14206865
+      BUILD_TOOLS_VERSION: 36.0.0
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The tag of the first published version, for the last step.
+          fetch-depth: 0
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: "9.9.3"
+          cache-disabled: true
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Android NDK and build tools
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "build-tools;$BUILD_TOOLS_VERSION" "platforms;android-36" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >>"$GITHUB_ENV"
+
+      - name: build the application
+        run: packaging/android/build.sh out/unsigned.apk
+
+      - name: check the application
+        run: |
+          IFS=. read -r major minor patch <<<"$(node packaging/version.mjs)"
+          bash apps/android/ci/check-app.sh out/unsigned.apk \
+            "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+            "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION" "$((major * 1000000 + minor * 1000 + patch))" release
+
+      - name: signature with throwaway keys
+        run: VERSION="$(node packaging/version.mjs)" packaging/android/test-sign.sh out/unsigned.apk
+
+      # The programs of players installed before Android existed read the new
+      # manifest: the very code of v0.1.0 checks a release that names an APK.
+      - name: the first published version accepts a release with an APK
+        run: |
+          set -euo pipefail
+          printf 'a daemon' >syncsave-9.9.9-linux-amd64
+          cp out/unsigned.apk SyncSave-9.9.9-android.apk
+          public="$(go run ./cmd/release-tool keygen --out "$RUNNER_TEMP/test.pem" | sed -n 's/^public_key: //p')"
+          [ -n "$public" ]
+          go run ./cmd/release-tool sign --key "$RUNNER_TEMP/test.pem" --version 9.9.9 --out "$PWD/signed" \
+            --file daemon:linux-amd64:syncsave-9.9.9-linux-amd64 --file android:android-arm64:SyncSave-9.9.9-android.apk
+          rm "$RUNNER_TEMP/test.pem"
+          git worktree add -q "$RUNNER_TEMP/v0.1.0" v0.1.0
+          cd "$RUNNER_TEMP/v0.1.0"
+          if grep -q android internal/core/releasesign/releasesign.go; then echo "v0.1.0 knows Android?"; exit 1; fi
+          go run ./cmd/release-tool verify --dir "$GITHUB_WORKSPACE/signed" --public-key "$public"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-unsigned
+          path: out/unsigned.apk
+          if-no-files-found: error
 
   # Story 4.8: the five files players install, checked together, kept as one
   # artifact. release.yml publishes this artifact as it is, from the green ci
