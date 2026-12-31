@@ -5,7 +5,9 @@ installed over an older one, and signs no identifier but app.syncsave.debug
 and app.syncsave.e2e.
 
 Never sign app.syncsave with it: the key of the published application is
-made with story 10.7 and never enters this repository.
+made by packaging/android/create-key.sh and never enters this repository.
+Neither trial identifier is ever published, and app.syncsave.debug never
+updates itself.
 
 trial-not-secret.sha256 is the SHA-256 of its certificate; the CI compares
 the APK it publishes with it.

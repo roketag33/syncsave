@@ -583,6 +583,15 @@ La lecture des jeux ne bloque aucun écran, se compte et s'arrête. Un accès pe
 - Hors ligne, le jeu s'ouvre en moins de 10 s, avec `gate.offline` en message bref par-dessus l'émulateur, sans attente de 3 s.
 - **États** : les sept mots du vocabulaire, sur chaque jeu, avec une phrase qui les explique. Jaune pour une partie à sa place, rouge pour un échec ; le mot suffit sans la couleur.
 
+`[HYPOTHÈSE 2026-12-31]` Mise à jour de l'application, construite par la 10.7 :
+
+- **Accueil** : « Une nouvelle version de {produit} est prête. » et le bouton « Mettre à jour ». Jamais l'action principale : c'est « Jouer ». Rien d'autre ne le rappelle, ni notification ni fenêtre.
+- **La première fois**, un écran prévient qu'Android demande un accord, une seule fois ; au retour de la page d'Android, la suite est automatique, comme à la porte avant le jeu.
+- **Pendant** : l'avancement en pourcentage, ce qui va se passer ensuite (l'application se ferme, ou Android demande de confirmer sous Android 11), et ce qui reste en place. « Annuler » jusqu'à la fin du téléchargement ; quitter l'application arrête le téléchargement.
+- **Après** : l'application s'est fermée, le joueur la rouvre ; un message bref dit qu'elle est à jour.
+- **Tout seul** : console au repos, écran éteint, Wi-Fi. Le joueur ne voit que le message bref à l'ouverture suivante. Réglage « Mises à jour automatiques », oui par défaut.
+- **Échec** : une phrase, « Réessayer » et « Retour ». Une vérification manquée ne se dit pas.
+
 ## Parcours clés
 
 Protagonistes fictifs, sauf le fondateur (UJ-2). Chaque parcours cite les parcours du PRD par leur identifiant.

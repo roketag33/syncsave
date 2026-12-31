@@ -182,3 +182,17 @@ L'utilisateur a trouvé l'interface froide (« elle devrait ressembler au site �
 | Moteur arrêté, fenêtre invisible `[HYPOTHÈSE]` | La coque le relance toutes les 30 secondes tant que personne ne voit la fenêtre, et prévient après 5 minutes. | Personne n'est là pour appuyer sur « Relancer ». |
 | Démarrage avec la session `[HYPOTHÈSE]` | Aucune fenêtre (`--background`) ; sans zone de notification, elle est réduite. | « Pas qu'il y ait le truc toujours ouvert. » |
 | Priorité du Démon `[HYPOTHÈSE]` | Sous la normale, toujours. | Le jeu passe avant une compression ou un envoi. |
+
+## Le 2026-12-31 : mise à jour de l'application Android (10.7)
+
+L'utilisateur a demandé que l'application se mette à jour seule, console portable comprise, « avec peut-être un petit bouton ».
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Quand l'application s'installe seule `[HYPOTHÈSE]` | Une fois par jour au plus, console au repos et écran éteint, Wi-Fi non compté, batterie pas faible. Écran allumé : seulement sur une pression de « Mettre à jour ». | « Jamais pendant un jeu » : Android ne dit pas de façon sûre qu'un jeu tourne ; un écran éteint, si. |
+| Accord demandé une fois `[HYPOTHÈSE]` | L'accord d'installer est demandé à la première pression sur « Mettre à jour », pas à la première ouverture. | Une question de moins au départ, posée quand elle a un sens. |
+| Réglage sur non `[HYPOTHÈSE]` | Plus aucune recherche, donc plus de ligne sur l'accueil. Le remettre sur oui cherche aussitôt. | Un seul réglage, sans second bouton « chercher ». |
+| Clé Android absente `[HYPOTHÈSE]` | La version est publiée sans Android, avec un avertissement ; une clé fausse ou à moitié réglée arrête tout. | Les autres paquets n'attendent pas ; une mauvaise clé couperait tous les joueurs des mises à jour. |
+| Empreinte de la clé dans le dépôt `[HYPOTHÈSE]` | `packaging/keys/android.sha256`, publique, écrite par le script de création. | Refuser une autre clé avant de signer quoi que ce soit. |
+| Page de téléchargement `[HYPOTHÈSE]` | Elle propose Android dès qu'une version porte l'APK. La page d'accueil garde « Android : bientôt ». | Il faut une première installation ; l'annonce aux joueurs attend le contrôle sur une vraie console. |
+| Passage de la version d'essai à l'officielle | Nouvelle installation et nouvel appairage ; l'essai se désinstalle ensuite. | Autre identifiant et autre clé : pour Android, ce sont deux applications. |
