@@ -38,6 +38,12 @@ async function poll() {
   });
 }
 
+/** Polls until the application asks to rest: each act renders one step only. */
+async function rested(fake: FakeTransport) {
+  for (let i = 0; i < 6 && fake.rests.length === 0; i++) await poll();
+  expect(fake.rests.length).toBeGreaterThan(0);
+}
+
 beforeEach(() => {
   localStorage.clear();
   vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -85,9 +91,7 @@ describe('the application at rest', () => {
   it('opened hidden, tells the choice that appeared since the last window, and nothing it told before', async () => {
     const first = quietFake();
     const view = render(<App transport={first} lang="fr" />);
-    await poll();
-    await poll();
-    await waitFor(() => expect(first.rests.length).toBeGreaterThan(0));
+    await rested(first);
     expect(localStorage.getItem(notifyStorageKey)).not.toBeNull();
     view.unmount();
 
@@ -96,17 +100,13 @@ describe('the application at rest', () => {
     const woken = render(<App transport={second} lang="fr" background />);
     await waitFor(() => expect(second.notifications).toHaveLength(1));
     expect(second.notifications[0]?.body).toBe(t('desktop.notify.conflict', { n: 1 }));
-    await poll();
-    await poll();
-    await waitFor(() => expect(second.rests.length).toBeGreaterThan(0));
+    await rested(second);
     woken.unmount();
 
     const third = quietFake();
     third.status = conflicted();
     render(<App transport={third} lang="fr" background />);
-    await poll();
-    await poll();
-    await waitFor(() => expect(third.rests.length).toBeGreaterThan(0));
+    await rested(third);
     expect(third.notifications).toHaveLength(0);
   });
 
@@ -121,9 +121,7 @@ describe('the application at rest', () => {
     const next = quietFake();
     next.status = conflicted();
     render(<App transport={next} lang="fr" background />);
-    await poll();
-    await poll();
-    await waitFor(() => expect(next.rests.length).toBeGreaterThan(0));
+    await rested(next);
     expect(next.notifications).toHaveLength(0);
   });
 
@@ -163,9 +161,7 @@ describe('the application at rest', () => {
     fake.rests = [];
     fake.status = statusOf([save(titleA, [binding('eden', 'local_changes', { cause: 'emulator_running' })])]);
     fake.attention = 'held';
-    await poll();
-    await poll();
-    await waitFor(() => expect(fake.rests.length).toBeGreaterThan(0));
+    await rested(fake);
     expect(new Set(fake.rests)).toEqual(new Set(['held']));
   });
 
