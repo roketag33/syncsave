@@ -20,7 +20,7 @@ import (
 // The names of the games, read on the device itself so that the player is
 // never asked to name a game from its id. They come from what the emulator
 // already wrote: the save (Dolphin), the list of games or the log (Eden and
-// its forks), the name of the save file, which is the one of the ROM
+// its forks), a file of the save (foldernames.go), the name of the save file, which is the one of the ROM
 // (RetroArch, melonDS). They only name a Game: they never identify it, bind
 // it or hold it (AD-08), so a file that is absent, unreadable or of another
 // format simply gives no name. Nothing read here is ever sent (INV-1, INV-2).
@@ -128,6 +128,8 @@ func nameSaves(emus []Emulator, env Env) {
 				name = gciGameName(env, filepath.Join(s.Dir, s.File))
 			case a.KeyFamily == adapters.KeyFamilyROMHash && s.File != "":
 				name = fileGameName(s.File)
+			case a.TranslationStrategy == adapters.StrategyTitleFolder && a.KeyFamily == adapters.KeyFamilyDiscSerial && !s.Vacant:
+				name = folderGameName(env, s.Dir)
 			}
 			if name = strings.TrimSpace(name); !adapters.ValidGameName(name) {
 				continue
