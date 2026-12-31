@@ -98,10 +98,16 @@ func absentCause(found detect.Result, id string) string {
 // its index (E03-REQ-23, E03-REQ-25). Nothing is written for it: the Daemon
 // never adds an entry to the index (E03-REQ-21). A fork of several profiles
 // without a choice adds nothing: the choice is asked already.
+//
+// Eden and its forks have the same wait when the place of the save is not
+// certain (no profile folder, a game the emulator does not show), for a Save
+// that no emulator of this device holds: with one, the player has it already.
 func (o *Ops) launchNeeded(st *state.State, found detect.Result, saves []StatusSave) []StatusSave {
+	held := slices.Clone(saves)
 	for _, emu := range found.Emulators {
 		a := emu.Adapter
-		if a.TranslationStrategy != adapters.StrategyRyujinxIMKVDB {
+		eden := a.TranslationStrategy == adapters.StrategyEdenProfileUUID
+		if !eden && a.TranslationStrategy != adapters.StrategyRyujinxIMKVDB {
 			continue
 		}
 		profile, ok := forkProfile(st, emu)
@@ -118,6 +124,9 @@ func (o *Ops) launchNeeded(st *state.State, found detect.Result, saves []StatusS
 				continue
 			}
 			if slices.ContainsFunc(st.Bindings, func(b state.Binding) bool { return b.Adapter == a.ID && b.TitleID == key.TitleID }) {
+				continue
+			}
+			if eden && (st.Ignored(key.System, key.TitleID) || slices.ContainsFunc(held, func(s StatusSave) bool { return s.Key == key })) {
 				continue
 			}
 			if _, launched := findSave(emu, profile, key.TitleID); launched {

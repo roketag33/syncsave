@@ -11,14 +11,18 @@ import (
 
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/romhash"
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/scope"
 	"github.com/roketag33/syncsave/internal/protocol"
 )
 
-// vacantBudget bounds the time one detection spends hashing the ROMs of games
-// without a save. The hashes are cached: a detection cut short finds none, and
-// the next one goes on from there.
+// vacantBudget bounds the time one detection spends on the ROMs of the games
+// without a save. Their hashes are cached: a detection cut short finds none,
+// and the next one goes on from there. vacantROMsMax bounds their number below
+// what the Daemon caches, or no detection would ever reach the end.
 var vacantBudget = 3 * time.Second
+
+const vacantROMsMax = 4000
 
 // vacantSaves returns the place of the save of each game the account has a
 // save of (Env.Wanted) and RetroArch none on this device, when what RetroArch
@@ -62,21 +66,18 @@ func (r *retroRoot) vacantSaves(c *adapters.Catalog, a *adapters.Adapter, saves 
 		ordered = append(ordered, base)
 	}
 	slices.Sort(ordered)
-	start := time.Now()
 	places := map[string][]string{} // hash of a ROM -> names of its save
 	for _, base := range ordered {
-		roms := r.vacantROMs(c, a, base, sorted, env)
-		if len(roms) == 0 {
-			continue
-		}
-		if time.Since(start) > vacantBudget {
+		if r.spent > vacantBudget || r.searched > vacantROMsMax {
 			// A second copy of a game found may be among the rest.
-			env.Logger.Info("the search of the games without a save goes on at the next detection", "adapter", a.ID)
+			env.Logger.Info("the search of the games without a save is not over", "adapter", a.ID, "roms", r.searched)
 			return nil
 		}
-		if hash, _ := hashROMs(roms, a, env); wanted[hash] {
+		start := time.Now()
+		if hash := r.vacantHash(c, a, base, sorted, env); wanted[hash] {
 			places[hash] = append(places[hash], base)
 		}
+		r.spent += time.Since(start)
 	}
 	var out []Save
 	for hash, names := range places {
@@ -170,10 +171,11 @@ func (r *retroRoot) folderOf(key, name string) (string, bool) {
 	return filepath.Join(r.root, name), true
 }
 
-// vacantROMs returns the ROMs of a base name whose save would be the one of a
-// new game of a; none when a save has this name already, wherever it is, when
-// another core may run them, or when the name of the save is not certain.
-func (r *retroRoot) vacantROMs(c *adapters.Catalog, a *adapters.Adapter, base string, sorted bool, env Env) []romRef {
+// vacantHash returns the hash of the ROM of a base name whose save would be
+// the one of a new game of a; "" when a save has this name already, wherever
+// it is, when another core may run the game, when several games have this name,
+// or when the name of the save is not certain.
+func (r *retroRoot) vacantHash(c *adapters.Catalog, a *adapters.Adapter, base string, sorted bool, env Env) string {
 	roms := r.playlistROMs(base, a.ROMExtensions)
 	for _, rr := range r.contentROMs(base, a.ROMExtensions) {
 		if !slices.Contains(roms, rr) {
@@ -181,27 +183,65 @@ func (r *retroRoot) vacantROMs(c *adapters.Catalog, a *adapters.Adapter, base st
 		}
 	}
 	if len(roms) == 0 || r.savedAs(base) || !r.runBy(a, base, roms) || (!sorted && r.sharedName(c, a, base)) {
-		return nil
+		return ""
 	}
-	out := roms[:0]
+	r.searched += len(roms)
+	hash := ""
 	for _, rr := range roms {
-		if rr.sealed {
-			return nil
-		}
-		if rr.archive {
-			entry, err := romhash.ZipEntryOn(env.FS, rr.file, a.ROMExtensions, rr.entry)
+		p := rr.file
+		switch {
+		case rr.sealed:
+			return ""
+		case rr.archive:
+			entry, err := env.Names.zipEntry(env.FS, rr, a.ROMExtensions)
 			if errors.Is(err, romhash.ErrNoEntry) {
 				continue // an archive of another system
 			}
 			// The save takes the name of the archive or of the ROM in it,
 			// depending on how the game is started: both must be one.
 			if err != nil || baseOf(lastSegment(entry)) != base || baseOf(filepath.Base(rr.file)) != base {
-				return nil
+				return ""
 			}
+			p = romhash.ArchivePath(rr.file, entry)
 		}
-		out = append(out, rr)
+		h, err := env.HashROM(a.ROMHash, p)
+		if err != nil || (hash != "" && h != hash) {
+			return ""
+		}
+		hash = h
 	}
-	return out
+	return hash
+}
+
+// zipEntry is romhash.ZipEntryOn, kept while the archive does not change: the
+// archives of a whole collection are not opened at each detection.
+func (c *NameCache) zipEntry(fsys savefs.FS, rr romRef, exts []string) (string, error) {
+	info, err := fsys.Stat(rr.file)
+	if err != nil {
+		return "", err
+	}
+	key := strings.Join(append([]string{rr.file, rr.entry}, exts...), "\x00")
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if kept, ok := c.zips[key]; ok && kept.size == info.Size() && kept.mod.Equal(info.ModTime()) {
+		return kept.entry, kept.err
+	}
+	entry, err := romhash.ZipEntryOn(fsys, rr.file, exts, rr.entry)
+	if err == nil || errors.Is(err, romhash.ErrNoEntry) {
+		if c.zips == nil {
+			c.zips = map[string]zippedROM{}
+		}
+		c.zips[key] = zippedROM{size: info.Size(), mod: info.ModTime(), entry: entry, err: err}
+	}
+	return entry, err
+}
+
+// zippedROM is the ROM found in an archive, or why there is none.
+type zippedROM struct {
+	size  int64
+	mod   time.Time
+	entry string
+	err   error
 }
 
 // savedAs reports whether a save file of any core has this base name.

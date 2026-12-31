@@ -87,9 +87,9 @@ type Env struct {
 	// of story 3.5); nil records nothing.
 	Pinned func(path string) (adapter, romHash string, ok bool)
 	// Wanted holds, by Adapter id, the title ids of the Saves of the account
-	// this device may receive: a game found without a save, whose id is one of
-	// them, is returned with the place its save will take (Save.Vacant). nil
-	// looks for none.
+	// this device may receive: one of them that has no save here is returned
+	// with the place its save will take (Save.Vacant), when that place is
+	// certain. nil looks for none.
 	Wanted map[string]map[string]bool
 	// Names keeps the names read in the files of the emulators from one
 	// detection to the next; nil reads them each time.
@@ -171,8 +171,10 @@ type Save struct {
 	// bytes for a save: the Daemon holds it.
 	Compressed bool
 	Key        protocol.SaveKey
-	// Vacant: the game is on this device and was never played here. File is
-	// the name its emulator will give to its save; it does not exist yet.
+	// Vacant: the save was never on this device, which has its place: Dir for a
+	// save folder, else Dir and File, the name the emulator will give (for a
+	// GCI file, a stand-in: GCIFile gives the name). It does not exist yet, nor
+	// does perhaps the folder of a file.
 	Vacant bool
 	// Name is the name this device keeps of the game (names.go); "" when it
 	// keeps none. It never identifies the game.
@@ -234,6 +236,14 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 			emu, err = scanPortFolder(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
 		default:
 			emu, err = scanLayouts(env.FS, a, fr.root, fr.end, fr.method, env.Logger)
+		}
+		if err == nil {
+			switch a.TranslationStrategy {
+			case adapters.StrategyEdenProfileUUID, adapters.StrategyTitleFolder, adapters.StrategyPortFolder:
+				addVacantFolders(c, &emu, fr.end, env)
+			case adapters.StrategyDolphinGCI:
+				addVacantGCI(&emu, fr.end, env)
+			}
 		}
 		if err != nil {
 			if env.Failed != nil {

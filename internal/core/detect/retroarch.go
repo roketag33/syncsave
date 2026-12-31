@@ -13,6 +13,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/romhash"
@@ -94,6 +95,10 @@ type retroRoot struct {
 	// cores are the cores installed, read at the first need.
 	cores     []installedCore
 	coresRead bool
+	// searched and spent are the ROMs that the search of the games without a
+	// save took so far, and the time it spent on them, for every Adapter.
+	searched int
+	spent    time.Duration
 	// denied counts the save files and folders skipped by the deny list.
 	denied int
 }

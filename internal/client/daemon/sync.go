@@ -269,11 +269,12 @@ func (o *Ops) CatchUp(ctx context.Context) (SyncResult, error) {
 // the account for a game it has and never played, it goes on at once with it:
 // the first synchronisation of a new device brings its saves, not the next one.
 func (o *Ops) runAll(ctx context.Context) (SyncResult, error) {
+	before := o.wantedNow()
 	res, err := o.run(ctx, nil, modeSync, o.cfg.Clock.Now())
 	if err != nil {
 		return res, err
 	}
-	more, err := o.awaitsMore()
+	more, err := o.awaitsMore(before)
 	if err != nil || !more {
 		// What this run did stands; the next one looks again.
 		return res, nil
@@ -297,10 +298,11 @@ func (o *Ops) runAll(ctx context.Context) (SyncResult, error) {
 }
 
 // awaitsMore reports whether a game of this device has a Save in the account
-// that no Binding waits for yet.
-func (o *Ops) awaitsMore() (bool, error) {
+// that no Binding waits for yet. Those of before, wanted when the run started,
+// were looked for by its own detection.
+func (o *Ops) awaitsMore(before map[string]map[string]bool) (bool, error) {
 	st, err := state.Load(o.cfg.StateDir)
-	if err != nil || len(o.wanted(st)) == 0 {
+	if err != nil || !wantsMore(before, o.wanted(st)) {
 		return false, err
 	}
 	found, err := o.detect(st)
