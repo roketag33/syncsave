@@ -53,8 +53,9 @@ var (
 	// fileKind is the kind of file that follows a name in the list of games
 	// (NSP, XCI, NUP...).
 	fileKind = regexp.MustCompile(`^[A-Z0-9]{2,5}$`)
-	// dumpTag is a tag at the end of the name of a ROM: (Europe), [!].
-	dumpTag = regexp.MustCompile(`\s*(?:\([^()]*\)|\[[^\[\]]*\])$`)
+	// dumpTags are the tags after the name of a ROM, and what tools add behind
+	// them: "Quest (Europe) (Rev 1)_patched".
+	dumpTags = regexp.MustCompile(`\s*[(\[][^()\[\]]*[)\]].*$`)
 )
 
 // NameCache keeps the names read in the files of an emulator while they do
@@ -269,19 +270,11 @@ func gciGameName(env Env, file string) string {
 }
 
 // fileGameName is the name of a save file, which its emulator takes from the
-// ROM, without its extension nor the tags of a dump at its end.
+// ROM, without its extension nor the tags of a dump.
 func fileGameName(file string) string {
 	base := strings.TrimSuffix(file, path.Ext(file))
-	name := base
-	for {
-		short := dumpTag.ReplaceAllString(name, "")
-		if short == name {
-			break
-		}
-		name = short
+	if name := dumpTags.ReplaceAllString(base, ""); strings.TrimSpace(name) != "" {
+		return name
 	}
-	if strings.TrimSpace(name) == "" {
-		return base
-	}
-	return name
+	return base
 }

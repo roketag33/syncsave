@@ -157,6 +157,7 @@ func TestFileGameName(t *testing.T) {
 	for file, want := range map[string]string{
 		"Invented Quest (Europe) (Rev 1).sav": "Invented Quest",
 		"Invented Quest [!].srm":              "Invented Quest",
+		"Invented Quest (France)_apfix.sav":   "Invented Quest",
 		"Quest v1.2.sav":                      "Quest v1.2",
 		"(Demo).sav":                          "(Demo)",
 	} {
