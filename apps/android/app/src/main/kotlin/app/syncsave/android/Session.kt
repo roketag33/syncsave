@@ -140,6 +140,9 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     @Volatile private var updateTurn = 0
     private var looking = false
 
+    /** The last update that nobody asked for. */
+    private var alone = -1
+
     /** The folders are to be read when nothing else goes on. */
     private var stale = false
 
@@ -379,8 +382,10 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     /** Asked by Android, which found the console idle: finds a newer version,
      *  and installs it where no question is needed. */
     fun backgroundUpdate(done: () -> Unit) {
-        if (!updates.possible || !updates.automatic || visible) return done()
+        // Nor beside the update the player started, which Android may still ask about.
+        if (!updates.possible || !updates.automatic || visible || model.screen == Screen.UPDATE) return done()
         val mine = ++updateTurn
+        alone = mine
         val may = { mine == updateTurn && !visible && updates.nobodyPlays() }
         updater.execute {
             runCatching {
@@ -395,7 +400,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     }
 
     fun stopBackgroundUpdate() {
-        if (!visible) cancelUpdate()
+        if (alone == updateTurn) cancelUpdate()
     }
 
     /** What only waits for the network or a quiet moment, not for a licence. */
