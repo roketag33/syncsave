@@ -20,7 +20,7 @@ export const trialSoonDays = 3;
 /** Causes of a failed Binding that mean the storage went away. */
 export const storageCauses: readonly string[] = ['storage_error', 'storage_not_connected'];
 
-export type NotificationKind = 'conflict' | 'failure' | 'storage' | 'trial';
+export type NotificationKind = 'conflict' | 'failure' | 'storage' | 'trial' | 'update';
 
 /** A notification to show: its body, a message of the catalogue with its arguments. */
 export interface Notification {
@@ -40,10 +40,12 @@ export interface NotifyState {
   storageAway: boolean | null;
   /** The upload_until of the trial already told; kept across launches by the caller. */
   trialTold: string | null;
+  /** The new version already told; kept across launches by the caller. */
+  updateTold: string | null;
 }
 
-export function initialNotifyState(trialTold: string | null = null): NotifyState {
-  return { conflicts: null, problemsSince: null, problemsTold: false, storageAway: null, trialTold };
+export function initialNotifyState(trialTold: string | null = null, updateTold: string | null = null): NotifyState {
+  return { conflicts: null, problemsSince: null, problemsTold: false, storageAway: null, trialTold, updateTold };
 }
 
 /** What a window opened in the background must know of the last one, which went. */
@@ -58,8 +60,8 @@ export function remember(state: NotifyState): string {
  * The state a window opened in the background goes on with. Nobody saw it
  * open: what was not told before is new, also when nothing was kept.
  */
-export function recall(raw: string | null, trialTold: string | null): NotifyState {
-  const state: NotifyState = { ...initialNotifyState(trialTold), conflicts: [], storageAway: false };
+export function recall(raw: string | null, trialTold: string | null, updateTold: string | null = null): NotifyState {
+  const state: NotifyState = { ...initialNotifyState(trialTold, updateTold), conflicts: [], storageAway: false };
   try {
     const kept = JSON.parse(raw ?? '') as Partial<Remembered>;
     return {
@@ -77,6 +79,8 @@ export interface NotifyInput {
   status: StatusResult;
   /** The number of active problems (Problems, ECR-24) at this status. */
   problems: number;
+  /** A game runs: a new version waits for its end to be told. */
+  playing?: boolean;
 }
 
 /** Whether a failed Binding of the status says the storage went away. */
@@ -136,8 +140,16 @@ export function nextNotifications(
     out.push({ kind: 'trial', bodyKey: 'desktop.notify.trial', args: { n: days } });
   }
 
+  // A new version: once per version, never during a game.
+  let updateTold = prev.updateTold;
+  const update = input.status.update;
+  if (update?.available_version && update.available_version !== updateTold && !input.playing) {
+    updateTold = update.available_version;
+    out.push({ kind: 'update', bodyKey: update.automatic ? 'desktop.notify.update_auto' : 'desktop.notify.update' });
+  }
+
   return {
-    state: { conflicts: keys, problemsSince, problemsTold, storageAway: away, trialTold },
+    state: { conflicts: keys, problemsSince, problemsTold, storageAway: away, trialTold, updateTold },
     notifications: out,
   };
 }
