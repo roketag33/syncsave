@@ -36,6 +36,7 @@ import (
 	"github.com/roketag33/syncsave/internal/core/imkvdb"
 	"github.com/roketag33/syncsave/internal/core/romhash"
 	"github.com/roketag33/syncsave/internal/core/scope"
+	"github.com/roketag33/syncsave/internal/protocol"
 )
 
 // FormatVersion is the only catalogue format this Core reads.
@@ -492,7 +493,7 @@ func (a *Adapter) validate() error {
 		return fmt.Errorf("key_family %q is unknown to this Daemon", a.KeyFamily)
 	case !knownStrategies[a.TranslationStrategy]:
 		return fmt.Errorf("translation_strategy %q is unknown to this Daemon", a.TranslationStrategy)
-	case !slotPattern.MatchString(a.Slot):
+	case !slotPattern.MatchString(a.Slot), !protocol.ValidBaseSlot(a.Slot):
 		return fmt.Errorf("slot %q is invalid", a.Slot)
 	case a.StabilitySeconds < 0 || a.StabilitySeconds > 3600:
 		return errors.New("stability_seconds must be between 0 and 3600")
