@@ -95,12 +95,32 @@ func TestDaemonAlone(t *testing.T) {
 	d.worksAfter(t)
 }
 
-// TestAppImage, E04-REQ-133: the application runs from an AppImage of the
-// player and launches its Daemon; the update replaces the AppImage, the
-// application starts itself again with the new Daemon, and so does the next
-// session, started by the autostart entry of the application.
-func TestAppImage(t *testing.T) {
-	current, next := versions(t)
+// appSession is a player whose home holds the AppImage N.
+type appSession struct {
+	home, app, stateDir, marker, cli string
+	d                                *Device
+	start                            func(command string)
+	logout                           func()
+}
+
+const shell, daemon = "syncsave-desktop", "syncsave"
+
+func extractAppImage(t *testing.T, image string) string {
+	t.Helper()
+	dir := t.TempDir()
+	// A published file has no right to be run: a player gives it.
+	copied := filepath.Join(dir, "app.AppImage")
+	copyFile(t, copied, image, 0o755)
+	cmd := exec.Command(copied, "--appimage-extract")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("extract: %v: %.500s", err, out)
+	}
+	return filepath.Join(dir, "squashfs-root", "usr", "bin")
+}
+
+func newAppSession(t *testing.T, s *Service) *appSession {
+	t.Helper()
 	home := t.TempDir()
 	stateDir := filepath.Join(home, ".local", "state", "syncsave")
 	app := filepath.Join(home, "Applications", "SyncSave.AppImage")
@@ -108,22 +128,8 @@ func TestAppImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	copyFile(t, app, input(t, "UPDATE_APPIMAGE"), 0o755)
-	extract := func(image string) string {
-		t.Helper()
-		dir := t.TempDir()
-		// A published file has no right to be run: a player gives it.
-		copied := filepath.Join(dir, "app.AppImage")
-		copyFile(t, copied, image, 0o755)
-		cmd := exec.Command(copied, "--appimage-extract")
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("extract: %v: %.500s", err, out)
-		}
-		return filepath.Join(dir, "squashfs-root", "usr", "bin")
-	}
-	cli := filepath.Join(extract(app), "syncsave")
+	cli := filepath.Join(extractAppImage(t, app), "syncsave")
 
-	s := startService(t)
 	d := newDevice(t, s, cli, stateDir)
 
 	// Only the system and the display of the session: nothing that would
@@ -155,7 +161,6 @@ func TestAppImage(t *testing.T) {
 		}
 		go func() { _ = cmd.Wait() }()
 	}
-	const shell, daemon = "syncsave-desktop", "syncsave"
 	// The end of the session: every process of the player is stopped.
 	logout := func() {
 		for _, name := range []string{shell, daemon} {
@@ -172,6 +177,44 @@ func TestAppImage(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	})
+	return &appSession{home: home, app: app, stateDir: stateDir, marker: marker, cli: cli, d: d, start: start, logout: logout}
+}
+
+// TestAutomaticAppImage: as TestAutomaticNSIS, from an AppImage.
+func TestAutomaticAppImage(t *testing.T) {
+	current, next := versions(t)
+	s := startService(t)
+	s.publish(t, nil)
+	p := newAppSession(t, s)
+	p.start(p.app + " --background")
+	p.d.becomes(t, current, 60*time.Second)
+	p.d.sync(t)
+	before := p.d.durable(t)
+	p.d.becomes(t, next, 6*time.Minute)
+	waitFor(t, "one application without a window", 30*time.Second, func() error {
+		all, hidden := len(processes(shell, p.marker)), len(processes(shell, "SYNCSAVE_RESTARTED_HIDDEN=1"))
+		if all != 1 || hidden != 1 {
+			return fmt.Errorf("%d applications, %d without a window", all, hidden)
+		}
+		return nil
+	})
+	if digest(t, p.app) != digest(t, publishedFile(t, releasesign.KindDesktop)) {
+		t.Fatal("the AppImage of the player is not the published file")
+	}
+	p.d.unchanged(t, before, "after the automatic update")
+	p.d.worksAfter(t)
+}
+
+// TestAppImage, E04-REQ-133: the application runs from an AppImage of the
+// player and launches its Daemon; the update replaces the AppImage, the
+// application starts itself again with the new Daemon, and so does the next
+// session, started by the autostart entry of the application.
+func TestAppImage(t *testing.T) {
+	current, next := versions(t)
+	s := startService(t)
+	p := newAppSession(t, s)
+	home, app, cli, marker, d, start, logout := p.home, p.app, p.cli, p.marker, p.d, p.start, p.logout
+	extract := func(image string) string { return extractAppImage(t, image) }
 
 	start(app)
 	d.waitDaemon(t, current, 60*time.Second)
@@ -233,6 +276,9 @@ func TestAppImage(t *testing.T) {
 		return nil
 	})
 	runsNext("after the update")
+	if len(processes(shell, "SYNCSAVE_RESTARTED_HIDDEN=0")) != 1 {
+		t.Error("the application did not come back with its window")
+	}
 	d.unchanged(t, before, "after the update")
 
 	// The next session, through the entry the application wrote.
