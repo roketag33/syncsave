@@ -244,6 +244,19 @@ Publication d'une version signée depuis GitHub, servie par roketlab (AD-09, AD-
 - **E04-REQ-154 — Runbook :** Le runbook de roketlab doit décrire publier, corriger une mauvaise version, changer ou perdre une clé, et garder une copie des clés.
 - **E04-REQ-155 — Scripts essayés :** La CI doit essayer les scripts du conteneur de publication avec des clés jetables.
 
+### Mac (demande de l'utilisateur, 2027-01-01)
+
+- **E04-REQ-156 — Un seul fichier :** L'application Mac doit être une image disque unique, pour Apple Silicon et Intel, qui contient l'application et son Démon.
+- **E04-REQ-157 — À sa place :** WHILE l'application ne tourne pas depuis un dossier Applications, elle ne doit ni démarrer avec la session ni se mettre à jour, et doit dire d'y être glissée.
+- **E04-REQ-158 — Au repos :** WHILE la fenêtre est fermée, l'application doit garder son icône de la barre des menus et quitter le Dock ; rouverte, elle doit montrer sa fenêtre, sans second exemplaire.
+- **E04-REQ-159 — Démarrage :** WHEN la session s'ouvre, l'application installée doit démarrer sans fenêtre, sauf si le joueur l'a désactivé.
+- **E04-REQ-160 — Émulateur ouvert :** WHILE un émulateur tourne, ou si la liste des processus est illisible, aucune sauvegarde reçue ne doit être écrite sous lui (INV-3).
+- **E04-REQ-161 — Dossier refusé :** IF macOS refuse un dossier, THEN l'application doit le dire avec le geste à faire, et ne jamais tenir ses sauvegardes pour supprimées.
+- **E04-REQ-162 — Mise à jour :** WHEN une version vérifiée s'installe, l'application doit être remplacée en un seul renommage, hors de tout jeu, sans toucher à l'état ni aux sauvegardes.
+- **E04-REQ-163 — Retour arrière :** IF la nouvelle version ne démarre pas, THEN la précédente doit revenir et tourner, et la nouvelle ne doit plus s'installer d'elle-même.
+
+Prouvé par `.github/workflows/mac.yml` sur Apple Silicon et Intel : `TestMacInstall`, `TestMacUpdate`, `TestMacAutomatic`, `TestMacRollback` (`packaging/updatetest/darwin_test.go`). Reste à la main, sur le Mac de l'utilisateur : la première ouverture bloquée par macOS, la question d'accès à Documents, et la mise à jour par-dessus une application téléchargée.
+
 ## Story Coverage Matrix
 
 Ordre de construction : 4.4, 4.1, 4.2, 4.5, 4.6, 4.3, puis 4.7 et 4.8 en parallèle (4.7 fusionne la première).
@@ -272,7 +285,7 @@ Ordre de construction : 4.4, 4.1, 4.2, 4.5, 4.6, 4.3, puis 4.7 et 4.8 en parall�
 
 ## Boundaries
 
-- Non-goal : interface manette et plugin Decky (E05) ; client des consoles (E06) ; application Android (E10) ; macOS.
+- Non-goal : interface manette et plugin Decky (E05) ; client des consoles (E06) ; application Android (E10).
 - Non-goal : connexion WebDAV et Nextcloud et ses écrans de connexion (E08) ; ici seulement l'écran du choix, qui présente les stockages que le Démon déclare.
 - Non-goal : ouverture de l'option hébergée aux joueurs (E09) ; achat, clé de licence et espace compte côté Service (E07).
 - Non-goal : achat d'un certificat de signature de code Windows et choix de l'identité de l'éditeur : actes de l'utilisateur (OQ-24, OQ-31).

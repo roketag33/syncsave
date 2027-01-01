@@ -216,3 +216,52 @@ L'utilisateur a demandé ce qui arrive si le courant saute pendant une partie, p
 | Rappel `[HYPOTHÈSE]` | Oui par défaut, après 45 minutes jouées sans sauvegarde, une fois par silence. | La veille du PC ne compte pas. Avant de parler, le Démon relit une fois les dossiers, pour voir la première sauvegarde d'un jeu encore inconnu. |
 | Choix du joueur `[HYPOTHÈSE]` | Gardés par la fenêtre, comme la langue, et donnés à la coque avec les textes traduits. | La coque ne porte aucun texte, et la fenêtre n'existe pas pendant le jeu. |
 | Plein écran exclusif | Le repère peut être caché ; rien n'est tenté. | Passer par-dessus demanderait d'entrer dans le jeu. |
+
+## Le 2027-01-01 : le Mac
+
+« Fais le Mac aussi. » [DÉCISION DE L'UTILISATEUR 2027-01-01] : la condition du PRD (attendre une demande constatée) est levée. L'utilisateur a un Mac M3 et fera l'essai réel.
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Un fichier pour les deux puces `[HYPOTHÈSE]` | Image disque universelle, macOS 13 ou plus récent. | Personne n'a à connaître sa puce ; Go ne vise plus macOS 12. |
+| Signature | Ad hoc, sans compte Apple. La page explique la première ouverture. | Aucun achat ni compte sans l'utilisateur. |
+| Installation | Glisser l'icône vers Applications. Ailleurs, ni démarrage automatique ni mise à jour, et un bandeau le dit. | macOS fait tourner une application téléchargée depuis une copie temporaire. |
+| État du Démon `[HYPOTHÈSE]` | `~/Library/Application Support/SyncSave`. | L'usage du Mac, et un dossier que le Finder sait ouvrir pour tout enlever. |
+| Démarrage avec la session `[HYPOTHÈSE]` | Un agent du joueur (`~/Library/LaunchAgents`), désactivable dans les réglages ; un agent désactivé le reste. | Le réglage natif d'Apple ne permet pas de démarrer sans fenêtre. |
+| `⌘Q` `[HYPOTHÈSE]` | Quitte vraiment ; fermer la fenêtre laisse l'icône de la barre des menus. | Un menu « Quitter » qui ne quitte pas tromperait. |
+| Retour arrière `[HYPOTHÈSE]` | 90 secondes pour démarrer ; une version en échec ne s'installe plus d'elle-même, le bouton reste. | Ne pas recommencer en boucle. |
+| Dossier refusé par macOS `[HYPOTHÈSE]` | Une entrée de Problèmes par émulateur, avec le geste à faire ; les autres émulateurs continuent. | Un refus n'est pas une suppression. |
+| Émulateur sans version Mac connue | Il n'est pas proposé, et rien n'est écrit sous lui. | SyncSave ne saurait pas dire s'il tourne (INV-3). |
+| Repère pendant le jeu | Pas sur Mac. | Il reste à Windows. |
+| Textes | « ce PC » devient « cet appareil » dans l'application de bureau. | La même phrase vaut pour un Mac. |
+
+### Sources des chemins Mac
+
+Lues le 2027-01-01 dans le code de chaque projet, au commit de tête. `AS` est `~/Library/Application Support`.
+
+| Émulateur | Dossier | Processus | Source |
+|---|---|---|---|
+| RetroArch (tous les cœurs) | `~/Documents/RetroArch`, sinon `AS/RetroArch` ; réglages dans `AS/RetroArch/config` | `RetroArch` | libretro/RetroArch@8305e959, `frontend/drivers/platform_darwin.m` |
+| Ryujinx (Ryubing) | `AS/Ryujinx`, sinon `~/.config/Ryujinx` | `Ryujinx` | Ryubing@a33bbeea, `AppDataManager.cs` |
+| Eden | `~/.local/share/eden` | `eden` | eden@b0af4917, `src/common/fs/path_util.cpp` |
+| Eglantine | `~/.local/share/eglantine` | `eglantine` | Eglantine@0ec41f25, `path_util.cpp` |
+| Lichii | `~/.local/share/lichii` | `lichii` | Lichii@5970766a, `path_util.cpp` |
+| Dolphin (GC et Wii) | `AS/Dolphin` | `DolphinQt` | dolphin@c0e9ed32, `Common/CommonPaths.h`, `UICommon.cpp` |
+| PCSX2 | `AS/PCSX2` | `PCSX2` | pcsx2@2e19051c, `pcsx2/Pcsx2Config.cpp` |
+| PPSSPP | `~/.config/ppsspp` | `PPSSPPSDL`, `PPSSPPGold` | ppsspp@ab9a0346, `DarwinFileSystemServices.mm`, `Core/Util/PathUtil.cpp` |
+| DuckStation | `AS/DuckStation` | `DuckStation` | duckstation@1d5b5202, `src/core/core.cpp`, `settings.cpp` |
+| mGBA | `~/.config/mgba` | `mGBA`, `mgba` | mgba@d9d43713, `src/core/config.c` |
+| melonDS | `~/Library/Preferences/melonDS` | `melonDS` | melonDS@068ef390, `qt_sdl/main.cpp` |
+| Azahar | `~/.local/share/azahar-emu`, sinon `AS/Azahar` | `azahar` | azahar@8c0a86e5, `file_util.cpp` |
+| Lime3DS | `~/.local/share/lime3ds-emu`, sinon `AS/Lime3DS` | `lime3ds` | lime3ds-archive@c9dbb5bb, `file_util.cpp` |
+| Cemu | `AS/Cemu` | `Cemu` | Cemu@f1e764ea, `CemuApp.cpp` |
+| RPCS3 | `AS/rpcs3` | `rpcs3` | rpcs3@726ef095, `Utilities/File.cpp`, `Emu/vfs_config.h` |
+| Vita3K | `AS/Vita3K/Vita3K/fs`, ou son parent s'il a des données | `Vita3K` | Vita3K@22790fda, `app_init.cpp` |
+| shadPS4 | `AS/shadPS4` | `shadps4`, `shadPS4QtLauncher` | shadPS4@272a31ba, `path_util.cpp` |
+| Snes9x | `AS/Snes9x/SRAMs` | `Snes9x` | snes9x@e466fef5, `macosx/mac-file.mm` |
+| VisualBoyAdvance-M | `AS/visualboyadvance-m` | `visualboyadvance-m` | v2.2.3, `src/wx/wxvbam.cpp` |
+| Ship of Harkinian | `AS/com.shipofharkinian.soh` | `soh` | Shipwright@101b57f9, `soh/macosx/Info.plist.in` |
+| 2 Ship 2 Harkinian | `AS/com.2ship2harkinian.2s2h` | `2s2h` | 2ship2harkinian@abc661fb, `mm/macosx/Info.plist.in` |
+| Zelda64Recomp | `AS/Zelda64Recompiled` | `Zelda64Recompiled` | Zelda64Recomp@b65c482e, `src/game/config.cpp` |
+
+Laissés de côté, faute de source sûre : yuzu, Sudachi, Suyu, Citron et Citra (dépôts supprimés ou bloqués) ; RetroArch de l'App Store (bac à sable, chemin non vérifié) ; OpenEmu (il faudrait une fiche par cœur). Limites connues : un dossier choisi dans PPSSPP ou Snes9x est gardé dans les préférences de macOS, que SyncSave ne lit pas ; la prochaine version de VisualBoyAdvance-M passera dans un bac à sable, et sa fiche sera à revoir ; DuckStation portable, qui range ses données dans l'application, n'est pas trouvé.

@@ -36,14 +36,14 @@ Le message signé est la chaîne `syncsave-signed-release-v1`, puis un saut de l
 - `format` vaut `syncsave-release-manifest-v1`.
 - `version` est une version stricte `X.Y.Z` : nombres sans zéro de tête, ni préfixe `v`, ni préversion, ni métadonnée de construction.
 - `files` nomme de 1 à 64 fichiers (`MaxFiles`), chacun avec :
-  - `kind` : `daemon` (le Démon seul), `desktop` (l'installateur de l'application et du Démon : NSIS sur `windows-amd64`, AppImage sur `linux-amd64`), `muos` (le paquet `.muxzip` de la console muOS sur `linux-arm64`, story 6.4 ; voir « Paquet muOS ») ou `decky` (le `.zip` du plugin Decky du Steam Deck sur `linux-amd64`, story 4.7 : le joueur l'installe à la main depuis la page de téléchargement, aucun Démon ne l'installe) ou `android` (l'APK de l'application Android sur `android-arm64`, story 10.7 ; voir « Application Android ») ;
-  - `target` : `windows-amd64`, `linux-amd64`, `linux-arm64`, `linux-armv7` ou `android-arm64` ;
+  - `kind` : `daemon` (le Démon seul), `desktop` (l'installateur de l'application et du Démon : NSIS sur `windows-amd64`, AppImage sur `linux-amd64`, image disque sur `darwin-universal` ; voir « Application Mac »), `muos` (le paquet `.muxzip` de la console muOS sur `linux-arm64`, story 6.4 ; voir « Paquet muOS ») ou `decky` (le `.zip` du plugin Decky du Steam Deck sur `linux-amd64`, story 4.7 : le joueur l'installe à la main depuis la page de téléchargement, aucun Démon ne l'installe) ou `android` (l'APK de l'application Android sur `android-arm64`, story 10.7 ; voir « Application Android ») ;
+  - `target` : `windows-amd64`, `linux-amd64`, `linux-arm64`, `linux-armv7`, `android-arm64` ou `darwin-universal` (un Mac, quelle que soit sa puce) ;
   - un genre ou une cible a toujours la forme `^[a-z][a-z0-9-]{0,31}$` : 1 à 32 lettres minuscules ASCII, chiffres ou `-`, en commençant par une lettre `[HYPOTHÈSE]` ;
   - `name` : 1 à 128 lettres ASCII, chiffres, `.`, `_` ou `-`, commençant par une lettre ou un chiffre, jamais `manifest.json` ; c'est le nom sous lequel le Service sert le fichier ;
   - `size` : de 1 octet à 2 Gio (`MaxFileBytes`) ;
   - `sha256` : le SHA-256 des octets du fichier, 64 caractères hexadécimaux minuscules.
 - Un nom n'apparaît qu'une fois ; un couple (`kind`, `target`) aussi.
-- **Le lecteur est tolérant, l'outil est strict** (story 4.7). Un lecteur (Démon, Service, `release-tool verify`) accepte un genre ou une cible qu'il ne connaît pas, s'ils ont la forme valide, et ignore ce fichier : un Démon déjà installé continue de se mettre à jour quand un nouveau genre apparaît. La CI le prouve pour `android` avec le code de la v0.1.0, première version publiée : il vérifie sans erreur un manifeste qui nomme un APK. Les autres règles (nom, taille, SHA-256, doublons, nombre de fichiers) valent aussi pour un fichier ignoré, et une forme invalide refuse le manifeste (`update_invalid_manifest`). `release-tool sign` refuse tout genre et toute cible hors des listes ci-dessus.
+- **Le lecteur est tolérant, l'outil est strict** (story 4.7). Un lecteur (Démon, Service, `release-tool verify`) accepte un genre ou une cible qu'il ne connaît pas, s'ils ont la forme valide, et ignore ce fichier : un Démon déjà installé continue de se mettre à jour quand un nouveau genre apparaît. La CI le prouve pour `android` et `darwin-universal` avec le code de la v0.1.0, première version publiée : il vérifie sans erreur un manifeste qui nomme un APK et une image disque. Les autres règles (nom, taille, SHA-256, doublons, nombre de fichiers) valent aussi pour un fichier ignoré, et une forme invalide refuse le manifeste (`update_invalid_manifest`). `release-tool sign` refuse tout genre et toute cible hors des listes ci-dessus.
 - Un champ JSON inconnu reste refusé : un nouveau champ demande un nouveau `format`, servi à côté de celui-ci `[HYPOTHÈSE]`.
 - Le manifeste ne porte aucune date : seule `version` ordonne les versions (INV-16).
 
@@ -100,6 +100,7 @@ Codes de sortie : 0 succès, 1 refus ou échec, 2 erreur d'usage. Aucun message 
 |---|---|
 | `desktop` `windows-amd64` | `SyncSave-X.Y.Z-x64-setup.exe` |
 | `desktop` `linux-amd64` | `SyncSave-X.Y.Z-x86_64.AppImage` |
+| `desktop` `darwin-universal` | `SyncSave-X.Y.Z-macos.dmg` |
 | `daemon` `linux-amd64` | `syncsave-X.Y.Z-linux-amd64` |
 | `decky` `linux-amd64` | `SyncSave-X.Y.Z-decky.zip` |
 | `muos` `linux-arm64` | `SyncSave-X.Y.Z-arm64.muxzip` |
@@ -120,7 +121,7 @@ Rien de publié, un nom absent du manifeste ou un fichier manquant répondent 40
 
 ### Page de téléchargement
 
-Story 4.7. `/{lang}/download` (`en`, `fr`, `es`) montre la version et les fichiers d'un manifeste dont la signature vaut pour une clé embarquée dans le Service, et rien d'autre : sans un tel manifeste, elle dit qu'aucune version n'est disponible. Elle propose `desktop` `windows-amd64`, `desktop` `linux-amd64`, `decky` `linux-amd64`, `muos` `linux-arm64` et `android` `android-arm64`, chacun seulement si le fichier est dans le dossier avec la taille du manifeste ; elle ne recalcule aucun SHA-256. Ses liens passent par `GET /v1/releases/files/{name}`. `SYNCSAVE_DOWNLOAD_PUBLIC=true` l'annonce (lien sur l'accueil, page indexable) ; sinon elle existe à son adresse, avec `noindex`.
+Story 4.7. `/{lang}/download` (`en`, `fr`, `es`) montre la version et les fichiers d'un manifeste dont la signature vaut pour une clé embarquée dans le Service, et rien d'autre : sans un tel manifeste, elle dit qu'aucune version n'est disponible. Elle propose `desktop` `windows-amd64`, `desktop` `darwin-universal`, `desktop` `linux-amd64`, `decky` `linux-amd64`, `muos` `linux-arm64` et `android` `android-arm64`, chacun seulement si le fichier est dans le dossier avec la taille du manifeste ; elle ne recalcule aucun SHA-256. Ses liens passent par `GET /v1/releases/files/{name}`. `SYNCSAVE_DOWNLOAD_PUBLIC=true` l'annonce (lien sur l'accueil, page indexable) ; sinon elle existe à son adresse, avec `noindex`.
 
 ## Démon
 
@@ -134,6 +135,7 @@ Story 4.7. `/{lang}/download` (`en`, `fr`, `es`) montre la version et les fichie
   - `daemon` : le fichier vérifié est copié en `<exe>.new`, `<exe>` devient `<exe>.old`, `<exe>.new` devient `<exe>` ; si le second renommage échoue, `<exe>.old` revient en place. L'exécutable en place reste identique octet pour octet tant que tout n'a pas réussi.
   - `desktop` sous Windows : l'installateur NSIS vérifié est lancé détaché et silencieux, avec `/S` puis `/R` pour relancer l'application ; l'installateur remplace l'application et le Démon en place pour l'utilisateur courant (constaté par l'essai de la story 4.8).
   - `desktop` sous Linux : l'AppImage vérifiée remplace le fichier désigné par `$APPIMAGE`, de la même façon que l'exécutable ; l'application, qui surveille ce fichier, se relance alors d'elle-même avec son nouveau Démon (story 4.8) `[HYPOTHÈSE : l'AppImage d'où tourne l'application est inscriptible par le joueur ; à confirmer]`.
+  - `desktop` sous macOS : voir « Application Mac ».
   - Échec : `refused`, `update_install_failed`, la version en place est gardée.
   - Succès : `installed`, `restart_required` vaut `true`. Le Démon répond, puis s'arrête proprement ; systemd (`Restart=always`) ou l'application lance la nouvelle version.
 - **Démon seul, celui du Steam Deck compris** (story 5.4). Tant qu'un émulateur du catalogue tourne, ou si la liste des processus est illisible, rien n'est installé : `postponed`, `update_game_running`. Le Démon ne réessaie pas de lui-même : le joueur redemande.
@@ -179,6 +181,18 @@ Story 10.7 (E10-REQ-64 à E10-REQ-72). Le Cœur tourne dans l'application (`mobi
 - **Refus.** `update_no_file` et `update_downgrade` ne disent rien au joueur : il n'y a rien de plus récent pour lui. Une vérification qui échoue est refaite à l'ouverture suivante.
 - **Version d'essai.** `app.syncsave.debug`, signée par une clé publique, n'a aucune clé de confiance ni la permission d'installer : elle ne demande jamais rien au Service.
 
+## Application Mac
+
+Genre `desktop`, cible `darwin-universal` : une image disque (`packaging/macos/build.sh`) qui contient `SyncSave.app`, avec son Démon, pour Apple Silicon et Intel.
+
+- **À sa place seulement.** Le Démon ne remplace que l'application d'un dossier Applications, celui du Mac ou celui du joueur. Ailleurs (image disque, téléchargements, copie temporaire de macOS), la vérification répond `disabled`, `update_app_misplaced`, sans rien demander au Service.
+- **Préparer.** Sous le verrou des opérations, hors de tout jeu, le Démon ouvre l'image vérifiée en lecture seule, copie l'application à côté de celle en place, sous un nom caché, puis contrôle sa signature (`codesign --verify --deep --strict`) et que son Démon tourne sur ce Mac et annonce la version du manifeste. Un refus laisse tout en place.
+- **Remplacer.** Une copie du Démon, hors de l'application (`<dossier d'état>/app-update/`), arrête l'application puis son Démon, échange les deux dossiers d'un seul renommage (`RENAME_SWAP`), et relance l'application, sans fenêtre si elle n'en avait pas.
+- **Revenir.** Si l'application et son Démon ne répondent pas ensemble dans les 90 secondes, l'échange est refait dans l'autre sens et la version d'avant repart. `app-update/failed.json` garde la version en échec : elle reste proposée, avec `update_install_failed` dans Problèmes, et ne s'installe plus d'elle-même. Un état écrit par la version en échec n'est pas défait.
+- **Signature d'Apple.** Sans compte développeur, l'application est signée « ad hoc ». macOS refuse donc la première ouverture d'un fichier téléchargé par un navigateur ; le joueur passe une fois par Réglages Système, Confidentialité et sécurité, « Ouvrir quand même ». Le Démon télécharge les versions suivantes sans la marque de quarantaine : cette étape ne devrait pas revenir `[HYPOTHÈSE : à confirmer sur un vrai Mac]`.
+- **Autorisations.** macOS retient ses accords (Documents, disques externes) pour une signature donnée. Une signature ad hoc change à chaque version : macOS devrait donc reposer la question après chaque mise à jour, au moment où un émulateur concerné est lu (RetroArch range ses sauvegardes dans Documents) `[HYPOTHÈSE, d'après la documentation d'Apple ; la CI ne peut pas le montrer]`. Tant que le joueur n'a pas répondu, la synchro attend ; l'attente ne compte pas comme un démarrage raté. Un identifiant de signature commun à toutes les versions éviterait la question, mais n'importe quel programme signé ad hoc pourrait alors prendre l'accord donné à SyncSave : écarté.
+- **Le jour où l'utilisateur a un compte Apple** (99 $ par an) : mettre l'identité « Developer ID Application » à la place de `-` dans `packaging/macos/tauri.macos.json`, signer aussi le Démon avec elle, notariser l'image (`xcrun notarytool submit --wait`) puis l'agrafer (`xcrun stapler staple`) dans `build.sh`, avec les secrets dans un environnement GitHub protégé. Retirer ensuite `Gatekeeper` de `internal/server/web/download.go` et les étapes 2 et 3 de la page. Le premier passage à cette signature repose une dernière fois la question des dossiers.
+
 ## Codes
 
 | Code | Origine | Sens |
@@ -194,6 +208,7 @@ Story 10.7 (E10-REQ-64 à E10-REQ-72). Le Cœur tourne dans l'application (`mobi
 | `update_unreachable` | Démon | Service injoignable, en erreur, ou téléchargement coupé |
 | `update_install_failed` | Démon | le fichier vérifié n'a pas pu être gardé ou installé |
 | `update_invalid_package` | Démon | paquet muOS vérifié mais au contenu refusé : entrée obligatoire absente, entrée répétée, mal formée ou trop grosse, trop d'entrées, `VERSION` différente du manifeste, binaire non arm64 (story 6.4) |
+| `update_app_misplaced` | Démon | l'application Mac ne tourne pas depuis un dossier Applications : état `disabled`, rien n'est demandé |
 | `update_game_running` | Démon | un jeu tourne sur la console (story 6.4) ou à côté du Démon seul (story 5.4) : mise à jour reportée, état `postponed` |
 | `not_enrolled` | Démon | l'appareil n'a pas encore de compte ; rien n'est demandé |
 | `release_not_found` | Service | rien n'est publié, ou nom absent du manifeste publié |

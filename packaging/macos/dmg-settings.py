@@ -17,5 +17,6 @@ show_icon_preview = False
 show_status_bar = show_tab_view = show_toolbar = show_pathbar = show_sidebar = False
 icon_size = 112
 text_size = 13
-format = "ULFO"
+# zlib: release-files.sh opens it on Linux.
+format = "UDZO"
 filesystem = "HFS+"

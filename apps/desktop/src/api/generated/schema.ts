@@ -2591,7 +2591,7 @@ export interface components {
              * @enum {string}
              */
             kind: "daemon" | "desktop" | "muos";
-            /** @description Target of this Daemon (windows-amd64, linux-amd64, linux-arm64, linux-armv7); empty when the distribution has none. */
+            /** @description Target of this Daemon (windows-amd64, linux-amd64, linux-arm64, linux-armv7, darwin-universal); empty when the distribution has none. */
             target: string;
             /**
              * @description Stable code of a refusal, of a disabled or of a postponed update,
@@ -2600,7 +2600,9 @@ export interface components {
              *     update_invalid_signature, update_size_mismatch,
              *     update_digest_mismatch, update_downgrade, update_no_file,
              *     update_unreachable, update_install_failed,
-             *     update_invalid_package, update_game_running, not_enrolled.
+             *     update_invalid_package, update_game_running, not_enrolled,
+             *     update_app_misplaced (the application of macOS does not run from
+             *     an Applications folder: nothing is asked nor replaced).
              */
             code?: string;
             /** @description True once a version is installed. */

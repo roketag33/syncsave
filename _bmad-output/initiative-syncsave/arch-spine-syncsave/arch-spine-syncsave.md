@@ -155,7 +155,7 @@ Les flèches suivent le sens des dépendances. Une Interface ne parle jamais au 
 ### AD-02 — Go pour le Cœur, le Démon et le Service, sans cgo
 - **Binds :** E02, E03, E04, E05, E06, E07, E09 ; E10 pour la réutilisation du Cœur.
 - **Prevents :** deux langages pour le même moteur, ou un binaire ARM impossible à compiler en croisé.
-- **Rule :** Le Cœur, le Démon et le Service sont écrits en Go, dans un seul module Go. Chaque binaire se compile avec `CGO_ENABLED=0`. Les cibles du Démon sont `windows/amd64`, `linux/amd64`, `linux/arm64` et `linux/arm` (v7). Les interfaces utilisent TypeScript (bureau, Decky) et Kotlin (Android). Exception bornée, confirmée par le spike 10.1 le 2026-12-22 : la bibliothèque Android (AAR) se lie par `gomobile bind`, qui exige cgo et le NDK. Elle ne change aucun autre binaire, qui reste en `CGO_ENABLED=0`. `gomobile` et `gobind` sont épinglés comme outils dans `go.mod`.
+- **Rule :** Le Cœur, le Démon et le Service sont écrits en Go, dans un seul module Go. Chaque binaire se compile avec `CGO_ENABLED=0`. Les cibles du Démon sont `windows/amd64`, `linux/amd64`, `linux/arm64`, `linux/arm` (v7) et, depuis le 2027-01-01, `darwin/arm64` et `darwin/amd64`, réunies dans un seul fichier ; sous macOS, le Démon lit les processus, le volume et les horloges par des appels système, sans cgo. Les interfaces utilisent TypeScript (bureau, Decky) et Kotlin (Android). Exception bornée, confirmée par le spike 10.1 le 2026-12-22 : la bibliothèque Android (AAR) se lie par `gomobile bind`, qui exige cgo et le NDK. Elle ne change aucun autre binaire, qui reste en `CGO_ENABLED=0`. `gomobile` et `gobind` sont épinglés comme outils dans `go.mod`.
 - **Why :** Grout prouve Go sur 17 firmwares ; un langage commun au client et au Service partage les types du protocole ; sans cgo, la compilation croisée reste triviale. Rust gagnerait en empreinte et en intégration mobile, au prix d'un second écosystème pour un développeur seul. Le PRD (E02) dit « cœur Go » : la décision le confirme.
 - **Conséquences :** rcheevos (C) n'est pas lié ; le Cœur réimplémente en Go les règles de hachage dont le MVP a besoin (AD-08). SQLite passe par un pilote pur Go `[HYPOTHÈSE : modernc.org/sqlite ; spike E02 sur linux/arm v7, repli sur bbolt]`.
 
@@ -264,6 +264,8 @@ sequenceDiagram
   - Le catalogue embarqué donne aussi le nom des Jeux à partir du TitleID ; sans nom connu, le client montre le TitleID et le joueur confirme `[DÉCISION DÉLÉGUÉE 2026-12-07, UXQ-7]`.
   - Le Démon vérifie la signature Ed25519 du catalogue avant de l'utiliser. La clé privée de signature reste hors de roketlab, dans un environnement GitHub protégé décrit par AD-24 `[DÉCISION DE L'UTILISATEUR 2026-12-22, remplace « sur le poste du fondateur »]`.
 - **Why :** l'écosystème Switch bouge (R-1) ; un catalogue mis à jour sans nouvelle version tient OKR-6 et INV-14.
+
+- **macOS (2027-01-01).** Les fiches ont des chemins et des processus `darwin`, pris dans le code source de chaque émulateur (sources : registre, section Mac). Deux écarts restent dans le Démon et non dans le catalogue, pour que les versions installées ne voient ni champ ni fiche en double : le dossier `SRAMs` de Snes9x (`macLayouts`) et les réglages de RetroArch, rangés hors de ses sauvegardes (`settingsRoot`). Sans nom de processus `darwin`, un émulateur n'est jamais jugé fermé : rien n'est écrit sous lui (INV-3). Un dossier que macOS refuse de montrer donne la cause `folder_access_denied`, jamais `save_removed`.
 
 ### AD-10 — Familles de format et compatibilité entre forks (OQ-23)
 - **Binds :** E02, E03, E10.
@@ -457,6 +459,7 @@ sequenceDiagram
   - Les clés privées de distribution et du catalogue vivent dans deux environnements GitHub distincts, `release` et `catalog`, limités à `main` et ouverts seulement après l'approbation de l'utilisateur, à chaque usage `[DÉCISION DE L'UTILISATEUR 2026-12-22]`. Seul le job de signature reçoit la clé. Aucune clé privée n'entre dans le dépôt, sur roketlab, dans un journal, un artefact ni une image.
   - **Risque accepté :** qui prend la main sur le compte GitHub de l'utilisateur peut approuver à sa place et signer une fausse mise à jour, que les clients installeraient. **Ce qui le borne :** la double authentification du compte, et des clients qui refusent tout ce que cette clé n'a pas signé. Une prise de contrôle de roketlab, du Service ou de Portainer ne permet pas de signer ; elle permet encore de servir un faux installateur à une première installation, que rien ne vérifie tant que l'installateur Windows n'a pas de certificat (OQ-24).
   - Le plugin Decky s'installe à la main depuis le fichier publié par le Service (genre `decky`, story 4.7) ; la boutique Decky reste possible plus tard `[HYPOTHÈSE]`. Le Démon du Deck se met à jour depuis le panneau, sur un geste du joueur, ou par un plugin plus récent ; il n'est jamais remplacé par un plus ancien (story 5.4).
+  - **macOS (2027-01-01) :** genre `desktop`, cible `darwin-universal`, une image disque. Le Démon copie la nouvelle application à côté de celle en place, la contrôle, puis une copie de lui-même arrête l'application, échange les deux dossiers d'un seul renommage et relance. Si la nouvelle ne démarre pas avec son Démon en 90 secondes, l'ancienne revient et cette version n'est plus proposée d'office (`internal/client/macapp`). Signature « ad hoc », sans compte Apple : voir `contracts/distribution/manifest.md`, « Application Mac ».
 - **Why :** les versions publiées d'un dépôt GitHub privé ne sont pas téléchargeables par les joueurs.
 
 ### AD-25 — Profils et parties : un emplacement de plus par partie
@@ -657,7 +660,7 @@ syncsave/
 │   ├── decky/                 # E05 (TypeScript + backend Python)
 │   └── android/               # E10
 ├── web/landing/               # sources de la page, embarquées dans le Service (E01)
-├── packaging/                 # windows/, linux/, steamos/, cfw/<firmware>/ (E04 à E06)
+├── packaging/                 # windows/, linux/, macos/, steamos/, cfw/<firmware>/ (E04 à E06)
 ├── deploy/roketlab/           # compose.yaml, compose.dev.yaml, .env.example, backup/
 └── .github/workflows/         # intégration continue : tests, compilation croisée, contrôle i18n
 ```

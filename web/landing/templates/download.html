@@ -30,6 +30,13 @@
       <p>{{$.T "download.smartscreen_action"}}</p>
     </div>
     {{- end}}
+    {{- if .Gatekeeper}}
+    <div class="notice" data-download="gatekeeper">
+      <h3>{{$.T "download.gatekeeper_title"}}</h3>
+      <p>{{$.T "download.gatekeeper_body"}}</p>
+      <p>{{$.T "download.gatekeeper_action"}}</p>
+    </div>
+    {{- end}}
   </section>
   {{- end}}
   {{- else}}

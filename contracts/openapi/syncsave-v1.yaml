@@ -4620,7 +4620,7 @@ components:
           description: |
             `daemon`: the Daemon alone; `desktop`: the installer of the
             application and of the Daemon (NSIS on `windows-amd64`, AppImage
-            on `linux-amd64`); `muos`: the package of the muOS console
+            on `linux-amd64`, disk image on `darwin-universal`); `muos`: the package of the muOS console
             (`linux-arm64`); `decky`: the Decky plugin of the Steam Deck
             (`linux-amd64`). A reader ignores a file whose kind it does not
             know, without refusing the manifest.
@@ -4630,7 +4630,8 @@ components:
           type: string
           pattern: '^[a-z][a-z0-9-]{0,31}$'
           description: |
-            `windows-amd64`, `linux-amd64`, `linux-arm64` or `linux-armv7`. A
+            `windows-amd64`, `linux-amd64`, `linux-arm64`, `linux-armv7` or
+            `darwin-universal` (a Mac, whatever its chip). A
             reader ignores a file whose target it does not know, without
             refusing the manifest.
           examples:

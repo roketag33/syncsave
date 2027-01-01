@@ -62,12 +62,16 @@ type platform struct {
 	// certificate signs (E04-REQ-116). The Service does not look into the
 	// installer: remove the text once it is signed (OQ-24).
 	SmartScreen bool
+	// Gatekeeper explains that a Mac refuses the first opening of an
+	// application without an account of Apple: remove the text once it has one.
+	Gatekeeper bool
 }
 
 // platforms are the platforms a player installs by hand. The Daemon alone
 // (kind daemon) is left out: it serves the updates.
 var platforms = []platform{
 	{ID: "windows", Kind: releasesign.KindDesktop, Target: releasesign.TargetWindowsAMD64, StepKeys: stepKeys("windows", 3), SmartScreen: true},
+	{ID: "mac", Kind: releasesign.KindDesktop, Target: releasesign.TargetDarwinUniversal, StepKeys: stepKeys("mac", 4), Gatekeeper: true},
 	{ID: "linux", Kind: releasesign.KindDesktop, Target: releasesign.TargetLinuxAMD64, StepKeys: stepKeys("linux", 4)},
 	{ID: "steamdeck", Kind: releasesign.KindDecky, Target: releasesign.TargetLinuxAMD64, StepKeys: stepKeys("steamdeck", 5)},
 	{ID: "muos", Kind: releasesign.KindMuOS, Target: releasesign.TargetLinuxARM64, StepKeys: stepKeys("muos", 3)},

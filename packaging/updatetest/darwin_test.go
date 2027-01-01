@@ -102,6 +102,33 @@ func shot(t *testing.T, name string) {
 	}
 }
 
+// pages keeps a picture of the download page the Service shows for this
+// release, in each language, and on a telephone.
+func pages(t *testing.T, s *Service) {
+	t.Helper()
+	dir := os.Getenv("UPDATE_SCREENSHOTS")
+	if dir == "" {
+		return
+	}
+	for _, p := range []struct{ name, lang, size string }{
+		{"page-fr", "fr", "1280,2600"}, {"page-en", "en", "1280,2600"}, {"page-es", "es", "1280,2600"}, {"page-fr-telephone", "fr", "500,3600"},
+	} {
+		cmd := exec.Command("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "--headless", "--hide-scrollbars", "--no-first-run",
+			"--user-data-dir="+t.TempDir(), "--window-size="+p.size, "--screenshot="+filepath.Join(dir, p.name+".png"), s.URL+"/"+p.lang+"/download")
+		if err := cmd.Start(); err != nil {
+			t.Logf("no picture %s: %v", p.name, err)
+			return
+		}
+		done := make(chan error, 1)
+		go func() { done <- cmd.Wait() }()
+		select {
+		case <-done:
+		case <-time.After(40 * time.Second):
+			_ = cmd.Process.Kill()
+		}
+	}
+}
+
 func attach(t *testing.T, image string) string {
 	t.Helper()
 	mount := filepath.Join("/Volumes", "SyncSave")
@@ -215,6 +242,8 @@ func TestMacInstall(t *testing.T) {
 	installMac(t, current)
 	s := startService(t)
 	s.publish(t, nil)
+
+	pages(t, s)
 
 	// From the disk image.
 	mount := attach(t, input(t, "UPDATE_INSTALLER"))

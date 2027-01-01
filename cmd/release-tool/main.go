@@ -65,7 +65,7 @@ const usage = `Usage:
                     --out DIR [--catalog-keys FILE]
       sign the manifest of the binaries of a release: KIND is daemon,
       desktop, muos or decky, TARGET is windows-amd64, linux-amd64,
-      linux-arm64 or linux-armv7, any other kind or target is refused; PATH
+      darwin-universal, linux-arm64 or linux-armv7, any other kind or target is refused; PATH
       is a binary, published under its file name; DIR,
       absent or empty, receives a copy of each binary and manifest.json, the
       signed envelope; the key must not be a key of the catalogue, embedded

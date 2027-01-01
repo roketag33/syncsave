@@ -1291,21 +1291,23 @@ jobs:
       - name: signature with throwaway keys
         run: VERSION="$(node packaging/version.mjs)" packaging/android/test-sign.sh out/unsigned.apk
 
-      # The programs of players installed before Android existed read the new
-      # manifest: the very code of v0.1.0 checks a release that names an APK.
-      - name: the first published version accepts a release with an APK
+      # The programs of players installed before Android
+      # or the Mac existed read the new manifest: the very code of v0.1.0
+      # checks a release that names an APK and a disk image.
+      - name: the first published version accepts a release with an APK and a disk image
         run: |
           set -euo pipefail
           printf 'a daemon' >syncsave-9.9.9-linux-amd64
           cp out/unsigned.apk SyncSave-9.9.9-android.apk
+          printf 'a disk image' >SyncSave-9.9.9-macos.dmg
           public="$(go run ./cmd/release-tool keygen --out "$RUNNER_TEMP/test.pem" | sed -n 's/^public_key: //p')"
           [ -n "$public" ]
           go run ./cmd/release-tool sign --key "$RUNNER_TEMP/test.pem" --version 9.9.9 --out "$PWD/signed" \
-            --file daemon:linux-amd64:syncsave-9.9.9-linux-amd64 --file android:android-arm64:SyncSave-9.9.9-android.apk
+            --file daemon:linux-amd64:syncsave-9.9.9-linux-amd64 --file android:android-arm64:SyncSave-9.9.9-android.apk --file desktop:darwin-universal:SyncSave-9.9.9-macos.dmg
           rm "$RUNNER_TEMP/test.pem"
           git worktree add -q "$RUNNER_TEMP/v0.1.0" v0.1.0
           cd "$RUNNER_TEMP/v0.1.0"
-          if grep -q android internal/core/releasesign/releasesign.go; then echo "v0.1.0 knows Android?"; exit 1; fi
+          if grep -qE 'android|darwin' internal/core/releasesign/releasesign.go; then echo "v0.1.0 knows Android or macOS?"; exit 1; fi
           go run ./cmd/release-tool verify --dir "$GITHUB_WORKSPACE/signed" --public-key "$public"
 
       - uses: actions/upload-artifact@v7
@@ -1314,12 +1316,12 @@ jobs:
           path: out/unsigned.apk
           if-no-files-found: error
 
-  # Story 4.8: the five files players install, checked together, kept as one
+  # Story 4.8: the six files players install, checked together, kept as one
   # artifact. release.yml publishes this artifact as it is, from the green ci
   # of main (E04-REQ-130, E04-REQ-140); nothing is built again.
   release-files:
     name: Files of a release
-    needs: [decky, package-muos, package-linux, package-windows]
+    needs: [decky, package-muos, package-linux, package-windows, mac]
     runs-on: ubuntu-24.04
     env:
       SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
@@ -1337,7 +1339,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y qemu-user-static
 
-      - name: the five files, one version
+      - name: the six files, one version
         run: |
           version="$(node packaging/version.mjs)"
           PKG_VERSION="$version" sh packaging/release-files.sh release
