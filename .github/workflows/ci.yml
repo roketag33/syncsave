@@ -956,6 +956,14 @@ jobs:
             throw "test-install.ps1 failed (exit $LASTEXITCODE)"
           }
 
+      - name: DIAGNOSIS, not kept
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP 'old-setup.exe'
+          Invoke-WebRequest "$($env:SERVICE_URL.TrimEnd('/'))/v1/releases/files/SyncSave-0.4.0-x64-setup.exe" -OutFile $old
+          pwsh -NoProfile -File packaging/windows/diagnosis.ps1 -Old $old -New $env:SYNCSAVE_INSTALLER
+
       # E04-REQ-37: when the repository gives a code-signing certificate
       # (secrets SYNCSAVE_SIGN_PFX_BASE64 and SYNCSAVE_SIGN_PFX_PASSWORD), the
       # signed copy takes the place of the installer, under the same name:

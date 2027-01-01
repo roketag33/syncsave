@@ -482,25 +482,59 @@ fn it_costs_next_to_nothing_while_it_waits() {
 }
 
 /// DIAGNOSIS, not kept: why the shortcut is sometimes not taken at the real
-/// pace. Two looks: the game was seen, and the shortcut asked for. One look:
-/// the game was not seen.
+/// pace.
 #[test]
 fn zz_diagnosis() {
     let _turn = desktop();
-    let _game = Game::open();
-    let (mut taken, mut refused, mut unseen) = (0, 0, 0);
-    for _ in 0..400 {
-        let daemon = daemon(Kind::Sent, Duration::ZERO);
-        let overlay = Overlay::new(daemon.clone());
-        overlay.set(Some(settings()));
-        if until(Duration::from_millis(500), || !shortcut_is_free()) {
-            taken += 1;
-        } else if daemon.looks.load(Ordering::SeqCst) > 1 {
-            refused += 1;
-        } else {
-            unseen += 1;
+    for busy in [false, true] {
+        let (mut taken, mut refused, mut unseen) = (0, 0, 0);
+        let mut lost = 0;
+        for _ in 0..1500 {
+            let game = Game::open();
+            let daemon = daemon(Kind::Sent, Duration::ZERO);
+            let overlay = Overlay::new(daemon.clone());
+            overlay.set(Some(settings()));
+            let start = Instant::now();
+            let mut held = false;
+            while !held && start.elapsed() < Duration::from_millis(300) {
+                held = if busy {
+                    !shortcut_is_free()
+                } else {
+                    until(Duration::from_millis(300), || !shortcut_is_free())
+                };
+            }
+            if held {
+                taken += 1;
+            } else {
+                if unsafe { GetForegroundWindow() } != game.0 {
+                    lost += 1;
+                }
+                if daemon.looks.load(Ordering::SeqCst) > 1 {
+                    refused += 1;
+                } else {
+                    unseen += 1;
+                }
+            }
+            overlay.set(None);
         }
-        overlay.set(None);
+        println!("DIAGNOSIS: busy {busy}: taken {taken}, game seen but shortcut refused {refused}, game not seen {unseen}, game no longer in front {lost}");
     }
-    println!("DIAGNOSIS: taken {taken}, game seen but shortcut refused {refused}, game not seen {unseen}");
+    // The shortcut is busy at the one moment it is asked for.
+    let _game = Game::open();
+    let daemon = daemon(Kind::Sent, Duration::ZERO);
+    let overlay = Overlay::new(daemon.clone());
+    let with = MOD_CONTROL | MOD_SHIFT;
+    unsafe { RegisterHotKey(null_mut(), 7, with, Shortcut::S.key()) };
+    overlay.set(Some(settings()));
+    until(Duration::from_secs(5), || {
+        daemon.looks.load(Ordering::SeqCst) > 1
+    });
+    unsafe { UnregisterHotKey(null_mut(), 7) };
+    let start = Instant::now();
+    let within = wait_for_shortcut(false);
+    until(Duration::from_secs(20), || !shortcut_is_free());
+    println!(
+        "DIAGNOSIS: refused once: taken within the 10 s of the test: {within}; taken after {:?}",
+        start.elapsed()
+    );
 }
