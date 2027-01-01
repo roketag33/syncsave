@@ -201,6 +201,8 @@ Ce contrat fixe les jetons visuels partagés par les applications : bureau (E04)
 > Version 1.3.0 : le site reçoit son propre style, « le voyage », choisi par l'utilisateur le 2026-12-22. Les applications gardent les jetons de la 1.2.0.
 >
 > Version 1.4.0 : l'application de bureau prend le style du site, à la demande de l'utilisateur le 2026-12-31 (section [Application de bureau](#application-de-bureau-e04)). Les jetons de la 1.2.0 ne valent plus que pour le plugin Decky et les consoles à firmware alternatif.
+>
+> Version 1.5.0 : le parcours joueur, jeu, sauvegarde de l'application de bureau, demandé par l'utilisateur le 2027-01-01.
 
 ## Brand & Style
 
@@ -305,10 +307,12 @@ Direction choisie par l'utilisateur le 2026-12-22, après trois maquettes : une 
 
 Demandée par l'utilisateur le 2026-12-31 : l'application doit ressembler au site, « plus chaleureux ». Elle en prend les couleurs, les cadres en marches, les deux polices et les dessins ; les fichiers sont ceux de `web/landing/static`, embarqués par Vite, sans copie.
 
-- **Une seule audace, la mise en route.** Les quatre étapes sont un voyage dans le paysage du site : coucher du soleil, nuit, aube, matin. Le personnage marche quand l'étape change (1,1 s), puis s'arrête ; rien ne bouge sans animation demandée au système.
-- **Fenêtre principale.** L'état global est le titre, en police pixel. Le dessin à droite dit la même chose : au campement quand les sauvegardes sont à l'abri, perdu dans le bois hors ligne ou en échec.
+- **Première audace, la mise en route.** Les quatre étapes sont un voyage dans le paysage du site : coucher du soleil, nuit, aube, matin. Le personnage marche quand l'étape change (1,1 s), puis s'arrête ; rien ne bouge sans animation demandée au système.
+- **Seconde audace, « Qui joue ? ».** Les joueurs sont les voyageurs du site, debout autour du feu (`fireside.png`, `players.png`, dessinés par `web/landing/art/draw.py`). Huit capes, dans l'ordre : rouge, bleu, vert, violet, orange, rose, turquoise, gris ; jamais jaune. Le nouveau joueur est une silhouette. Le décor et les voyageurs ont le même pixel, qui diminue quand ils sont nombreux (6, 4, 3 px à 900 px de large). Le nom en braise est celui qu'Entrée choisit. Un nom tient sur trois lignes, entier au survol. Rien ne bouge au repos ; le joueur choisi fait un petit saut (320 ms), sauf si le système demande moins de mouvement.
+- **Fenêtre principale.** En haut à gauche, le joueur ; à droite, l'état global et l'action. Dans un jeu, « Retour » et le chemin « Léo › Ocarina of Time » prennent la place du joueur.
+- **Emplacements.** Un jeu, une sauvegarde : un cadre pleine largeur (1 080 px au plus), 84 px de haut. Le losange jaune et le cadre jaune sont la sauvegarde que le jeu ouvre, et elle seule. « À jour » ne s'écrit pas dans la liste : seul ce qui ne l'est pas se dit.
 - **Toujours sombre.** `[HYPOTHÈSE 2026-12-31 : plus de variante claire, comme le site]`
-- **Tailles.** Police pixel en 27 et 40,5 px seulement (54 px pour le code d'appairage) ; Alegreya Sans en 18 px, 16 px pour les textes secondaires. Un pixel de cadre vaut 3 px ; un pixel de dessin vaut 3, 4, 5 ou 6 px selon la largeur.
+- **Tailles.** Police pixel en 27 et 40,5 px seulement (54 px pour le code d'appairage, les numéros et « Qui joue ? », 81 px sur un grand écran) ; Alegreya Sans en 18 px, 16 px pour les textes secondaires. Un pixel de cadre vaut 3 px ; un pixel de dessin vaut 3, 4, 5 ou 6 px selon la largeur.
 - **États.** Les couleurs d'état restent propres à l'application, toujours avec une icône et un mot : à jour `#8FDBA0`, en mouvement `#9FD3E0`, à trancher `{site-colors.missing}`, échec `{site-colors.error}`, neutre `{site-colors.mist}`. Le jaune `{site-colors.save}` reste celui de la sauvegarde : version choisie, version actuelle.
 - **Titre qui reçoit le focus.** Un titre prend le focus pour les lecteurs d'écran, sans anneau : ce n'est pas une commande.
 
