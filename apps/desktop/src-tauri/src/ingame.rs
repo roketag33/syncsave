@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use syncsave_overlay::rules::Shortcut;
 use syncsave_overlay::{Kind, Link, Play, Settings, Text};
 
-use crate::daemon::Supervisor;
+use crate::daemon::{RelayError, RelayResponse, Supervisor};
 use crate::notify::valid_texts;
 
 /// What the web view asks for. JSON: `{ "on": true, "shortcut": "ctrl+shift+s"
@@ -76,11 +76,18 @@ impl Link for Daemon {
     }
 
     fn send(&self) -> Kind {
-        match self.0.relay("POST", "/v1/play/send", None) {
-            Ok(answer) if answer.status == 200 => outcome_of(&answer.body),
-            // No account, or a Daemon that stopped: the application tells it.
-            _ => Kind::Attention,
-        }
+        said(self.0.relay("POST", "/v1/play/send", None))
+    }
+}
+
+/// What to say after `POST /v1/play/send`.
+fn said(answer: Result<RelayResponse, RelayError>) -> Kind {
+    match answer {
+        Ok(answer) if answer.status == 200 => outcome_of(&answer.body),
+        // The Daemon still works on it: nothing is asked of the player.
+        Err(RelayError::Timeout) => Kind::Later,
+        // No account, or a Daemon that stopped: the application tells it.
+        _ => Kind::Attention,
     }
 }
 
@@ -217,6 +224,12 @@ mod tests {
         let unknown = play_of(r#"{"processes":[],"notice":{"id":"x-1","kind":"new"}}"#);
         assert_eq!(unknown, Some(Play::default()));
         assert_eq!(play_of("not json"), None);
+    }
+
+    #[test]
+    fn a_slow_daemon_asks_nothing_of_the_player() {
+        assert_eq!(said(Err(RelayError::Timeout)), Kind::Later);
+        assert_eq!(said(Err(RelayError::DaemonUnreachable)), Kind::Attention);
     }
 
     #[test]

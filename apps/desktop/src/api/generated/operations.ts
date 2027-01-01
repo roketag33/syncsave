@@ -66,6 +66,8 @@ export const routes = [
   { operationId: 'launches', method: 'GET', path: '/v1/launches' },
   { operationId: 'launchState', method: 'GET', path: '/v1/launches/state' },
   { operationId: 'releaseLaunch', method: 'POST', path: '/v1/launches/release' },
+  { operationId: 'play', method: 'GET', path: '/v1/play' },
+  { operationId: 'sendPlayed', method: 'POST', path: '/v1/play/send' },
   { operationId: 'setup', method: 'GET', path: '/v1/setup' },
   { operationId: 'setReportsConsent', method: 'POST', path: '/v1/setup/consent' },
   { operationId: 'chooseStorage', method: 'POST', path: '/v1/setup/storage' },
@@ -235,6 +237,12 @@ export function createLocalApi(t: CallTransport) {
     /** End the wait of a launch; the game starts with the save of this Device */
     releaseLaunch: (body: JsonBody<'releaseLaunch'>) =>
       t.call<Json200<'releaseLaunch'>>('POST', '/v1/launches/release', { body }),
+    /** Give what the mark over a running game shows */
+    play: () =>
+      t.call<Json200<'play'>>('GET', '/v1/play', {}),
+    /** Send at once what the player saved in the games that run */
+    sendPlayed: () =>
+      t.call<Json200<'sendPlayed'>>('POST', '/v1/play/send', {}),
     /** Give the setup of the application on this Device */
     setup: () =>
       t.call<Json200<'setup'>>('GET', '/v1/setup', {}),

@@ -353,6 +353,31 @@ fn a_slow_answer_says_that_it_is_on_its_way() {
 }
 
 #[test]
+fn a_long_sending_does_not_stay_over_the_game() {
+    let _turn = desktop();
+    let daemon = daemon(Kind::Sent, Duration::from_millis(3000));
+    let short = Pace {
+        show: Duration::from_millis(600),
+        ..pace()
+    };
+    let overlay = Overlay::with_pace(daemon.clone(), short);
+    let _game = Game::open();
+    overlay.set(Some(settings()));
+    assert!(wait_for_shortcut(false));
+    press_shortcut();
+    assert!(until(Duration::from_secs(1), || mark().is_some()));
+    assert!(
+        until(Duration::from_millis(1600), || mark().is_none()),
+        "the message stays over the game while the save leaves"
+    );
+    assert!(
+        until(Duration::from_secs(4), || mark().is_some()),
+        "the answer does not show"
+    );
+    assert_eq!(daemon.sent.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn a_notice_shows_once() {
     let _turn = desktop();
     let daemon = daemon(Kind::Sent, Duration::ZERO);

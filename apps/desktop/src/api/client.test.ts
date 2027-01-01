@@ -122,6 +122,9 @@ describe('typed client', () => {
       want: { method: 'POST', path: '/v1/finish', options: { body: { adapter: 'eden' } } },
     },
     { name: 'status', run: (a) => a.status(), want: { method: 'GET', path: '/v1/status', options: {} } },
+    // The mark over a running game: the shell asks for both by itself.
+    { name: 'play', run: (a) => a.play(), want: { method: 'GET', path: '/v1/play', options: {} } },
+    { name: 'sendPlayed', run: (a) => a.sendPlayed(), want: { method: 'POST', path: '/v1/play/send', options: {} } },
     {
       name: 'confirmShrink',
       run: (a) => a.confirmShrink(confirm),

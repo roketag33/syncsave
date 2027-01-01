@@ -554,8 +554,9 @@ impl Mark {
             y: area.top + margin,
         };
         self.window = open(&self.class, &picture, at);
-        // "Sending" stays until the answer, which always comes.
-        if !self.window.is_null() && kind != Kind::Sending {
+        // "Sending" goes as the others: a large save takes minutes, and the
+        // answer shows when it comes.
+        if !self.window.is_null() {
             begin(&mut self.hide, self.pace.show);
         }
     }
