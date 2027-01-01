@@ -456,16 +456,26 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
     /** Asked once, under "Play", which stays where it is: both answers are the
      *  same button, and nothing waits for them (AD-27). */
     private fun question(into: LinearLayout, m: Model) {
-        val box = ui.panel(Colors.RIM)
-        box.addView(ui.title(t("android.covers.ask"), 27))
-        box.addView(ui.body(t("android.covers.ask_body", "source" to m.covers?.source.orEmpty()), 18, Colors.MIST), ui.full(4))
-        val line = ui.row()
-        line.addView(ui.button("covers-yes", t("android.covers.yes")) { session.allowCovers(true) }.apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        line.addView(
-            ui.button("covers-no", t("android.covers.no")) { session.allowCovers(false) }.apply { gravity = Gravity.CENTER },
-            LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = ui.dp(8) },
-        )
-        box.addView(line, ui.full(6))
+        val said = ui.column()
+        said.addView(ui.title(t("android.covers.ask"), 27))
+        said.addView(ui.body(t("android.covers.ask_body", "source" to m.covers?.source.orEmpty()), 17, Colors.MIST), ui.full(4))
+        val answer = { key: String, text: String, yes: Boolean ->
+            ui.button(key, text) { session.allowCovers(yes) }.apply {
+                gravity = Gravity.CENTER
+                minWidth = ui.dp(76)
+            }
+        }
+        val answers = listOf(answer("covers-yes", t("android.covers.yes"), true), answer("covers-no", t("android.covers.no"), false))
+        val box = ui.panel(Colors.RIM, if (wide) ui.row().apply { gravity = Gravity.CENTER_VERTICAL } else ui.column())
+        if (wide) {
+            box.addView(said, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            for (v in answers) box.addView(v, ui.wrap().apply { marginStart = ui.dp(8) })
+        } else {
+            val line = ui.row()
+            answers.forEachIndexed { i, v -> line.addView(v, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { if (i > 0) marginStart = ui.dp(8) }) }
+            box.addView(said, ui.full())
+            box.addView(line, ui.full(6))
+        }
         into.addView(box, ui.full(8))
     }
 
