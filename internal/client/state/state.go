@@ -293,6 +293,9 @@ type State struct {
 	// emulator, once this device saw it run: a portable one keeps its data there.
 	// It is never sent.
 	Programs map[string]string `json:"programs,omitempty"`
+	// Launchers maps an adapter id to what starts its emulator again, once this
+	// device saw it run (procs.Program). It is never sent.
+	Launchers map[string]string `json:"launchers,omitempty"`
 	// DeviceNames maps a system, then the id of a Game, to the name this
 	// device last read for it in the files of an emulator: a log that names
 	// it is replaced after a few games. It is never sent.

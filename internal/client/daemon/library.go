@@ -523,7 +523,12 @@ func (o *Ops) libraryResult(st *state.State) LibraryResult {
 				System: a.System, TitleID: b.TitleID, Adapter: a.ID,
 				FormatFamily: key.FormatFamily, Shared: a.KeyFamily == adapters.KeyFamilyMemoryCard,
 				Playthroughs: o.playthroughs(st, lib, res.Profile, a, key),
+				SystemName:   systemNames[a.System], ImageID: o.imageOf(a.System, b.TitleID),
 			})
+		}
+		if g := &res.Games[i]; !g.OpensGame && o.shelf.opens[gameOf{a.ID, b.TitleID}] {
+			// Of the emulators that share the save, one that opens the game.
+			g.Adapter, g.OpensGame = a.ID, true
 		}
 		for j := range res.Games[i].Playthroughs {
 			p := &res.Games[i].Playthroughs[j]

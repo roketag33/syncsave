@@ -27,7 +27,11 @@ func (o *Ops) learnPrograms(st *state.State, running map[string]bool) bool {
 			continue
 		}
 		a, ok := o.cat.Lookup(id)
-		if !ok || len(a.Portable) == 0 {
+		if !ok {
+			continue
+		}
+		changed = o.learnLauncher(st, a) || changed
+		if len(a.Portable) == 0 {
 			continue
 		}
 		shown := st.ManualRoots[id]
