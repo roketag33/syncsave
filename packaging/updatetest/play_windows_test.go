@@ -116,6 +116,8 @@ func (k *winDesk) views() (int, error) {
 	return strconv.Atoi(out)
 }
 
+func (k *winDesk) rests() bool { return true }
+
 func (k *winDesk) inFront(emulator string) error {
 	var front uint32
 	_, _ = windows.GetWindowThreadProcessId(windows.GetForegroundWindow(), &front)

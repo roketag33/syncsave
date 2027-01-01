@@ -48,6 +48,8 @@ type macDesk struct {
 	dir  string
 	eyes string
 	app  int
+	// open is how many windows SyncSave keeps while its own shows.
+	open int
 }
 
 func (k *macDesk) bundle(emulator string) string { return filepath.Join(k.dir, emulator+".app") }
@@ -75,11 +77,16 @@ func (k *macDesk) see(what ...string) (int, error) {
 
 func (k *macDesk) windows() (int, error) { return k.see("shown", strconv.Itoa(k.app)) }
 
-// views: a web view lives in its window. Its process is macOS's, which may keep
-// an empty one for the next: what is left of them is told only.
+func (k *macDesk) rests() bool { return false }
+
+// views: a web view lives in its window, hidden or not: it is gone when SyncSave
+// keeps fewer windows than while it showed. Its process is macOS's, which may
+// keep an empty one for the next: what is left of them is told only.
 func (k *macDesk) views() (int, error) {
 	n, err := k.see("kept", strconv.Itoa(k.app))
-	if err == nil && n == 0 {
+	if err == nil && n < k.open {
+		k.t.Logf("SyncSave keeps %d windows, %d while its own showed", n, k.open)
+		n = 0
 		out, _ := exec.Command("ps", "-axww", "-o", "pid=,etime=,time=,rss=,command=").Output()
 		for line := range strings.Lines(string(out)) {
 			if strings.Contains(line, "com.apple.WebKit.WebContent.xpc/") {
@@ -100,6 +107,9 @@ func (k *macDesk) inFront(emulator string) error {
 		want = pid
 	}
 	front, err := k.see("front")
+	if err == nil && emulator == "" && front == want && k.open == 0 {
+		k.open, err = k.see("kept", strconv.Itoa(k.app))
+	}
 	if err == nil && front != want {
 		name, _ := exec.Command("ps", "-o", "comm=", "-p", strconv.Itoa(front)).Output()
 		err = fmt.Errorf("in front: %d %s, want %d", front, strings.TrimSpace(string(name)), want)

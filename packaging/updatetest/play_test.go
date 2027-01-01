@@ -28,6 +28,9 @@ type desk interface {
 	// windows counts the visible windows of SyncSave, views its web views.
 	windows() (int, error)
 	views() (int, error)
+	// rests tells whether a window that never showed goes by itself: macOS holds
+	// the page of a hidden window still, and it never asks to.
+	rests() bool
 	// inFront is nil when SyncSave, or the emulator of this name, has the front.
 	inFront(emulator string) error
 	// cpu is the processor time the application used so far.
@@ -138,7 +141,9 @@ func playTest(t *testing.T, d *Device, k desk, inGame func()) {
 	d.playing(t, false)
 	d.sync(t)
 
-	atRestNow(t, k)
+	if k.rests() {
+		atRestNow(t, k)
+	}
 	rest := cost(k)
 
 	k.openWindow()
