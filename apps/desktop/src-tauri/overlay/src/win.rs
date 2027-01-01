@@ -86,7 +86,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 enum Call {
-    Set(Settings),
+    Set(Box<Settings>),
     Looked(Option<Play>),
     Answered(Kind),
     /// Whether another program holds the shortcut.
@@ -155,7 +155,7 @@ impl Overlay {
         }
         match running.as_ref() {
             Some(now) => {
-                now.door.call(Call::Set(settings));
+                now.door.call(Call::Set(Box::new(settings)));
                 true
             }
             None => false,
@@ -305,7 +305,7 @@ fn run(inbox: &Receiver<Call>, asks: Sender<Ask>, pace: Pace) {
             CALL => {
                 for call in inbox.try_iter() {
                     match call {
-                        Call::Set(settings) => mark.set(settings),
+                        Call::Set(settings) => mark.set(*settings),
                         Call::Looked(play) => mark.looked(play),
                         Call::Answered(kind) => mark.answered(kind),
                         Call::Taken(reply) => {
