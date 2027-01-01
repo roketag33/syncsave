@@ -44,13 +44,6 @@ use crate::draw::{draw, Picture};
 use crate::rules::{is_emulator, Rules, Shortcut};
 use crate::{Kind, Link, Play, Settings};
 
-/// DIAGNOSIS, not kept.
-pub static LOG: Mutex<Vec<String>> = Mutex::new(Vec::new());
-fn say(what: String) {
-    let front = unsafe { GetForegroundWindow() };
-    lock(&LOG).push(format!("{what} [front {front:?}]"));
-}
-
 /// The class of the window of the mark.
 pub const CLASS: &str = "SyncSaveInGame";
 
@@ -306,11 +299,7 @@ fn run(inbox: &Receiver<Call>, asks: Sender<Ask>, pace: Pace) {
     let mut message = MSG::default();
     'loop_: while unsafe { GetMessageW(&mut message, null_mut(), 0, 0) } > 0 {
         match message.message {
-            FRONT => {
-                let window = message.lParam as HWND;
-                say(format!("event {window:?} {:?}", program(window)));
-                mark.front(window);
-            }
+            FRONT => mark.front(message.lParam as HWND),
             WM_HOTKEY => mark.pressed(),
             WM_TIMER if message.hwnd.is_null() => mark.timer(message.wParam),
             CALL => {
@@ -400,7 +389,6 @@ impl Mark {
     fn set(&mut self, settings: Settings) {
         let changed = self.settings.as_ref().map(|s| s.shortcut) != Some(settings.shortcut);
         self.settings = Some(settings);
-        say("set".to_owned());
         if changed {
             self.refused = false;
             self.let_go();
@@ -417,7 +405,6 @@ impl Mark {
         if let Some(shortcut) = wanted {
             self.refused = !hold(shortcut);
             self.held = (!self.refused).then_some(shortcut);
-            say(format!("asked, refused {}", self.refused));
         }
     }
 
@@ -460,7 +447,6 @@ impl Mark {
         if self.game.is_null() {
             return;
         }
-        say("leave".to_owned());
         self.game = null_mut();
         self.let_go();
         stop(&mut self.look);
@@ -501,7 +487,6 @@ impl Mark {
 
     fn looked(&mut self, play: Option<Play>) {
         self.looking = false;
-        say(format!("looked, game {:?}", self.game));
         let Some(play) = play else {
             if self.game.is_null() && self.processes.is_empty() {
                 begin(&mut self.look, self.pace.retry);

@@ -201,15 +201,17 @@ fn shortcut_is_free() -> bool {
     }
 }
 
-/// Whether the mark saw the game and holds the shortcut. [`shortcut_is_free`]
-/// takes the shortcut for an instant: when the mark asks for it at that instant
-/// it is refused, and asks again at its next look, 15 s later at the real pace.
-/// The mark asks for the shortcut before its second look at the Daemon, so
-/// nothing touches it until then.
-fn takes_the_shortcut(daemon: &Daemon) -> bool {
+/// Whether the mark holds the shortcut of a game in front. [`shortcut_is_free`]
+/// takes the shortcut for an instant: a mark that asks for it at that instant is
+/// refused, and asks again at its next look only, 15 s later at the real pace.
+/// So nothing touches it before the mark asked: it saw the game before its
+/// second look at the Daemon, and it read its settings before it answers
+/// `taken`.
+fn holds_the_shortcut(overlay: &Overlay, daemon: &Daemon) -> bool {
     until(Duration::from_secs(10), || {
         daemon.looks.load(Ordering::SeqCst) > 1
-    }) && !shortcut_is_free()
+    }) && !overlay.taken(Shortcut::S)
+        && !shortcut_is_free()
 }
 
 fn wait_for_shortcut(free: bool) -> bool {
@@ -474,7 +476,7 @@ fn it_costs_next_to_nothing_while_it_waits() {
     let _game = Game::open();
     overlay.set(Some(settings()));
     assert!(
-        takes_the_shortcut(&daemon),
+        holds_the_shortcut(&overlay, &daemon),
         "the shortcut is not held in game, {} looks",
         daemon.looks.load(Ordering::SeqCst)
     );
@@ -499,30 +501,22 @@ fn it_costs_next_to_nothing_while_it_waits() {
 /// DIAGNOSIS, not kept.
 #[test]
 fn zz_diagnosis() {
-    use syncsave_overlay::win::LOG;
     let _turn = desktop();
-    let (mut missed, mut late, mut never) = (0, 0, 0);
-    for _ in 0..1000 {
-        let game = Game::open();
-        LOG.lock().unwrap().clear();
-        let daemon = daemon(Kind::Sent, Duration::ZERO);
-        let overlay = Overlay::new(daemon.clone());
-        overlay.set(Some(settings()));
-        // Nothing touches the shortcut for 100 ms.
-        until(Duration::from_millis(100), || false);
-        if shortcut_is_free() {
-            missed += 1;
-            if missed <= 6 {
-                let log = LOG.lock().unwrap().join("\n    ");
-                println!("DIAGNOSIS: missed, game {:?}\n    {log}", game.0);
-                if until(Duration::from_secs(20), || !shortcut_is_free()) {
-                    late += 1;
-                } else {
-                    never += 1;
-                }
-            }
+    for new in [false, true] {
+        let mut missed = 0;
+        for _ in 0..1500 {
+            let _game = Game::open();
+            let daemon = daemon(Kind::Sent, Duration::ZERO);
+            let overlay = Overlay::new(daemon.clone());
+            overlay.set(Some(settings()));
+            let held = if new {
+                holds_the_shortcut(&overlay, &daemon)
+            } else {
+                until(Duration::from_millis(300), || !shortcut_is_free())
+            };
+            missed += u32::from(!held);
+            overlay.set(None);
         }
-        overlay.set(None);
+        println!("DIAGNOSIS: new wait {new}: missed {missed} of 1500");
     }
-    println!("DIAGNOSIS: missed {missed} of 1000; of the first ones, {late} came within 20 s, {never} did not");
 }
