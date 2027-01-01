@@ -508,7 +508,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         asks = false
         val waits = model.folders.any { l -> l.profiles.isNotEmpty() || l.games.any { it.state == "conflict" } }
         if (model.screen !in PATH || playing != null || waits || !folders.any() || model.players.isEmpty()) return
-        show(model.copy(screen = Screen.PLAYERS, renaming = false, problem = null, notice = null))
+        show(model.copy(screen = Screen.PLAYERS, named = "", renaming = false, problem = null, notice = null))
     }
 
     private fun home(a: Account, notice: String? = null) =
@@ -1050,7 +1050,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     /** Who plays: the players are those of the last synchronisation. */
     fun players() {
-        if (!model.busy) show(model.copy(screen = Screen.PLAYERS, renaming = false, problem = null, notice = null))
+        if (!model.busy) show(model.copy(screen = Screen.PLAYERS, named = "", renaming = false, problem = null, notice = null))
     }
 
     /** The games of a player. The one who plays already finds them at once, with
@@ -1119,9 +1119,10 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         if (model.naming == Naming.PLAYER) return call({ it.nameProfile(named, name) }) {
             if (it.problem.isNotEmpty()) return@call show(model.copy(busy = false, problem = it.problem))
             val before = model.players
-            show(model.copy(screen = Screen.PLAYERS, busy = false, draft = "").with(it))
-            // The new player is the one who plays.
-            if (named.isEmpty()) model.players.find { p -> before.none { it.id == p.id } }?.let { play(it) }
+            // The new one joins the fire, and plays once chosen: a whole family
+            // comes without moving the saves each time.
+            val now = model.copy(screen = Screen.PLAYERS, busy = false, draft = "").with(it)
+            show(now.copy(named = named.ifEmpty { now.players.find { p -> before.none { it.id == p.id } }?.id.orEmpty() }))
         }
         call({ it.rename(name) }) {
             if (it.problem.isEmpty()) {

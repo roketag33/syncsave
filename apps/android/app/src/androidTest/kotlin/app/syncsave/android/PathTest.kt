@@ -131,6 +131,10 @@ class PathTest : WithThePc() {
         pad("add")
         type("zoe")
         pad("save")
+        val two = await("the new player") { it.screen == Screen.PLAYERS && !it.busy && it.players.size == 2 }
+        assertEquals("nobody else plays yet", "main", two.player)
+        assertEquals("player-${two.players[1].id}", focused())
+        press(KeyEvent.KEYCODE_BUTTON_A)
         val m = await("the games of the new player", 60) { it.screen == Screen.HOME && !it.busy && it.players.size == 2 && it.player != "main" }
         awaitText(text("android.games.of", "name" to "Zoe"))
         assertEquals(listOf("Leo" to 0, "Zoe" to 1), m.players.map { it.name to it.rank })

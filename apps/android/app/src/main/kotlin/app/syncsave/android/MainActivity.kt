@@ -222,8 +222,8 @@ class MainActivity : Activity() {
 
     /** The buttons a screen puts the ring on: the first it has. */
     private fun first(m: Model): List<String> = when (m.screen) {
-        // One press is enough for the one who played last.
-        Screen.PLAYERS -> listOf("player-${m.player}")
+        // One press is enough for the one who played last, or just got a name.
+        Screen.PLAYERS -> listOf("player-${m.named}", "player-${m.player}")
         Screen.HOME -> {
             val waits = m.titles.indexOfFirst { it.second.state == "conflict" }
             val last = m.titles.indexOfFirst { (app, g) -> Session.key(app, g.adapter, g.title) == session.lastGame }
