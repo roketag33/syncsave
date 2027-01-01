@@ -1139,7 +1139,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         val core = runCatching { coreNow() }.getOrNull() ?: return@execute
         val c = runCatching { ask(core) }.recoverCatching { core.covers() }.getOrNull() ?: return@execute
         val images = imagesOf(core.images())
-        main.post { show(model.copy(covers = Covers(c.available, c.allowed, c.answered, c.source, c.url), images = images)) }
+        main.post { show(model.copy(covers = Covers(c.available, c.allowed, c.answered, c.source, c.url), images = if (drawn == null) images else model.images)) }
     }
 
     /** A picture of the shelf, as the Core keeps it; not on the main thread. */

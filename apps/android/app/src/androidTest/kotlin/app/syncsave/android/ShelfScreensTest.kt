@@ -2,6 +2,7 @@ package app.syncsave.android
 
 import android.os.SystemClock
 import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -23,6 +24,16 @@ class ShelfScreensTest(private val size: String, private val density: Int) {
             app.session.preview { m }
         }
         SystemClock.sleep(600)
+        if (m.screen == Screen.HOME) {
+            val (left, right, width) = onMain {
+                val root = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).first().window.decorView
+                val carts = (m.titles.indices.map { "title-$it" } + "missing").mapNotNull { root.findViewWithTag<CartView>(it) }
+                val at = carts.single { it.chosen }.let { v -> IntArray(2).also(v::getLocationOnScreen)[0] to v.width }
+                Triple(at.first, at.first + at.second, root.width)
+            }
+            assertTrue("$size $language $name: the game chosen is out of sight, $left to $right of $width", left >= 0 && right <= width)
+        }
         picture("etagere-$size-$language-$name")
     }
 

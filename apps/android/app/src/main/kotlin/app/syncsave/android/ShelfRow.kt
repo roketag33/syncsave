@@ -190,10 +190,14 @@ class ShelfRow(private val ui: Ui, private val sizes: ShelfSizes, private val pi
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
         if (recentre) {
-            recentre = false
+            // Until the next message: a screen that comes is laid out twice.
+            post { recentre = false }
             val v = chosen ?: return
             val to = (v.left + v.width / 2 - width / 2).coerceIn(0, max(0, strip.width - width))
-            if (glide) smoothScrollTo(to, 0) else scrollTo(to, 0)
+            if (glide) {
+                recentre = false
+                smoothScrollTo(to, 0)
+            } else scrollTo(to, 0)
             glide = false
         }
         sight()
@@ -211,7 +215,8 @@ class ShelfRow(private val ui: Ui, private val sizes: ShelfSizes, private val pi
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (isLaidOut) sight()
+        recentre = true
+        strip.requestLayout()
     }
 
     private var from = 0
