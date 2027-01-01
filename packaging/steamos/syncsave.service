@@ -19,6 +19,8 @@ ExecStart=%h/.local/bin/syncsave daemon
 Restart=on-failure
 RestartForceExitStatus=0
 RestartSec=5
+# A game that the Daemon opened goes on when the Daemon stops.
+KillMode=process
 
 [Install]
 WantedBy=default.target
