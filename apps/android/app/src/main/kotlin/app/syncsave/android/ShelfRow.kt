@@ -14,29 +14,38 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
 import kotlin.math.max
+import kotlin.math.min
 
 /** The sizes of the shelf on this screen, in its pixels: one pixel of the
  *  drawings on the shelf, and one of the game chosen. Both are whole, so that
  *  every pixel stays a square (DESIGN.md). */
-class ShelfSizes(ui: Ui, val low: Boolean) {
-    private val tall = ui.height / ui.dp(1)
-    private val wide = ui.width / ui.dp(1)
+class ShelfSizes(ui: Ui) {
     private val dp = ui.dp(10) / 10f
+    private val tall = ui.free / dp
+    private val wide = ui.width / dp
 
-    private fun pixel(size: Int) = max(1, (size * dp).toInt())
+    /** A screen as low as the one of a small console: one line above the shelf. */
+    val low = ui.landscape && tall < 440
 
-    val small = pixel(if (low) 2 else 3)
+    private fun pixel(size: Float) = max(1, (size * dp).toInt())
+
+    /** The game chosen takes what the rest leaves, down to its first saves. */
     val big = pixel(when {
-        low -> 3
-        tall >= 800 && wide >= 800 -> 6
-        tall >= 700 -> 5
-        else -> 4
+        low -> ((tall - 238) / TALLEST).coerceIn(2.5f, 3f)
+        !ui.landscape -> if (tall >= 700) 5f else 4f
+        else -> ((tall - 322) / TALLEST).coerceIn(3f, if (wide >= 800) 6f else 4.5f)
     })
+    val small = min(pixel(if (low) 2f else 3f), max(1, big * 3 / 4))
     val side = ui.dp(20)
     val gap = ui.dp(if (wide < 760) 20 else 26)
     val between = ui.dp(28)
-    val above = ui.dp(if (low) 6 else 10)
-    val plank = Ui.bitmap(ui.context, "plank").height * pixel(if (low) 1 else 2)
+    val above = ui.dp(6)
+    val plank = Ui.bitmap(ui.context, "plank").height * pixel(if (low) 1f else 2f)
+
+    private companion object {
+        /** The tallest drawing of carts.png. */
+        const val TALLEST = 50
+    }
 }
 
 /** The plank is the ground of the row: it stays while the games go by. */
@@ -99,7 +108,6 @@ class ShelfRow(private val ui: Ui, private val sizes: ShelfSizes, private val pi
     fun show(games: List<ShelfGame>, tallest: Int, chosen: ShelfGame?, look: Look, language: String) {
         val wanted: List<ShelfGame?> = games + null
         val old = carts
-        val focused = hasFocus()
         val same = old.size == wanted.size && old.indices.all { i -> old[i].game.let { if (it == null) wanted[i] == null else it.same(wanted[i]) } }
         val turned = old.firstOrNull()?.look != look
         val known = if (same) emptyMap() else old.associateBy { it.game?.let { g -> Triple(g.app, g.game.adapter, g.id) } }
@@ -135,25 +143,21 @@ class ShelfRow(private val ui: Ui, private val sizes: ShelfSizes, private val pi
         val stays = old.find { it.chosen }?.let { was -> was.game?.same(chosen) ?: (chosen == null) } == true
         mark(now)
         if (!stays || !same || turned) recentre = true
-        if (focused && !now.isFocused) now.requestFocus()
     }
 
     var describe: (ShelfGame?) -> String = { "" }
 
-    /** Makes a game the one chosen; false when it is already. */
-    private fun mark(v: CartView): Boolean {
-        if (v.chosen && carts.count { it.chosen } == 1) return false
+    private fun mark(v: CartView) {
         for (c in carts) {
             c.chosen = c === v
             c.scale = if (c === v && c.game != null) sizes.big else sizes.small
         }
-        return true
     }
 
     /** The player takes a game in hand: it grows from the plank, once, and the
      *  shelf brings it to the middle. */
     private fun pick(v: CartView) {
-        if (!mark(v)) return
+        mark(v)
         recentre = true
         glide = ValueAnimator.areAnimatorsEnabled()
         if (glide) {

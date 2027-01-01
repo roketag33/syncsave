@@ -170,11 +170,13 @@ class CartView(private val ui: Ui, private val pictures: Pictures, val game: She
             window(canvas, s, u) {
                 if (picture == null) label(canvas, s, u) else picture(canvas, s, u, picture)
             }
-            if (picture == null) name(canvas, s, u)
+            if (picture == null && !s.round) name(canvas, s, u)
         }
         if (boxed) edges(canvas, s, u) else canvas.drawBitmap(
             Ui.bitmap(context, "carts"), Rect(s.at * WIDEST, CELL - s.h, s.at * WIDEST + s.w, CELL), Rect(0, 0, s.w * u, s.h * u), art,
         )
+        // The strip of paper is stuck on the disc.
+        if (picture == null && s.round) name(canvas, s, u)
         mark?.draw(canvas, ui, s.w * u)
         canvas.restore()
     }

@@ -119,9 +119,11 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
     private val session get() = around.session
     val language = around.language
 
-    /** A screen as low as the one of a small console: one line above the shelf. */
-    private val low = ui.landscape && ui.height < ui.dp(440)
-    private val sizes = ShelfSizes(ui, low)
+    private val sizes = ShelfSizes(ui)
+    private val low = sizes.low
+
+    /** Room for what is said beside the player. */
+    private val wide = ui.width >= ui.dp(560)
 
     /** A part of the screen, and what it was last drawn from. */
     private inner class Part(side: Boolean = true) {
@@ -131,16 +133,11 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
         fun show(now: Any, build: (LinearLayout) -> Unit): Boolean {
             if (now == from) return false
             from = now
-            val focused = view.findFocus()?.tag
             view.removeAllViews()
             build(view)
-            if (focused != null) lost = focused
             return true
         }
     }
-
-    /** What had the focus, in a part that was drawn again. */
-    private var lost: Any? = null
 
     private val sky = Part()
     private val bar = Part()
@@ -152,15 +149,16 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
     }
     private val row = ShelfRow(ui, sizes, pictures)
     private val content = ui.column().apply {
-        setPadding(0, ui.dp(if (low) 6 else 12), 0, ui.dp(8))
+        setPadding(0, ui.dp(if (low) 6 else 8), 0, ui.dp(8))
         addView(above, ui.full())
         addView(row, ui.full())
-        addView(panel.view, ui.full(if (low) 6 else 10))
+        addView(panel.view, ui.full(if (low) 6 else 8))
     }
     private val scroll = ScrollView(ui.context).apply {
         isFillViewport = true
         isFocusable = false
         isVerticalFadingEdgeEnabled = true
+        isVerticalScrollBarEnabled = false
         addView(content)
     }
     val root: LinearLayout = ui.column().apply {
@@ -212,13 +210,20 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
             else -> shown.find { it.app == m.app && it.game.adapter == m.game?.adapter && it.game.ref == m.game.ref }
                 ?: shown.find { m.game == null && it.game.state == "conflict" } ?: shown.firstOrNull()
         }
-        lost = null
+        // A view that goes must not hand its focus to the next one meanwhile:
+        // along the shelf, that would be to choose another game.
+        val focused = root.findFocus()
+        val inShelf = row.hasFocus()
+        root.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         showTop(m)
         showBar(m)
         row.show(shown, tallest(games), chosen, m.look, language)
         showPanel(m)
         showHelp(m)
-        lost?.let { tag -> (tagged("$tag") ?: play() ?: (if (m.renaming) first(panel.view, View.FOCUS_DOWN) else null) ?: row.chosen)?.requestFocus() }
+        root.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        if (focused == null) return
+        val to = if (inShelf) row.chosen else tagged("${focused.tag}") ?: play() ?: if (m.renaming) first(panel.view, View.FOCUS_DOWN) else row.chosen
+        if (to?.isFocused == false) to.requestFocus()
     }
 
     /** Where the ring goes when the shelf opens: on the game chosen; without a
@@ -249,25 +254,20 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
         val state = around.overall(m)
         val said = m.notice?.let { t(it, "games" to m.received) }
         val asks = asking(m).map { it.id to around.summary(m, it) }
-        sky.show(listOf(m.player, m.players, state, said, m.update, asks, if (low) tabs(m) else null)) { into ->
+        sky.show(listOf(m.player, m.players, if (wide && !low) state to said else null, m.update, asks, if (low) tabs(m) else null)) { into ->
             val line = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
-            val wide = ui.width >= ui.dp(560)
             line.addView(around.who(m, if (low) ui.width / 5 else if (wide) ui.width / 3 else ui.width / 2), ui.wrap())
             val settings = ui.button("settings", t("console.settings.title")) { session.open(Screen.SETTINGS) }
-            val words = ui.body(said ?: t(state), 18, if (said == null && state == "console.global.ok") Colors.OK else Colors.MIST, strong = said != null)
-            words.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             if (low) {
                 line.addView(consoleTabs(), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = ui.dp(8) })
                 line.addView(lookTabs(m), ui.wrap().apply { marginStart = ui.dp(8) })
             } else if (wide) {
-                words.gravity = Gravity.END
-                line.addView(ui.short(words, 2), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = ui.dp(12) })
+                line.addView(words(state, said).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = ui.dp(12) })
             } else {
                 line.addView(Space(ui.context), LinearLayout.LayoutParams(0, 1, 1f))
             }
             line.addView(settings, ui.wrap().apply { marginStart = ui.dp(12) })
             into.addView(line, ui.full())
-            if (!low && !wide) into.addView(words, ui.full(6))
             if (m.update.isNotEmpty()) {
                 val news = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
                 news.addView(ui.body(t("android.update.ready"), 18), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -278,16 +278,25 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
         }
     }
 
+    private fun words(state: String, said: String?) =
+        ui.short(ui.body(said ?: t(state), 18, if (said == null && state == "console.global.ok") Colors.OK else Colors.MIST, strong = said != null), 3).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+
     /** What the tabs are drawn from. */
     private fun tabs(m: Model) = Triple(consoles, only, m.look)
 
     private fun showBar(m: Model) {
         if (low) return
-        bar.show(tabs(m)) { into ->
+        val state = around.overall(m)
+        val said = m.notice?.let { t(it, "games" to m.received) }
+        bar.show(listOf(tabs(m), if (wide) null else state to said)) { into ->
             val line = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
-            line.addView(consoleTabs(), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(12) })
+            // Held upright, the consoles have a line of their own.
+            line.addView(if (wide) consoleTabs() else words(state, said), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(12) })
             line.addView(lookTabs(m), ui.wrap())
             into.addView(line, ui.full(6))
+            if (!wide && consoles.size > 1) into.addView(consoleTabs(), ui.full(4))
         }
     }
 
@@ -465,6 +474,7 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
     private fun card(m: Model, g: ShelfGame, p: Playthrough, taken: Boolean, several: Boolean): View {
         val now = p.active
         return RowButton(ui, if (now) Colors.SAVE else if (taken) Colors.SNOW else Colors.LINE, if (now || taken) Colors.SLOT else Colors.BOARD).apply {
+            setPadding(ui.dp(13), ui.dp(9), ui.dp(13), ui.dp(9))
             tag = "save-${p.id}"
             isSelected = taken
             orientation = LinearLayout.VERTICAL
