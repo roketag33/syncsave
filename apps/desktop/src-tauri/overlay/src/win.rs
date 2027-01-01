@@ -44,6 +44,12 @@ use crate::draw::{draw, Picture};
 use crate::rules::{is_emulator, Rules, Shortcut};
 use crate::{Kind, Link, Play, Settings};
 
+/// DIAGNOSIS, not kept.
+pub static LOG: Mutex<Vec<(Instant, &str, usize, u32)>> = Mutex::new(Vec::new());
+pub fn say(what: &'static str, window: HWND, code: u32) {
+    lock(&LOG).push((Instant::now(), what, window as usize, code));
+}
+
 /// The class of the window of the mark.
 pub const CLASS: &str = "SyncSaveInGame";
 
@@ -299,7 +305,10 @@ fn run(inbox: &Receiver<Call>, asks: Sender<Ask>, pace: Pace) {
     let mut message = MSG::default();
     'loop_: while unsafe { GetMessageW(&mut message, null_mut(), 0, 0) } > 0 {
         match message.message {
-            FRONT => mark.front(message.lParam as HWND),
+            FRONT => {
+                say("event", message.lParam as HWND, 0);
+                mark.front(message.lParam as HWND);
+            }
             WM_HOTKEY => mark.pressed(),
             WM_TIMER if message.hwnd.is_null() => mark.timer(message.wParam),
             CALL => {
@@ -389,6 +398,7 @@ impl Mark {
     fn set(&mut self, settings: Settings) {
         let changed = self.settings.as_ref().map(|s| s.shortcut) != Some(settings.shortcut);
         self.settings = Some(settings);
+        say("set", self.game, 0);
         if changed {
             self.refused = false;
             self.let_go();
@@ -404,6 +414,12 @@ impl Mark {
         }
         if let Some(shortcut) = wanted {
             self.refused = !hold(shortcut);
+            let code = unsafe { windows_sys::Win32::Foundation::GetLastError() };
+            say(
+                if self.refused { "REFUSED" } else { "held" },
+                self.game,
+                code,
+            );
             self.held = (!self.refused).then_some(shortcut);
         }
     }
@@ -447,6 +463,7 @@ impl Mark {
         if self.game.is_null() {
             return;
         }
+        say("leave", self.game, 0);
         self.game = null_mut();
         self.let_go();
         stop(&mut self.look);
@@ -487,6 +504,7 @@ impl Mark {
 
     fn looked(&mut self, play: Option<Play>) {
         self.looking = false;
+        say("looked; front is", unsafe { GetForegroundWindow() }, 0);
         let Some(play) = play else {
             if self.game.is_null() && self.processes.is_empty() {
                 begin(&mut self.look, self.pace.retry);

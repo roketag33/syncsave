@@ -501,22 +501,33 @@ fn it_costs_next_to_nothing_while_it_waits() {
 /// DIAGNOSIS, not kept.
 #[test]
 fn zz_diagnosis() {
+    use syncsave_overlay::win::{say, LOG};
     let _turn = desktop();
-    for new in [false, true] {
-        let mut missed = 0;
-        for _ in 0..1500 {
-            let _game = Game::open();
-            let daemon = daemon(Kind::Sent, Duration::ZERO);
-            let overlay = Overlay::new(daemon.clone());
-            overlay.set(Some(settings()));
-            let held = if new {
-                holds_the_shortcut(&overlay, &daemon)
-            } else {
-                until(Duration::from_millis(300), || !shortcut_is_free())
-            };
-            missed += u32::from(!held);
-            overlay.set(None);
+    let (mut missed, mut later) = (0, 0);
+    for _ in 0..1500 {
+        LOG.lock().unwrap().clear();
+        say("open", null_mut(), 0);
+        let game = Game::open();
+        say("game in front", game.0, 0);
+        let daemon = daemon(Kind::Sent, Duration::ZERO);
+        let overlay = Overlay::new(daemon.clone());
+        overlay.set(Some(settings()));
+        say("set sent", null_mut(), 0);
+        if !holds_the_shortcut(&overlay, &daemon) {
+            say("probed: free", unsafe { GetForegroundWindow() }, 0);
+            missed += 1;
+            if missed <= 8 {
+                until(Duration::from_secs(1), || false);
+                let back = !shortcut_is_free();
+                later += u32::from(back);
+                let log = LOG.lock().unwrap().clone();
+                println!("DIAGNOSIS: missed; held 1 s later: {back}");
+                for (at, what, window, code) in &log {
+                    println!("DIAGNOSIS:   {:?} {what} {window:x} {code}", *at - log[0].0);
+                }
+            }
         }
-        println!("DIAGNOSIS: new wait {new}: missed {missed} of 1500");
+        overlay.set(None);
     }
+    println!("DIAGNOSIS: missed {missed} of 1500; {later} of the first 8 came within 1 s");
 }
