@@ -1,0 +1,147 @@
+package app.syncsave.android
+
+import android.content.Intent
+import android.os.SystemClock
+import android.system.Os
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiObject2
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.FixMethodOrder
+import org.junit.Test
+import org.junit.runners.MethodSorters
+import java.util.regex.Pattern
+
+/** "Play" with the melonDS that players have: version 2.0.1, as its author
+ *  published it (apps/android/ci/real-emulators.sh), and invented games. */
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
+class MelonTest : WithThePc() {
+    private val private = "/data/media/0/Android/data/$MELON/files"
+
+    private fun click(what: Pattern, seconds: Int = 30): UiObject2 {
+        val found = eventually("$what", seconds) { device.findObject(By.text(what).enabled(true)) }
+        found.click()
+        SystemClock.sleep(1_000)
+        return found
+    }
+
+    private fun named(text: String) = Pattern.compile(Pattern.quote(text), Pattern.CASE_INSENSITIVE)
+
+    /** The player tells melonDS where the games are, in its first screen. */
+    private fun chooseGames(vararg path: String, game: String) {
+        shell("pm install /data/local/tmp/real-melonds.apk").let { assertTrue(it, "Success" in it) }
+        am("start -W -n $LIST")
+        click(named("Set ROM directory"))
+        val picker = eventually("the picker", 30) { device.currentPackageName?.takeIf { it.contains("documentsui") } }
+        SystemClock.sleep(1_500)
+        if (device.findObject(By.pkg(picker).text(path[0])) == null) {
+            openDevice()
+        }
+        for (name in path) click(named(name))
+        eventually("the end of the picker", 60) {
+            val button = device.findObject(By.text(named("allow")).enabled(true)) ?: device.findObject(By.text(named("use this folder")).enabled(true))
+            runCatching { button?.click() } // the screen may change under it
+            SystemClock.sleep(700)
+            true.takeIf { device.currentPackageName == MELON }
+        }
+        eventually("$game in the list of melonDS", 60) { device.findObject(By.pkg(MELON).text(game)) }
+        eventually("its list kept", 30) { true.takeIf { list().isNotEmpty() } }
+        am("force-stop $MELON")
+    }
+
+    /** What melonDS keeps of its games: the emulators of the CI let a test read
+     *  it. */
+    private fun list(): List<JSONObject> = runCatching {
+        JSONArray(shell("su 0 cat /data/data/$MELON/files/rom_data.json")).let { a -> (0 until a.length()).map(a::getJSONObject) }
+    }.getOrDefault(emptyList())
+
+    /** The games that melonDS counted time in: those that ran. */
+    private fun played() = list().filter { it.optLong("totalPlayTime") > 0 }.map { it.getString("fileName") }
+
+    private fun privateSaves() = shell("su 0 ls $private").lines().any { it.trim() == "saves" }
+
+    private fun picture(name: String) {
+        SystemClock.sleep(1_000)
+        shell("screencap -p /sdcard/SyncSaveScreens/jeu-direct-$name.png")
+    }
+
+    private fun linked() {
+        link("melonds")
+        pad("done")
+        synced()
+    }
+
+    /** The game chosen runs, on the save beside it that came from the PC. */
+    @Test
+    fun a_theGameChosenRuns() {
+        startWithThePc()
+        store("melonds", "saves", "Roms")
+        chooseGames("Roms", "nds", game = "Comet Quest")
+        assertEquals("nothing ran yet", emptyList<String>(), played())
+        linked()
+        host("play", "case" to "melonds", "words" to "level 8, on the PC")
+        openGame("Comet Quest")
+        awaitText(text("android.saves.play"))
+        pad(currentSave())
+        awaitEmulator(MELON, 60)
+        picture("melonds-jeu")
+        try {
+            eventually("the game running", 60) { true.takeIf { "Comet Quest.nds" in played() } }
+        } catch (e: AssertionError) {
+            throw AssertionError("on the screen: ${device.findObjects(By.pkg(MELON)).mapNotNull { runCatching { it.text }.getOrNull() }}, list ${list()}", e)
+        }
+        assertEquals("only the one chosen", listOf("Comet Quest.nds"), played())
+        val path = app.contentResolver.openFileDescriptor(document("melonds", "nds/Comet Quest.nds"), "r")!!.use { Os.readlink("/proc/self/fd/${it.fd}") }
+        report("vrai melonDS 2.0.1 : « Comet Quest » tourne, et lui seul ; chemin donné : $path")
+        assertTrue("its save is in the private folder", !privateSaves())
+        assertEquals("level 8, on the PC", saved("melonds", DS_SAVE))
+
+        // Which save it takes: without one, melonDS begins it where it looks
+        // for it.
+        am("force-stop $MELON")
+        shell("find /sdcard/Roms/nds -name Comet*.sav -delete")
+        open()
+        val e = onMain { app.session.model.emulators.first { it.id == "melonds" } }
+        app.startActivities(Opener(app).intents(e, app.packageManager.getLaunchIntentForPackage(MELON)!!, Ready(path, ""))!!)
+        eventually("the save begun beside the game", 60) { true.takeIf { "Comet Quest.sav" in shell("ls /sdcard/Roms/nds") } }
+        assertFalse("its save is in the private folder", privateSaves())
+        am("force-stop $MELON")
+        report("vrai melonDS 2.0.1 : la sauvegarde qu'il prend est celle à côté du jeu, rien dans son dossier privé")
+    }
+
+    /** The trap: a game out of the list of melonDS. By its path, melonDS says
+     *  that it does not find it, and puts no save anywhere; by its address, it
+     *  opens it on a save of its private folder. */
+    @Test
+    fun b_aGameOutOfItsList() {
+        startWithThePc()
+        store("melonds", "saves", "Roms")
+        chooseGames("Roms", "nds", "more", game = "Deep Cave")
+        linked()
+        val before = state("Roms")
+        playGame()
+        awaitEmulator(MELON, 60)
+        eventually("melonDS says it", 60) { device.findObject(By.pkg(MELON).text("Could not find ROM")) }
+        picture("melonds-inconnu")
+        click(named("ok"))
+        eventually("its list", 30) { device.findObject(By.pkg(MELON).text("Deep Cave")) }
+        assertEquals(emptyList<String>(), played())
+        assertFalse("a save in the private folder", privateSaves())
+        assertEquals("the folder changed", before, state("Roms"))
+
+        // The same game by its address, which SyncSave never gives: this test
+        // would see the trap.
+        am("force-stop $MELON")
+        open()
+        app.startActivity(
+            Intent("$MELON.LAUNCH_ROM").setClassName(MELON, MELON_GAME.substringAfter('/')).setData(document("melonds", "nds/Comet Quest.nds"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        )
+        eventually("the private folder of saves", 60) { true.takeIf { privateSaves() } }
+        am("force-stop $MELON")
+        report("vrai melonDS 2.0.1 : par chemin, un jeu inconnu est refusé et rien n'est écrit ; par adresse, sa sauvegarde irait dans le dossier privé")
+    }
+}

@@ -226,5 +226,9 @@
   "android.held.offline": "Changing saves needs a connection. Check your console's Wi-Fi, then try again.",
   "android.held.unsent": "What you played before is not sent yet. Once it is, you can change saves without losing anything.",
   "android.held.licence": "What you played before cannot be sent while syncing is paused for your licence. To lose nothing, {product} does not change saves.",
-  "android.held.failed": "It could not get to this console. Nothing has changed here."
+  "android.held.failed": "It could not get to this console. Nothing has changed here.",
+  "android.open.before": "{name} will open on its list of games: choose “{game}” there.",
+  "android.open.list": "Open {name}",
+  "android.open.title": "This game did not open",
+  "android.open.body": "Open {name}, then choose “{game}” in its list."
 }

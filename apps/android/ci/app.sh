@@ -59,6 +59,13 @@ adb shell mkdir -p /sdcard/SyncSaveScreens
 adb install "$apks/app-e2e.apk"
 adb install -t "$apks/app-e2e-androidTest.apk"
 
+# The emulators that players have (real-emulators.sh), and the core of the
+# trials, for MelonTest and RetroArchTest.
+for apk in "$root"/real/*.apk; do
+  if [ -e "$apk" ]; then adb push "$apk" "/data/local/tmp/real-$(basename "$apk")" >/dev/null; fi
+done
+adb push "$apks/trial_core.so" /data/local/tmp/ >/dev/null
+
 # The tests install and remove these ones themselves (story 10.4).
 for apk in "$apks"/emulators-*-debug.apk; do adb push "$apk" /data/local/tmp/ >/dev/null; done
 for tree in melonds-saves melonds-empty-saves melonds-apart-saves melonds-apart-games retroarch-saves retroarch-games; do
@@ -68,7 +75,7 @@ done
 adb push trees /data/local/tmp/ >/dev/null
 
 # FoldersTest leaves the console linked, for what follows.
-all="ClosureTest PathTest PathScreensTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest"
+all="ClosureTest OpenTest MelonTest RetroArchTest PathTest PathScreensTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest"
 control=http://127.0.0.1:8090
 # Android 11 ends SyncSave when it gives this one (UpdateTest).
 if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ]; then

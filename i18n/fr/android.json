@@ -226,5 +226,9 @@
   "android.held.offline": "Il faut une connexion pour changer de sauvegarde. Vérifiez le Wi-Fi de votre console, puis réessayez.",
   "android.held.unsent": "Ce que vous avez joué avant n'est pas encore envoyé. Une fois envoyé, vous pourrez changer de sauvegarde sans rien perdre.",
   "android.held.licence": "Ce que vous avez joué avant ne peut pas être envoyé tant que la synchro est en pause pour votre licence. Pour ne rien perdre, {product} ne change pas de sauvegarde.",
-  "android.held.failed": "Elle n'a pas pu arriver sur cette console. Rien n'a changé ici."
+  "android.held.failed": "Elle n'a pas pu arriver sur cette console. Rien n'a changé ici.",
+  "android.open.before": "{name} va s'ouvrir sur sa liste de jeux : choisissez-y « {game} ».",
+  "android.open.list": "Ouvrir {name}",
+  "android.open.title": "Ce jeu ne s'est pas ouvert",
+  "android.open.body": "Ouvrez {name}, puis choisissez « {game} » dans sa liste."
 }
