@@ -1018,7 +1018,14 @@ input[type='checkbox']:disabled {
   clip-path: inset(50%);
 }
 
+.cart__place {
+  display: flex;
+  justify-content: center;
+  width: calc(var(--place) * var(--c));
+}
+
 .cart {
+  flex: none;
   position: relative;
   display: block;
   width: calc(var(--w) * var(--c));

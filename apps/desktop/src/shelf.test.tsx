@@ -360,7 +360,7 @@ describe('Play', () => {
 
   it('leaves no button that does nothing when the emulator is not known, and tries again', async () => {
     const { user, told, fake } = await refused('no_program');
-    expect(told).toHaveTextContent('Ouvrez-le une fois vous-même');
+    expect(told).toHaveTextContent('Ouvrez Eden une fois vous-même, puis revenez');
     expect(screen.queryByTestId('play')).toBeNull();
     expect(panel().getAllByTestId('playthrough')).toHaveLength(2);
     fake.onOpenGame = async () => ({ outcome: 'opened_game', emulator: 'Eden' });
@@ -370,7 +370,7 @@ describe('Play', () => {
 
   it('says that the saves are safe when anything else fails', async () => {
     const { told } = await refused('failed');
-    expect(told).toHaveTextContent('Vos sauvegardes sont intactes');
+    expect(told).toHaveTextContent('Réessayez dans un instant : vos sauvegardes sont à l\'abri');
   });
 
   it('says the same when the Daemon refuses the request', async () => {

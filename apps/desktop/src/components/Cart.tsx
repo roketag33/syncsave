@@ -108,33 +108,50 @@ export function Cart({
   cover?: boolean;
   api: LocalApi;
 }) {
+  const shape = shapes[shapeName];
   /** The picture that could not be read: the drawn label takes its place. */
   const [failed, setFailed] = useState<string>();
-  /** The picture that showed once: the name it covers is not written again. */
-  const [seen, setSeen] = useState<{ image: string; ratio: number }>();
+  /** The picture that showed: a box has its proportions. */
+  const [seen, setSeen] = useState<string | undefined>(() => (image !== undefined && proportions.has(image) ? image : undefined));
+  const [first] = useState(image);
   const shown = image !== undefined && image !== failed ? image : undefined;
-  const boxed = shown !== undefined && cover;
-  const ratio = shown === undefined ? box : (seen?.image === shown ? seen.ratio : proportions.get(shown)) ?? box;
-  const shape = boxed ? boxOf(ratio) : shapes[shapeName];
+  // A cover that comes while the player looks takes the place of the cartridge
+  // once it is there; one known from the start has its box at once.
+  const boxed = shown !== undefined && cover && (seen === shown || shown === first);
+  const ratio = (shown === undefined ? undefined : proportions.get(shown)) ?? box;
+  /** Its place on the shelf, in pixels of the drawing. */
+  const [place, setPlace] = useState(() => (cover ? boxOf(ratio).w : shape.w));
+  const drawn = boxed ? boxOf(ratio, place) : shape;
   const { colour, view } = labelOf(id);
-  const [x, y, w, h] = shape.label;
+  const [x, y, w, h] = drawn.label;
 
-  // A box that finds its width before the part of the shelf in sight must not
-  // push it.
   const self = useRef<HTMLSpanElement>(null);
-  const width = useRef(shape.w);
+  /**
+   * A game in sight keeps its place: its box fits in it, so that no cover
+   * moves the shelf. Out of sight, the place follows the box.
+   */
+  const settle = (wanted: number) => {
+    const game = self.current?.closest('li');
+    const row = game?.parentElement;
+    if (!game || !row || wanted === place) return;
+    const before = game.offsetLeft + game.offsetWidth <= row.scrollLeft;
+    if (!before && game.offsetLeft < row.scrollLeft + row.clientWidth) return;
+    setPlace(wanted);
+  };
+  // A place that changes before the part in sight must not push it.
+  const width = useRef(place);
   useLayoutEffect(() => {
-    const grown = shape.w - width.current;
-    width.current = shape.w;
+    const grown = place - width.current;
+    width.current = place;
     const game = self.current?.closest('li');
     const row = game?.parentElement;
     if (grown === 0 || !game || !row || !self.current || game.offsetLeft >= row.scrollLeft) return;
-    row.scrollLeft += (grown * self.current.offsetWidth) / shape.w;
-  }, [shape.w]);
+    row.scrollLeft += (grown * self.current.offsetWidth) / place;
+  }, [place]);
 
   const style = {
-    '--w': shape.w,
-    '--h': shape.h,
+    '--w': drawn.w,
+    '--h': drawn.h,
     '--at': shapeNames.indexOf(shapeName),
     '--lx': x,
     '--ly': y,
@@ -142,43 +159,47 @@ export function Cart({
     '--lh': h,
     '--colour': colour,
     '--view': view,
-    '--letter': letterOf(name, shape),
+    '--letter': letterOf(name, drawn),
     // Lines of 5.4 pixels of the drawing at most (4.6 on paper), and of 4 on the game chosen (styles.css).
-    '--lines': shape.round ? 3 : Math.floor((h - 1) / 5.4),
-    '--more-lines': shape.round ? 3 : Math.floor((h - 1) / 4),
+    '--lines': drawn.round ? 3 : Math.floor((h - 1) / 5.4),
+    '--more-lines': drawn.round ? 3 : Math.floor((h - 1) / 4),
   } as CSSProperties;
-  const named = shapeName !== 'none' && (shown === undefined || (boxed && seen?.image !== shown));
+  const named = shapeName !== 'none' && (shown === undefined || (cover && seen !== shown));
   return (
-    <span
-      ref={self}
-      className={['cart', boxed ? 'cart--box' : shape.round ? 'cart--round' : ''].join(' ').trim()}
-      style={style}
-      data-shape={boxed ? 'box' : shapeName}
-      aria-hidden="true"
-    >
-      {shapeName === 'none' ? null : <span className="cart__label" data-colour={colour} data-view={view} />}
-      {named ? (
-        <span className={fitsBig(name, shape) ? 'cart__name cart__name--big' : 'cart__name'}>
-          <span>{name}</span>
-        </span>
-      ) : null}
-      {shown === undefined ? null : (
-        <span className="cart__label cart__label--picture">
-          <Picture
-            key={shown}
-            api={api}
-            id={shown}
-            cover={cover}
-            round={shape.round === true}
-            onShown={(r) => {
-              if (cover) proportions.set(shown, r);
-              setSeen({ image: shown, ratio: r });
-            }}
-            onFailed={() => setFailed(shown)}
-          />
-        </span>
-      )}
-      <span className="cart__shape" />
+    <span ref={self} className="cart__place" style={{ '--place': Math.max(place, drawn.w) } as CSSProperties}>
+      <span
+        className={['cart', boxed ? 'cart--box' : drawn.round ? 'cart--round' : ''].join(' ').trim()}
+        style={style}
+        data-shape={boxed ? 'box' : shapeName}
+        aria-hidden="true"
+      >
+        {shapeName === 'none' ? null : <span className="cart__label" data-colour={colour} data-view={view} />}
+        {named ? (
+          <span className={fitsBig(name, drawn) ? 'cart__name cart__name--big' : 'cart__name'}>
+            <span>{name}</span>
+          </span>
+        ) : null}
+        {shown === undefined ? null : (
+          <span className="cart__label cart__label--picture">
+            <Picture
+              key={shown}
+              api={api}
+              id={shown}
+              cover={cover}
+              round={shape.round === true}
+              onShown={(r) => {
+                if (cover) {
+                  proportions.set(shown, r);
+                  settle(boxOf(r).w);
+                }
+                setSeen(shown);
+              }}
+              onFailed={() => setFailed(shown)}
+            />
+          </span>
+        )}
+        <span className="cart__shape" />
+      </span>
     </span>
   );
 }

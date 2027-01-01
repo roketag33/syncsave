@@ -73,11 +73,12 @@ const standing = 0.71;
 /**
  * The box of a game whose picture is a cover, in pixels of the drawing: in the
  * proportions of the picture, as tall as a cartridge when it stands, lower when
- * it is as wide as it is high, so that none weighs more than another. A spine on the left, an edge all around.
+ * it is as wide as it is high, so that none weighs more than another. A spine on
+ * the left, an edge all around; no wider than `most` with them.
  */
-export function boxOf(ratio: number): Shape {
+export function boxOf(ratio: number, most = 56): Shape {
   const shown = Math.min(1.6, Math.max(0.5, ratio));
-  const h = Math.round(Math.min(45, Math.sqrt(1700 / shown)));
+  const h = Math.round(Math.min(45, Math.sqrt(1700 / shown), (most - 4) / shown));
   const w = Math.round(h * shown);
   return { w: w + 4, h: h + 2, label: [3, 1, w, h] };
 }

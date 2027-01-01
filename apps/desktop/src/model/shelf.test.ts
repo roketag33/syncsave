@@ -102,6 +102,8 @@ describe('the boxes', () => {
       expect(Math.abs(label[2] / label[3] - ratio), `${ratio}`).toBeLessThan(0.03);
       expect(h >= 34 && h <= 50 && w <= 56, `${ratio}: ${w} x ${h}`).toBe(true);
     }
+    // In a place already taken on the shelf, it does not push the others.
+    expect(boxOf(1.37, 32).w).toBeLessThanOrEqual(32);
     expect(boxOf(30)).toEqual(boxOf(1.6));
     expect(boxOf(0.01)).toEqual(boxOf(0.5));
   });
