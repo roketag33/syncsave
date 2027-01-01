@@ -58,6 +58,8 @@ data class Gate(
     /** The player came back soon from an emulator that shows nothing when it
      *  cannot open a game: it is to be closed first. */
     val doubt: Boolean = false,
+    /** SyncSave showed again by itself just after the game was opened. */
+    val returned: Boolean = false,
 )
 
 /** What the screen shows. Texts are keys of the message catalogue. */
@@ -179,8 +181,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     /** The file of the game chosen last, for its emulator to open it. */
     private var ready: Ready? = null
 
-    /** The game just opened by an emulator that says nothing when it cannot,
-     *  and when. */
+    /** The game just opened by its emulator, and when. */
     private var opened: Pair<Gate, Long>? = null
     private val later = Later(context)
     private val updates = Updates(context)
@@ -640,11 +641,11 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         closure.top(isTop)
         if (!isTop) return
         val gate = model.gate
-        val failed = opened?.takeIf { SystemClock.elapsedRealtime() - it.second < OPENS }?.first
+        val failed = opened?.takeIf { (gate, at) -> SystemClock.elapsedRealtime() - at < if (silent(gate.app)) OPENS else STOPS }?.first
         opened = null
         if (failed != null && model.screen == Screen.HOME && !model.busy) {
             due = true
-            return show(model.copy(screen = Screen.GATE, gate = failed.copy(step = Step.LIST, doubt = !stopped(failed.app)), problem = null, notice = null))
+            return show(model.copy(screen = Screen.GATE, gate = failed.copy(step = Step.LIST, doubt = silent(failed.app) && !stopped(failed.app), returned = true), problem = null, notice = null))
         }
         when {
             model.screen == Screen.GATE && gate?.doubt == true -> if (stopped(gate.app)) show(model.copy(gate = gate.copy(doubt = false)))
@@ -849,12 +850,20 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         get() = prefs.getStringSet("on_list", null).orEmpty().toSet()
         set(value) = prefs.edit().putStringSet("on_list", value).apply()
 
+    private fun silent(app: String) = model.emulators.find { it.id == app }?.let(opener::saysNothing) == true
+
+    /** The player opened SyncSave: the emulator did not stop under it. */
+    fun openedByPlayer() {
+        if (opened?.first?.let { silent(it.app) } == false) opened = null
+    }
+
     private fun stopped(app: String) = model.emulators.find { it.id == app }?.installed?.let { Closure.isStopped(context, it) } == true
 
     private fun fetch(gate: Gate) {
         retry = { fetch(gate) }
         show(model.copy(screen = Screen.GATE, gate = gate.copy(step = Step.FETCH), busy = true, problem = null, notice = null))
         val c = gate.chosen
+        ready?.file?.close()
         ready = null
         call({ core ->
             val r = folders.sync(core) {
@@ -960,7 +969,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         val under = Build.VERSION.SDK_INT >= 31 || closure.allowed()
         val game = if (e != null && intent != null && file != null) runCatching { opener.intents(e, intent, file, under) }.getOrNull() else null
         val open = game != null && runCatching { context.startActivities(game) }.isSuccess
-        if (open) opened = e?.takeIf(opener::saysNothing)?.let { gate to SystemClock.elapsedRealtime() }
+        opened = if (open) gate to SystemClock.elapsedRealtime() else null
         if (!open && intent != null && gate.chosen?.told == false) {
             playing = null
             return show(model.copy(screen = Screen.GATE, gate = gate.copy(step = Step.LIST)))
@@ -1446,10 +1455,14 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         /** Back from a game before that, it may not have opened. */
         const val OPENS = 60_000L
 
+        /** Uncovered by its emulator before that, the same. */
+        const val STOPS = 15_000L
+
         /** The shelf shows, and the ring goes along it, before any picture is
          *  looked for; a cover is asked for no more often than on a PC. */
         const val CALM = 300L
         const val COVER_EVERY = 5_000L
+
         val UNSENT = setOf("local_changes", "upload_pending")
 
         /** The screens of one game. */

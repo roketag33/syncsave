@@ -78,6 +78,14 @@ fun open() {
         app.packageManager.getLaunchIntentForPackage(app.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
     activity()
+    // A test that stops the emulator at once uncovers SyncSave, which asks.
+    onMain {
+        val s = app.session
+        if (s.model.screen == Screen.GATE && s.model.gate?.returned == true && s.model.gate?.doubt == false) {
+            s.back()
+            if (s.model.screen == Screen.GAME) s.back()
+        }
+    }
 }
 
 fun activity(): MainActivity = eventually("the activity") {

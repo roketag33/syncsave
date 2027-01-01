@@ -82,5 +82,11 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- Names a game to the emulator that opens it, never its content. -->
+        <provider
+            android:name=".GameName"
+            android:authorities="${applicationId}.game"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

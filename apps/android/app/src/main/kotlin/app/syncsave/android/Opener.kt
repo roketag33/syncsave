@@ -6,11 +6,23 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.Settings
+import android.system.Os
 
-/** A game to open: the absolute path of its file, as the kernel names it, and
- *  the core of RetroArch that made its save. Never logged, never kept. */
-class Ready(val path: String, val core: String)
+/** A game to open: the path of its file, as the kernel names it here, the core
+ *  of RetroArch that made its save, and the file itself, open. Never logged,
+ *  never kept. */
+class Ready(val path: String, val core: String, val file: ParcelFileDescriptor? = null) {
+    companion object {
+        fun of(fd: ParcelFileDescriptor, core: String) = Ready(Os.readlink("/proc/self/fd/${fd.fd}"), core, fd)
+
+        /** The name of a file for an application that reads the shared storage:
+         *  a documents provider may give the one under which Android mounts
+         *  /storage for the user. */
+        fun shared(path: String) = Regex("^/mnt/user/\\d+/").replace(path, "/storage/")
+    }
+}
 
 /** Opens one game in its emulator instead of its list: one recipe by emulator,
  *  each read in its source (EXPERIENCE.md, section Android). The rule for a
@@ -26,7 +38,7 @@ class Opener(private val context: Context) {
     fun can(e: Emulator): Boolean = e.installed?.let { name ->
         runCatching {
             when (e.id) {
-                "melonds" -> packages.getPackageInfo(name, 0).longVersionCode >= MELON_BY_PATH && exported(name, MELON_GAME)
+                "melonds" -> packages.getPackageInfo(name, 0).longVersionCode in MELON_READ && exported(name, MELON_GAME)
                 // Told to open a game while another one is on, RetroArch 1.22
                 // ends at once without writing the save of that one, and the
                 // versions before stay on it: only once it is stopped. The
@@ -46,21 +58,23 @@ class Opener(private val context: Context) {
         val name = e.installed ?: return null
         if (!can(e)) return null
         return when (e.id) {
-            "melonds" -> if (under) arrayOf(list, melon(name, game)) else arrayOf(melon(name, game))
-            "retroarch" -> if (game.path.startsWith("/storage/") && game.core.isNotEmpty()) arrayOf(retro(name, game)) else null
+            "melonds" -> game.file?.let { file -> listOfNotNull(list.takeIf { under }, melon(name, game, file)).toTypedArray() }
+            "retroarch" -> if (Ready.shared(game.path).startsWith("/storage/") && game.core.isNotEmpty()) arrayOf(retro(name, game)) else null
             else -> null
         }
     }
 
-    /** By its path, melonDS opens a game of its own list or none, and says so.
-     *  Never by a URI: it then opens also a game it does not know, and puts
-     *  its save in its private folder, away from the one of the player. With its
-     *  list under the game, leaving the game shows it, which tells that the
+    /** An address of ours, which names the game and is never read (GameName):
+     *  melonDS opens the one of its own list, or says that it finds none. Never
+     *  the address of the file itself: melonDS would open a game it does not
+     *  know, and put its save in its private folder, away from the one of the
+     *  player. Nor the extra PATH: melonDS 2.0.1 then reads its list while it
+     *  fills it, and dies when other games were played. With its list under the game, leaving the game shows it, which tells that the
      *  game was left (Closure). */
-    private fun melon(name: String, game: Ready) = Intent("$name.LAUNCH_ROM")
+    private fun melon(name: String, game: Ready, file: ParcelFileDescriptor) = Intent("$name.LAUNCH_ROM")
         .setComponent(ComponentName(name, MELON_GAME))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        .putExtra("PATH", game.path)
+        .setData(GameName.offer(context, game, file))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
     /** What its own first screen gives to the one of the games
      *  (MainMenuActivity.startRetroActivity), with the core and the game: the
@@ -71,7 +85,7 @@ class Opener(private val context: Context) {
         val own = "$storage/Android/data/$name/files"
         return Intent().setComponent(ComponentName(name, RETRO_GAME))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .putExtra("ROM", game.path)
+            .putExtra("ROM", Ready.shared(game.path))
             .putExtra("LIBRETRO", "${app.dataDir}/cores/${game.core}_libretro_android.so")
             .putExtra("CONFIGFILE", "$own/retroarch.cfg")
             .putExtra("IME", Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD))
@@ -96,7 +110,11 @@ class Opener(private val context: Context) {
         const val MELON_GAME = "me.magnum.melonds.ui.emulator.EmulatorActivity"
         const val RETRO_GAME = "com.retroarch.browser.retroactivity.RetroActivityFuture"
 
-        /** Beta 1.7.0, the oldest version whose source was read. */
-        const val MELON_BY_PATH = 21L
+        /** The versions whose source was read, 2.0.0 to the nightly one of
+         *  2027-01-01: they compare the file behind an address with those of
+         *  their list before they read it (FileSystemRomsRepository). Another
+         *  order would put a save in the private folder: a new version opens on
+         *  its list until it is read too. */
+        val MELON_READ = 39L..41L
     }
 }
