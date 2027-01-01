@@ -26,6 +26,7 @@ var (
 	postMessage      = user32.NewProc("PostMessageW")
 	setForeground    = user32.NewProc("SetForegroundWindow")
 	getWindowRect    = user32.NewProc("GetWindowRect")
+	getWindowLong    = user32.NewProc("GetWindowLongPtrW")
 	findWindow       = user32.NewProc("FindWindowW")
 	keybdEvent       = user32.NewProc("keybd_event")
 	fakeEmulators    = []string{"eden", "melonDS"}
@@ -69,13 +70,19 @@ func emulate() {
 	}
 }
 
-// visible gives the visible windows of a process that have a size.
+// visible gives the windows of a process that a player sees: shown, with a
+// size, and not the tool windows Tauri keeps for its messages.
 func visible(pid int) []windows.HWND {
 	var found []windows.HWND
 	callback := windows.NewCallback(func(w windows.HWND, _ uintptr) uintptr {
 		var owner uint32
 		_, _ = windows.GetWindowThreadProcessId(w, &owner)
 		if int(owner) != pid || !windows.IsWindowVisible(w) {
+			return 1
+		}
+		const exStyle, toolWindow = -20, 0x80
+		index := exStyle
+		if style, _, _ := getWindowLong.Call(uintptr(w), uintptr(index)); style&toolWindow != 0 {
 			return 1
 		}
 		var area [4]int32
