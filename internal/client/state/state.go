@@ -9,7 +9,6 @@
 package state
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -225,6 +224,9 @@ const MaxSessions = 100
 
 // State is the content of state.json.
 type State struct {
+	// Format is the least Format a Daemon must know to use this file.
+	Format int `json:"format,omitempty"`
+
 	ServerURL   string `json:"server_url,omitempty"`
 	DeviceToken string `json:"device_token,omitempty"`
 	DeviceID    string `json:"device_id,omitempty"`
@@ -557,6 +559,13 @@ func sortBindings(bs []Binding) {
 	})
 }
 
+// Format is the format of the file this Daemon writes. An update that does not
+// start gives its place back to the version before, which then reads a file
+// written by a newer one: a field it does not know is left out, and it goes on.
+// Raise Format with a field whose loss could cost a progress, such as a base or
+// the playthrough a folder holds: an older Daemon then refuses the file.
+const Format = 0
+
 // Load reads the state of dir. A missing file is an empty state.
 func Load(dir string) (*State, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, FileName))
@@ -569,10 +578,11 @@ func Load(dir string) (*State, error) {
 		return nil, fmt.Errorf("read state: %w", err)
 	}
 	var s State
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&s); err != nil {
+	if err := json.Unmarshal(raw, &s); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", filepath.Join(dir, FileName), err)
+	}
+	if s.Format > Format {
+		return nil, fmt.Errorf("parse %s: format %d is of a newer version", filepath.Join(dir, FileName), s.Format)
 	}
 	s.normalize()
 	return &s, nil
@@ -588,6 +598,7 @@ func Save(dir string, s *State) error {
 	out := *s
 	out.Bindings = slices.Clone(s.Bindings)
 	out.KeptBases = slices.Clone(s.KeptBases)
+	out.Format = Format
 	out.normalize()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create state folder: %w", err)

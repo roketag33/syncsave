@@ -1,6 +1,7 @@
 package state
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -91,13 +92,27 @@ func TestSaveKeepsTheCallersOrder(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsUnknownFields(t *testing.T) {
+// A version that came back after an update that did not start reads the state the
+// newer one wrote: what it does not know is left out, and nothing else.
+func TestLoadAfterANewerVersion(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"surprise":1}`), 0o600); err != nil {
-		t.Fatal(err)
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := Load(dir); err == nil {
-		t.Error("expected an error")
+	write(`{"surprise":1,"device_id":"d","bindings":[{"adapter":"eden","title_id":"A","surprise":{"x":[1]}}]}`)
+	s, err := Load(dir)
+	if err != nil || s.DeviceID != "d" || len(s.Bindings) != 1 || s.Bindings[0].TitleID != "A" {
+		t.Errorf("Load = %+v, %v", s, err)
+	}
+	// What it must know is refused, and so is what is no state.
+	for _, text := range []string{fmt.Sprintf(`{"format":%d}`, Format+1), `{"device_id":`, `{"device_id":"d"} {}`, `[]`, ``} {
+		write(text)
+		if _, err := Load(dir); err == nil {
+			t.Errorf("%q: expected an error", text)
+		}
 	}
 }
 
