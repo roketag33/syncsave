@@ -314,3 +314,38 @@ Demande de l'utilisateur : « quand tu lances, tu devrais d'abord choisir ton pr
 | Nouvel essai automatique `[HYPOTHÈSE]` | Trois heures de fonctionnement après un échec, jamais pendant un jeu ; le bouton reste disponible. | Ne pas fermer l'application en boucle. À 24 heures, un PC éteint chaque soir ne réessaierait jamais. |
 | « Ignorer » dans l'installateur lancé à la main `[HYPOTHÈSE]` | Retiré de la question de NSIS sur un fichier qui ne s'écrit pas. | Il laisserait l'application et le Démon dans deux versions. |
 | Repère : fenêtre de devant | La fenêtre devant au moment où la nouvelle arrive, pas celle que la nouvelle désigne. | Windows annonce parfois une ancienne fenêtre après coup : le raccourci était rendu en plein jeu. |
+
+## Le 2027-01-01 : l'étagère
+
+Décision de l'utilisateur : « un peu comme un Netflix du jeu » : on choisit son joueur, puis un jeu parmi les siens, rangés par console, puis la sauvegarde, et « Jouer » ouvre ce jeu-là. Elle fait partie de la 0.5.0, qui l'attend. Règles : AD-26.
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vont les recettes | Dans le code, pas au catalogue. | Les 0.3.0 et 0.4.0 publiées refusent tout champ inconnu (`DisallowUnknownFields`) : elles perdraient le catalogue. Même raison pour le nom des consoles. |
+| Id de l'image | Dans la requête (`?image_id=`), pas dans le chemin. | Le contrat n'a pas de paramètre de chemin et la coquille ne laisse passer que des chemins fixes. |
+| Plusieurs émulateurs pour une sauvegarde `[HYPOTHÈSE]` | Le jeu porte celui qui sait l'ouvrir directement, sinon le premier. | Le joueur attend son jeu. |
+| Deux copies d'un jeu `[HYPOTHÈSE]` | L'émulateur s'ouvre sur sa liste. | Rien ne dit laquelle il joue. |
+| Progression faite ailleurs et pas arrivée `[HYPOTHÈSE]` | Le jeu ne s'ouvre pas (`failed`), on peut réessayer. | Jouer sur l'ancienne créerait un choix à faire ensuite. |
+| Conflit remis à plus tard | Le jeu s'ouvre sur la sauvegarde de l'appareil. | INV-18. |
+| Ticket d'une ROM Switch | Pas lu, même son nom. | Il porte une clé ; on reste loin de tout ce qui y touche. Le titre vient de la liste de l'émulateur ou du nom du fichier. |
+| Citron, Sudachi, Suyu, yuzu, Citra, Eglantine | Pas de recette. | Source officielle non lue. |
+| PCSX2, carte mémoire de Dolphin | Pas de recette. | La sauvegarde est une carte de plusieurs jeux : il n'y a pas un jeu à ouvrir. |
+
+### Sources des recettes (lues le 2027-01-01, branche principale de chaque dépôt)
+
+| Émulateur | Ligne de commande | Preuve que la sauvegarde est la même |
+|---|---|---|
+| melonDS | `melonDS <rom>` | `qt_sdl/main.cpp`, `CLI.cpp`, `Window.cpp` (`preloadROMs`), `EmuInstance.cpp` (`loadROM` nomme la sauvegarde) |
+| mGBA | `mGBA <rom>` | `platform/qt/Window.cpp` (`argumentsPassed` appelle `loadGame`) |
+| DuckStation | `duckstation-qt -- <disque>` | `duckstation-qt/qthost.cpp` |
+| Dolphin | `Dolphin -e <disque>` | `UICommon/CommandLineParse.cpp`, `DolphinQt/Main.cpp` (`BootParameters::GenerateFromFile`) |
+| PPSSPP | `PPSSPP <iso>` | `UI/NativeApp.cpp` (`EmuScreen`) |
+| RetroArch | `retroarch -L <cœur> <rom>` | `retroarch.c` ; le dossier vient des réglages et du cœur, vérifiés avant |
+| Eden | `eden -g <jeu>` | `core/launch_params.cpp`, `yuzu/main_window.cpp` (`BootGame`, comme la liste) |
+| Lichii | `lichii -g <jeu>` | `core/launch_params.cpp`, `lichii/main_window.cpp` (`BootGame`, comme la liste) |
+| Ryujinx (Ryubing) | `Ryujinx <jeu>` | `CommandLineState.cs`, `MainWindow.axaml.cs` (`LoadApplication`) ; sans `--profile`, le dernier utilisateur |
+| Azahar | `azahar <jeu>` | `citra_qt/citra_qt.cpp` |
+| Cemu | `Cemu -g <jeu>` | `config/LaunchSettings.cpp`, `MainWindow.cpp` (`FileLoad`, comme la liste) |
+| RPCS3 | `rpcs3 <jeu>` | `rpcs3.cpp` (`Emu.BootGame`) ; sans `--user-id`, l'utilisateur actif |
+
+Ces preuves viennent de la lecture du source. Aucun de ces émulateurs n'a été lancé par SyncSave pour de vrai : les essais utilisent un faux émulateur.

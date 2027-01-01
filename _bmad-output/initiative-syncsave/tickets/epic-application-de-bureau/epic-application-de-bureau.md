@@ -344,4 +344,6 @@ Ordre de construction : 4.4, 4.1, 4.2, 4.5, 4.6, 4.3, puis 4.7 et 4.8 en parall�
 - Decision: 2027-01-01 : E04-REQ-09 se lit « un jeu, une place sur l'étagère » ; E04-REQ-17 tient : le dernier joué vient de la date du Service, le reste est trié par console et par nom.
 - Assumption: La recherche apparaît à partir de 13 jeux ; l'ordre de l'étagère se fixe à l'ouverture ; Entrée sur un jeu mène à « Jouer » sans le lancer. `[HYPOTHÈSE]`
 - Assumption: La manette n'est essayée qu'avec une manette simulée ; sur Linux, WebKitGTK peut ne pas la donner à la page, et rien n'en dépend. `[HYPOTHÈSE]`
+- Decision: 2027-01-01 : l'étagère, décidée par l'utilisateur (AD-26). `GET /v1/library` donne le nom de la console, l'image et si « Jouer » ouvre le jeu ; `GET /v1/game-images` donne l'image ; `POST /v1/games/open` met la sauvegarde en place puis ouvre le jeu. Les lanceurs tiers et les raccourcis restent hors périmètre.
+- Assumption: Le premier lancement d'un émulateur qui n'est pas à côté de ses données se fait encore à la main : SyncSave apprend alors où il est (`no_program` avant). `[HYPOTHÈSE]`
 - Assumption: Créer un joueur ne le fait pas jouer, il faut encore l'appuyer ; une fenêtre fermée puis rouverte dans les vingt secondes revient où elle était, sans redemander qui joue. `[HYPOTHÈSE]`

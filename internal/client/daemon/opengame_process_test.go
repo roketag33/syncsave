@@ -97,6 +97,9 @@ func TestPlayStartsTheRealProcess(t *testing.T) {
 			}
 			time.Sleep(50 * time.Millisecond)
 		}
+		if os.Getenv("CI") != "" {
+			t.Fatal("the emulator still runs")
+		}
 		t.Skip("another melonDS runs on this computer")
 	}
 	gone()
