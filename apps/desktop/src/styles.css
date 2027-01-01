@@ -1048,8 +1048,29 @@ input[type='checkbox']:disabled {
   clip-path: circle(50%);
 }
 
-.cart__label:has(img) {
+.cart__label--picture {
+  background: none;
+}
+
+.cart__label--picture:has(img) {
   background: #11161d;
+}
+
+/* A box around a cover: the light from above and from the left, as on the
+   cartridges, a spine, and a pixel cut at each corner. */
+.cart--box .cart__label:not(.cart__label--picture) {
+  background-color: #11161d;
+}
+
+.cart--box .cart__shape {
+  background:
+    linear-gradient(#5d6878 0 0) 50% 0 / calc(100% - 2 * var(--c)) var(--c),
+    linear-gradient(#2b323d 0 0) 50% 100% / calc(100% - 2 * var(--c)) var(--c),
+    linear-gradient(#5d6878 0 0) 0 50% / var(--c) calc(100% - 2 * var(--c)),
+    linear-gradient(#3a434f 0 0) var(--c) 50% / var(--c) calc(100% - 2 * var(--c)),
+    linear-gradient(#11161d 0 0) calc(2 * var(--c)) 50% / var(--c) calc(100% - 2 * var(--c)),
+    linear-gradient(#2b323d 0 0) 100% 50% / var(--c) calc(100% - 2 * var(--c));
+  background-repeat: no-repeat;
 }
 
 .cart__picture,
@@ -1108,6 +1129,7 @@ input[type='checkbox']:disabled {
 
 /* A disc wears its name on a strip of paper, under the hub. */
 .cart--round .cart__name {
+  z-index: 1;
   top: auto;
   bottom: calc(5 * var(--c));
   left: calc(2 * var(--c));

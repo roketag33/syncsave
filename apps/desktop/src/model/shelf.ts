@@ -40,26 +40,26 @@ export const shapes: Readonly<Record<ShapeName, Shape>> = {
 
 export const shapeNames = Object.keys(shapes) as ShapeName[];
 
-/** What the shelf knows of a console: its shape, and its name as the players say it. */
-const consoles: Readonly<Record<string, { shape: ShapeName; name: string; short?: string }>> = {
-  nds: { shape: 'nds', name: 'Nintendo DS', short: 'DS' },
-  n3ds: { shape: 'n3ds', name: 'Nintendo 3DS', short: '3DS' },
-  switch: { shape: 'switch', name: 'Nintendo Switch', short: 'Switch' },
-  gba: { shape: 'gba', name: 'Game Boy Advance', short: 'GBA' },
-  gb: { shape: 'gb', name: 'Game Boy' },
-  gbc: { shape: 'gb', name: 'Game Boy Color' },
+/** What the shelf knows of a console: its shape, its name as the players say it, and the width of its boxes for a height of one. */
+const consoles: Readonly<Record<string, { shape: ShapeName; name: string; short?: string; box?: number }>> = {
+  nds: { shape: 'nds', name: 'Nintendo DS', short: 'DS', box: 1.12 },
+  n3ds: { shape: 'n3ds', name: 'Nintendo 3DS', short: '3DS', box: 1.12 },
+  switch: { shape: 'switch', name: 'Nintendo Switch', short: 'Switch', box: 0.62 },
+  gba: { shape: 'gba', name: 'Game Boy Advance', short: 'GBA', box: 1 },
+  gb: { shape: 'gb', name: 'Game Boy', box: 1 },
+  gbc: { shape: 'gb', name: 'Game Boy Color', box: 1 },
   nes: { shape: 'nes', name: 'NES' },
-  snes: { shape: 'snes', name: 'Super Nintendo', short: 'SNES' },
-  n64: { shape: 'n64', name: 'Nintendo 64', short: 'N64' },
+  snes: { shape: 'snes', name: 'Super Nintendo', short: 'SNES', box: 1.37 },
+  n64: { shape: 'n64', name: 'Nintendo 64', short: 'N64', box: 1.37 },
   md: { shape: 'md', name: 'Mega Drive' },
   gc: { shape: 'gc', name: 'GameCube' },
   wii: { shape: 'wii', name: 'Wii' },
   wiiu: { shape: 'wiiu', name: 'Wii U' },
-  psx: { shape: 'ps', name: 'PlayStation', short: 'PS1' },
+  psx: { shape: 'ps', name: 'PlayStation', short: 'PS1', box: 1 },
   ps2: { shape: 'ps', name: 'PlayStation 2', short: 'PS2' },
   ps3: { shape: 'ps', name: 'PlayStation 3', short: 'PS3' },
   ps4: { shape: 'ps', name: 'PlayStation 4', short: 'PS4' },
-  psp: { shape: 'umd', name: 'PSP' },
+  psp: { shape: 'umd', name: 'PSP', box: 0.58 },
   psvita: { shape: 'card', name: 'PlayStation Vita', short: 'PS Vita' },
   saturn: { shape: 'ps', name: 'Saturn' },
   pce: { shape: 'card', name: 'PC Engine' },
@@ -67,12 +67,29 @@ const consoles: Readonly<Record<string, { shape: ShapeName; name: string; short?
   ws: { shape: 'card', name: 'WonderSwan' },
 };
 
+/** Most boxes stand: the width of one for a height of one. */
+const standing = 0.71;
+
+/**
+ * The box of a game whose picture is a cover, in pixels of the drawing: in the
+ * proportions of the picture, as tall as a cartridge when it stands, lower when
+ * it is as wide as it is high, so that none weighs more than another. A spine on the left, an edge all around.
+ */
+export function boxOf(ratio: number): Shape {
+  const shown = Math.min(1.6, Math.max(0.5, ratio));
+  const h = Math.round(Math.min(45, Math.sqrt(1700 / shown)));
+  const w = Math.round(h * shown);
+  return { w: w + 4, h: h + 2, label: [3, 1, w, h] };
+}
+
 export interface ShelfGame {
   id: string;
   row: GameRow;
   /** Its saves and how it opens; undefined while the library is not known. */
   game?: LibraryGame;
   shape: ShapeName;
+  /** The width of its box for a height of one, until its cover tells. */
+  box: number;
   /** The console, as the local API names it, else as the shelf knows it. */
   console: string;
   /** Its name among the consoles of the player. */
@@ -98,7 +115,7 @@ export function shelfGames(rows: readonly GameRow[], library: LibraryResult | nu
     const game = libraryGame(library, row.system, row.titleId);
     const known = consoles[row.system];
     const name = game?.system_name ?? known?.name ?? t('desktop.shelf.other_console');
-    return { id: row.id, row, game, shape: known?.shape ?? 'card', console: name, short: known?.short ?? name };
+    return { id: row.id, row, game, shape: known?.shape ?? 'card', box: known?.box ?? standing, console: name, short: known?.short ?? name };
   });
 }
 
@@ -171,6 +188,16 @@ export function letterOf(name: string, shape: Shape): number {
   const [width, most, least] = shape.round ? [shape.w - 4, 4.6, 3.8] : [shape.label[2] - 2, 5.4, 4.2];
   const longest = Math.max(1, ...name.split(/\s+/).map((word) => word.length));
   return Math.round(Math.min(most, Math.max(least, width / (longest * 0.54))) * 10) / 10;
+}
+
+/** The picture of a game is a cover, which makes a box; else an icon, for the label of a cartridge. */
+export function hasCover(game: LibraryGame | undefined): boolean {
+  return game?.image_id !== undefined && game.image_kind === 'cover';
+}
+
+/** The room the shelf keeps above the plank, in pixels of the drawing: the tallest of its games. */
+export function tallest(games: readonly ShelfGame[]): number {
+  return Math.max(47, ...games.map((g) => shapes[g.shape].h));
 }
 
 /** What "Play" does for a game on this device. */

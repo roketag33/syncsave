@@ -1,5 +1,5 @@
-// A gamepad: the cross and the sticks as the arrows, the bottom button to
-// choose, the right one to go back; nothing while another window has the focus.
+// A gamepad: the cross and the left stick as the arrows, the triggers for the
+// consoles, the bottom button to choose, the right one to go back; nothing while another window has the focus.
 import { act, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { padReadMs, pressesOf, useGamepad } from './useGamepad';
@@ -55,11 +55,13 @@ function start() {
 }
 
 describe('a gamepad', () => {
-  it('reads the cross and both sticks, one way at a time', () => {
+  it('reads the cross, the left stick one way at a time, and the triggers', () => {
     const read = (p: Pad) => [...pressesOf(p as unknown as Gamepad)];
     expect(read(pad([12]))).toEqual(['ArrowUp']);
     expect(read(pad([], [0.9, 0.6, 0, 0]))).toEqual(['ArrowRight']);
-    expect(read(pad([], [0, 0, 0.1, -0.8]))).toEqual(['ArrowUp']);
+    expect(read(pad([], [0, 0, 0.1, -0.8]))).toEqual([]);
+    expect(read(pad([4]))).toEqual(['PageUp']);
+    expect(read(pad([7]))).toEqual(['PageDown']);
     expect(read(pad([], [0.2, 0.2, 0, 0]))).toEqual([]);
     expect(read(pad([0, 1]))).toEqual(['choose', 'Escape']);
   });

@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import type { LocalApi } from '../api/client';
 import type { Translate } from '../i18n';
 import { pillOf } from '../model/games';
-import { consolesOf, inOrder, lastOne, matches, searchFrom, shapes, type ShelfGame } from '../model/shelf';
+import { consolesOf, hasCover, inOrder, lastOne, matches, searchFrom, tallest, type ShelfGame } from '../model/shelf';
 import { Cart } from './Cart';
 import { StatusPill } from './StatusPill';
 
@@ -106,6 +106,16 @@ export function Shelf({
     row.scrollTo({ left: el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2, behavior: calm ? 'instant' : 'smooth' });
   }, [currentId, filter, query, loading]);
 
+  // Another console was asked from the shelf: its game takes the focus, and its
+  // name shows among the others.
+  const refocus = useRef(false);
+  useEffect(() => {
+    bar.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    if (!refocus.current) return;
+    refocus.current = false;
+    scroller.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true });
+  }, [filter]);
+
   // The wheel turns along the shelf and the consoles, and goes on with the page
   // at their ends.
   useEffect(() => {
@@ -142,6 +152,18 @@ export function Shelf({
     onChoose(id);
     if (focus) scroller.current?.querySelector<HTMLElement>(`[data-game="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   };
+  const see = (name: string | null) => {
+    setOnlyConsole(name);
+    setQuery('');
+    look();
+  };
+  /** The console after or before, around; the focus stays on the shelf. */
+  const turn = (step: number) => {
+    if (!severalConsoles) return;
+    const names = [null, ...consoles.map((c) => c.name)];
+    refocus.current = true;
+    see(names[(names.indexOf(filter) + step + names.length) % names.length] ?? null);
+  };
   const toPanel = () => {
     const target = below.current?.querySelector<HTMLElement>('[data-play], [aria-pressed="true"], button, select');
     target?.focus();
@@ -175,9 +197,15 @@ export function Shelf({
       aria-label={title}
       data-testid="shelf"
       // The room for the tallest of them, so that the plank never moves.
-      style={{ '--tall': Math.max(46, ...games.map((g) => shapes[g.shape].h)) } as CSSProperties}
+      style={{ '--tall': tallest(games) } as CSSProperties}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape' || e.defaultPrevented) return;
+        if (e.defaultPrevented) return;
+        if (e.key === 'PageDown' || e.key === 'PageUp') {
+          e.preventDefault();
+          turn(e.key === 'PageDown' ? 1 : -1);
+          return;
+        }
+        if (e.key !== 'Escape') return;
         e.preventDefault();
         if (scroller.current?.contains(document.activeElement)) onLeave?.();
         else toShelf();
@@ -207,11 +235,7 @@ export function Shelf({
                   className="consoles__one"
                   aria-pressed={filter === (c?.name ?? null)}
                   aria-label={c?.name}
-                  onClick={() => {
-                    setOnlyConsole(c?.name ?? null);
-                    setQuery('');
-                    look();
-                  }}
+                  onClick={() => see(c?.name ?? null)}
                 >
                   {c?.short ?? t('desktop.shelf.all')}
                 </button>
@@ -241,7 +265,7 @@ export function Shelf({
           const on = g.id === currentId;
           const body = (
             <>
-              <Cart id={g.id} name={g.row.name} shape={g.shape} image={g.game?.image_id} api={api} />
+              <Cart id={g.id} name={g.row.name} shape={g.shape} box={g.box} image={g.game?.image_id} cover={hasCover(g.game)} api={api} />
               {g.row.state === 'up_to_date' ? null : <StatusPill icon={pill.icon} tone={pill.tone} label={t(pill.labelKey)} />}
             </>
           );

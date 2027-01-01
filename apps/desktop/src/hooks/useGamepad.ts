@@ -1,5 +1,6 @@
-// A gamepad moves as the keyboard does: the cross and the sticks are the
-// arrows, the bottom button chooses, the right one goes back. Without a pad,
+// A gamepad, with the habits of a launcher: the cross and the left stick are
+// the arrows, the triggers change the console, the bottom button plays the game
+// chosen and presses anything else, the right one goes back. Without a pad,
 // or in a web view without navigator.getGamepads, nothing runs. Nothing is read
 // either while another window has the focus: a game may be using the pad.
 import { useEffect } from 'react';
@@ -10,7 +11,7 @@ const holdMs = 380;
 const repeatMs = 110;
 const push = 0.5;
 
-type Press = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'choose' | 'Escape';
+type Press = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'PageUp' | 'PageDown' | 'choose' | 'Escape';
 const arrows: readonly Press[] = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
 /** What is held on a pad of the standard layout. */
@@ -19,11 +20,8 @@ export function pressesOf(pad: Pick<Gamepad, 'buttons' | 'axes'>): Set<Press> {
   const button = (i: number) => pad.buttons[i]?.pressed === true;
   const axis = (i: number) => pad.axes[i] ?? 0;
   // The stick goes one way at a time: the one it leans to most.
-  for (const [h, v] of [
-    [axis(0), axis(1)],
-    [axis(2), axis(3)],
-  ] as const) {
-    if (Math.max(Math.abs(h), Math.abs(v)) < push) continue;
+  const [h, v] = [axis(0), axis(1)];
+  if (Math.max(Math.abs(h), Math.abs(v)) >= push) {
     if (Math.abs(h) > Math.abs(v)) held.add(h > 0 ? 'ArrowRight' : 'ArrowLeft');
     else held.add(v > 0 ? 'ArrowDown' : 'ArrowUp');
   }
@@ -31,6 +29,8 @@ export function pressesOf(pad: Pick<Gamepad, 'buttons' | 'axes'>): Set<Press> {
   if (button(13)) held.add('ArrowDown');
   if (button(14)) held.add('ArrowLeft');
   if (button(15)) held.add('ArrowRight');
+  if (button(4) || button(6)) held.add('PageUp');
+  if (button(5) || button(7)) held.add('PageDown');
   if (button(0)) held.add('choose');
   if (button(1)) held.add('Escape');
   return held;
@@ -42,13 +42,19 @@ export function playPress(press: Press): void {
   const stops = tabStops(root).filter((el) => el.tabIndex >= 0);
   const active = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
   if (press === 'choose') {
-    if (active) active.click();
-    else stops[0]?.focus();
+    const play = () => document.querySelector<HTMLElement>('[data-play]');
+    if (!active) stops[0]?.focus();
+    else if (active.matches('.shelf__cart[aria-current="true"]') && play()) play()?.click();
+    else {
+      active.click();
+      // A save taken: the next press plays it.
+      if (active.matches('.save[aria-pressed]')) setTimeout(() => play()?.focus());
+    }
     return;
   }
   const key = new KeyboardEvent('keydown', { key: press, bubbles: true, cancelable: true });
-  (active ?? root).dispatchEvent(key);
-  if (key.defaultPrevented || press === 'Escape') return;
+  (active ?? root.querySelector('.shelf') ?? root).dispatchEvent(key);
+  if (key.defaultPrevented || !arrows.includes(press)) return;
   // Nobody took the arrow: the focus goes to the next control, or the one before.
   const at = active ? stops.indexOf(active) : -1;
   const step = press === 'ArrowDown' || press === 'ArrowRight' ? 1 : -1;

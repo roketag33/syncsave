@@ -1,11 +1,12 @@
 // The shelf: the games of the player as what their consoles read, then the
 // saves of the game chosen and "Play" (asked by the user on 2027-01-01).
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryGame, LibraryPlaythrough, OpenGameResult } from './api/client';
 import { LocalApiError } from './api/transport';
 import { App } from './App';
+import { playPress } from './hooks/useGamepad';
 import { createTranslator } from './i18n';
 import { binding, conflictEntry, deferred, FakeTransport, game as named, keylessSave, save, statusOf } from './test/fixtures';
 
@@ -137,6 +138,20 @@ describe('the shelf', () => {
     expect(row()).toHaveLength(3);
   });
 
+  it('turns the consoles with Page Down and Page Up, as the triggers do, without leaving the shelf', async () => {
+    const user = await start(fakeOf(few));
+    const pressed = () => within(screen.getByRole('group', { name: 'Consoles' })).getByRole('button', { pressed: true }).textContent;
+    await user.keyboard('{PageDown}');
+    expect(pressed()).toBe('DS');
+    await user.keyboard('{PageDown}');
+    expect(pressed()).toBe('Switch');
+    expect(cart('Charlie')).toHaveFocus();
+    await user.keyboard('{PageDown}');
+    expect(pressed()).toBe('Tous');
+    await user.keyboard('{PageUp}');
+    expect(pressed()).toBe('Switch');
+  });
+
   it('asks nothing useless of a player with one game', async () => {
     await start(fakeOf(few.slice(0, 1)));
     expect(screen.queryByRole('group', { name: 'Consoles' })).toBeNull();
@@ -194,8 +209,42 @@ describe('the pictures of the games', () => {
     expect(fake.callsTo('GET', '/v1/game-images')).toEqual([]);
     const near = Sight.all.filter((s) => s.seen.length > 0).slice(0, 4);
     await act(async () => near.forEach((s) => s.tell([{ isIntersecting: true }])));
+    await waitFor(() => expect(document.querySelectorAll('.cart__picture img')).toHaveLength(4));
     expect(fake.callsTo('GET', '/v1/game-images')).toHaveLength(4);
+    // Far away again, they leave the page; back, they are still kept.
+    await act(async () => near.forEach((s) => s.tell([{ isIntersecting: false }])));
+    expect(document.querySelectorAll('.cart__picture img')).toHaveLength(0);
+    await act(async () => near.forEach((s) => s.tell([{ isIntersecting: true }])));
     expect(document.querySelectorAll('.cart__picture img')).toHaveLength(4);
+    expect(fake.callsTo('GET', '/v1/game-images')).toHaveLength(4);
+  });
+
+  it('make a box of a cover, and the label of a cartridge of an icon', async () => {
+    const fake = fakeOf([
+      { ...few[0]!, extra: { image_id: image, image_kind: 'cover' } },
+      { ...few[2]!, extra: { image_id: 'b'.repeat(64), image_kind: 'icon' } },
+    ]);
+    fake.onGameImage = async () => ({ png: 'AAAA' });
+    await start(fake);
+    await waitFor(() => expect(document.querySelectorAll('.cart img')).toHaveLength(2));
+    const shapes = () => screen.getAllByTestId('game-row').map((r) => r.querySelector<HTMLElement>('.cart')?.dataset.shape);
+    expect(shapes()).toEqual(['switch', 'box']);
+    // A cover that cannot be shown: the cartridge, with the name.
+    fireEvent.error(document.querySelector('.cart--box img') as Element);
+    expect(shapes()).toEqual(['switch', 'nds']);
+    expect(document.querySelector('[data-shape="nds"] .cart__name')).toHaveTextContent('Alpha');
+  });
+
+  it('give the box the proportions of its cover', async () => {
+    const fake = fakeOf([{ ...few[0]!, extra: { image_id: 'c'.repeat(64), image_kind: 'cover' } }]);
+    fake.onGameImage = async () => ({ png: 'AAAA' });
+    await start(fake);
+    await waitFor(() => expect(document.querySelector('.cart img')).not.toBeNull());
+    const cover = document.querySelector('.cart img') as HTMLImageElement;
+    Object.defineProperties(cover, { naturalWidth: { value: 300 }, naturalHeight: { value: 500 } });
+    fireEvent.load(cover);
+    const style = (document.querySelector('.cart') as HTMLElement).style;
+    expect(Number(style.getPropertyValue('--lw')) / Number(style.getPropertyValue('--lh'))).toBeCloseTo(0.6, 1);
   });
 
   it('give way to the drawn label when this device has none any more', async () => {
@@ -203,6 +252,22 @@ describe('the pictures of the games', () => {
     await start(fake);
     await waitFor(() => expect(document.querySelector('.cart__name')).toHaveTextContent('Alpha'));
     expect(document.querySelector('.cart img')).toBeNull();
+  });
+});
+
+describe('a gamepad on the shelf', () => {
+  it('plays the game chosen with the bottom button, and a save with two presses', async () => {
+    const fake = fakeOf([{ system: 'switch', name: 'Quête', extra: { playthroughs: saves() } }]);
+    await start(fake);
+    act(() => playPress('choose'));
+    await waitFor(() => expect(opens(fake)).toEqual([{ adapter: 'eden', title_id: idOf(0), playthrough: 'main' }]));
+    await waitFor(() => expect(play()).toHaveTextContent('Jouer'));
+    act(() => panel().getByRole('button', { name: /^100 %/ }).focus());
+    act(() => playPress('choose'));
+    await waitFor(() => expect(play()).toHaveFocus());
+    act(() => playPress('choose'));
+    await waitFor(() => expect(opens(fake)).toHaveLength(2));
+    expect(opens(fake)[1]).toMatchObject({ playthrough: second });
   });
 });
 

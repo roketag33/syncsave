@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { LibraryResult } from '../api/client';
 import { createTranslator } from '../i18n';
-import { consolesOf, fitsBig, inOrder, labelOf, letterOf, lastOne, matches, playOf, shapeNames, shapes, shelfGames } from './shelf';
+import { boxOf, consolesOf, fitsBig, inOrder, labelOf, letterOf, lastOne, matches, playOf, shapeNames, shapes, shelfGames } from './shelf';
 import type { GameRow } from './games';
 
 const t = createTranslator('fr');
@@ -92,6 +92,18 @@ describe('the drawn labels', () => {
       const { w, h, label } = shapes[name];
       expect(w <= 56 && h <= 50 && label[0] + label[2] < w && label[1] + label[3] < h, name).toBe(true);
     }
+  });
+});
+
+describe('the boxes', () => {
+  it('have the proportions of their cover, near the height of a cartridge, and never a side without end', () => {
+    for (const ratio of [0.58, 0.71, 1, 1.12, 1.37]) {
+      const { w, h, label } = boxOf(ratio);
+      expect(Math.abs(label[2] / label[3] - ratio), `${ratio}`).toBeLessThan(0.03);
+      expect(h >= 34 && h <= 50 && w <= 56, `${ratio}: ${w} x ${h}`).toBe(true);
+    }
+    expect(boxOf(30)).toEqual(boxOf(1.6));
+    expect(boxOf(0.01)).toEqual(boxOf(0.5));
   });
 });
 
