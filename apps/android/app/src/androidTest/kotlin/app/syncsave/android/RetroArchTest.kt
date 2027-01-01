@@ -121,10 +121,11 @@ class RetroArchTest : WithThePc() {
         linked()
         openGame("Star Runner")
         pad(currentSave())
-        SystemClock.sleep(8_000)
+        SystemClock.sleep(15_000)
         shell("screencap -p /sdcard/SyncSaveScreens/jeu-direct-retroarch-sans-coeur.png")
-        val now = device.currentPackageName
-        if (now == RETRO) return report("vrai RetroArch 1.22.2 : cœur absent, il reste ouvert sur son menu")
+        val log = shell("logcat -d -v brief -s RetroArch:*").lines().takeLast(40).joinToString("\n")
+        android.util.Log.i("SyncSaveTrial", "without the core, on ${device.currentPackageName}:\n$log")
+        if (device.currentPackageName == RETRO) return report("vrai RetroArch 1.22.2 : cœur absent, il reste ouvert")
         await("what to do", 30) { it.gate?.step == Step.LIST }
         awaitText(text("android.open.title"))
         report("vrai RetroArch 1.22.2 : cœur absent, il se ferme, et SyncSave dit quoi faire")

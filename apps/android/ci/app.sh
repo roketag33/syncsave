@@ -52,6 +52,8 @@ timeout 180 bash -c 'until curl -sf http://127.0.0.1:8090/devices >/dev/null; do
 wait_for_device
 adb logcat -G 8M
 adb shell settings put global hide_error_dialogs 1
+# "Viewing full screen", which Android puts over a game the first time.
+adb shell settings put secure immersive_mode_confirmations confirmed
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global $scale 0
 done

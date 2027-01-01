@@ -902,9 +902,12 @@ class MainActivity : Activity() {
             row.addView(ui.button("save-${p.id}", t("android.saves.rename"), main = p.active) { session.name(p) }, ui.wrap())
         } else if (here) {
             val play = if (direct) t("android.saves.play") else t("android.open.list", "name" to nameOf(m, m.app))
-            row.addView(ui.button("save-${p.id}", play, main = p.active && !conflict && m.problem == null) {
+            // The name of an emulator leaves no room beside it on a screen held
+            // upright.
+            val below = !direct && !ui.landscape
+            (if (below) text else row).addView(ui.button("save-${p.id}", play, main = p.active && !conflict && m.problem == null) {
                 if (g.title.isEmpty()) session.play(m.app) else session.play(p, nameOf(p))
-            }.apply { contentDescription = said(play, nameOf(p)) }, ui.wrap())
+            }.apply { contentDescription = said(play, nameOf(p)) }, ui.wrap(if (below) 8 else 0))
         }
         return row
     }
