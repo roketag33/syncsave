@@ -99,7 +99,12 @@ class PathScreensTest(private val size: String, private val density: Int) {
                 "failed" to gate.copy(step = Step.HELD, refused = Mobile.RefusedFailed),
                 "list" to gate.copy(step = Step.LIST),
                 "list-doubt" to gate.copy(step = Step.LIST, doubt = true),
-            )) show("5-play-$name", language) { it.copy(screen = Screen.GATE, gate = g, busy = name == "fetch", folders = linked(list), game = quest) }
+            )) show("5-play-$name", language) {
+                it.copy(
+                    screen = Screen.GATE, gate = g, busy = name == "fetch", folders = linked(list), game = quest,
+                    emulators = listOf(if (g.doubt) melon.copy(name = "RetroArch") else melon),
+                )
+            }
         }
     }
 
