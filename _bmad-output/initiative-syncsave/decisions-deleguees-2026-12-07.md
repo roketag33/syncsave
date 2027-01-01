@@ -365,7 +365,7 @@ Ces preuves viennent de la lecture du source. Aucun de ces émulateurs n'a été
 | Sujet | Décision | Pourquoi |
 |---|---|---|
 | Place des recettes `[HYPOTHÈSE]` | Dans l'application, pas dans le catalogue signé. | Les versions 0.3.0 et 0.4.0 refusent tout le catalogue pour un champ inconnu. Une recette nouvelle demande donc une mise à jour. |
-| melonDS | Par chemin seulement, sa liste posée dessous. | Par adresse, un jeu inconnu aurait sa sauvegarde dans le dossier privé. La liste dessous garde la preuve d'un jeu quitté. |
+| melonDS | Par chemin seulement, sa liste posée dessous. | Par adresse, un jeu inconnu aurait sa sauvegarde dans le dossier privé. La liste dessous garde la preuve d'un jeu quitté. Sous Android 11, elle n'est posée qu'avec l'accès à l'usage : sinon « Forcer l'arrêt » relancerait melonDS (`RootWindowContainer`, corrigé dans Android 12). |
 | RetroArch `[HYPOTHÈSE]` | Le jeu s'ouvre tout seul seulement si Android dit RetroArch arrêté ; sinon sa liste, et l'écran le dit. | Ouvert, il pourrait perdre la progression du jeu en cours. Demander de le fermer à chaque fois serait une gêne de plus. |
 | Retour de RetroArch en moins d'une minute `[HYPOTHÈSE]` | SyncSave demande si le jeu s'est ouvert. | Sans le cœur du jeu, RetroArch reste noir sans rien dire ; un joueur ne saurait pas quoi faire. |
 | Deux fichiers possibles pour une sauvegarde `[HYPOTHÈSE]` | Rien ne s'ouvre tout seul : la liste. | Rien ne dit lequel le joueur ouvre. |

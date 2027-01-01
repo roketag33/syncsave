@@ -954,7 +954,11 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         val intent = e?.let(folders::launcher)
         playing = id
         val file = ready.takeIf { gate.chosen != null && !list && "$id/${gate.chosen.adapter}" !in onList }
-        val game = if (e != null && intent != null && file != null) runCatching { opener.intents(e, intent, file) }.getOrNull() else null
+        // Android 11 starts an emulator again when it is closed by hand over a
+        // list that never showed: the list is then only for the usage access,
+        // which needs it to see that a game was left.
+        val under = Build.VERSION.SDK_INT >= 31 || closure.allowed()
+        val game = if (e != null && intent != null && file != null) runCatching { opener.intents(e, intent, file, under) }.getOrNull() else null
         val open = game != null && runCatching { context.startActivities(game) }.isSuccess
         if (open) opened = e?.takeIf(opener::saysNothing)?.let { gate to SystemClock.elapsedRealtime() }
         if (!open && intent != null && gate.chosen?.told == false) {

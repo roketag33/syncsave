@@ -40,13 +40,13 @@ class Opener(private val context: Context) {
     /** Without the core of the game, it stays on a black screen. */
     fun saysNothing(e: Emulator) = e.id == "retroarch"
 
-    /** What opens the game; list is what opens the emulator. Null when this
-     *  game cannot be named to it for sure. */
-    fun intents(e: Emulator, list: Intent, game: Ready): Array<Intent>? {
+    /** What opens the game; list is what opens the emulator, and under puts it
+     *  under the game. Null when this game cannot be named to it for sure. */
+    fun intents(e: Emulator, list: Intent, game: Ready, under: Boolean): Array<Intent>? {
         val name = e.installed ?: return null
         if (!can(e)) return null
         return when (e.id) {
-            "melonds" -> arrayOf(list, melon(name, game))
+            "melonds" -> if (under) arrayOf(list, melon(name, game)) else arrayOf(melon(name, game))
             "retroarch" -> if (game.path.startsWith("/storage/") && game.core.isNotEmpty()) arrayOf(retro(name, game)) else null
             else -> null
         }
@@ -54,9 +54,9 @@ class Opener(private val context: Context) {
 
     /** By its path, melonDS opens a game of its own list or none, and says so.
      *  Never by a URI: it then opens also a game it does not know, and puts
-     *  its save in its private folder, away from the one of the player. Its
-     *  list is under the game, as when the player opens it there: leaving the
-     *  game shows it, which tells that the game was left (Closure). */
+     *  its save in its private folder, away from the one of the player. With its
+     *  list under the game, leaving the game shows it, which tells that the
+     *  game was left (Closure). */
     private fun melon(name: String, game: Ready) = Intent("$name.LAUNCH_ROM")
         .setComponent(ComponentName(name, MELON_GAME))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
