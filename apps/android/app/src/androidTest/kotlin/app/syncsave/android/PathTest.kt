@@ -1,6 +1,7 @@
 package app.syncsave.android
 
 import android.os.SystemClock
+import android.provider.DocumentsContract
 import android.view.KeyEvent
 import app.syncsave.core.mobile.Mobile
 import org.junit.Assert.assertEquals
@@ -27,7 +28,14 @@ class PathTest : WithThePc() {
         assertEquals("up_to_date", game(synced(), "melonds", "Comet Quest").state)
     }
 
-    private fun type(word: String) = word.forEach { pad("key-${it.uppercaseChar().code}") }
+    /** With the finger, which is quicker; one name is typed with the gamepad. */
+    private fun type(word: String) = word.forEach { touch("key-${it.uppercaseChar().code}") }
+
+    /** The emulator saves a game that had no save. */
+    private fun firstSave(words: String) {
+        DocumentsContract.createDocument(app.contentResolver, document("melonds", "nds"), "application/octet-stream", DS_SAVE.removePrefix("nds/"))!!
+        saves("melonds", DS_SAVE, progress("melonds", words))
+    }
 
     private fun names() = onMain { app.session.model.game!!.playthroughs.map { it.name } }
 
@@ -114,7 +122,7 @@ class PathTest : WithThePc() {
         press(KeyEvent.KEYCODE_BUTTON_B)
         awaitScreen(Screen.PLAYERS)
         pad("rename")
-        type("leo")
+        "LEO".forEach { pad("key-${it.code}") }
         assertEquals("Leo", onMain { app.session.model.draft })
         pad("save")
         await("the name") { it.screen == Screen.PLAYERS && !it.busy && it.players.single().name == "Leo" }
@@ -245,7 +253,7 @@ class PathTest : WithThePc() {
         melonDS()
         openGame("Comet Quest")
         begin("Kids")
-        saves("melonds", DS_SAVE, progress("melonds", "kids at level 1"))
+        firstSave("kids at level 1")
         host("mode", "m" to "down")
         pad("save-main")
         await("the refusal", 60) { it.gate?.step == Step.HELD && !it.busy }

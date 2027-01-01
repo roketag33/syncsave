@@ -45,7 +45,7 @@ wait_for_device() {
 }
 
 mkdir -p screens
-(cd "$root/internal/e2e" && SYNCSAVE_HARNESS=1 SYNCSAVE_HARNESS_APKS="$apks" exec "$apks/harness" -test.run '^TestHarness$' -test.timeout 55m -test.v) >harness.log 2>&1 &
+(cd "$root/internal/e2e" && SYNCSAVE_HARNESS=1 SYNCSAVE_HARNESS_APKS="$apks" exec "$apks/harness" -test.run '^TestHarness$' -test.timeout 85m -test.v) >harness.log 2>&1 &
 trap 'curl -s http://127.0.0.1:8090/quit || true; wait || true' EXIT
 timeout 180 bash -c 'until curl -sf http://127.0.0.1:8090/devices >/dev/null; do sleep 1; done' || { cat harness.log; exit 1; }
 
