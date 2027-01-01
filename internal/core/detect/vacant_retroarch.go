@@ -92,8 +92,10 @@ func (r *retroRoot) vacantSaves(c *adapters.Catalog, a *adapters.Adapter, saves 
 		if _, err := env.FS.Lstat(filepath.Join(dir, file)); !errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
+		rom, archived := r.romOf(names[0], a, env, hash)
 		out = append(out, Save{
 			ProfileID: adapters.RetroArchProfile, TitleID: hash, Dir: dir, File: file, ROMHash: hash, Ref: refOf(names[0]), Vacant: true,
+			ROM: rom, ROMArchived: archived,
 			Key: protocol.SaveKey{System: a.System, TitleID: hash, FormatFamily: a.FormatFamily, Slot: a.Slot},
 		})
 	}

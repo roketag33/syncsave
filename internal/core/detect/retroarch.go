@@ -261,14 +261,17 @@ func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, fr foundRoot, env E
 		if skip[i] {
 			continue
 		}
+		rom, archived := r.romOf(baseOf(k.cand.file), a, env, k.hash)
 		emu.Saves = append(emu.Saves, Save{
-			ProfileID:  adapters.RetroArchProfile,
-			TitleID:    k.title,
-			Dir:        k.cand.dir,
-			File:       k.cand.file,
-			ROMHash:    k.hash,
-			Ref:        refOf(baseOf(k.cand.file)),
-			Compressed: shared && compressedSave(env.FS, filepath.Join(k.cand.dir, k.cand.file)),
+			ProfileID:   adapters.RetroArchProfile,
+			TitleID:     k.title,
+			Dir:         k.cand.dir,
+			File:        k.cand.file,
+			ROMHash:     k.hash,
+			ROM:         rom,
+			ROMArchived: archived,
+			Ref:         refOf(baseOf(k.cand.file)),
+			Compressed:  shared && compressedSave(env.FS, filepath.Join(k.cand.dir, k.cand.file)),
 			Key: protocol.SaveKey{
 				System:       a.System,
 				TitleID:      k.title,
@@ -842,6 +845,16 @@ func (r *retroRoot) romHash(base string, a *adapters.Adapter, env Env) string {
 	return hash
 }
 
+// romOf returns the file of the ROM of a save whose hash is known (Save.ROM).
+// A game known by its name alone had its ROM looked for by nobody: only
+// Android, which opens the game from its save, is worth that reading.
+func (r *retroRoot) romOf(base string, a *adapters.Adapter, env Env, hash string) (string, bool) {
+	if hash == "" || a.ROMHash == romhash.RuleName && env.FS.Native() {
+		return "", false
+	}
+	return onlyROM(r.romCandidates(base, a.ROMExtensions), a, env)
+}
+
 // hashROMs returns the hash of the candidate ROMs of a save, "" when they
 // differ or when one cannot be read, and whether one of them is a ROM of the
 // Adapter.
@@ -862,6 +875,27 @@ func hashROMs(roms []romRef, a *adapters.Adapter, env Env) (hash string, isROM b
 		hash, isROM = h, true
 	}
 	return hash, isROM
+}
+
+// onlyROM returns the file of the ROM among the candidates of a save whose game
+// is known, and whether it is an archive; "" when there are several, or none:
+// nothing then tells which one the player opens.
+func onlyROM(roms []romRef, a *adapters.Adapter, env Env) (file string, archived bool) {
+	for _, rr := range roms {
+		if rr.sealed {
+			return "", false
+		}
+		if rr.archive && len(roms) > 1 {
+			if _, err := romhash.ZipEntryOn(env.FS, rr.file, a.ROMExtensions, rr.entry); errors.Is(err, romhash.ErrNoEntry) {
+				continue // an archive of another system
+			}
+		}
+		if file != "" {
+			return "", false
+		}
+		file, archived = rr.file, rr.archive
+	}
+	return file, archived
 }
 
 // romCandidates returns the candidate ROMs of a base name: from its

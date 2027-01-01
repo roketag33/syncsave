@@ -194,6 +194,12 @@ type Save struct {
 	// Name is the name this device keeps of the game (names.go); "" when it
 	// keeps none. It never identifies the game.
 	Name string
+	// ROM is, for a save of one file, the file of its ROM, or of the archive
+	// that holds it when ROMArchived: the one the emulator opens to read this
+	// save. "" when it is not found, or when several files may be it. Nothing
+	// of it leaves the device.
+	ROM         string
+	ROMArchived bool
 }
 
 // SavesOf returns the saves of one profile.
