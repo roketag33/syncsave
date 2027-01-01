@@ -60,8 +60,8 @@ type openedGame struct {
 //     settings and from the core (detect.Save.Core).
 //
 // Left out: PCSX2 and the memory card of Dolphin, whose save is a card of
-// several games, and Citron, Sudachi, Suyu, yuzu, Citra and Eglantine, whose
-// official source could not be read.
+// several games, and Citron, Sudachi, Suyu, yuzu and Citra, whose official
+// source could not be read.
 var recipes = map[string]func(detect.GameFile) []string{
 	"melonds":     fileAlone,
 	"mgba":        fileAlone,
@@ -75,6 +75,7 @@ var recipes = map[string]func(detect.GameFile) []string{
 	"dolphin-wii": func(g detect.GameFile) []string { return []string{"-e", g.File} },
 	"eden":        func(g detect.GameFile) []string { return []string{"-g", g.File} },
 	"lichii":      func(g detect.GameFile) []string { return []string{"-g", g.File} },
+	"eglantine":   func(g detect.GameFile) []string { return []string{"-g", g.File} },
 	"cemu":        func(g detect.GameFile) []string { return []string{"-g", g.File} },
 }
 

@@ -432,7 +432,7 @@ func TestRecipes(t *testing.T) {
 	want := map[string][]string{
 		"melonds": {file}, "mgba": {file}, "ppsspp": {file}, "ryujinx": {file}, "azahar": {file}, "rpcs3": {file}, "vba-m": {file},
 		"duckstation": {"--", file}, "dolphin-gc": {"-e", file}, "dolphin-wii": {"-e", file},
-		"eden": {"-g", file}, "lichii": {"-g", file}, "cemu": {"-g", file}, "retroarch-mgba": {"-L", core, file},
+		"eden": {"-g", file}, "lichii": {"-g", file}, "eglantine": {"-g", file}, "cemu": {"-g", file}, "retroarch-mgba": {"-L", core, file},
 	}
 	for _, id := range daemon.Recipes() {
 		if want[id] == nil {

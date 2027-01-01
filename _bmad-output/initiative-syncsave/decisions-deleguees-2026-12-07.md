@@ -322,7 +322,8 @@ Décision de l'utilisateur : « un peu comme un Netflix du jeu » : on choisit s
 | Progression faite ailleurs et pas arrivée `[HYPOTHÈSE]` | Le jeu ne s'ouvre pas (`failed`), on peut réessayer. | Jouer sur l'ancienne créerait un choix à faire ensuite. |
 | Conflit remis à plus tard | Le jeu s'ouvre sur la sauvegarde de l'appareil. | INV-18. |
 | Ticket d'une ROM Switch | Pas lu, même son nom. | Il porte une clé ; on reste loin de tout ce qui y touche. Le titre vient de la liste de l'émulateur ou du nom du fichier. |
-| Citron, Sudachi, Suyu, yuzu, Citra, Eglantine | Pas de recette. | Source officielle non lue. |
+| Eglantine | `-g <jeu>` | Eglantine@0ec41f25, `launch_params.cpp` (`-g`), `main_window.cpp` : la ligne de commande et la liste appellent toutes deux `BootGame` avec les mêmes paramètres. |
+| Citron, Sudachi, Suyu, yuzu, Citra | Pas de recette. | Source officielle non lue. |
 | PCSX2, carte mémoire de Dolphin | Pas de recette. | La sauvegarde est une carte de plusieurs jeux : il n'y a pas un jeu à ouvrir. |
 
 ### Sources des recettes (lues le 2027-01-01, branche principale de chaque dépôt)
