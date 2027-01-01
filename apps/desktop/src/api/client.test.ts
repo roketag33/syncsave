@@ -308,6 +308,17 @@ describe('typed client', () => {
       run: (a) => a.putPlaythrough({ adapter: 'eden', title_id: titleA, id: 'main', use: true }),
       want: { method: 'POST', path: '/v1/library/playthroughs', options: { body: { adapter: 'eden', title_id: titleA, id: 'main', use: true } } },
     },
+    // The shelf: the picture of a game, and "Play".
+    {
+      name: 'gameImage',
+      run: (a) => a.gameImage({ image_id: 'ab'.repeat(32) }),
+      want: { method: 'GET', path: '/v1/game-images', options: { query: { image_id: 'ab'.repeat(32) } } },
+    },
+    {
+      name: 'openGame',
+      run: (a) => a.openGame({ adapter: 'eden', title_id: titleA, playthrough: 'main' }),
+      want: { method: 'POST', path: '/v1/games/open', options: { body: { adapter: 'eden', title_id: titleA, playthrough: 'main' } } },
+    },
     // Story 6.3: a device leaves the account.
     { name: 'unpair', run: (a) => a.unpair(), want: { method: 'POST', path: '/v1/devices/unpair', options: {} } },
   ];

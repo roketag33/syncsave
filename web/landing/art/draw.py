@@ -1111,7 +1111,7 @@ def label(hue, view):
             for y in range(top, LABEL):
                 k = (y - top) % 6 // 2 + (y - top) // 6 * 2 + 1
                 for x in range(px - k, px + k + 1):
-                    a.put(x, y, cape if x < px - k // 2 else dark)
+                    a.put(x, y, cape if x <= px - k + 1 else dark)
         for x in a.xs:
             for y in (46, 47):
                 a.put(x, y, dark)

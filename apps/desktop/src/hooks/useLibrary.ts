@@ -3,7 +3,7 @@
 // Daemon decides everything; a change sends what the folders hold, then
 // writes what is chosen, so it may take a while.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LibraryResult, LocalApi, StatusResult } from '../api/client';
+import type { LibraryResult, LocalApi, OpenGameRequest, OpenGameResult, StatusResult } from '../api/client';
 import { DaemonUnreachableError } from '../api/transport';
 import { errorCode, type Outcome } from './useDaemon';
 
@@ -16,6 +16,8 @@ export interface LibraryView {
   /** A change is in progress: one at a time. */
   busy: boolean;
   change: LibraryChange;
+  /** Puts a save in place and opens its game, then reads the library again. */
+  open(request: OpenGameRequest): Promise<Outcome<OpenGameResult>>;
   /** Reads the library when this status calls for it; never rejects. */
   follow(status: StatusResult): Promise<void>;
 }
@@ -70,25 +72,40 @@ export function useLibrary(api: LocalApi, now: () => number = () => performance.
     [load],
   );
 
+  /** One request at a time. */
+  const alone = useCallback(async function alone<T>(run: () => Promise<T>): Promise<Outcome<T>> {
+    if (running.current) return { ok: false, code: 'busy' };
+    running.current = true;
+    setBusy(true);
+    try {
+      return { ok: true, value: await run() };
+    } catch (err) {
+      return { ok: false, code: errorCode(err) };
+    } finally {
+      running.current = false;
+      read.current = null;
+      if (mounted.current) setBusy(false);
+    }
+  }, []);
+
   const change = useCallback<LibraryChange>(
     async (run) => {
-      if (running.current) return { ok: false, code: 'busy' };
-      running.current = true;
-      setBusy(true);
-      try {
-        const value = await run(api);
-        if (mounted.current) setLibrary(value);
-        return { ok: true, value };
-      } catch (err) {
-        return { ok: false, code: errorCode(err) };
-      } finally {
-        running.current = false;
-        read.current = null;
-        if (mounted.current) setBusy(false);
-      }
+      const outcome = await alone(() => run(api));
+      if (outcome.ok && mounted.current) setLibrary(outcome.value);
+      return outcome;
     },
-    [api],
+    [alone, api],
   );
 
-  return { library, answered, busy, change, follow };
+  const open = useCallback(
+    async (request: OpenGameRequest) => {
+      const outcome = await alone(() => api.openGame(request));
+      // Whatever became of it, the save asked may be in place now.
+      if (outcome.ok || outcome.code !== 'busy') await load();
+      return outcome;
+    },
+    [alone, api, load],
+  );
+
+  return { library, answered, busy, change, open, follow };
 }

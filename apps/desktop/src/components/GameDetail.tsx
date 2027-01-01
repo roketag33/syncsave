@@ -1,7 +1,6 @@
-// A game (ECR-17): which save it opens, then, under a link, the history of each
-// of its Saves as the local API gives it (INV-8, INV-16): the Head is marked "Current version", the Versions not taken in a
+// Going back in a save (ECR-17): the history of each Save of a game as the local API gives it (INV-8, INV-16): the Head is marked "Current version", the Versions not taken in a
 // Conflict decided here come first, and any other Version can be restored.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HistoryEntry, HistoryResult } from '../api/client';
 import { errorCode } from '../hooks/useDaemon';
 import type { Translate } from '../i18n';
@@ -102,8 +101,6 @@ export function GameDetail({
   history,
   onRestore,
   held,
-  slots = null,
-  changing = false,
 }: {
   row: GameRow;
   t: Translate;
@@ -115,10 +112,6 @@ export function GameDetail({
   onRestore: (save: RowSave, entry: HistoryEntry) => void;
   /** The name of the save whose versions these are: the one this device holds. */
   held?: string;
-  /** The saves of the game (AD-25); without them (an older Daemon), its versions only. */
-  slots?: ReactNode;
-  /** The game does not open the save chosen yet: its slot says why, the state would say less. */
-  changing?: boolean;
 }) {
   // The last answer of each Save stays shown until the next one arrives: a
   // read after a restoration never replaces the list by "Loading", so the
@@ -126,19 +119,16 @@ export function GameDetail({
   const [loaded, setLoaded] = useState<Readonly<Record<string, Loaded>>>({});
   const savesKey = JSON.stringify(row.saves);
   const title = useRef<HTMLHeadingElement>(null);
-  const [back, setBack] = useState(false);
-  const open = back || slots === null;
 
-  // A Version restored becomes the Head and loses its button, as a save just
-  // chosen: the focus, fallen on the page, goes to the title of the view.
+  // A Version restored becomes the Head and loses its button, so
+  // the focus, fallen on the page, goes to the title of the view.
   useEffect(() => {
     const active = document.activeElement;
     if (active === null || active === document.body) title.current?.focus();
-  }, [loaded, slots]);
+  }, [loaded]);
 
-  // One GET /v1/history per Save, when the versions open and after a restoration.
+  // One GET /v1/history per Save, when this opens and after a restoration.
   useEffect(() => {
-    if (!open) return;
     let live = true;
     const saves = JSON.parse(savesKey) as RowSave[];
     for (const save of saves) {
@@ -156,43 +146,33 @@ export function GameDetail({
     return () => {
       live = false;
     };
-  }, [open, savesKey, reload, history]);
+  }, [savesKey, reload, history]);
 
   const pill = pillOf(row);
   return (
     <section className="game-detail" aria-labelledby="game-detail-title" data-testid="game-detail">
       <h2 id="game-detail-title" tabIndex={-1} ref={title} data-view-title>
-        {slots === null ? row.name : t('desktop.playthroughs.title')}
+        {row.name}
       </h2>
-      {row.state === 'up_to_date' || changing ? null : (
+      {row.state === 'up_to_date' ? null : (
         <p className="game-detail__meta">
           <StatusPill icon={pill.icon} tone={pill.tone} label={t(pill.labelKey)} />
         </p>
       )}
-      {slots}
-      {slots === null ? null : (
-        <button type="button" className="link-button game-detail__back" aria-expanded={open} onClick={() => setBack(!back)}>
-          {t('desktop.history.go_back', { name: held ?? row.name })}
-        </button>
-      )}
-      {open ? (
-        <div className="game-detail__history">
-          <h3>{t('desktop.history.title')}</h3>
-          <p className="game-detail__meta">{row.emulators.join(', ')}</p>
-          {row.saves.map((save) => (
-            <div key={saveKeyId(save.key)} className="history" data-testid="history">
-              <SaveHistory
-                save={save}
-                loaded={loaded[saveKeyId(save.key)]}
-                t={t}
-                lang={lang}
-                names={names}
-                onRestore={onRestore}
-              />
-            </div>
-          ))}
+      <h3>{held === undefined ? t('desktop.history.title') : t('desktop.history.of', { name: held })}</h3>
+      <p className="game-detail__meta">{row.emulators.join(', ')}</p>
+      {row.saves.map((save) => (
+        <div key={saveKeyId(save.key)} className="history" data-testid="history">
+          <SaveHistory
+            save={save}
+            loaded={loaded[saveKeyId(save.key)]}
+            t={t}
+            lang={lang}
+            names={names}
+            onRestore={onRestore}
+          />
         </div>
-      ) : null}
+      ))}
     </section>
   );
 }

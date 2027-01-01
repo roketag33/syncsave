@@ -1,11 +1,11 @@
-// Who plays, or the way back from a game, then the global status line and "Sync
-// now" (ECR-16), plus the offline hint (E04-REQ-16): no modal, every game stays
+// Who plays, or the way back from a game, the tabs, then the global status line
+// and "Sync now" (ECR-16), plus the offline hint (E04-REQ-16): no modal, every game stays
 // listed.
 import type { ReactNode } from 'react';
 import type { Translate } from '../i18n';
 import type { GlobalState } from '../model/global';
 import type { PillIcon, PillTone } from '../model/games';
-import { StatusPill } from './StatusPill';
+import { PillGlyph, StatusPill } from './StatusPill';
 
 const globalPill: Record<GlobalState['icon'], { icon: PillIcon; tone: PillTone }> = {
   ok: { icon: 'check', tone: 'ok' },
@@ -22,6 +22,7 @@ export function Header({
   syncDisabled,
   onQuit,
   lead,
+  tabs = null,
 }: {
   global: GlobalState;
   t: Translate;
@@ -32,6 +33,7 @@ export function Header({
   onQuit?: () => void;
   /** The top left: who plays, or the way back. */
   lead: ReactNode;
+  tabs?: ReactNode;
 }) {
   const pill = global.animated
     ? { icon: 'spinner' as const, tone: 'sync' as const }
@@ -40,7 +42,8 @@ export function Header({
       : globalPill[global.icon];
   return (
     <header className="header">
-      <div className="header__lead">{lead}</div>
+      {lead ? <div className="header__lead">{lead}</div> : null}
+      {tabs}
       <div className="header__status" role="status" aria-live="polite" data-testid="global-status">
         <StatusPill icon={pill.icon} tone={pill.tone} label={t(global.textKey, global.textArgs)} animated={global.animated} />
         {global.offline && global.textKey !== 'desktop.status.offline' ? (
@@ -51,13 +54,15 @@ export function Header({
       {onSyncNow ? (
         <button
           type="button"
-          className="button button--primary"
+          className="button button--secondary header__sync"
+          title={t('desktop.action.sync_now')}
           onClick={() => {
             if (!syncDisabled) onSyncNow();
           }}
           aria-disabled={syncDisabled || undefined}
         >
-          {t('desktop.action.sync_now')}
+          <PillGlyph icon="spinner" />
+          <span>{t('desktop.action.sync_now')}</span>
         </button>
       ) : null}
       {onQuit ? (

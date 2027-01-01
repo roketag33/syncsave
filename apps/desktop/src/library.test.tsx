@@ -51,24 +51,26 @@ async function start(lib: LibraryResult, user = userEvent.setup()): Promise<Fake
   return fake;
 }
 
-async function openGame(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: 'Synthetic Quest' }));
-  return screen.findByTestId('playthroughs');
-}
+const panel = () => within(screen.getByTestId('game-panel'));
+const saveButton = (name: string) => panel().getByRole('button', { name: new RegExp(`^${name}`) });
+const useIt = () => panel().getByRole('button', { name: t('desktop.playthroughs.use') });
 
-const choose = (name: string) => t('desktop.playthroughs.use_label', { name });
+/** Where this device opens no game: the save is taken, then chosen. */
+async function chooseSave(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(saveButton(name));
+  await user.click(useIt());
+}
 
 describe('the saves of a game', () => {
   it('shows the one the game opens, and the way to start another, even with a single save', async () => {
-    const user = userEvent.setup();
-    await start(one, user);
-    const section = await openGame(user);
-    expect(screen.getByRole('heading', { name: 'Quelle sauvegarde ?' })).toBeInTheDocument();
-    const only = within(section).getByTestId('playthrough');
+    await start(one);
+    const only = panel().getByTestId('playthrough');
     expect(only).toHaveTextContent('Sauvegarde 1');
     expect(only).toHaveTextContent('Le jeu ouvre celle-ci');
-    expect(within(only).queryByRole('button', { name: choose('Sauvegarde 1') })).toBeNull();
-    expect(within(section).getByRole('button', { name: 'Nouvelle sauvegarde' })).toBeInTheDocument();
+    expect(only).toHaveAttribute('aria-current', 'true');
+    expect(saveButton('Sauvegarde 1')).toHaveAttribute('aria-pressed', 'true');
+    expect(panel().queryByRole('button', { name: t('desktop.playthroughs.use') })).toBeNull();
+    expect(panel().getByRole('button', { name: 'Nouvelle sauvegarde' })).toBeInTheDocument();
   });
 
   it('says when and where each one was made, and that one is not started', async () => {
@@ -81,109 +83,105 @@ describe('the saves of a game', () => {
       playthrough('efgh2345', { name: 'Avec les enfants', started: false }),
     ];
     const fake = await start(library(saves), user);
-    const row = within(screen.getByTestId('game-row'));
-    expect(row.getByText('3 sauvegardes')).toBeInTheDocument();
-    expect(row.getByTestId('current-save')).toHaveTextContent(/Sans mourir.*0\sh\s05, sur Retroid/);
-    const section = await openGame(user);
-    const slots = within(section).getAllByTestId('playthrough');
+    expect(screen.getByTestId('game-row')).toHaveTextContent('3 sauvegardes');
+    const slots = panel().getAllByTestId('playthrough');
     expect(slots[0]).toHaveTextContent("aujourd\u2019hui, 0 h 05, sur Retroid");
     expect(slots[1]).toHaveTextContent(/3 décembre 2020, .* sur cet appareil/);
     expect(slots[2]).toHaveTextContent('Pas encore commencée');
-    // Looking around changed nothing.
+    // Looking around, even taking another one, changed nothing.
+    await user.click(saveButton('Ailleurs'));
+    expect(saveButton('Ailleurs')).toHaveAttribute('aria-pressed', 'true');
+    expect(slots[0]).toHaveAttribute('aria-current', 'true');
     expect(fake.calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
 
   it('opens another one, with one change for two quick presses', async () => {
     const user = userEvent.setup();
     const fake = await start(two, user);
-    const section = await openGame(user);
     const answer = deferred<LibraryResult>();
     fake.onLibrary = () => answer.promise;
-    await user.dblClick(within(section).getByRole('button', { name: choose('Sauvegarde 1') }));
+    await user.click(saveButton('Sauvegarde 1'));
+    await user.dblClick(useIt());
     expect(bodies(fake, putSave)).toEqual([{ adapter: 'eden', title_id: titleA, id: 'main', use: true }]);
-    expect(within(section).getByText(t('desktop.playthroughs.busy'))).toBeInTheDocument();
+    expect(panel().getByText(t('desktop.playthroughs.busy'))).toBeInTheDocument();
     answer.resolve(library([playthrough('main', { active: true, here: true }), playthrough(second, { name: 'Deuxième' })]));
     expect(await screen.findByText(t('desktop.playthroughs.opened', { name: 'Sauvegarde 1' }))).toBeInTheDocument();
-    // Its button is gone: the focus is on the title, not lost.
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Quelle sauvegarde ?' })).toHaveFocus());
+    // Its button is gone: the focus is on the save, not lost.
+    await waitFor(() => expect(saveButton('Sauvegarde 1')).toHaveFocus());
   });
 
   it('says that the change waits for the emulator to be closed', async () => {
     const user = userEvent.setup();
     const fake = await start(two, user);
-    const section = await openGame(user);
     const waits = library([playthrough('main', { active: true }), playthrough(second, { name: 'Deuxième', here: true })]);
     fake.onLibrary = async () => {
       fake.status = statusOf([save(titleA, [binding('eden', 'behind', { cause: 'emulator_running' })])]);
       return waits;
     };
-    await user.click(within(section).getByRole('button', { name: choose('Sauvegarde 1') }));
-    expect(await within(section).findByText('Fermez Eden : le jeu ouvrira celle-ci ensuite.')).toBeInTheDocument();
+    await chooseSave(user, 'Sauvegarde 1');
+    expect(await screen.findByText('Fermez Eden : le jeu ouvrira celle-ci ensuite.')).toBeInTheDocument();
     expect(screen.queryByText(t('desktop.playthroughs.opened', { name: 'Sauvegarde 1' }))).toBeNull();
   });
 
   it('says that the change waits for the network', async () => {
     const user = userEvent.setup();
     const fake = await start(two, user);
-    const section = await openGame(user);
     fake.onLibrary = async () => {
       fake.status = { ...statusOf([save(titleA, [binding('eden', 'behind', { cause: 'playthrough_waiting' })])]), offline: true };
       return library([playthrough('main', { active: true }), playthrough(second, { name: 'Deuxième', here: true })]);
     };
-    await user.click(within(section).getByRole('button', { name: choose('Sauvegarde 1') }));
-    expect(await within(section).findByText(t('desktop.playthroughs.waiting_offline'))).toBeInTheDocument();
+    await chooseSave(user, 'Sauvegarde 1');
+    expect(await screen.findByText(t('desktop.playthroughs.waiting_offline'))).toBeInTheDocument();
   });
 
   it('shares the save of a memory card, which holds several games', async () => {
-    const user = userEvent.setup();
-    await start({ ...one, games: one.games.map((g) => ({ ...g, shared: true })) }, user);
-    const section = await openGame(user);
-    expect(within(section).getByText(t('desktop.playthroughs.shared'))).toBeInTheDocument();
-    expect(within(section).queryByRole('button', { name: t('desktop.playthroughs.add') })).toBeNull();
+    await start({ ...one, games: one.games.map((g) => ({ ...g, shared: true })) });
+    expect(panel().getByText(t('desktop.playthroughs.shared'))).toBeInTheDocument();
+    expect(panel().queryByRole('button', { name: t('desktop.playthroughs.add') })).toBeNull();
   });
 
   it('offers no twenty-first save', async () => {
-    const user = userEvent.setup();
     const all = Array.from({ length: 20 }, (_, i) => playthrough(i === 0 ? 'main' : `aaaaaa${'abcdefghijklmnopqrst'[i]}a`, { name: `N${i}`, active: i === 0, here: i === 0 }));
-    await start(library(all), user);
-    const section = await openGame(user);
-    expect(within(section).getAllByTestId('playthrough')).toHaveLength(20);
-    expect(within(section).queryByRole('button', { name: t('desktop.playthroughs.add') })).toBeNull();
-    expect(within(section).getByText(t('desktop.library.error.too_many_playthroughs'))).toBeInTheDocument();
+    await start(library(all));
+    expect(panel().getAllByTestId('playthrough')).toHaveLength(20);
+    expect(panel().queryByRole('button', { name: t('desktop.playthroughs.add') })).toBeNull();
+    expect(panel().getByText(t('desktop.library.error.too_many_playthroughs'))).toBeInTheDocument();
   });
 
-  it('renames a save, never with an empty name', async () => {
+  it('renames the save taken, never with an empty name', async () => {
     const user = userEvent.setup();
     const fake = await start(two, user);
-    const section = await openGame(user);
-    await user.click(within(section).getByRole('button', { name: t('desktop.playthroughs.rename_button', { name: 'Sauvegarde 1' }) }));
-    expect(within(section).getByRole('button', { name: t('desktop.devices.save') })).toBeDisabled();
-    await user.type(within(section).getByLabelText(t('desktop.playthroughs.rename_label')), 'Calme{Enter}');
+    await user.click(saveButton('Sauvegarde 1'));
+    await user.click(panel().getByRole('button', { name: t('desktop.playthroughs.rename_button', { name: 'Sauvegarde 1' }) }));
+    expect(panel().getByRole('button', { name: t('desktop.devices.save') })).toBeDisabled();
+    await user.type(panel().getByLabelText(t('desktop.playthroughs.rename_label')), 'Calme{Enter}');
     await waitFor(() => expect(bodies(fake, putSave)).toEqual([{ adapter: 'eden', title_id: titleA, id: 'main', name: 'Calme' }]));
-    await waitFor(() => expect(within(section).queryByRole('textbox')).toBeNull());
+    await waitFor(() => expect(panel().queryByRole('textbox')).toBeNull());
   });
 
   it('tells why a change failed, in place, and that nothing is lost', async () => {
     const user = userEvent.setup();
     const fake = await start(two, user);
-    const section = await openGame(user);
     fake.onLibrary = async () => {
       throw new LocalApiError(503, 'service_unreachable');
     };
-    await user.click(within(section).getByRole('button', { name: choose('Sauvegarde 1') }));
-    expect(await within(section).findByTestId('playthrough-error')).toHaveTextContent(t('desktop.library.error.service_unreachable'));
+    await chooseSave(user, 'Sauvegarde 1');
+    expect(await panel().findByTestId('playthrough-error')).toHaveTextContent(t('desktop.library.error.service_unreachable'));
   });
 
-  it('keeps the versions under a link, read only when it opens', async () => {
+  it('keeps the versions of the save this device holds on a page of their own, and comes back to the game', async () => {
     const user = userEvent.setup();
     const fake = await start(two, user);
-    await openGame(user);
     expect(fake.callsTo('GET', '/v1/history')).toEqual([]);
-    const link = screen.getByRole('button', { name: 'Revenir en arrière dans « Deuxième »' });
-    expect(link).toHaveAttribute('aria-expanded', 'false');
-    await user.click(link);
+    await user.click(panel().getByRole('button', { name: 'Revenir en arrière dans « Deuxième »' }));
     expect(await screen.findByTestId('history')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Versions gardées de « Deuxième »' })).toBeInTheDocument();
     expect(fake.callsTo('GET', '/v1/history')).toHaveLength(1);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Synthetic Quest' })).toHaveFocus());
+    // Those of a save this device does not hold cannot be read: no link.
+    await user.click(saveButton('Sauvegarde 1'));
+    expect(panel().queryByRole('button', { name: /^Revenir en arrière/ })).toBeNull();
   });
 });
 
@@ -191,8 +189,7 @@ describe('a new save', () => {
   async function openNew(lib: LibraryResult) {
     const user = userEvent.setup();
     const fake = await start(lib, user);
-    const section = await openGame(user);
-    await user.click(within(section).getByRole('button', { name: t('desktop.playthroughs.add') }));
+    await user.click(panel().getByRole('button', { name: t('desktop.playthroughs.add') }));
     return { user, fake, form: within(await screen.findByTestId('playthrough-new')) };
   }
 
@@ -443,7 +440,7 @@ describe('a game that never ran on this device', () => {
     fake.status = statusOf([save(titleA, [binding('eden', 'behind', { cause: 'game_not_launched' })])]);
     fake.games = [game(titleA, 'Synthetic Quest')];
     render(<App transport={fake} lang="fr" />);
-    expect(await screen.findByText(t('desktop.games.not_launched'))).toBeInTheDocument();
+    expect((await screen.findAllByText(t('desktop.games.not_launched')))[0]).toBeInTheDocument();
     expect(screen.getByText(t('desktop.games.not_launched_body'))).toBeInTheDocument();
     expect(await screen.findByText(t('desktop.status.ok'))).toBeInTheDocument();
   });

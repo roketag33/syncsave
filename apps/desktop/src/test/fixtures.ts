@@ -7,6 +7,8 @@ import type {
   HistoryEntry,
   LaunchState,
   LibraryResult,
+  OpenGameRequest,
+  OpenGameResult,
   SaveKey,
   StateCode,
   StatusBinding,
@@ -192,6 +194,16 @@ export class FakeTransport implements Transport {
    */
   library: LibraryResult | null = null;
   onLibrary: (path: string, body: unknown) => Promise<LibraryResult> = async () => this.library ?? soloLibrary;
+  /** What GET /v1/game-images answers: a PNG in base64; by default this device has none any more. */
+  onGameImage: (id: string) => Promise<{ png: string }> = async () => {
+    throw new LocalApiError(404, 'unknown_image');
+  };
+  /** What POST /v1/games/open answers; by default the save asked is in place and the game opens. */
+  onOpenGame: (body: OpenGameRequest) => Promise<OpenGameResult> = async (body) => {
+    const game = this.library?.games.find((g) => g.adapter === body.adapter && g.title_id === body.title_id);
+    if (game && body.playthrough) for (const p of game.playthroughs) p.active = p.here = p.id === body.playthrough;
+    return { outcome: game?.opens_game ? 'opened_game' : 'opened_emulator', emulator: 'Eden' };
+  };
   /**
    * What GET /v1/conflicts answers; when null, one entry without Versions
    * for each Save the status says is in conflict.
@@ -369,6 +381,10 @@ export class FakeTransport implements Transport {
       case 'POST /v1/library/playthroughs':
         this.library = await this.onLibrary(path, options.body);
         return structuredClone(this.library) as T;
+      case 'GET /v1/game-images':
+        return (await this.onGameImage(options.query?.image_id ?? '')) as T;
+      case 'POST /v1/games/open':
+        return (await this.onOpenGame(options.body as OpenGameRequest)) as T;
       case 'GET /v1/games':
         return { games: structuredClone(this.games) } as T;
       case 'POST /v1/sync': {
