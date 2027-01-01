@@ -1,7 +1,7 @@
 // Draws the icons of the desktop application as deterministic RGBA PNG and
 // ICO files (Tauri needs RGBA): the application icon and one notification
-// icon per global state (E04-REQ-07). The application has the mark of the site;
-// the states have neutral shapes and the colours of DESIGN.md; no text. The
+// icon per global state (E04-REQ-07). Both have the mark of the site; a state
+// adds a badge, a neutral shape in the colours of DESIGN.md; no text. The
 // produced files are committed; run `npm run icons` after changing this script.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -161,8 +161,6 @@ const disc = (u, v) => Math.hypot(u - 0.5, v - 0.5) <= 0.47;
 const stroke = 0.075;
 
 const glyphs = {
-  // Check mark.
-  ok: (u, v) => segment(u, v, 0.28, 0.52, 0.43, 0.67) <= stroke || segment(u, v, 0.43, 0.67, 0.73, 0.35) <= stroke,
   // Ring with a gap, as a turning arrow.
   syncing: (u, v) => {
     const d = Math.hypot(u - 0.5, v - 0.5);
@@ -176,32 +174,17 @@ const glyphs = {
     Math.abs(roundedBox(u, v, 0.56, 0.57, 0.13, 0.17, 0.03)) <= stroke * 0.6,
   // Exclamation mark.
   error: (u, v) => segment(u, v, 0.5, 0.26, 0.5, 0.56) <= stroke || Math.hypot(u - 0.5, v - 0.72) <= stroke * 1.1,
-  // Barred cloud.
-  offline: (u, v) => {
-    const cloud =
-      Math.hypot(u - 0.42, v - 0.55) <= 0.13 ||
-      Math.hypot(u - 0.58, v - 0.5) <= 0.15 ||
-      roundedBox(u, v, 0.5, 0.62, 0.22, 0.07, 0.07) <= 0;
-    const bar = segment(u, v, 0.28, 0.28, 0.72, 0.76) <= stroke * 0.8;
-    return cloud && !bar ? true : false;
-  },
+  // A bar: nothing passes.
+  offline: (u, v) => segment(u, v, 0.3, 0.5, 0.7, 0.5) <= stroke * 1.2,
 };
 
 const trayColours = {
-  ok: [colors.ok, colors.surface],
+  ok: null, // the mark alone
   syncing: [colors.sync, colors.surface],
   attention: [colors.attention, colors.inkOnAttention],
   error: [colors.error, colors.surface],
   offline: [colors.neutral, colors.surface],
 };
-
-function trayIcon(name, size) {
-  const [bg, fg] = trayColours[name];
-  return render(size, [
-    [bg, disc],
-    [fg, (u, v) => disc(u, v) && glyphs[name](u, v)],
-  ]);
-}
 
 // The mark of the site (web/landing/static/img/icon.png): two boxes linked by
 // the save, on the same squares. `#` the tile, `o` the boxes, `*` the save.
@@ -247,6 +230,27 @@ function macIcon(size) {
 
 function appIcon(size) {
   return render(size, markLayers(1));
+}
+
+/**
+ * The icon of a state: the mark, so that the player recognises the application,
+ * with a badge of the state in its corner. Nothing to tell: no badge.
+ */
+function trayIcon(name, size) {
+  const layers = markLayers(1);
+  if (name === 'ok') return render(size, layers);
+  const [bg, fg] = trayColours[name];
+  const [side, x, y] = [0.62, 0.38, 0.38];
+  const at = (inside) => (u, v) => inside((u - x) / side, (v - y) / side);
+  const middle = [x + side / 2, y + side / 2];
+  const near = (u, v) =>
+    Math.hypot(u - middle[0], v - middle[1]) <= 0.47 * side + 0.05 || (u > middle[0] && v > middle[1]);
+  return render(size, [
+    // Cut out of the mark, so that the badge stands apart at 16 pixels.
+    ...layers.map(([colour, inside]) => [colour, (u, v) => inside(u, v) && !near(u, v)]),
+    [bg, at(disc)],
+    [fg, at((u, v) => disc(u, v) && glyphs[name](u, v))],
+  ]);
 }
 
 async function save(relative, data) {
