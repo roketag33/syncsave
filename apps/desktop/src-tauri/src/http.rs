@@ -349,10 +349,8 @@ mod tests {
 
     #[test]
     fn a_refused_connection_is_a_connect_error_without_the_token() {
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let addr = listener.local_addr().expect("local addr").to_string();
-        drop(listener);
-        let err = request(&addr, TOKEN, "GET", "/v1/status", None).expect_err("refused");
+        // A port nobody listens to: one just freed may go to another test.
+        let err = request("127.0.0.1:1", TOKEN, "GET", "/v1/status", None).expect_err("refused");
         assert_eq!(err, HttpError::Connect);
         let message = format!("{err} {err:?}");
         assert!(!message.contains(TOKEN));
