@@ -31,6 +31,7 @@ import (
 
 	"github.com/roketag33/syncsave/internal/buildinfo"
 	"github.com/roketag33/syncsave/internal/client/blobtargets/gdrive"
+	"github.com/roketag33/syncsave/internal/client/covers"
 	"github.com/roketag33/syncsave/internal/client/macapp"
 	"github.com/roketag33/syncsave/internal/client/procs"
 	"github.com/roketag33/syncsave/internal/client/service"
@@ -411,6 +412,10 @@ type Config struct {
 	// only: nothing the Service answers changes them.
 	GoogleDrive gdrive.Endpoints
 
+	// CoversTransport carries the requests to the sources of covers; nil means
+	// the network. Only tests set it: HTTPClient is never used for them.
+	CoversTransport http.RoundTripper
+
 	// Fields of story 4.1 (update.go).
 
 	// ReleaseKeys are the public keys that may sign the manifest of the
@@ -508,6 +513,8 @@ type Ops struct {
 	shelf  shelf
 	opened map[string]openedGame
 	openMu sync.Mutex
+	// covers are the covers downloaded (covers.go), with their own lock.
+	covers *covers.Store
 	// lastPeek is when the changes feed was last asked for news only.
 	lastPeek time.Duration
 	ran      bool
@@ -790,6 +797,7 @@ func New(cfg Config) (*Ops, error) {
 		cfg: cfg, marks: map[string]closeMark{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{},
 		launches: map[string]*launch{},
 	}
+	o.covers = covers.Open(filepath.Join(cfg.StateDir, coversDir), covers.NewClient(cfg.CoversTransport), cfg.CatalogClock.Now, cfg.Clock.Sleep)
 	// E06-REQ-24: the client of the Service checks the certificate at the
 	// bounded time, so that a console whose clock starts in 1970 still
 	// reaches it. The bounded time serves TLS and the licence only.

@@ -88,7 +88,7 @@ func TestAndroidAppsRefused(t *testing.T) {
 	}
 	// The published 0.1.0 does not know the field.
 	raw := at(func(map[string]any) {})
-	c, err := Parse([]byte(strings.Replace(string(raw), `"min_daemon_version":"0.2.0"`, `"min_daemon_version":"0.1.0"`, 1)))
+	c, err := Parse([]byte(strings.Replace(string(raw), `"min_daemon_version":"0.5.0"`, `"min_daemon_version":"0.1.0"`, 1)))
 	if err != nil {
 		t.Fatal(err)
 	}

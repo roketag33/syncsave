@@ -345,6 +345,20 @@ func N3DSTitle(r io.ReaderAt) (uint64, error) {
 	return binary.LittleEndian.Uint64(h[0x118:]), nil
 }
 
+// N3DSCode reads the four last characters of the product code of a 3DS game file
+// ("CTR-P-AMKE"), "" when it has none; the header is never encrypted.
+func N3DSCode(r io.ReaderAt) string {
+	h, _, err := ncch(r)
+	if err != nil {
+		return ""
+	}
+	code := string(bytes.TrimRight(h[0x150:0x160], "\x00"))
+	if len(code) != 10 || code[:4] != "CTR-" && code[:4] != "KTR-" || code[5] != '-' {
+		return ""
+	}
+	return code[6:]
+}
+
 // PNG and JPEG read a picture kept as a file of its own.
 func PNG(data []byte) (image.Image, error) { return decode(data, png.DecodeConfig, png.Decode) }
 

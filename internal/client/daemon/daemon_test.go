@@ -90,6 +90,9 @@ type fixture struct {
 	// networkUp is the reading of the network at the next reopen (story
 	// 6.2); nil: none.
 	networkUp func() bool
+	// covers answers for the sources of covers at the next reopen; nil: the
+	// network, which no test may reach.
+	covers http.RoundTripper
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -223,6 +226,7 @@ func (f *fixture) reopen() {
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
 		LicenceKeys: f.licenceKeys, WallClock: f.wallClock, BuildTime: f.buildTime,
 		HTTPClient: f.httpClient, DefaultServerURL: f.defaultServer, NetworkUp: f.networkUp,
+		CoversTransport: f.covers,
 	})
 	if err != nil {
 		f.t.Fatal(err)
