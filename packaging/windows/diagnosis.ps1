@@ -10,7 +10,7 @@ $tmp = Join-Path $env:TEMP ([guid]::NewGuid().ToString('N')); New-Item -ItemType
 
 # 1. The uninstaller of 0.4.0, and a reader of the system that comes once the
 # Daemon begins to stop, after the first check of the application.
-foreach ($try in 1..6) {
+foreach ($try in 1..10) {
     Start-Process $Old '/S' -Wait
     $state = Join-Path $tmp "state$try"; New-Item -ItemType Directory $state | Out-Null
     $i = [Diagnostics.ProcessStartInfo]::new($dae, "daemon --state-dir `"$state`"")
@@ -21,8 +21,12 @@ foreach ($try in 1..6) {
     if ($late) {
         $hold = "$tmp\hold$try.ps1"
         Set-Content $hold @"
+`$q = [Diagnostics.Process]::GetProcessById($($d.Id)); `$null = `$q.Handle
+`$q.PriorityClass | Out-Null
+[Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'High'
+[IO.File]::Open('$dae', 'Open', 'Read', 'ReadWrite,Delete').Dispose()
 Set-Content '$tmp\armed$try' 1
-while ([IO.File]::Exists('$state\localapi.addr')) { }
+`$q.WaitForExit()
 `$f = [IO.File]::Open('$app', 'Open', 'Read', 'Read')
 Set-Content '$tmp\held$try' 1
 Start-Sleep 15
@@ -42,21 +46,3 @@ Start-Sleep 15
     if ($late) { Start-Sleep 16; Unregister-ScheduledTask "diag$try" -Confirm:$false }
 }
 
-# 2. The published 0.4.0 runs, and the new installer comes as its Daemon
-# launches it; a program takes the Daemon file once the application is closed.
-Remove-ItemProperty 'HKCU:\Software\SyncSave' -Name UpdateFailedVersion, UpdateFailedAt -ErrorAction SilentlyContinue
-Start-Process $Old '/S' -Wait
-Start-Process $app '--background' -WorkingDirectory $env:USERPROFILE
-Start-Sleep 15
-$before = Hashes; Say "0.4.0 runs: $before | $(Procs)"
-$appId = (Get-Process syncsave-desktop).Id
-$job = Start-ThreadJob { param($id, $f) $q = [Diagnostics.Process]::GetProcessById($id); $q.WaitForExit(); $h = [IO.File]::Open($f, 'Open', 'Read', 'Read'); Start-Sleep 60; $h.Dispose() } -ArgumentList $appId, $dae
-Start-Sleep 1
-$p = Start-Process $New '/S /R /ARGS --background' -PassThru; $null = $p.Handle; $p.WaitForExit()
-Start-Sleep 10
-Say "new installer, file taken late: code $($p.ExitCode), same files $($before -eq (Hashes)) | $(Procs)"
-$p = Start-Process $New '/S /R /ARGS --background' -PassThru; $null = $p.Handle; $at = Get-Date; $p.WaitForExit()
-Say "launched again at once: code $($p.ExitCode) after $(((Get-Date) - $at).TotalSeconds) s | $(Procs)"
-Receive-Job $job -Wait
-$p = Start-Process $New '/S /R' -PassThru; $null = $p.Handle; $p.WaitForExit(); Start-Sleep 10
-Say "file free, asked by the player: code $($p.ExitCode), same files $($before -eq (Hashes)) | $(Procs)"
