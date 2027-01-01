@@ -839,6 +839,16 @@ pub fn run() {
             } if hides(app) => api.prevent_exit(),
             // A Daemon the app launched stops with it.
             RunEvent::Exit => at_exit.kill_if_launched(),
+            // macOS: an application that starts out of the Dock opens its window
+            // behind the others.
+            #[cfg(target_os = "macos")]
+            RunEvent::Ready => {
+                if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                    if window.is_visible().unwrap_or(false) && window.set_focus().is_err() {
+                        log_line("could not bring the main window forward", "");
+                    }
+                }
+            }
             // macOS: opened again from the Dock, the Finder or Spotlight while
             // it runs.
             #[cfg(target_os = "macos")]

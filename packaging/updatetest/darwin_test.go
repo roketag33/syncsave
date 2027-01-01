@@ -203,6 +203,22 @@ func waitDock(t *testing.T, want bool) {
 	})
 }
 
+// waitFront waits until the window of the application is before the others.
+func waitFront(t *testing.T) {
+	t.Helper()
+	waitFor(t, "the application in front", 30*time.Second, func() error {
+		front, err := exec.Command("lsappinfo", "front").Output()
+		if err != nil {
+			return err
+		}
+		out, err := exec.Command("lsappinfo", "info", "-only", "bundleID", strings.TrimSpace(string(front))).Output()
+		if err == nil && !bytes.Contains(out, []byte(macID)) {
+			err = fmt.Errorf("in front: %s", out)
+		}
+		return err
+	})
+}
+
 // enrol links a state folder to an account of s, a new one for player "", and
 // returns the player.
 func enrol(t *testing.T, s *Service, stateDir, player string) string {
@@ -287,6 +303,7 @@ func TestMacInstall(t *testing.T) {
 	tool(t, "open", macApp)
 	d.becomes(t, current, 90*time.Second)
 	waitDock(t, true)
+	waitFront(t)
 	shot(t, "3-fenetre")
 	waitFor(t, "the agent of the session", 30*time.Second, func() error {
 		_, err := os.Stat(macAgent())
@@ -337,6 +354,7 @@ func TestMacInstall(t *testing.T) {
 	// Opened again while it runs: its window comes back, and no second one.
 	tool(t, "open", macApp)
 	waitDock(t, true)
+	waitFront(t)
 	if _, _, err := only(macShell); err != nil {
 		t.Fatal(err)
 	}

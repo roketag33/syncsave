@@ -4,15 +4,9 @@ name: mac
 # of every other system.
 on:
   workflow_call:
-  push:
-    branches: [mac]
 
 permissions:
   contents: read
-
-concurrency:
-  group: mac-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   # The Daemon runs on the Mac of the player, Apple silicon or Intel: the Core,
