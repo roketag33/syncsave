@@ -295,7 +295,7 @@ pass:
 					break
 				}
 				if time.Now().After(until) {
-					whole = false
+					whole = whole && l.kind != ImageCover // all the covers were looked for
 					break pass
 				}
 				data, err := place.Load(env.FS)

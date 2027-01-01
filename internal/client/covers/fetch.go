@@ -46,6 +46,11 @@ type WaitError struct{ For time.Duration }
 
 func (*WaitError) Error() string { return "covers: the source asks to wait" }
 
+// statusError: the source answered, and not with a cover.
+type statusError int
+
+func (e statusError) Error() string { return "covers: answer " + strconv.Itoa(int(e)) }
+
 // Client asks the sources.
 type Client struct{ http http.Client }
 
@@ -106,7 +111,7 @@ func (c *Client) Get(ctx context.Context, address string) ([]byte, error) {
 		return nil, ErrNone
 	default:
 		// 403 included: the source does not want this client now.
-		return nil, errors.New("covers: answer " + strconv.Itoa(res.StatusCode))
+		return nil, statusError(res.StatusCode)
 	}
 	if res.ContentLength > maxAnswer {
 		return nil, ErrNone

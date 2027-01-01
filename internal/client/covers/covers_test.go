@@ -25,13 +25,17 @@ type site struct {
 	mu     sync.Mutex
 	asked  []*http.Request
 	answer http.HandlerFunc
+	down   bool
 }
 
 func (s *site) RoundTrip(r *http.Request) (*http.Response, error) {
 	s.mu.Lock()
 	s.asked = append(s.asked, r.Clone(context.Background()))
-	h := s.answer
+	h, down := s.answer, s.down
 	s.mu.Unlock()
+	if down {
+		return nil, errors.New("no network")
+	}
 	rec := httptest.NewRecorder()
 	h(rec, r)
 	if err := r.Context().Err(); err != nil {
@@ -416,6 +420,24 @@ func TestFailuresAreRemembered(t *testing.T) {
 	s.wantAsked(6)
 	if _, ok := s.store.Of(other); !ok {
 		t.Error("no cover after the delay")
+	}
+}
+
+// Without a network, the covers come soon after it is back.
+func TestOfflineIsShort(t *testing.T) {
+	s := newShop(t)
+	s.set(&yes, &yes)
+	s.site.down = true
+	for range 8 {
+		s.look(quest)
+		s.now += 6 * time.Hour
+	}
+	s.look(quest)
+	s.site.down = false
+	s.now += 16 * time.Minute
+	s.look(quest)
+	if _, ok := s.store.Of(quest); !ok {
+		t.Error("no cover once the network is back")
 	}
 }
 

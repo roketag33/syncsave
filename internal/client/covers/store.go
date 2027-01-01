@@ -32,6 +32,9 @@ const (
 	pause      = time.Second
 	firstRetry = 5 * time.Minute
 	lastRetry  = 6 * time.Hour
+	// offlineRetry bounds it when nothing answered: most often, the device has no
+	// network for now.
+	offlineRetry = 15 * time.Minute
 )
 
 // Ref names a game on this device; it never leaves it.
@@ -366,8 +369,12 @@ func (s *Store) failed(src Source, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	wait := min(firstRetry<<min(s.fails[src.ID], 10), lastRetry)
-	if we := (*WaitError)(nil); errors.As(err, &we) {
-		wait = we.For
+	var asks *WaitError
+	var status statusError
+	if errors.As(err, &asks) {
+		wait = asks.For
+	} else if !errors.As(err, &status) {
+		wait = min(wait, offlineRetry)
 	}
 	s.fails[src.ID]++
 	s.waits[src.ID] = s.now() + wait
