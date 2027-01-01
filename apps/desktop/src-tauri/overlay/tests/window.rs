@@ -499,17 +499,30 @@ fn it_costs_next_to_nothing_while_it_waits() {
 /// DIAGNOSIS, not kept.
 #[test]
 fn zz_diagnosis() {
+    use syncsave_overlay::win::LOG;
     let _turn = desktop();
-    let mut missed = 0;
-    for _ in 0..1500 {
-        let _game = Game::open();
+    let (mut missed, mut late, mut never) = (0, 0, 0);
+    for _ in 0..1000 {
+        let game = Game::open();
+        LOG.lock().unwrap().clear();
         let daemon = daemon(Kind::Sent, Duration::ZERO);
         let overlay = Overlay::new(daemon.clone());
         overlay.set(Some(settings()));
-        if !takes_the_shortcut(&daemon) {
+        // Nothing touches the shortcut for 100 ms.
+        until(Duration::from_millis(100), || false);
+        if shortcut_is_free() {
             missed += 1;
+            if missed <= 6 {
+                let log = LOG.lock().unwrap().join("\n    ");
+                println!("DIAGNOSIS: missed, game {:?}\n    {log}", game.0);
+                if until(Duration::from_secs(20), || !shortcut_is_free()) {
+                    late += 1;
+                } else {
+                    never += 1;
+                }
+            }
         }
         overlay.set(None);
     }
-    println!("DIAGNOSIS: new wait: missed {missed} of 1500");
+    println!("DIAGNOSIS: missed {missed} of 1000; of the first ones, {late} came within 20 s, {never} did not");
 }
