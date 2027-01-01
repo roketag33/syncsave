@@ -240,7 +240,7 @@
   "android.shelf.keeps": "Le jeu ouvrira « {name} ». « {current} » est gardée.",
   "android.saves.new_short": "Nouvelle",
   "android.covers.ask": "Télécharger les jaquettes ?",
-  "android.covers.ask_body": "Le code de vos jeux est envoyé à {source}, qui les fournit. Rien d'autre ne part. En Wi-Fi seulement.",
+  "android.covers.ask_body": "Le code de vos jeux est envoyé à {source}, qui les fournit. Ni votre compte, ni vos sauvegardes. En Wi-Fi seulement.",
   "android.covers.yes": "Oui",
   "android.covers.no": "Non",
   "android.covers.remove": "Retirer cette jaquette",

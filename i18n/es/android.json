@@ -240,7 +240,7 @@
   "android.shelf.keeps": "El juego abrirá «{name}». «{current}» se conserva.",
   "android.saves.new_short": "Nueva",
   "android.covers.ask": "¿Descargar las carátulas que faltan?",
-  "android.covers.ask_body": "El código de tus juegos se envía a {source}, que las proporciona. No se envía nada más. Solo por Wi-Fi.",
+  "android.covers.ask_body": "El código de tus juegos se envía a {source}, que las proporciona. Ni tu cuenta ni tus partidas. Solo por Wi-Fi.",
   "android.covers.yes": "Sí",
   "android.covers.no": "No",
   "android.covers.remove": "Quitar esta carátula",

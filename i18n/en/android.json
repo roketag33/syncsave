@@ -240,7 +240,7 @@
   "android.shelf.keeps": "The game will open “{name}”. “{current}” is kept.",
   "android.saves.new_short": "New",
   "android.covers.ask": "Download the missing covers?",
-  "android.covers.ask_body": "The code of your games is sent to {source}, which provides them. Nothing else is sent. On Wi-Fi only.",
+  "android.covers.ask_body": "The code of your games is sent to {source}, which provides them. Neither your account nor your saves. On Wi-Fi only.",
   "android.covers.yes": "Yes",
   "android.covers.no": "No",
   "android.covers.remove": "Remove this cover",
