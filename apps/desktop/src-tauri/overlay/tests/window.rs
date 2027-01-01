@@ -519,19 +519,3 @@ fn it_costs_next_to_nothing_while_it_waits() {
         picture.height
     );
 }
-
-/// DIAGNOSIS, not kept.
-#[test]
-fn zz_diagnosis() {
-    let _turn = desktop();
-    let mut missed = 0;
-    for _ in 0..1500 {
-        let _game = Game::open();
-        let daemon = daemon(Kind::Sent, Duration::ZERO);
-        let overlay = Overlay::new(daemon.clone());
-        overlay.set(Some(settings()));
-        missed += u32::from(!holds_the_shortcut(&overlay, &daemon));
-        overlay.set(None);
-    }
-    println!("DIAGNOSIS: missed {missed} of 1500");
-}
