@@ -366,7 +366,7 @@ type Config struct {
 	// never hold a path nor a token.
 	Logger *slog.Logger
 	// Hostname gives the default name of this Device when an account is
-	// created or joined (story 7.1); it defaults to os.Hostname.
+	// created or joined (story 7.1); it defaults to the name of this computer.
 	Hostname func() (string, error)
 	// LicenceKeys are the public keys that may sign a licence token (story
 	// 7.2); nil means the keys embedded in the binary (licence/keys.json).
@@ -703,7 +703,7 @@ func New(cfg Config) (*Ops, error) {
 		cfg.PeekEvery = DefaultPeekEvery
 	}
 	if cfg.Hostname == nil {
-		cfg.Hostname = os.Hostname
+		cfg.Hostname = defaultHostname
 	}
 	if cfg.TrustedKeys == nil {
 		keys, err := catalogsign.EmbeddedKeys()

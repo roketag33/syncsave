@@ -113,6 +113,8 @@ func TestDefaultDeviceName(t *testing.T) {
 	}{
 		{hostname("deck"), "deck"},
 		{hostname("  deck\n"), "deck"},
+		{hostname("Mac-of-Somebody.local"), "Mac-of-Somebody"},
+		{hostname(".local"), daemon.DefaultDeviceName},
 		{hostname(""), daemon.DefaultDeviceName},
 		{hostname("\x01\x02"), daemon.DefaultDeviceName},
 		{hostname("de" + string(rune(0x200B)) + "ck" + string(rune(0x202E))), "deck"},
