@@ -1,8 +1,8 @@
 // Draws the icons of the desktop application as deterministic RGBA PNG and
 // ICO files (Tauri needs RGBA): the application icon and one notification
-// icon per global state (E04-REQ-07). Neutral shapes and the colours of
-// DESIGN.md only; no brand, no text. The produced files are committed; run
-// `npm run icons` after changing this script.
+// icon per global state (E04-REQ-07). The application has the mark of the site;
+// the states have neutral shapes and the colours of DESIGN.md; no text. The
+// produced files are committed; run `npm run icons` after changing this script.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -203,22 +203,50 @@ function trayIcon(name, size) {
   ]);
 }
 
+// The mark of the site (web/landing/static/img/icon.png): two boxes linked by
+// the save, on the same squares. `#` the tile, `o` the boxes, `*` the save.
+const mark = `
+...##################...
+..####################..
+.######################.
+########################
+########################
+####oooooooooo##########
+###oooooooooooo#########
+###oo########oo#########
+###oo########oo#########
+###oo#####oooooooooo####
+###oo####oooooooooooo###
+###oo####oo**oo####oo###
+###oo####oo**oo####oo###
+###oooooooooooo####oo###
+####oooooooooo#####oo###
+#########oo########oo###
+#########oo########oo###
+#########oooooooooooo###
+##########oooooooooo####
+########################
+########################
+.######################.
+..####################..
+...##################...`
+  .trim()
+  .split('\n');
+const markColours = { '#': [0x12, 0x2d, 0x3b], o: [0xff, 0xf6, 0xda], '*': [0xff, 0xcf, 0x4d] };
+
+/** The layers of the mark, its tile covering `side` of the icon. */
+function markLayers(side) {
+  const at = (u) => Math.floor(((u - 0.5) / side + 0.5) * mark.length);
+  return Object.entries(markColours).map(([square, colour]) => [colour, (u, v) => mark[at(v)]?.[at(u)] === square]);
+}
+
 /** The icon of macOS: the same drawing in the margins its icons have. */
 function macIcon(size) {
-  const at = (u) => 0.5 + (u - 0.5) * (0.46 / 0.402);
-  return render(size, [
-    [colors.surface, (u, v) => roundedBox(u, v, 0.5, 0.5, 0.402, 0.402, 0.181) <= 0],
-    [colors.sync, (u, v) => Math.abs(Math.hypot(at(u) - 0.5, at(v) - 0.5) - 0.27) <= 0.06],
-    [colors.ok, (u, v) => Math.hypot(at(u) - 0.5, at(v) - 0.5) <= 0.1],
-  ]);
+  return render(size, markLayers(0.804));
 }
 
 function appIcon(size) {
-  return render(size, [
-    [colors.surface, (u, v) => roundedBox(u, v, 0.5, 0.5, 0.46, 0.46, 0.12) <= 0],
-    [colors.sync, (u, v) => Math.abs(Math.hypot(u - 0.5, v - 0.5) - 0.27) <= 0.06],
-    [colors.ok, (u, v) => Math.hypot(u - 0.5, v - 0.5) <= 0.1],
-  ]);
+  return render(size, markLayers(1));
 }
 
 async function save(relative, data) {

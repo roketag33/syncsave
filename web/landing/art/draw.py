@@ -967,4 +967,5 @@ def main():
         Image.open(out / 'dawn.png').convert('RGB').resize((W * 3, 122 * 3), Image.NEAREST).save(look / 'look-dawn.png')
 
 
-main()
+if __name__ == '__main__':
+    main()
