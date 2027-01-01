@@ -396,3 +396,14 @@ Ces preuves viennent de la lecture du source. Aucun de ces émulateurs n'a été
 | ROM modifiée `[HYPOTHÈSE]` | Elle garde le code du jeu d'origine, donc sa jaquette. | Rien de sûr ne la distingue ; le joueur peut retirer la jaquette. |
 
 Mesure du 2027-01-01, sur des jeux pris au hasard dans des listes publiques (15 par console, adresses demandées sans garder d'image) : DS 14, 3DS 14, GameCube 14, Wii 14, PS3 10. Les codes GameCube et Wii viennent des réglages de Dolphin, donc de jeux plutôt connus. Wii U : deux adresses vérifiées, pas de mesure.
+
+## Le 2027-01-01 : l'étagère sur Android
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Une sauvegarde prise `[HYPOTHÈSE]` | A sur une sauvegarde la prend et met l'anneau sur « Jouer » ; un second A lance. | Le même geste partout : A mène à « Jouer », puis lance. Avant, chaque sauvegarde avait son bouton. |
+| Données mobiles `[HYPOTHÈSE]` | Jaquettes en Wi-Fi seulement ; un second réglage les permet en données mobiles, éteint au départ. | Demande de l'utilisateur : jamais sans accord. |
+| Recherche par nom `[HYPOTHÈSE]` | Absente sur Android. | Elle demande un clavier ; L et R mènent à une console. |
+| Le même jeu dans deux émulateurs `[HYPOTHÈSE]` | Deux cartouches, avec le nom de l'émulateur dessous. | Chaque émulateur a son dossier et son « Jouer ». Le PC n'en montre qu'une. |
+| Un conflit à l'ouverture | Ce jeu est choisi d'abord, mais ne change pas de place. | Il attend le joueur ; l'ordre de la planche reste celui du PC. |
+| Bouton X | Comme Y. | Les manettes n'ont pas toutes les mêmes lettres en haut. |

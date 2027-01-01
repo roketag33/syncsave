@@ -631,14 +631,26 @@ La lecture des jeux ne bloque aucun écran, se compte et s'arrête. Un accès pe
 `[DÉCISION DE L'UTILISATEUR 2027-01-01]` **Le joueur, puis le jeu, puis la sauvegarde**, dans cet ordre. Ceci remplace l'accueil et le « sans nom à taper » décrits plus haut.
 
 1. **« Qui joue ? »** s'ouvre toujours à l'ouverture de l'application, même quand le compte n'a qu'un joueur. Les voyageurs se tiennent autour du feu, chacun sa cape, puis la silhouette « Nouveau joueur ». L'anneau est sur le dernier joueur : un appui suffit, sans attente ni connexion. Un joueur sans nom s'appelle « Joueur 1 », et un bouton lui en donne un. Un nouveau joueur rejoint le feu et reçoit l'anneau ; il ne joue qu'une fois choisi, comme sur le bureau. L'écran ne vient jamais devant un choix qui attend (conflit, profil d'un émulateur), pendant la mise en route, au retour d'une autorisation, d'une installation ou de l'émulateur, ni quand Android recrée l'écran.
-2. **« Les jeux de … »** : le joueur en haut à gauche, qui mène à « Qui joue ? ». Pour chaque jeu, le nombre de sauvegardes et celle en cours, avec sa date et son appareil. L'anneau revient sur le dernier jeu lancé `[HYPOTHÈSE]`. La liste de la dernière lecture s'affiche aussitôt, le temps que la synchro finisse. « Un jeu manque ? » mène aux émulateurs et à leurs dossiers ; un émulateur qui demande quelque chose se montre ici même.
-3. **« Quelle sauvegarde ? »** : un emplacement numéroté par sauvegarde, celle en cours en jaune avec le mot « En cours ». « Jouer » choisit et lance d'un seul geste. « Nouvelle sauvegarde » et « Renommer » sont dessous ; « Renommer » change les boutons « Jouer » en « Renommer », pour garder une seule action par ligne `[HYPOTHÈSE]`.
+2. **L'étagère** remplace « Les jeux de … » et « Quelle sauvegarde ? » (détail plus bas).
+3. **Sous la planche**, le jeu choisi : son nom, sa console, ses sauvegardes et « Jouer ».
 4. **Nouvelle sauvegarde** : le nom d'abord, obligatoire, clavier déjà ouvert ; puis « Depuis le début » ou « Comme “…” », et cet appui la crée. « Retour » revient au nom, puis au jeu, sans rien écrire. Le clavier a les lettres accentuées de la langue.
 
 - **« Jouer » n'ouvre l'émulateur qu'une fois la sauvegarde choisie en place.** Sinon l'écran dit pourquoi et propose la suite : fermer l'émulateur, choisir entre deux versions, réessayer (hors ligne, progression pas encore envoyée, licence en pause, arrivée impossible). Il propose aussi de jouer à celle qui est en place, par son nom.
-- **Retour** (B) remonte ce chemin : sauvegardes, jeux, « Qui joue ? », puis sort.
+- **Retour** (B) remonte ce chemin : sauvegardes, étagère, « Qui joue ? », puis sort. Le geste de retour d'Android va droit à « Qui joue ? ».
 - **Capes** : rouge, bleu, vert, violet, orange, rose, turquoise, gris, selon le rang du joueur dans le compte ; jamais jaune, qui est la sauvegarde.
 - **Mots** : « joueur » et « sauvegarde », jamais « profil » ni « partie » pour eux ; en espagnol, « partida » reste le mot d'une sauvegarde. Le « profil » d'un émulateur garde le sien.
+
+`[DEMANDE DE L'UTILISATEUR 2027-01-01]` **L'étagère**, la même que sur le PC (ECR-16, ECR-17) : mêmes dessins, mêmes tailles, même étiquette pour un même jeu. Les valeurs communes sont dans `contracts/shelf/shelf-values.tsv`, que les essais des deux côtés relisent.
+
+- **En haut** : le joueur, l'état de l'ensemble, « Réglages » ; puis les consoles du joueur, dès qu'il en a deux, et l'interrupteur « Cartouches / Jaquettes », toujours visible. Sur un écran bas (moins de 440 dp), tout tient sur une ligne, et l'état passe en bas.
+- **La planche** : le dernier jeu joué d'abord, avec les jeux de sa console, puis console par console. L'ordre se fixe à l'ouverture. Le jeu choisi est en grand. Un jeu qui n'est pas « À jour » a une marque au coin. Au bout, la silhouette « Un jeu manque ? » mène aux émulateurs et à leurs dossiers.
+- **Dessous** : le nom, la console, l'état s'il n'est pas « À jour », et « Jouer » ; puis une carte par sauvegarde, celle que le jeu ouvre en jaune, et « Nouvelle ». Prendre une carte ne change rien : l'anneau va sur « Jouer », et une phrase dit quelle sauvegarde s'ouvrira et laquelle est gardée. Plus bas : « Renommer », « Synchroniser maintenant », l'essai restant.
+- **Manette** : croix et stick pour parcourir (le jeu sous l'anneau est le jeu choisi), L et R pour changer de console, A pour aller à « Jouer » puis pour lancer, B pour remonter, Y (ou X) pour passer des cartouches aux jaquettes. Les aides sont en bas de l'écran.
+- **Doigt** : toucher un jeu le choisit, toucher une sauvegarde la prend, la planche glisse.
+- **Images** : l'étagère s'affiche d'abord, les images ensuite, par petites lectures de 0,4 s, seulement quand rien d'autre n'est en cours. Aucune lecture quand SyncSave n'est pas à l'écran, donc jamais pendant un jeu. Elles viennent du jeu, de la sauvegarde, ou d'un dossier `covers` ou `Boxshelf Art` à côté du jeu, dans les dossiers déjà autorisés.
+- **Jaquettes à télécharger** (AD-27) : la même question que sur le PC, la première fois en mode « Jaquettes ». En Wi-Fi seulement ; les données mobiles demandent un second accord, dans les réglages `[HYPOTHÈSE]`. Les réglages donnent aussi le lien du site et permettent de changer d'avis.
+- **Pas de recherche par nom** sur Android `[HYPOTHÈSE]` : elle demanderait un clavier ; L et R mènent à une console.
+- **Mouvement** : le jeu pris grandit en trois pas et la planche glisse pour le centrer. Rien au repos.
 
 `[DEMANDE DE L'UTILISATEUR 2027-01-01]` **« Jouer » ouvre le jeu choisi**, pas la liste de l'émulateur. Les refus d'avant passent toujours en premier.
 

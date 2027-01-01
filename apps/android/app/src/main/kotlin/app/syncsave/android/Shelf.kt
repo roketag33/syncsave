@@ -395,7 +395,7 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
             on(g) { if (g.game.title.isEmpty()) session.play(g.app) else session.play(taken, around.nameOf(taken)) }
         }.apply {
             gravity = Gravity.CENTER
-            contentDescription = "$open, ${around.nameOf(taken)}"
+            contentDescription = listOf(open, around.nameOf(taken)).joinToString(", ")
             if (direct) {
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.GRID * Math.round((if (low) 27 else 36) * resources.displayMetrics.density / Ui.GRID))
                 minWidth = ui.dp(150)

@@ -131,8 +131,10 @@ class ShelfRow(private val ui: Ui, private val sizes: ShelfSizes, private val pi
             strip.requestLayout()
         }
         val now = carts.first { it.game?.same(chosen) ?: (chosen == null) }
-        val moved = mark(now)
-        if (moved || !same || turned) recentre = true
+        // A picture that comes moves nothing: the finger may be further along.
+        val stays = old.find { it.chosen }?.let { was -> was.game?.same(chosen) ?: (chosen == null) } == true
+        mark(now)
+        if (!stays || !same || turned) recentre = true
         if (focused && !now.isFocused) now.requestFocus()
     }
 
