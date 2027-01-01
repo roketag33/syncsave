@@ -87,7 +87,7 @@ pub fn write_png(name: &str, picture: &Picture, behind: impl Fn(usize, usize) ->
         for byte in &file[start..] {
             crc ^= u32::from(*byte);
             for _ in 0..8 {
-                crc = crc >> 1 ^ 0xedb8_8320 * (crc & 1);
+                crc = (crc >> 1) ^ (0xedb8_8320 * (crc & 1));
             }
         }
         file.extend((!crc).to_be_bytes());
