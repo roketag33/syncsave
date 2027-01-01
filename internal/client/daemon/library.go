@@ -80,7 +80,13 @@ type LibraryGame struct {
 	// their saves have each their own Playthroughs.
 	FormatFamily string `json:"format_family"`
 	// Shared: a memory card of several games, which starts no Playthrough.
-	Shared       bool                 `json:"shared,omitempty"`
+	Shared bool `json:"shared,omitempty"`
+	// SystemName, ImageID and OpensGame are for the shelf (shelf.go): the name
+	// of the console, the picture of the game, and whether OpenGame opens that
+	// very game.
+	SystemName   string               `json:"system_name,omitempty"`
+	ImageID      string               `json:"image_id,omitempty"`
+	OpensGame    bool                 `json:"opens_game"`
 	Playthroughs []LibraryPlaythrough `json:"playthroughs"`
 }
 
