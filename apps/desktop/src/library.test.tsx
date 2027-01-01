@@ -19,7 +19,7 @@ function playthrough(id: string, extra: Partial<LibraryPlaythrough> = {}): Libra
 function library(playthroughs: LibraryPlaythrough[], extra: Partial<LibraryResult> = {}): LibraryResult {
   return {
     profile: 'main',
-    profiles: [{ id: 'main' }],
+    profiles: [{ id: 'main', rank: 0 }],
     games: [{ system: 'switch', title_id: titleA, adapter: 'eden', format_family: 'switch-save-fs', playthroughs }],
     ...extra,
   };
@@ -172,7 +172,7 @@ describe('profiles', () => {
     fake.onLibrary = async (path) => ({
       ...one,
       profile: path === '/v1/library/profile' ? second : 'main',
-      profiles: [{ id: 'main' }, { id: second, name: 'Zoé' }],
+      profiles: [{ id: 'main', rank: 0 }, { id: second, name: 'Zoé', rank: 1 }],
     });
     await user.click(within(section).getByRole('button', { name: t('desktop.profiles.add') }));
     await user.type(within(section).getByLabelText(t('desktop.profiles.name_label')), 'Zoé{Enter}');
@@ -187,7 +187,7 @@ describe('profiles', () => {
 
   it('names the main profile', async () => {
     const user = userEvent.setup();
-    const fake = start({ ...one, profiles: [{ id: 'main' }, { id: second, name: 'Zoé' }] });
+    const fake = start({ ...one, profiles: [{ id: 'main', rank: 0 }, { id: second, name: 'Zoé', rank: 1 }] });
     await user.click(await screen.findByTestId('tab-settings'));
     const rows = await screen.findAllByTestId('profile');
     await user.click(within(rows[0] as HTMLElement).getByRole('button', { name: t('desktop.devices.rename') }));

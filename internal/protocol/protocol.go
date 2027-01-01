@@ -144,6 +144,18 @@ type CommitRequest struct {
 type CommitResponse struct {
 	SaveID string `json:"save_id"`
 	Head   string `json:"head"`
+	// HeadInfo tells when and by which Device Head was made; absent from a
+	// Service older than it.
+	HeadInfo *HeadInfo `json:"head_info,omitempty"`
+}
+
+// HeadInfo is the origin of the Head of a Save, for the player to recognise
+// it: the Device whose commit first recorded that Version in the Save, and
+// when the Service received it, by the clock of the Service (INV-16).
+type HeadInfo struct {
+	DeviceID   string    `json:"device_id"`
+	DeviceName string    `json:"device_name"`
+	ReceivedAt time.Time `json:"received_at"`
 }
 
 // VersionInfo describes a Version as the Service received it. ReceivedAt is
@@ -173,9 +185,12 @@ type ConflictInfo struct {
 
 // SaveInfo is a Save of the Player.
 type SaveInfo struct {
-	SaveID        string         `json:"save_id"`
-	Key           SaveKey        `json:"key"`
-	Head          *string        `json:"head"`
+	SaveID string  `json:"save_id"`
+	Key    SaveKey `json:"key"`
+	Head   *string `json:"head"`
+	// HeadInfo is the origin of Head; absent without a Head and from a
+	// Service older than it.
+	HeadInfo      *HeadInfo      `json:"head_info,omitempty"`
 	OpenConflicts []ConflictInfo `json:"open_conflicts"`
 }
 

@@ -182,7 +182,7 @@ export class FakeTransport implements Transport {
   syncReaches = true;
   onConfirm: (body: unknown) => Promise<unknown> = async (body) => body;
   /** What GET /v1/library answers, and what a change of it gives (AD-25). */
-  library: LibraryResult = { profile: 'main', profiles: [{ id: 'main' }], games: [] };
+  library: LibraryResult = { profile: 'main', profiles: [{ id: 'main', rank: 0 }], games: [] };
   onLibrary: (path: string, body: unknown) => Promise<LibraryResult> = async () => this.library;
   /**
    * What GET /v1/conflicts answers; when null, one entry without Versions

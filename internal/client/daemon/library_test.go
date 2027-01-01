@@ -392,3 +392,94 @@ func TestNoLibrary(t *testing.T) {
 		t.Errorf("library %+v", g)
 	}
 }
+
+// AD-25, INV-16: each playthrough says when the Service received its last
+// progress and which device made it, without a request of its own.
+func TestPlaythroughsSayWhenAndWhere(t *testing.T) {
+	a, svc := melonAlone(t)
+	main := func(f *fixture) daemon.LibraryPlaythrough { return gameOf(t, f.library(), ndsHash).Playthroughs[0] }
+	first := main(a)
+	if first.LastSavedAt == nil || first.LastDeviceName != servicetest.DeviceName || !first.LastOnThisDevice {
+		t.Fatalf("after an upload: %+v, want a date, on this device", first)
+	}
+	// Nothing is made up for a playthrough that was never played.
+	res := a.playthrough(newOne)
+	if p := gameOf(t, res, ndsHash).Playthroughs[1]; p.LastSavedAt != nil || p.LastDeviceName != "" || p.LastOnThisDevice {
+		t.Errorf("a playthrough without a save: %+v", p)
+	}
+	a.playthrough(daemon.PlaythroughRequest{Adapter: "melonds", TitleID: ndsHash, ID: protocol.MainID, Use: true})
+
+	// The other device sees who played last, then plays itself.
+	b := newFixture(t)
+	b.melon()
+	retroWrite(t, b.melonFile(), progress1)
+	b.enrollToken(svc, servicetest.Token2)
+	b.sync()
+	if p := main(b); p.LastDeviceName != servicetest.DeviceName || p.LastOnThisDevice || p.LastSavedAt == nil {
+		t.Errorf("on the other device: %+v", p)
+	}
+	retroWrite(t, b.melonFile(), progress2)
+	b.sync()
+	if p := main(b); !p.LastOnThisDevice || p.LastDeviceName != servicetest.DeviceName2 || !p.LastSavedAt.After(*first.LastSavedAt) {
+		t.Errorf("after playing there: %+v", p)
+	}
+	a.sync()
+	if p := main(a); p.LastOnThisDevice || p.LastDeviceName != servicetest.DeviceName2 {
+		t.Errorf("back on the first device: %+v", p)
+	}
+}
+
+// A device that knew the Heads before the Service told their dates learns them
+// at its next synchronisation.
+func TestDatesLearnedAfterAnUpgrade(t *testing.T) {
+	f, _ := melonAlone(t)
+	st := f.state()
+	for i := range st.KnownHeads {
+		st.KnownHeads[i].Info = nil
+	}
+	if err := state.Save(f.stateDir, st); err != nil {
+		t.Fatal(err)
+	}
+	f.reopen()
+	f.sync()
+	if p := gameOf(t, f.library(), ndsHash).Playthroughs[0]; p.LastSavedAt == nil {
+		t.Errorf("still no date: %+v", p)
+	}
+}
+
+// The rank of a player, which gives their colour, outlives a new name and the
+// archive of another player.
+func TestPlayerRankIsStable(t *testing.T) {
+	f, _ := melonAlone(t)
+	put := func(p protocol.Profile) daemon.LibraryResult {
+		t.Helper()
+		res, err := f.ops.PutProfile(context.Background(), p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	rank := func(name string) int {
+		t.Helper()
+		for _, p := range f.library().Profiles {
+			if p.Name == name {
+				return p.Rank
+			}
+		}
+		t.Fatalf("no player %s", name)
+		return -1
+	}
+	put(protocol.Profile{Name: "Zoé"})
+	res := put(protocol.Profile{Name: "Léo"})
+	zoe, leo := res.Profiles[1], res.Profiles[2]
+	if res.Profiles[0].Rank != 0 || zoe.Rank != 1 || leo.Rank != 2 {
+		t.Fatalf("ranks %+v", res.Profiles)
+	}
+	put(protocol.Profile{ID: protocol.MainID, Name: "Papa"}) // named last, still the first
+	put(protocol.Profile{ID: leo.ID, Name: "Léonard"})
+	put(protocol.Profile{ID: zoe.ID, Name: "Zoé", Archived: true})
+	put(protocol.Profile{Name: "Ana"})
+	if rank("Papa") != 0 || rank("Léonard") != 2 || rank("Ana") != 3 {
+		t.Errorf("ranks moved: %+v", f.library().Profiles)
+	}
+}

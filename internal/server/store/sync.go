@@ -256,6 +256,8 @@ type CommitInput struct {
 type CommitResult struct {
 	SaveID string
 	Head   string
+	// HeadInfo is the origin of Head.
+	HeadInfo *protocol.HeadInfo
 	// Changed is false when the Version already was the Head.
 	Changed bool
 }
@@ -379,7 +381,8 @@ func (s *Store) Commit(ctx context.Context, in CommitInput) (CommitResult, error
 		switch {
 		case head != nil && *head == in.VersionID:
 			res.Head, res.Changed = in.VersionID, false
-			return nil
+			res.HeadInfo, err = headInfo(ctx, tx, in.PlayerID, res.SaveID, in.VersionID)
+			return err
 		case head == nil || sameVersion(head, in.BaseVersionID):
 			if err := advanceHead(ctx, tx, in.PlayerID, res.SaveID, head, in.VersionID, now); err != nil {
 				return err
@@ -388,7 +391,8 @@ func (s *Store) Commit(ctx context.Context, in CommitInput) (CommitResult, error
 				return err
 			}
 			res.Head, res.Changed = in.VersionID, true
-			return nil
+			res.HeadInfo, err = headInfo(ctx, tx, in.PlayerID, res.SaveID, in.VersionID)
+			return err
 		}
 
 		conflictID, opened, err := openConflict(ctx, tx, in, res.SaveID, *head, now)
@@ -410,6 +414,22 @@ func (s *Store) Commit(ctx context.Context, in CommitInput) (CommitResult, error
 		return CommitResult{}, conflict
 	}
 	return res, nil
+}
+
+// headInfo reads the origin of a Version of a Save: its first commit there.
+func headInfo(ctx context.Context, q querier, playerID, saveID, versionID string) (*protocol.HeadInfo, error) {
+	var h protocol.HeadInfo
+	if err := q.QueryRow(ctx, `
+		SELECT v.device_id::text, d.name, v.received_at
+		FROM versions v
+		JOIN devices d ON d.id = v.device_id AND d.player_id = $1
+		WHERE v.player_id = $1 AND v.save_id = $2 AND v.version_id = $3`,
+		playerID, saveID, versionID,
+	).Scan(&h.DeviceID, &h.DeviceName, &h.ReceivedAt); err != nil {
+		return nil, fmt.Errorf("read head origin: %w", err)
+	}
+	h.ReceivedAt = h.ReceivedAt.UTC()
+	return &h, nil
 }
 
 func sameVersion(a, b *string) bool {
@@ -577,22 +597,32 @@ type querier interface {
 const allSaves int64 = -1
 
 // readSaves returns the Saves of a Player whose change_seq is above after
-// (allSaves for every Save), ordered by key, with their Head and their open
-// Conflicts; each Version of a Conflict carries the name of its Device and
+// (allSaves for every Save), ordered by key, with their Head, its origin and
+// their open Conflicts; each Version of a Conflict carries the name of its Device and
 // the location of its archive (E08-REQ-18).
 // Every query filters on the Player (AD-14). Run it in a REPEATABLE READ
 // transaction for a consistent picture.
 func readSaves(ctx context.Context, q querier, playerID string, after int64) ([]protocol.SaveInfo, error) {
 	rows, err := q.Query(ctx, `
-		SELECT id::text, system, title_id, format_family, slot, head_version_id
-		FROM saves WHERE player_id = $1 AND change_seq > $2
-		ORDER BY system, title_id, format_family, slot`, playerID, after)
+		SELECT s.id::text, s.system, s.title_id, s.format_family, s.slot, s.head_version_id,
+		       v.device_id::text, d.name, v.received_at
+		FROM saves s
+		LEFT JOIN versions v ON v.save_id = s.id AND v.version_id = s.head_version_id AND v.player_id = $1
+		LEFT JOIN devices d ON d.id = v.device_id AND d.player_id = $1
+		WHERE s.player_id = $1 AND s.change_seq > $2
+		ORDER BY s.system, s.title_id, s.format_family, s.slot`, playerID, after)
 	if err != nil {
 		return nil, fmt.Errorf("list saves: %w", err)
 	}
 	saves, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (protocol.SaveInfo, error) {
 		var si protocol.SaveInfo
-		err := r.Scan(&si.SaveID, &si.Key.System, &si.Key.TitleID, &si.Key.FormatFamily, &si.Key.Slot, &si.Head)
+		var deviceID, deviceName *string
+		var receivedAt *time.Time
+		err := r.Scan(&si.SaveID, &si.Key.System, &si.Key.TitleID, &si.Key.FormatFamily, &si.Key.Slot, &si.Head,
+			&deviceID, &deviceName, &receivedAt)
+		if deviceID != nil && deviceName != nil && receivedAt != nil {
+			si.HeadInfo = &protocol.HeadInfo{DeviceID: *deviceID, DeviceName: *deviceName, ReceivedAt: receivedAt.UTC()}
+		}
 		si.OpenConflicts = []protocol.ConflictInfo{}
 		return si, err
 	})

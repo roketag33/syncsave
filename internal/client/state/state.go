@@ -385,24 +385,42 @@ type FirstLaunch struct {
 type KnownHead struct {
 	Key       protocol.SaveKey `json:"key"`
 	VersionID string           `json:"version_id"`
+	// Info is when and where that Version was made, as the Service told it:
+	// for the player to read, never to decide (INV-16). Nil when unknown.
+	Info *protocol.HeadInfo `json:"info,omitempty"`
 }
 
-// SetKnownHead records head as the last known Head of the Save of key; nil
-// forgets the Save.
-func (s *State) SetKnownHead(key protocol.SaveKey, head *string) {
+// SetKnownHead records head and its origin as the last known Head of the Save
+// of key; nil forgets the Save. Without info, the same Head keeps the one it
+// had.
+func (s *State) SetKnownHead(key protocol.SaveKey, head *string, info *protocol.HeadInfo) {
 	for i := range s.KnownHeads {
 		if s.KnownHeads[i].Key == key {
 			if head == nil {
 				s.KnownHeads = slices.Delete(s.KnownHeads, i, i+1)
 			} else {
+				if info != nil || s.KnownHeads[i].VersionID != *head {
+					s.KnownHeads[i].Info = info
+				}
 				s.KnownHeads[i].VersionID = *head
 			}
 			return
 		}
 	}
 	if head != nil {
-		s.KnownHeads = append(s.KnownHeads, KnownHead{Key: key, VersionID: *head})
+		s.KnownHeads = append(s.KnownHeads, KnownHead{Key: key, VersionID: *head, Info: info})
 	}
+}
+
+// HeadInfoOf returns when and where the last known Head of the Save of key
+// was made, or nil when the Service did not tell.
+func (s *State) HeadInfoOf(key protocol.SaveKey) *protocol.HeadInfo {
+	for _, h := range s.KnownHeads {
+		if h.Key == key {
+			return h.Info
+		}
+	}
+	return nil
 }
 
 // KnownHeadOf returns the last known Head of the Save of key, or "" and

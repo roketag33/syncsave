@@ -2839,13 +2839,20 @@ components:
       examples: [main]
     LibraryProfile:
       type: object
-      required: [id]
+      required: [id, rank]
       properties:
         id:
           $ref: '#/components/schemas/LibraryId'
         name:
           type: string
           description: Absent for the main Profile until the player names it.
+        rank:
+          type: integer
+          minimum: 0
+          description: |
+            Its place in the account, 0 for the main one, archived Profiles
+            counted: a new name or an archive never changes it. The colour of
+            a player follows it on every Device.
     LibraryGame:
       type: object
       required: [system, title_id, adapter, format_family, playthroughs]
@@ -2886,6 +2893,18 @@ components:
         started:
           type: boolean
           description: The account has a save of it.
+        last_saved_at:
+          type: string
+          format: date-time
+          description: |
+            When the Service received its last progress, by the Service clock
+            (INV-16); absent when unknown.
+        last_device_name:
+          type: string
+          description: The Device that made it; absent when unknown.
+        last_on_this_device:
+          type: boolean
+          description: That Device is this one; absent otherwise.
     LibraryProfileRequest:
       type: object
       additionalProperties: false

@@ -722,7 +722,11 @@ func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, w
 	cursor := st.ChangesCursor
 	// A state written before story 8.3 does not know the Heads of the Saves
 	// this Device does not follow: the full list teaches them once.
-	if all || !validCursor(cursor) || !st.KnownHeadsComplete {
+	// Nor does one written before the Service told when a Head was made: the
+	// full list is asked again for it, once by process, since an older Service
+	// does not tell.
+	undated := !o.askedDates && slices.ContainsFunc(st.KnownHeads, func(h state.KnownHead) bool { return h.Info == nil })
+	if all || undated || !validCursor(cursor) || !st.KnownHeadsComplete {
 		cursor = ""
 	}
 	out, err := c.Changes(ctx, cursor)
@@ -735,13 +739,14 @@ func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, w
 	case err != nil:
 		return false, false, "" // unreachable: offline, the queue waits
 	}
+	o.askedDates = o.askedDates || cursor == ""
 	noteAccountSaves(st, out)
 	infos := map[protocol.SaveKey]protocol.SaveInfo{}
 	for _, si := range out.Saves {
 		infos[si.Key] = si
 		// The last Head of every Save of the account, for an export without
 		// the Service (E08-REQ-34): only the Service chooses it (INV-16).
-		st.SetKnownHead(si.Key, si.Head)
+		st.SetKnownHead(si.Key, si.Head, si.HeadInfo)
 	}
 	if out.Full {
 		kept := st.KnownHeads[:0]
@@ -1662,7 +1667,7 @@ func failHolders(ws []*work, e state.QueueEntry, cause string) {
 func (o *Ops) accepted(st *state.State, e state.QueueEntry, resp protocol.CommitResponse) {
 	sv := st.SaveOf(e.Key)
 	sv.ServiceHead = copyID(&resp.Head)
-	st.SetKnownHead(e.Key, &resp.Head)
+	st.SetKnownHead(e.Key, &resp.Head, resp.HeadInfo)
 	if resp.SaveID != "" {
 		sv.SaveID = resp.SaveID
 	}

@@ -3556,6 +3556,29 @@ components:
         head:
           $ref: '#/components/schemas/VersionId'
           description: Head of the Save after the commit, the committed `version_id`.
+        head_info:
+          $ref: '#/components/schemas/HeadInfo'
+    HeadInfo:
+      type: object
+      description: |
+        Origin of the Head of a Save, for the player to recognise it: the
+        Device whose commit first recorded that Version in the Save, and when
+        the Service received it. Absent without a Head, and from a Service
+        older than this field.
+      required: [device_id, device_name, received_at]
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        device_name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Current name of that Device, removed or not.
+        received_at:
+          type: string
+          format: date-time
+          description: By the Service clock, in UTC (INV-16).
     VersionInfo:
       type: object
       description: |
@@ -3645,6 +3668,8 @@ components:
           type: [string, 'null']
           pattern: '^sha256:[0-9a-f]{64}$'
           description: Current Head of the Save; null when it has none.
+        head_info:
+          $ref: '#/components/schemas/HeadInfo'
         open_conflicts:
           type: array
           description: |

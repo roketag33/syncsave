@@ -1582,6 +1582,12 @@ export interface components {
             id: components["schemas"]["LibraryId"];
             /** @description Absent for the main Profile until the player names it. */
             name?: string;
+            /**
+             * @description Its place in the account, 0 for the main one, archived Profiles
+             *     counted: a new name or an archive never changes it. The colour of
+             *     a player follows it on every Device.
+             */
+            rank: number;
         };
         LibraryGame: {
             system: string;
@@ -1605,6 +1611,16 @@ export interface components {
             here: boolean;
             /** @description The account has a save of it. */
             started: boolean;
+            /**
+             * Format: date-time
+             * @description When the Service received its last progress, by the Service clock
+             *     (INV-16); absent when unknown.
+             */
+            last_saved_at?: string;
+            /** @description The Device that made it; absent when unknown. */
+            last_device_name?: string;
+            /** @description That Device is this one; absent otherwise. */
+            last_on_this_device?: boolean;
         };
         LibraryProfileRequest: {
             id?: components["schemas"]["LibraryId"];
@@ -2840,6 +2856,23 @@ export interface components {
             conflict_versions?: components["schemas"]["VersionId"][];
         };
         /**
+         * @description Origin of the Head of a Save, for the player to recognise it: the
+         *     Device whose commit first recorded that Version in the Save, and when
+         *     the Service received it. Absent without a Head, and from a Service
+         *     older than this field.
+         */
+        HeadInfo: {
+            /** Format: uuid */
+            device_id: string;
+            /** @description Current name of that Device, removed or not. */
+            device_name: string;
+            /**
+             * Format: date-time
+             * @description By the Service clock, in UTC (INV-16).
+             */
+            received_at: string;
+        };
+        /**
          * @description A Version as the Service received it in a Save. `received_at` is the
          *     Service clock; it alone orders Versions (INV-16).
          */
@@ -2913,6 +2946,7 @@ export interface components {
             key: components["schemas"]["SaveKey"];
             /** @description Current Head of the Save; null when it has none. */
             head: string | null;
+            head_info?: components["schemas"]["HeadInfo"];
             /**
              * @description Open Conflicts of the Save, ordered by `opened_at` then
              *     `conflict_id`; empty when there is none, never null.
