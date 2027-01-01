@@ -2,6 +2,7 @@ package daemon_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -371,6 +372,77 @@ func TestDesktopUpdateAloneBacksOff(t *testing.T) {
 	f.clk.advance(time.Hour)
 	if s := f.state(); s.Ready || s.AvailableVersion != "0.3.0" {
 		t.Errorf("after a failed install: %+v", s)
+	}
+}
+
+// gaveUp checks what a version whose installer gave up leaves: it is told,
+// offered, and does not install by itself again before three hours.
+func (f *desktopFixture) gaveUp(when string) {
+	f.t.Helper()
+	told := func() {
+		f.t.Helper()
+		if fl := f.failure(); fl == nil || fl.Code != daemon.CodeUpdateInstallFailed || fl.Version != "0.3.0" {
+			f.t.Errorf("%s: update_failure = %+v", when, fl)
+		}
+	}
+	told()
+	f.look()
+	told()
+	f.clk.advance(3*time.Hour - time.Second)
+	if s := f.state(); s.Ready || s.AvailableVersion != "0.3.0" {
+		f.t.Errorf("%s, before three hours: %+v", when, s)
+	}
+	f.clk.advance(time.Second)
+	f.play("eden.exe")
+	if f.state().Ready {
+		f.t.Errorf("%s: ready during a game", when)
+	}
+	f.play()
+	if !f.state().Ready {
+		f.t.Errorf("%s: never tried again", when)
+	}
+}
+
+// The installer of Windows gives up before it closes anything: this Daemon
+// hears it, tells it, and goes on.
+func TestDesktopUpdateInstallerGivesUp(t *testing.T) {
+	f := newDesktopFixture(t)
+	f.publish(newRelease("0.3.0"))
+	f.look()
+	f.clk.advance(time.Minute)
+	f.want(f.alone(daemon.UpdateOptions{}), daemon.UpdateInstalled, "", "0.3.0")
+	if f.failure() != nil {
+		t.Errorf("told too early: %+v", f.failure())
+	}
+	f.inst.requests[0].Ended(errors.New("exit status 2"))
+	f.gaveUp("the installer gave up")
+	// The player does not wait.
+	f.want(f.apply(), daemon.UpdateInstalled, "", "0.3.0")
+	if f.inst.calls() != 2 {
+		t.Errorf("%d installs, want 2", f.inst.calls())
+	}
+}
+
+// The installer stopped the Daemon, then gave up: the same version starts
+// again, and knows it.
+func TestDesktopUpdateComesBackToTheSameVersion(t *testing.T) {
+	f := newDesktopFixture(t)
+	f.publish(newRelease("0.3.0"))
+	f.want(f.apply(), daemon.UpdateInstalled, "", "0.3.0")
+	f.reopenDesktop()
+	f.gaveUp("started again")
+
+	// The version installs in the end: nothing is left to tell.
+	f.version = "0.3.0"
+	f.reopenDesktop()
+	f.look()
+	if fl := f.failure(); fl != nil {
+		t.Errorf("once installed: %+v", fl)
+	}
+	f.version = "0.2.0"
+	f.reopenDesktop()
+	if fl := f.failure(); fl != nil {
+		t.Errorf("the note outlives the install: %+v", fl)
 	}
 }
 

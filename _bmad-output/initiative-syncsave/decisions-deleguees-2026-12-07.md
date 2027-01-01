@@ -280,3 +280,12 @@ Demande de l'utilisateur : « quand tu lances, tu devrais d'abord choisir ton pr
 | Fin de l'installation guidée `[HYPOTHÈSE]` | « Voir mes jeux » ouvre « Qui joue ? » ; « Ajouter un appareil » ouvre les appareils. | Sur un second appareil, il faut dire qui y joue. |
 | Nom des appareils `[HYPOTHÈSE]` | « sur Retroid », sans article ; « sur ce PC » ou « sur ce Mac » pour celui-ci. | L'application ne connaît pas le genre d'un nom choisi par le joueur. |
 | En-tête | Le joueur prend la place du dessin du campement ; les émulateurs et la dernière activité quittent la liste. | La maquette du 2027-01-01. Les émulateurs restent avec l'historique. |
+
+## Le 2027-01-01 : installation et mise à jour sûres sous Windows
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Fichier tenu par un autre programme | L'installateur silencieux attend 30 secondes avant de rien fermer, puis abandonne. | Le contrôle de Tauri fermait tout programme qui lisait le fichier, ou abandonnait aussitôt. |
+| Abandon après la fermeture | Les fichiers d'avant reviennent et l'application repart comme elle était. | La synchro s'arrêtait sans rien dire jusqu'à la session suivante. |
+| Nouvel essai automatique `[HYPOTHÈSE]` | Trois heures de fonctionnement après un échec, jamais pendant un jeu ; le bouton reste disponible. | Ne pas fermer l'application en boucle. À 24 heures, un PC éteint chaque soir ne réessaierait jamais. |
+| « Ignorer » dans l'installateur lancé à la main `[HYPOTHÈSE]` | Retiré de la question de NSIS sur un fichier qui ne s'écrit pas. | Il laisserait l'application et le Démon dans deux versions. |

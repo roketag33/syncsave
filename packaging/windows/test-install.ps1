@@ -45,8 +45,8 @@ $runValue = 'SyncSave'
 # The marker of the Settings tab (story 4.6, apps/desktop/src-tauri/src/autostart.rs).
 $settingsKey = 'HKCU:\Software\SyncSave'
 $autostartOff = 'AutostartDisabled'
-# Longer than the worst case of the hooks of the uninstaller (Restart
-# Manager, 30 s, taskkill, 15 s), so that its own verdict is read.
+# Longer than the worst case of the hooks of the uninstaller (30 s for the
+# files, the Restart Manager, 30 s more), so that its own verdict is read.
 $uninstallTimeout = [TimeSpan]::FromSeconds(300)
 # The uninstaller and its output, set by step 5, read by the diagnosis.
 $script:uninstallProcess = $null
