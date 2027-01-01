@@ -142,12 +142,12 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
     /** What had the focus, in a part that was drawn again. */
     private var lost: Any? = null
 
-    private val top = Part()
+    private val sky = Part()
     private val bar = Part()
     private val panel = Part()
     private val help = Part(side = false)
     private val above = ui.column().apply {
-        addView(top.view)
+        addView(sky.view)
         addView(bar.view)
     }
     private val row = ShelfRow(ui, sizes, pictures)
@@ -249,7 +249,7 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
         val state = around.overall(m)
         val said = m.notice?.let { t(it, "games" to m.received) }
         val asks = asking(m).map { it.id to around.summary(m, it) }
-        top.show(listOf(m.player, m.players, state, said, m.update, asks, if (low) tabs(m) else null)) { into ->
+        sky.show(listOf(m.player, m.players, state, said, m.update, asks, if (low) tabs(m) else null)) { into ->
             val line = ui.row().apply { gravity = Gravity.CENTER_VERTICAL }
             val wide = ui.width >= ui.dp(560)
             line.addView(around.who(m, if (low) ui.width / 5 else if (wide) ui.width / 3 else ui.width / 2), ui.wrap())
