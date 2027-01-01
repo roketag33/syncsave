@@ -311,7 +311,7 @@ Décision de l'utilisateur : « un peu comme un Netflix du jeu » : on choisit s
 |---|---|---|
 | Où vont les recettes | Dans le code, pas au catalogue. | Les 0.3.0 et 0.4.0 publiées refusent tout champ inconnu (`DisallowUnknownFields`) : elles perdraient le catalogue. Même raison pour le nom des consoles. |
 | Id de l'image | Dans la requête (`?image_id=`), pas dans le chemin. | Le contrat n'a pas de paramètre de chemin et la coquille ne laisse passer que des chemins fixes. |
-| Jaquettes | Demande de l'utilisateur : celles qu'il a déjà par un autre lanceur, en premier. Boxshelf, ES-DE et RetroArch. | Le nom du fichier du jeu suffit à les trouver. Sources : `USERGUIDE.md` d'ES-DE, « ROMs, Playlists, and Thumbnails » de docs.libretro.com ; pour Boxshelf, les noms de dossiers donnés par l'utilisateur, son code (GPL-3.0) n'a pas été ouvert. |
+| Jaquettes | Demande de l'utilisateur : celles qu'il a déjà par un autre lanceur, en premier. Boxshelf, ES-DE et RetroArch. | Le nom du fichier du jeu suffit à les trouver. Sources : `USERGUIDE.md` d'ES-DE, « ROMs, Playlists, and Thumbnails » de docs.libretro.com ; pour Boxshelf, les noms de dossiers donnés avec la demande (non vérifiés par nous), son code (GPL-3.0) n'a pas été ouvert. |
 | LaunchBox et Playnite | Laissés de côté. | LaunchBox nomme ses images par le titre du jeu, Playnite par un identifiant de sa base : il faudrait deviner ou lire leur base. |
 | WebP | Lu, par `golang.org/x/image`. | Déjà une dépendance (les textes des consoles), en Go seul. |
 | Image du disque | Pas exposée. | L'écran n'en a pas l'usage. |
