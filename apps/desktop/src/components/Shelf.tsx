@@ -81,6 +81,8 @@ export function Shelf({
   const below = useRef<HTMLDivElement>(null);
   /** A gesture chose a game: only then does the shelf move. */
   const moved = useRef(false);
+  /** When the shelf last moved: an arrow that is held leaves it no time to glide. */
+  const glided = useRef(-Infinity);
   const [lifted, setLifted] = useState<string | null>(null);
 
   const ordered = inOrder(games, first?.id, lang);
@@ -98,7 +100,9 @@ export function Shelf({
     const row = scroller.current;
     const el = row?.querySelector<HTMLElement>('[aria-current="true"]')?.closest('li');
     if (!row || !el || typeof row.scrollTo !== 'function') return;
-    const calm = !moved.current || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const now = performance.now();
+    const calm = !moved.current || now - glided.current < 300 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    glided.current = now;
     row.scrollTo({ left: el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2, behavior: calm ? 'instant' : 'smooth' });
   }, [currentId, filter, query, loading]);
 
