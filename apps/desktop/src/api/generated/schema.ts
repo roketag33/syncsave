@@ -771,16 +771,72 @@ export interface paths {
         };
         /**
          * Give the picture of a game of this device
-         * @description The picture that `image_id` of a game of the library names: a cover the
-         *     player already has on this device, else what an emulator, a save or a
-         *     game file holds, as a
-         *     PNG. It is read on the device, never downloaded and never sent
-         *     (INV-1, INV-2). The id is the one of its content: the same id always
-         *     gives the same picture, and a change of picture changes the id.
+         * @description The picture that `image_id`, `cover_id` or `icon_id` of a game of the
+         *     library names, as a PNG: a cover the player already has on this device,
+         *     or one downloaded with their agreement (`GET /v1/covers`), or what an
+         *     emulator, a save or a game file holds. This request downloads nothing,
+         *     and no picture is ever sent (INV-1, INV-2). The id is the one of its
+         *     content: the same id always gives the same picture, and a change of
+         *     picture changes the id.
          */
         get: operations["gameImage"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/covers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tell whether the covers of the games are downloaded, and from where
+         * @description Off until the player agrees (`allowed`). Covers are then downloaded
+         *     from the device straight to the `sources`, never through the Service,
+         *     only while the shelf shows covers (`shown`), and never during a game.
+         *     A source receives the code of one game, or its cleaned name, and nothing
+         *     else. What is downloaded stays on this device.
+         */
+        get: operations["covers"];
+        put?: never;
+        /**
+         * Keep the agreement of the player, or what the shelf shows
+         * @description An absent field stays as it is. `allowed` is the answer of the player:
+         *     false stops the downloads and deletes the covers downloaded, not the
+         *     ones the player has beside their games. `shown` is what the shelf shows:
+         *     the screen sends it when the player switches between covers and
+         *     cartridges; false stops the downloads and deletes nothing.
+         */
+        post: operations["setCovers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/covers/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the downloaded cover of a game, for good
+         * @description For a cover that is wrong or unwanted: it is deleted, and none is
+         *     downloaded again for this game on this device. Only for a game with a
+         *     `cover_source`: a cover the player has beside their games is a file of
+         *     theirs, which SyncSave never touches.
+         */
+        post: operations["removeCover"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1665,12 +1721,32 @@ export interface components {
             /**
              * @description What the picture of `image_id` is; present whenever `image_id` is.
              *     `cover`: the front of the box, of any proportions, that the player
-             *     already has beside their games or in another launcher. `icon`: the
+             *     already has beside their games or in another launcher, or that was
+             *     downloaded with their agreement. `icon`: the
              *     small picture that the game, its save or its emulator holds, 16 to
              *     256 pixels a side.
              * @enum {string}
              */
             image_kind?: "cover" | "icon";
+            /**
+             * @description The cover of the game, when this device has one; `image_id` is then
+             *     the same. Absent from an older Daemon too: read `image_id` and
+             *     `image_kind`.
+             */
+            cover_id?: components["schemas"]["ImageId"];
+            /**
+             * @description The icon of the game, when this device has one, whether or not it
+             *     has a cover: the screen goes from one to the other without asking
+             *     again.
+             */
+            icon_id?: components["schemas"]["ImageId"];
+            /**
+             * @description The name of the site the cover of `cover_id` was downloaded from;
+             *     absent for a cover the player already had. Present: `POST
+             *     /v1/covers/remove` removes it.
+             * @example GameTDB
+             */
+            cover_source?: string;
             /**
              * @description `POST /v1/games/open` opens this very game. False: it opens the
              *     emulator only, on its list of games. Absent: an older Daemon,
@@ -1691,6 +1767,39 @@ export interface components {
              *     icon of 256 at most, often 32 or 48.
              */
             png: string;
+        };
+        Covers: {
+            /**
+             * @description Covers can be downloaded on this device: a source is in the signed
+             *     catalogue in use. False: do not offer it.
+             */
+            available: boolean;
+            /** @description The player agreed. False until they do. */
+            allowed: boolean;
+            /** @description The player answered once, yes or no; do not ask by yourself again. */
+            answered: boolean;
+            /** @description The shelf shows covers, and not the cartridges. False at first. */
+            shown: boolean;
+            /** @description The sites asked, for the text of the agreement and for the link they ask for; never null. */
+            sources: components["schemas"]["CoverSource"][];
+        };
+        CoverSource: {
+            /** @example GameTDB */
+            name: string;
+            /**
+             * Format: uri
+             * @description The home page of the site.
+             * @example https://www.gametdb.com/
+             */
+            url: string;
+        };
+        CoversRequest: {
+            allowed?: boolean;
+            shown?: boolean;
+        };
+        CoverRef: {
+            adapter: string;
+            title_id: string;
         };
         OpenGameRequest: {
             /**
@@ -4494,6 +4603,128 @@ export interface operations {
             401: components["responses"]["InvalidLocalToken"];
             403: components["responses"]["ForbiddenHost"];
             /** @description `unknown_image`: this device has no such picture any more; read the library again. `not_found`: this Daemon gives no picture. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    covers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state of the covers on this device. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Covers"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this Daemon downloads no cover. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    setCovers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoversRequest"];
+            };
+        };
+        responses: {
+            /** @description The state of the covers on this device. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Covers"];
+                };
+            };
+            /** @description `invalid_request`: neither field. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this Daemon downloads no cover. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    removeCover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoverRef"];
+            };
+        };
+        responses: {
+            /** @description The library, without that cover. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryResult"];
+                };
+            };
+            /** @description `invalid_request`: no `adapter` or no `title_id`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `unknown_game`: this device does not follow this game. `unknown_image`: it has no downloaded cover. `not_found`: this Daemon downloads no cover. */
             404: {
                 headers: {
                     [name: string]: unknown;

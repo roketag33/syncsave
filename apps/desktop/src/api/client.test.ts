@@ -314,6 +314,17 @@ describe('typed client', () => {
       run: (a) => a.gameImage({ image_id: 'ab'.repeat(32) }),
       want: { method: 'GET', path: '/v1/game-images', options: { query: { image_id: 'ab'.repeat(32) } } },
     },
+    { name: 'covers', run: (a) => a.covers(), want: { method: 'GET', path: '/v1/covers', options: {} } },
+    {
+      name: 'setCovers',
+      run: (a) => a.setCovers({ allowed: true, shown: true }),
+      want: { method: 'POST', path: '/v1/covers', options: { body: { allowed: true, shown: true } } },
+    },
+    {
+      name: 'removeCover',
+      run: (a) => a.removeCover({ adapter: 'eden', title_id: titleA }),
+      want: { method: 'POST', path: '/v1/covers/remove', options: { body: { adapter: 'eden', title_id: titleA } } },
+    },
     {
       name: 'openGame',
       run: (a) => a.openGame({ adapter: 'eden', title_id: titleA, playthrough: 'main' }),
