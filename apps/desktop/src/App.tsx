@@ -899,6 +899,7 @@ export function App({ transport, lang: initialLang, background = false }: { tran
           onDone={onDone}
           onUnreachable={onUnreachable}
           onQuit={onQuit}
+          platform={platform}
         />
       </div>
     );

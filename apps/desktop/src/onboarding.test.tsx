@@ -486,6 +486,21 @@ describe('detection (ECR-12, ECR-13, ECR-25)', () => {
   });
 });
 
+describe('the folders of a Mac', () => {
+  it('says on a Mac, and there only, that the system may ask for a folder', async () => {
+    const mac = pendingDevice();
+    mac.appPlace = { platform: 'macos', misplaced: false };
+    const view = render(<App transport={mac} lang="fr" />);
+    expect(await view.findByTestId('detection-folders')).toHaveTextContent('Autoriser');
+    view.unmount();
+    const pc = pendingDevice();
+    pc.appPlace = { platform: 'windows' };
+    render(<App transport={pc} lang="fr" />);
+    expect(await screen.findByRole('button', { name: t('desktop.setup.continue') })).toBeInTheDocument();
+    expect(screen.queryByTestId('detection-folders')).toBeNull();
+  });
+});
+
 describe('first upload (ECR-14, ECR-15)', () => {
   it('shows the saves to decide before success; "Later" keeps the Conflict open and lets the setup end', async () => {
     const user = userEvent.setup();

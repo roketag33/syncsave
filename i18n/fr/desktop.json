@@ -206,6 +206,7 @@
   "desktop.setup.scan_failed": "La recherche des émulateurs n'a pas fonctionné.",
   "desktop.setup.emulator_games_one": "{name} : {n} jeu",
   "desktop.setup.emulator_games_other": "{name} : {n} jeux",
+  "desktop.setup.folders_asked": "Votre Mac peut vous demander, maintenant ou après votre premier jeu, si {product} a le droit de lire un dossier. Choisissez «\u00a0Autoriser\u00a0»\u00a0: sans cela, vos sauvegardes attendent.",
   "desktop.setup.none_found": "Aucun émulateur trouvé sur cet appareil. Choisissez-le, puis montrez son dossier.",
   "desktop.setup.to_confirm_one": "{n} jeu à vérifier. Sa sauvegarde attend votre réponse avant de partir.",
   "desktop.setup.to_confirm_other": "{n} jeux à vérifier. Leurs sauvegardes attendent votre réponse avant de partir.",

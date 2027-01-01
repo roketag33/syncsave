@@ -100,6 +100,7 @@ export function Onboarding({
   onDone,
   onUnreachable,
   onQuit,
+  platform,
 }: {
   api: LocalApi;
   transport: Transport;
@@ -114,6 +115,8 @@ export function Onboarding({
   /** The Daemon stopped answering: the window shows the stopped screen. */
   onUnreachable: () => void;
   onQuit?: () => void;
+  /** The system, when the shell tells it: a Mac asks before a folder is read. */
+  platform?: string;
 }) {
   const [step, setStep] = useState<SetupStep>(() => stepOf(setup));
   const [games, setGames] = useState<GameInfo[]>([]);
@@ -191,6 +194,7 @@ export function Onboarding({
         onUnreachable={onUnreachable}
         onGames={setGames}
         onNext={() => setStep('first_sync')}
+        asksForFolders={platform === 'macos'}
       />
     );
   } else {
@@ -642,6 +646,7 @@ export function DetectionStep({
   onGames,
   onNext,
   onUnreachable,
+  asksForFolders = false,
 }: {
   api: LocalApi;
   transport: Transport;
@@ -649,6 +654,8 @@ export function DetectionStep({
   onGames: (games: GameInfo[]) => void;
   onNext: () => void;
   onUnreachable: () => void;
+  /** The system may ask the player, now or at their first game, whether a folder may be read. */
+  asksForFolders?: boolean;
 }) {
   const mounted = useRef(true);
   useEffect(() => {
@@ -728,6 +735,7 @@ export function DetectionStep({
     <section className="setup__step" aria-labelledby="setup-detection-title">
       <StepTitle id="setup-detection-title">{t('desktop.setup.detection_title')}</StepTitle>
       <p className="setup__secondary">{t('detection.never')}</p>
+      {asksForFolders ? <p data-testid="detection-folders">{t('desktop.setup.folders_asked')}</p> : null}
       {scanning ? (
         <p role="status" data-testid="detection-scanning">
           {t('desktop.setup.detecting')}

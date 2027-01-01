@@ -206,6 +206,7 @@
   "desktop.setup.scan_failed": "Looking for emulators didn't work.",
   "desktop.setup.emulator_games_one": "{name}: {n} game",
   "desktop.setup.emulator_games_other": "{name}: {n} games",
+  "desktop.setup.folders_asked": "Your Mac may ask you, now or after your first game, whether {product} may read a folder. Choose \"Allow\": until then, your saves wait.",
   "desktop.setup.none_found": "No emulator was found on this device. Choose it, then show its folder.",
   "desktop.setup.to_confirm_one": "{n} game to check. Its save waits for your answer before it is sent.",
   "desktop.setup.to_confirm_other": "{n} games to check. Their saves wait for your answer before they are sent.",

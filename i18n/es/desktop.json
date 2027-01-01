@@ -206,6 +206,7 @@
   "desktop.setup.scan_failed": "La búsqueda de emuladores no funcionó.",
   "desktop.setup.emulator_games_one": "{name}: {n} juego",
   "desktop.setup.emulator_games_other": "{name}: {n} juegos",
+  "desktop.setup.folders_asked": "Tu Mac puede preguntarte, ahora o después de tu primer juego, si {product} puede leer una carpeta. Elige «Permitir»: hasta entonces, tus partidas esperan.",
   "desktop.setup.none_found": "No se encontró ningún emulador en este dispositivo. Elígelo y luego muestra su carpeta.",
   "desktop.setup.to_confirm_one": "{n} juego por comprobar. Su partida espera tu respuesta antes de enviarse.",
   "desktop.setup.to_confirm_other": "{n} juegos por comprobar. Sus partidas esperan tu respuesta antes de enviarse.",
