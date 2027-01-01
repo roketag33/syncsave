@@ -35,6 +35,7 @@ import { createTranslator, storageKey, type Lang } from './i18n';
 import { emulatorNames, findEntry, formatDate, sameKey, saveKeyId } from './model/conflicts';
 import { buildRows, type RowSave } from './model/games';
 import { conflictCount, globalState } from './model/global';
+import { inGameModel, readInGame } from './model/ingame';
 import { forgetNotTaken, restoreToast, waitingUpload } from './model/history';
 import { libraryErrorKey, libraryGame, openPlaythrough, playthroughName, profileName } from './model/library';
 import { allProblems, withActiveProblem } from './model/problems';
@@ -597,6 +598,11 @@ export function App({ transport, lang: initialLang, background = false }: { tran
   const api = useMemo(() => createClient(transport), [transport]);
   const [lang, setLang] = useState<Lang>(initialLang);
   const t = useMemo(() => createTranslator(lang), [lang]);
+  // The mark over a game shows while there is no window: the shell gets its
+  // messages as soon as there is one, and again in another language.
+  useEffect(() => {
+    void transport.setInGame(inGameModel(readInGame(), t));
+  }, [transport, t]);
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [setupRead, setSetupRead] = useState(false);
   // The setup could not be read because the Daemon did not answer: read it

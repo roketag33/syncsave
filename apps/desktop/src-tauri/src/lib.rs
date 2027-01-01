@@ -10,6 +10,7 @@ pub mod appimage;
 pub mod autostart;
 pub mod daemon;
 pub mod http;
+pub mod ingame;
 pub mod links;
 pub mod notify;
 pub mod redact;
@@ -33,6 +34,7 @@ use tauri_plugin_opener::OpenerExt;
 
 use crate::autostart::AutostartState;
 use crate::daemon::{lock, DaemonState, RelayResponse, Supervisor};
+use crate::ingame::InGame;
 use crate::redact::log_line;
 use crate::rest::{Rest, Wake};
 use crate::tray::{icon_bytes, window_mode, TrayModel, WindowMode};
@@ -50,7 +52,7 @@ const ENV_NO_TRAY: &str = "SYNCSAVE_NO_TRAY";
 /// Rejection of a command, as the web view receives it: `{ "code": "..." }`,
 /// one of `daemon_unreachable`, `daemon_timeout` (a call outlasted its wait
 /// while the Daemon still answers), `route_not_allowed`,
-/// `invalid_tray_model`, `invalid_url`, `invalid_notification`,
+/// `invalid_tray_model`, `invalid_url`, `invalid_notification`, `invalid_ingame`,
 /// `autostart_unsupported`, `autostart_failed` or `internal_error`.
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 struct CommandError {
@@ -290,6 +292,30 @@ async fn set_autostart(enabled: bool) -> Result<AutostartState, CommandError> {
             std::io::ErrorKind::Unsupported => CommandError::new("autostart_unsupported"),
             _ => CommandError::new("autostart_failed"),
         })
+}
+
+/// What the Settings tab shows of the mark over a game, `shortcut` being the
+/// one the player chose.
+#[tauri::command]
+async fn ingame_state(
+    ingame: State<'_, Arc<InGame>>,
+    shortcut: Option<String>,
+) -> Result<ingame::State, CommandError> {
+    let ingame = Arc::clone(ingame.inner());
+    run_blocking(move || ingame.state(shortcut.as_deref())).await
+}
+
+/// Applies what the player chose for the mark over a game, with the messages in
+/// their language: `invalid_ingame` for a model that cannot be shown.
+#[tauri::command]
+async fn set_ingame(
+    ingame: State<'_, Arc<InGame>>,
+    model: ingame::Model,
+) -> Result<ingame::State, CommandError> {
+    let ingame = Arc::clone(ingame.inner());
+    run_blocking(move || ingame.set(&model))
+        .await?
+        .map_err(|_| CommandError::new("invalid_ingame"))
 }
 
 /// Rebuilds the menu (entries in the model's order, a separator after the
@@ -623,6 +649,7 @@ pub fn run() {
     let at_setup = Arc::clone(&supervisor);
     let at_exit = Arc::clone(&supervisor);
     let at_watch = Arc::clone(&supervisor);
+    let ingame = Arc::new(InGame::new(Arc::clone(&supervisor)));
     // The single-instance plugin comes first: a second launch of the app
     // shows and focuses the running window, then exits (two shells would
     // fight over the tray and the Daemon).
@@ -637,6 +664,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(supervisor)
+        .manage(ingame)
         .manage(TrayState(Mutex::new(None)))
         .manage(Rest::default())
         .manage(Opening(Mutex::new(())))
@@ -655,7 +683,9 @@ pub fn run() {
             show_notification,
             app_info,
             autostart_state,
-            set_autostart
+            set_autostart,
+            ingame_state,
+            set_ingame
         ])
         .on_window_event(handle_window_event)
         .setup(move |app| {

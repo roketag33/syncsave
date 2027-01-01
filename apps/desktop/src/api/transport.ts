@@ -94,7 +94,27 @@ export interface Transport extends CallTransport {
   setAutostart(enabled: boolean): Promise<AutostartState>;
   /** The version of the application; null when the shell cannot tell. */
   appInfo(): Promise<AppInfo | null>;
+  /** The mark over a running game: whether this system has it, and whether another program holds the shortcut; never fails. */
+  inGame(shortcut: string | null): Promise<InGameState>;
+  /** Applies what the player chose for the mark, with the messages in their language; never fails. */
+  setInGame(model: InGameModel): Promise<InGameState>;
 }
+
+/** The mark over a running game, as the shell reports it. */
+export interface InGameState {
+  supported: boolean;
+  shortcut_taken: boolean;
+}
+
+/** What the shell needs for the mark, which shows while there is no window. */
+export interface InGameModel {
+  on: boolean;
+  shortcut: string | null;
+  reminder: boolean;
+  texts: Record<string, { title: string; body: string }>;
+}
+
+const noInGame: InGameState = { supported: false, shortcut_taken: false };
 
 /** The start with the session (ECR-26): `supported` false where the shell cannot set it. */
 export interface AutostartState {
@@ -267,6 +287,8 @@ export function tauriTransport(): Transport {
       const info = await invoke<AppInfo>('app_info').catch(() => null);
       return info && typeof info.version === 'string' ? info : null;
     },
+    inGame: (shortcut) => invoke<InGameState>('ingame_state', { shortcut }).catch(() => noInGame),
+    setInGame: (model) => invoke<InGameState>('set_ingame', { model }).catch(() => noInGame),
   };
 }
 
@@ -352,6 +374,12 @@ export function browserTransport(base = ''): Transport {
     },
     async appInfo() {
       return null;
+    },
+    async inGame() {
+      return noInGame;
+    },
+    async setInGame() {
+      return noInGame;
     },
   };
 }

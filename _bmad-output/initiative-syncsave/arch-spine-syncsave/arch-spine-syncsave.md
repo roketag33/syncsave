@@ -368,6 +368,7 @@ sequenceDiagram
   - **Porte avant le jeu** : l'opération `prepare` récupère la Version, et bloque au plus 10 secondes `[HYPOTHÈSE]`. Ensuite, le jeu démarre avec l'état « Non vérifiée » (`unverified`), signalé au joueur (INV-9).
   - Sans réseau à la sortie, la Sauvegarde passe à « Envoi en attente » (`upload_pending`) jusqu'au rattrapage ([États d'une Sauvegarde](#états-dune-sauvegarde-sur-un-appareil)).
   - **Envoi à la sortie** : l'opération `finish` envoie la nouvelle Version.
+  - **Envoi pendant le jeu** `[HYPOTHÈSE, demandé par l'utilisateur le 2027-01-01 ; une minute et dix minutes à confirmer]` : sur PC et Steam Deck, une sauvegarde faite en jeu part quand elle n'a plus bougé depuis une minute, au plus une fois toutes les dix minutes par émulateur. Noms, tailles et dates disent seulement quand regarder ; l'envoi se décide sur l'empreinte. Rien n'est écrit tant que l'émulateur tourne.
   - **Rattrapage** : le Démon reprend la file au démarrage, au réveil et au retour du réseau.
   - **Synchroniser maintenant** : le joueur le déclenche à la main.
   - Le Démon apprend les nouvelles Têtes par le flux de changements du Service (curseur), au plus une fois toutes les 15 minutes hors accroche `[HYPOTHÈSE]`. L'application de bureau demande chaque minute, hors jeu, s'il y a du nouveau, et ne synchronise que si oui `[HYPOTHÈSE, 2026-12-31 : vu en vrai, une partie finie sur la console n'était pas sur le PC quand on s'y assoit]`.

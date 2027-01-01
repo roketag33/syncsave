@@ -1250,6 +1250,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/play": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Give what the mark over a running game shows
+         * @description For the shell of the desktop application on Windows, which reads it
+         *     every few seconds while an emulator is in front: neither the disk nor a
+         *     synchronisation in progress is waited for. Elsewhere the list is empty
+         *     and there is never a notice.
+         */
+        get: operations["play"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/play/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send at once what the player saved in the games that run
+         * @description The shortcut of the player. SyncSave does not save in place of the
+         *     game: it sends the last save made there, without waiting for it to
+         *     stand still for a minute, and writes nothing under a running emulator
+         *     (INV-3).
+         */
+        post: operations["sendPlayed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/setup": {
         parameters: {
             query?: never;
@@ -2627,6 +2673,32 @@ export interface components {
         };
         LaunchRef: {
             launch_id: string;
+        };
+        PlayResult: {
+            /** @description Executables of the emulators of the catalogue on this system, in lower case. */
+            processes: string[];
+            notice?: components["schemas"]["PlayNotice"];
+        };
+        /** @description Said once; another one has another `id`. Absent most of the time. */
+        PlayNotice: {
+            id: string;
+            /**
+             * @description `sent`: the first save of this game sent by itself, for a minute.
+             *     `silence`: 45 minutes played without a save in the game, until the
+             *     next save; measured on the monotonic clock of the Daemon (INV-16).
+             * @enum {string}
+             */
+            kind: "sent" | "silence";
+        };
+        PlaySentResult: {
+            /**
+             * @description `sent`: what the player saved is at the Service. `nothing`: nothing
+             *     was saved in the game since the last sending. `offline`: it leaves
+             *     when the network is back. `later`: it leaves by itself in a while.
+             *     `attention`: it waits for the player, in the application.
+             * @enum {string}
+             */
+            outcome: "sent" | "nothing" | "offline" | "later" | "attention";
         };
         ShortcutRequest: {
             /**
@@ -5048,6 +5120,71 @@ export interface operations {
                 };
             };
             413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    play: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The programs that are emulators, and what to say now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlayResult"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this Daemon knows nothing of the mark over a game. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    sendPlayed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What became of it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaySentResult"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this Daemon knows nothing of the mark over a game. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["NotEnrolled"];
             500: components["responses"]["InternalError"];
         };
     };

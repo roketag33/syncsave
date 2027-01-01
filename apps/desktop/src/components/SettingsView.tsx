@@ -13,6 +13,7 @@ import { errorCode } from '../hooks/useDaemon';
 import { googleDrive, googleOffered, useGoogleDrive, type StorageStatus } from '../hooks/useGoogleDrive';
 import { languages, type Lang, type Translate } from '../i18n';
 import { updateCauseKey } from '../model/problems';
+import { InGameSettings } from './InGameSettings';
 import { LicenceKeyForm } from './LicenceKeyForm';
 import { languageNames, type SetupState } from './Onboarding';
 
@@ -305,6 +306,8 @@ export function SettingsView({
           ) : null}
         </section>
       ) : null}
+
+      <InGameSettings transport={transport} t={t} />
 
       <section className="settings__section" aria-labelledby="settings-reports" data-testid="settings-reports">
         <h3 id="settings-reports">{t('desktop.settings.section_reports')}</h3>
