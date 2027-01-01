@@ -26,29 +26,51 @@ class ShelfSizes(ui: Ui) {
     private val dp = ui.dp(10) / 10f
     private val tall = ui.free / dp
     private val wide = ui.width / dp
+    private val upright = !ui.landscape
 
     /** A screen as low as the one of a small console: one line above the shelf. */
     val low = ui.landscape && tall < 440
 
     private fun pixel(size: Float) = max(1, (size * dp).toInt())
 
-    /** The game chosen takes what the rest leaves, down to its first saves. */
-    val big = pixel(when {
-        low -> ((tall - 238) / TALLEST).coerceIn(2.5f, 3f)
-        // Held upright: more than one game in sight.
-        !ui.landscape -> if (wide >= 600) 6f else 4f
-        else -> ((tall - 322) / TALLEST).coerceIn(3f, if (wide >= 800) 6f else 4.5f)
-    })
-    val small = min(pixel(if (low) 2f else 3f), max(1, big * 3 / 4))
+    var big = 1
+        private set
+    var small = 1
+        private set
+
+    /** The game chosen takes what the rest leaves of a height, so that its first
+     *  saves show whole, their date included; true when the sizes changed. */
+    fun fit(height: Int): Boolean {
+        val tall = height / dp
+        val now = pixel(when {
+            low -> ((tall - 238) / TALLEST).coerceIn(2.5f, 3f)
+            // Held upright: more than one game in sight.
+            upright -> if (wide >= 600) 6f else 4f
+            else -> ((tall - AROUND) / TALLEST).coerceIn(2.5f, if (wide >= 800) 6f else 4.5f)
+        })
+        if (now == big) return false
+        big = now
+        small = min(pixel(if (low) 2f else 3f), max(1, big * 3 / 4))
+        return true
+    }
+
+    init {
+        fit(ui.free)
+    }
+
     val side = ui.dp(20)
     val gap = ui.dp(if (wide < 760) 20 else 26)
     val between = ui.dp(28)
     val above = ui.dp(6)
-    val plank = Ui.bitmap(ui.context, "plank").height * pixel(if (low) 1f else 2f)
+    val plank = Ui.bitmap(ui.context, "plank").height * pixel(if (low) 1f else 1.5f)
 
     private companion object {
         /** The tallest drawing of carts.png. */
         const val TALLEST = 50
+
+        /** What stands above and under the games: the two bars, the plank, the
+         *  name of the game, a row of saves with a date on two lines, the help. */
+        const val AROUND = 319
     }
 }
 
@@ -175,6 +197,12 @@ class ShelfRow(private val ui: Ui, private val sizes: ShelfSizes, private val pi
     }
 
     var describe: (ShelfGame?) -> String = { "" }
+
+    /** The sizes changed. */
+    fun resize() {
+        chosen?.let(::mark)
+        strip.requestLayout()
+    }
 
     private fun mark(v: CartView) {
         for (c in carts) {

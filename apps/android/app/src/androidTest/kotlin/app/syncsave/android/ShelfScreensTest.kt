@@ -2,6 +2,7 @@ package app.syncsave.android
 
 import android.os.SystemClock
 import android.view.View
+import android.widget.ScrollView
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,7 +38,28 @@ class ShelfScreensTest(private val size: String, private val density: Int) {
             }
             assertTrue("$size $language $name: the game chosen is out of sight, $left to $right of $width; $where", left >= 0 && right <= width)
         }
+        if (size == RETROID) for (tag in whole[name].orEmpty()) assertWhole(tag, "$language $name")
         picture("etagere-$size-$language-$name")
+    }
+
+    /** What the player must see without scrolling, on the console of reference. */
+    private val saves = listOf("play", "save-main", "save-save1", "save-save2")
+    private val whole = listOf("sans-images", "cartouches", "jaquettes", "melange").flatMap { look -> listOf(1, 6, 40, 300).map { "$it-jeux-$look" to saves } }.toMap() + mapOf(
+        "autre-sauvegarde" to saves, "recue" to saves, "accord" to listOf("play", "covers-yes", "covers-no"), "etat-conflict" to listOf("play", "choose"),
+    )
+
+    /** Not a pixel of it is out of the screen, nor under the fading edge. */
+    private fun assertWhole(tag: String, where: String) {
+        val (wanted, seen) = onMain {
+            val root = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).first().window.decorView
+            val v = root.findViewWithTag<View>(tag)!!
+            val scroll = generateSequence(v.parent) { it.parent }.first { it is ScrollView } as ScrollView
+            val place = IntArray(2).also(v::getLocationOnScreen)
+            val frame = IntArray(2).also(scroll::getLocationOnScreen)
+            (place[1] to place[1] + v.height) to (frame[1] to frame[1] + scroll.height - scroll.verticalFadingEdgeLength)
+        }
+        assertTrue("$where: $tag is at $wanted, $seen shows", wanted.second > wanted.first && wanted.first >= seen.first && wanted.second <= seen.second)
     }
 
     @Test
@@ -85,6 +107,8 @@ class ShelfScreensTest(private val size: String, private val density: Int) {
     }
 
     companion object {
+        private const val RETROID = "1240x1080"
+
         // The Retroid Pocket Classic, a telephone held upright, a console of
         // 4.7 inches in 750p.
         @JvmStatic

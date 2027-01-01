@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.util.TypedValue
 import android.view.FocusFinder
@@ -149,19 +150,28 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
     }
     private val row = ShelfRow(ui, sizes, pictures)
     private val content = ui.column().apply {
-        setPadding(0, ui.dp(if (low) 6 else 8), 0, ui.dp(8))
+        setPadding(0, ui.dp(4), 0, ui.dp(8))
         addView(above, ui.full())
         addView(row, ui.full())
-        addView(panel.view, ui.full(if (low) 6 else 8))
+        addView(panel.view, ui.full(6))
     }
     private val scroll = ScrollView(ui.context).apply {
         isFillViewport = true
         isFocusable = false
         isVerticalFadingEdgeEnabled = true
         isVerticalScrollBarEnabled = false
+        setFadingEdgeLength(ui.dp(8))
         addView(content)
     }
-    val root: LinearLayout = ui.column().apply {
+    /** The sizes follow the room there really is, once the bars of Android and the
+     *  camera took theirs. */
+    val root: LinearLayout = object : LinearLayout(ui.context) {
+        override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+            if (sizes.fit(MeasureSpec.getSize(heightSpec) - paddingTop - paddingBottom)) row.resize()
+            super.onMeasure(widthSpec, heightSpec)
+        }
+    }.apply {
+        orientation = LinearLayout.VERTICAL
         addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         addView(help.view, ui.full())
         setOnApplyWindowInsetsListener { v, insets ->
@@ -218,8 +228,10 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
         showTop(m)
         showBar(m)
         row.show(shown, tallest(games), chosen, m.look, language)
+        val asked = question != null
         showPanel(m)
         showHelp(m)
+        if (question != null && !asked) atRest()
         root.descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
         if (focused == null) return
         val to = if (inShelf) row.chosen else tagged("${focused.tag}") ?: play() ?: if (m.renaming) first(panel.view, View.FOCUS_DOWN) else row.chosen
@@ -234,7 +246,27 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
             it.isFocusedByDefault = true
             it.requestFocus()
         }
-        if (first == null) scroll.scrollTo(0, 0)
+        if (first == null) {
+            scroll.scrollTo(0, 0)
+            atRest()
+        }
+    }
+
+    /** The question just asked, which shows whole even when the ring is on the
+     *  shelf. */
+    private var question: View? = null
+
+    /** The shelf at the top, or as little lower as the question needs; never
+     *  past the games. */
+    private fun atRest() {
+        scroll.post {
+            val to = question?.takeIf { it.isAttachedToWindow }?.let {
+                val r = Rect(0, 0, it.width, it.height)
+                scroll.offsetDescendantRectToMyCoords(it, r)
+                (r.bottom + scroll.verticalFadingEdgeLength - scroll.height).coerceIn(0, maxOf(0, row.top))
+            } ?: 0
+            if (row.hasFocus()) scroll.scrollTo(0, to)
+        }
     }
 
     /** Back from a screen about the game chosen: on "Play". */
@@ -295,7 +327,7 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
             // Held upright, the consoles have a line of their own.
             line.addView(if (wide) consoleTabs() else words(state, said), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginEnd = ui.dp(12) })
             line.addView(lookTabs(m), ui.wrap())
-            into.addView(line, ui.full(6))
+            into.addView(line, ui.full(if (wide) 2 else 6))
             if (!wide && consoles.size > 1) into.addView(consoleTabs(), ui.full(4))
         }
     }
@@ -367,7 +399,10 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
             g, here, direct, asks, m.covers.takeIf { asks }, m.taken, m.renaming, m.problem, m.busy, m.licence, m.licenceDays, m.licencePaused, m.look,
             m.notice.takeIf { low }, around.overall(m).takeIf { low }, if (g == null) m.folders.map { around.summary(m, it) } else null,
             m.problem != null && session.goesOn(m), around.nameOf(m, g?.app.orEmpty()), games.count { it.game.name == g?.game?.name } > 1, m.removing,
-        )) { into -> if (g == null) missing(into, m) else game(into, m, g, here, direct, asks) }
+        )) { into ->
+            question = null
+            if (g == null) missing(into, m) else game(into, m, g, here, direct, asks)
+        }
     }
 
     /** The name of the game and its console, and on their right "Play". */
@@ -415,9 +450,10 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
         // Said before the press: the emulator shows its list, not this game.
         if (here && !direct && !m.renaming) into.addView(ui.body(t("android.open.before", "name" to emulator, "game" to around.title(g.game)), 18), ui.full(6))
         if (!here) into.addView(ui.body(t("android.linked.gone", "name" to emulator), 18), ui.full(6))
+        // What waits for the player comes right under the name.
+        if (g.game.state == "conflict") into.addView(ui.button("choose", t("android.conflict.choose")) { on(g) { session.decide(g.app, g.game) } }, ui.full(6))
         told(into, m)
         if (g.game.state in LOUD && g.game.why.isNotEmpty()) into.addView(ui.body(t(g.game.why), 18), ui.full(6))
-        if (g.game.state == "conflict") into.addView(ui.button("choose", t("android.conflict.choose")) { on(g) { session.decide(g.app, g.game) } }, ui.full(6))
         if (asks) question(into, m)
         if (m.renaming) into.addView(ui.title(t("android.saves.which"), 27), ui.full(8))
 
@@ -476,7 +512,8 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
             box.addView(said, ui.full())
             box.addView(line, ui.full(6))
         }
-        into.addView(box, ui.full(8))
+        into.addView(box, ui.full(6))
+        question = box
     }
 
     /** A save: the one the game opens has the yellow of the save, the one just
@@ -526,7 +563,7 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
                 row.addView(line.getOrNull(i) ?: Space(ui.context), LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { if (i > 0) marginStart = gap })
                 line.getOrNull(i)?.minimumHeight = ui.dp(60)
             }
-            into.addView(row, ui.full(8))
+            into.addView(row, ui.full(6))
         }
     }
 
@@ -573,7 +610,7 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
             )
             into.addView(ui.body(line.joinToString(if (wide) "      " else "   "), 17, Colors.MIST).apply {
                 gravity = Gravity.END
-                setPadding(ui.dp(20), ui.dp(2), ui.dp(20), ui.dp(if (low) 4 else 8))
+                setPadding(ui.dp(20), ui.dp(2), ui.dp(20), ui.dp(4))
             }, ui.full())
         }
     }
@@ -589,7 +626,7 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
 
     private fun toShelf() {
         row.chosen?.requestFocus()
-        scroll.smoothScrollTo(0, 0)
+        atRest()
     }
 
     /** From the game chosen on to "Play". */
