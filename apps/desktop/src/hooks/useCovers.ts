@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Covers, CoversRequest, LocalApi } from '../api/client';
 import { DaemonUnreachableError } from '../api/transport';
+import type { Lang } from '../i18n';
 import { keepLook, readLook, type Look } from '../model/shelf';
 import { errorCode, type Outcome } from './useDaemon';
 
@@ -23,7 +24,8 @@ export interface CoversView {
   answer(allowed: boolean): Promise<Outcome<Covers>>;
 }
 
-export function useCovers(api: LocalApi): CoversView {
+/** `lang`: the covers come in this language when the game has no region of its own. */
+export function useCovers(api: LocalApi, lang: Lang): CoversView {
   const [covers, setCovers] = useState<Covers | null>(null);
   const [look, setLook] = useState<Look>(() => readLook() ?? 'carts');
   const mounted = useRef(true);
@@ -64,19 +66,19 @@ export function useCovers(api: LocalApi): CoversView {
     const chosen = readLook();
     if (chosen === null) setLook(value.shown ? 'covers' : 'carts');
     // What this window shows is what the Daemon must know.
-    else if ((chosen === 'covers') !== value.shown) await send({ shown: chosen === 'covers' });
-  }, [api, send]);
+    else if ((chosen === 'covers') !== value.shown) await send(chosen === 'covers' ? { shown: true, language: lang } : { shown: false });
+  }, [api, lang, send]);
 
   const known = covers !== null;
   const turn = useCallback(
     (next: Look) => {
       keepLook(next);
       setLook(next);
-      if (known) void send({ shown: next === 'covers' });
+      if (known) void send(next === 'covers' ? { shown: true, language: lang } : { shown: false });
     },
-    [known, send],
+    [known, lang, send],
   );
-  const answer = useCallback((allowed: boolean) => send({ allowed }), [send]);
+  const answer = useCallback((allowed: boolean) => send(allowed ? { allowed, language: lang } : { allowed }), [lang, send]);
 
   return { covers, look, turn, follow, answer };
 }

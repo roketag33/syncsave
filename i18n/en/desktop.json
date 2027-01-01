@@ -453,7 +453,7 @@
   "desktop.shelf.look_carts": "Cartridges",
   "desktop.shelf.look_covers": "Covers",
   "desktop.covers.ask": "Download the missing covers?",
-  "desktop.covers.ask_body": "The name or the code of your games is sent to {source}, which provides them. Nothing else is sent.",
+  "desktop.covers.ask_body": "The name or the code of your games is sent to {source}, which provides them. Neither your account nor your saves.",
   "desktop.covers.yes": "Yes",
   "desktop.covers.no": "No",
   "desktop.covers.coming": "The covers arrive one by one.",
