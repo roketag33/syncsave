@@ -60,7 +60,7 @@ const consoles: Readonly<Record<string, { shape: ShapeName; name: string; short?
   ps3: { shape: 'ps', name: 'PlayStation 3', short: 'PS3' },
   ps4: { shape: 'ps', name: 'PlayStation 4', short: 'PS4' },
   psp: { shape: 'umd', name: 'PSP' },
-  psvita: { shape: 'card', name: 'PS Vita' },
+  psvita: { shape: 'card', name: 'PlayStation Vita', short: 'PS Vita' },
   saturn: { shape: 'ps', name: 'Saturn' },
   pce: { shape: 'card', name: 'PC Engine' },
   vb: { shape: 'card', name: 'Virtual Boy' },

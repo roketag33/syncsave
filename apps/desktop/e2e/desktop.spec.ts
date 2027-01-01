@@ -186,14 +186,15 @@ test.describe.serial('desktop interface', () => {
     await expect(slot('Sans mourir')).toHaveAttribute('aria-current', 'true', settle);
     expect(existsSync(h.saveFile)).toBe(false);
 
-    // While it runs, "Play" opens no second one.
+    // While it runs, no second one opens and no save changes place.
+    const main = fr['desktop.playthroughs.main'] ?? '';
+    await slot(main).getByRole('button').click();
     await page.getByTestId('play').click();
     await expect(outcome).toHaveAttribute('data-outcome', 'emulator_open', settle);
     expect(starts()).toBe(2);
+    expect(existsSync(h.saveFile)).toBe(false);
 
     // The first save comes back, byte for byte, once the emulator is closed.
-    const main = fr['desktop.playthroughs.main'] ?? '';
-    await slot(main).getByRole('button').click();
     await expect(async () => {
       await page.getByTestId('play').click();
       await expect(outcome).toHaveAttribute('data-outcome', 'opened_emulator', { timeout: 10_000 });
