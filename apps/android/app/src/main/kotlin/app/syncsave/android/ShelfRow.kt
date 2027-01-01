@@ -10,8 +10,11 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.HorizontalScrollView
 import kotlin.math.max
 import kotlin.math.min
@@ -89,9 +92,34 @@ class ShelfRow(private val ui: Ui, private val sizes: ShelfSizes, private val pi
     private var tall = 47
     private val ring = CartView.ring(ui)
 
-    /** The game chosen is to come back to the middle. */
-    private var recentre = false
+    /** The game chosen stays in the middle, until a finger moves the shelf. */
+    private var centred = true
     private var glide = false
+
+    /** Until when the shelf glides towards it, on the clock of uptimeMillis. */
+    private var glides = 0L
+    private val keep = ViewTreeObserver.OnPreDrawListener {
+        centre()
+        true
+    }
+
+    private fun centre() {
+        if (!centred || isLayoutRequested || SystemClock.uptimeMillis() < glides) return
+        val v = chosen ?: return
+        val to = (v.left + v.width / 2 - width / 2).coerceIn(0, max(0, strip.width - width))
+        if (to == scrollX) return
+        if (glide) {
+            glides = SystemClock.uptimeMillis() + GLIDE
+            smoothScrollTo(to, 0)
+        } else scrollTo(to, 0)
+        glide = false
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_MOVE) centred = false
+        return super.onTouchEvent(event)
+    }
 
     val chosen: CartView? get() = carts.find { it.chosen }
 
@@ -143,7 +171,7 @@ class ShelfRow(private val ui: Ui, private val sizes: ShelfSizes, private val pi
         // A picture that comes moves nothing: the finger may be further along.
         val stays = old.find { it.chosen }?.let { was -> was.game?.same(chosen) ?: (chosen == null) } == true
         mark(now)
-        if (!stays || !same || turned) recentre = true
+        if (!stays || !same || turned) centred = true
     }
 
     var describe: (ShelfGame?) -> String = { "" }
@@ -159,9 +187,12 @@ class ShelfRow(private val ui: Ui, private val sizes: ShelfSizes, private val pi
      *  shelf brings it to the middle. */
     private fun pick(v: CartView) {
         mark(v)
-        recentre = true
-        glide = ValueAnimator.areAnimatorsEnabled()
-        if (glide) {
+        centred = true
+        // An arrow that is held leaves the shelf no time to glide.
+        val moves = ValueAnimator.areAnimatorsEnabled()
+        glide = moves && SystemClock.uptimeMillis() >= glides
+        if (!glide) glides = 0
+        if (moves) {
             v.lift = 0.67f
             v.postDelayed({ v.lift = 0.83f }, 60)
             v.postDelayed({ v.lift = 1f }, 120)
@@ -190,17 +221,7 @@ class ShelfRow(private val ui: Ui, private val sizes: ShelfSizes, private val pi
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
-        if (recentre) {
-            // Until the next message: a screen that comes is laid out twice.
-            post { recentre = false }
-            val v = chosen ?: return
-            val to = (v.left + v.width / 2 - width / 2).coerceIn(0, max(0, strip.width - width))
-            if (glide) {
-                recentre = false
-                smoothScrollTo(to, 0)
-            } else scrollTo(to, 0)
-            glide = false
-        }
+        centre()
         sight()
     }
 
@@ -210,14 +231,15 @@ class ShelfRow(private val ui: Ui, private val sizes: ShelfSizes, private val pi
     }
 
     override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(keep)
         super.onDetachedFromWindow()
         carts.forEach { it.near(false) }
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        recentre = true
-        strip.requestLayout()
+        centred = true
+        viewTreeObserver.addOnPreDrawListener(keep)
     }
 
     private var from = 0
@@ -230,6 +252,11 @@ class ShelfRow(private val ui: Ui, private val sizes: ShelfSizes, private val pi
         to = scrollX + 2 * width
         for (v in carts) v.near(v.right > from && v.left < to)
         strip.invalidate()
+    }
+
+    private companion object {
+        /** A little more than HorizontalScrollView takes to glide. */
+        const val GLIDE = 300L
     }
 
     private inner class Strip : ViewGroup(ui.context) {
