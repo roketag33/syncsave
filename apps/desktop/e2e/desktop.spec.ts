@@ -129,10 +129,10 @@ test.describe.serial('desktop interface', () => {
     await page.getByTestId('player').first().click();
     await expect(page.getByTestId('change-player')).toContainText(fr['desktop.profiles.main'] ?? '');
 
-    // Its game says when and where the save was made; a click opens its saves.
+    // Its game is chosen on the shelf; under it, its save says when and where it was made.
     await expectUpToDate(page);
-    await expect(row(page).getByTestId('current-save')).toContainText(fr['desktop.playthroughs.here'] ?? '', settle);
-    await row(page).getByRole('button').click();
+    await expect(row(page).getByRole('button')).toHaveAttribute('aria-current', 'true');
+    await expect(slot(fr['desktop.playthroughs.main'] ?? '')).toContainText(fr['desktop.playthroughs.here'] ?? '', settle);
     await expect(slot(fr['desktop.playthroughs.main'] ?? '')).toContainText(active);
 
     // A new one, from the beginning: no name, no save.
@@ -145,7 +145,11 @@ test.describe.serial('desktop interface', () => {
     expect(existsSync(h.saveFile)).toBe(false);
 
     // The first one is back, byte for byte.
-    await slot(fr['desktop.playthroughs.main'] ?? '').getByRole('button', { name: fr['desktop.playthroughs.use'] }).click();
+    await slot(fr['desktop.playthroughs.main'] ?? '').getByRole('button').click();
+    await page
+      .getByTestId('game-panel')
+      .getByRole('button', { name: fr['desktop.play.use_only'] })
+      .click();
     await expect(slot(fr['desktop.playthroughs.main'] ?? '')).toContainText(active, settle);
     expect(readFileSync(h.saveFile).equals(first)).toBe(true);
   });

@@ -166,6 +166,13 @@ export function fitsBig(name: string, shape: Shape): boolean {
   return lines * 25 <= height * 4;
 }
 
+/** The size of the letters on the shelf, in pixels of the drawing: smaller when a long word would be cut. */
+export function letterOf(name: string, shape: Shape): number {
+  const [width, most, least] = shape.round ? [shape.w - 4, 4.6, 3.8] : [shape.label[2] - 2, 5.4, 4.2];
+  const longest = Math.max(1, ...name.split(/\s+/).map((word) => word.length));
+  return Math.round(Math.min(most, Math.max(least, width / (longest * 0.54))) * 10) / 10;
+}
+
 /** What "Play" does for a game on this device. */
 export type Play = 'game' | 'emulator' | null;
 

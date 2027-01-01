@@ -2,7 +2,7 @@
 // window the picture this device has of the game, else a label drawn for it.
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { LocalApi } from '../api/client';
-import { fitsBig, labelOf, shapeNames, shapes, type ShapeName } from '../model/shelf';
+import { fitsBig, labelOf, letterOf, shapeNames, shapes, type ShapeName } from '../model/shelf';
 
 /** The pictures already read, by id: an id is the hash of its content, it never goes stale. */
 const pictures = new WeakMap<LocalApi, Map<string, Promise<string>>>();
@@ -94,7 +94,8 @@ export function Cart({ id, name, shape: shapeName, image, api }: { id: string; n
     '--lh': h,
     '--colour': colour,
     '--view': view,
-    // Lines of 5.4 pixels of the drawing (4.6 on paper), and of 4 on the game chosen (styles.css).
+    '--letter': letterOf(name, shape),
+    // Lines of 5.4 pixels of the drawing at most (4.6 on paper), and of 4 on the game chosen (styles.css).
     '--lines': shape.round ? 3 : Math.floor((h - 1) / 5.4),
     '--more-lines': shape.round ? 3 : Math.floor((h - 1) / 4),
   } as CSSProperties;

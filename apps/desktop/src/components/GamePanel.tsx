@@ -132,10 +132,12 @@ export function GamePanel({
 
   /** What "Play" will do, when it is not plain. */
   let plan: string | null = null;
+  /** In the place of the console: taking a save never moves the saves under the hand. */
+  let keeps: string | null = null;
   if (told === null && !opening && !row.keyless && game) {
     if (way === null) plan = other ? null : t('desktop.play.by_hand', { name });
     else if (way === 'emulator') plan = t('desktop.play.in_list', { emulator, game: row.name });
-    else if (other && current) plan = t('desktop.play.keeps', { name, current: playthroughName(current, t) });
+    else if (other && current) keeps = t('desktop.play.keeps', { name, current: playthroughName(current, t) });
   }
 
   const message =
@@ -152,7 +154,7 @@ export function GamePanel({
             {row.name}
           </h2>
           <p className="played__meta">
-            {row.keyless ? null : <span>{shelf.console}</span>}
+            {row.keyless ? null : <span id="played-keeps">{keeps ?? shelf.console}</span>}
             {row.state === 'up_to_date' ? null : <StatusPill icon={pill.icon} tone={pill.tone} label={t(pill.labelKey)} />}
           </p>
         </div>
@@ -164,7 +166,7 @@ export function GamePanel({
             data-play=""
             data-testid="play"
             aria-disabled={busy || undefined}
-            aria-describedby={plan === null ? undefined : 'played-plan'}
+            aria-describedby={plan !== null ? 'played-plan' : keeps !== null ? 'played-keeps' : undefined}
             onClick={() => void open(picked)}
           >
             {opening ? t('desktop.play.opening') : way === 'game' ? t('desktop.play.play') : t('desktop.play.open_emulator', { emulator })}

@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { LibraryResult } from '../api/client';
 import { createTranslator } from '../i18n';
-import { consolesOf, fitsBig, inOrder, labelOf, lastOne, matches, playOf, shapeNames, shapes, shelfGames } from './shelf';
+import { consolesOf, fitsBig, inOrder, labelOf, letterOf, lastOne, matches, playOf, shapeNames, shapes, shelfGames } from './shelf';
 import type { GameRow } from './games';
 
 const t = createTranslator('fr');
@@ -77,6 +77,12 @@ describe('the drawn labels', () => {
     expect(fitsBig('La montagne de lune', shapes.nds)).toBe(true);
     expect(fitsBig('Contrebandiers', shapes.switch)).toBe(false);
     expect(fitsBig('Les extraordinaires aventures du capitaine', shapes.nds)).toBe(false);
+  });
+
+  it('writes smaller rather than cut a long word, never too small to read', () => {
+    expect(letterOf('La tour', shapes.switch)).toBe(5.4);
+    expect(letterOf("The Watchman's Tower", shapes.switch)).toBeLessThan(5);
+    expect(letterOf('Anticonstitutionnellement', shapes.switch)).toBe(4.2);
   });
 
   it('has the sizes of the drawing: a window in each shape, and a cell each in carts.png', () => {

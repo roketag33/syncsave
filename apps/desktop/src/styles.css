@@ -1081,7 +1081,7 @@ input[type='checkbox']:disabled {
   height: calc((var(--lh) - 1) * var(--c));
   overflow: hidden;
   color: var(--snow);
-  font-size: calc(5.4 * var(--c));
+  font-size: calc(var(--letter) * var(--c));
   font-weight: 800;
   line-height: 1;
   text-align: center;
@@ -1118,7 +1118,6 @@ input[type='checkbox']:disabled {
   height: calc(14 * var(--c));
   background: var(--snow);
   color: var(--ink);
-  font-size: calc(4.6 * var(--c));
   text-shadow: none;
 }
 

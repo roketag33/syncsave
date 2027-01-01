@@ -53,12 +53,12 @@ async function start(lib: LibraryResult, user = userEvent.setup()): Promise<Fake
 
 const panel = () => within(screen.getByTestId('game-panel'));
 const saveButton = (name: string) => panel().getByRole('button', { name: new RegExp(`^${name}`) });
-const useIt = () => panel().getByRole('button', { name: t('desktop.playthroughs.use') });
+const pickIt = () => panel().getByRole('button', { name: t('desktop.playthroughs.use') });
 
 /** Where this device opens no game: the save is taken, then chosen. */
 async function chooseSave(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(saveButton(name));
-  await user.click(useIt());
+  await user.click(pickIt());
 }
 
 describe('the saves of a game', () => {
@@ -101,7 +101,7 @@ describe('the saves of a game', () => {
     const answer = deferred<LibraryResult>();
     fake.onLibrary = () => answer.promise;
     await user.click(saveButton('Sauvegarde 1'));
-    await user.dblClick(useIt());
+    await user.dblClick(pickIt());
     expect(bodies(fake, putSave)).toEqual([{ adapter: 'eden', title_id: titleA, id: 'main', use: true }]);
     expect(panel().getByText(t('desktop.playthroughs.busy'))).toBeInTheDocument();
     answer.resolve(library([playthrough('main', { active: true, here: true }), playthrough(second, { name: 'Deuxième' })]));
