@@ -240,6 +240,7 @@ Deux clés Ed25519 distinctes, gardées par GitHub et jamais sur roketlab (AD-24
 | Environnement | Secret | Liste publique du dépôt | Sert à |
 |---|---|---|---|
 | `release` | `DISTRIBUTION_SIGNING_KEY` | `packaging/keys/distribution.json` | signer les versions des clients |
+| `release` | `ANDROID_SIGNING_KEY`, `ANDROID_SIGNING_PASSWORD` | `packaging/keys/android.sha256` | signer l'application Android (à créer, voir plus bas) |
 | `catalog` | `CATALOG_SIGNING_KEY` | `catalog/keys.json` | signer les catalogues (aucun workflow ne s'en sert encore) |
 
 Les deux paires en service ont été créées le 2026-12-22, avec leurs environnements. Chaque environnement (**Settings > Environments**) exige ton approbation (**Required reviewers**) et n'accepte que la branche `main` (**Deployment branches**). Sans ces deux réglages, un environnement ne protège rien : relis-les avant la première publication.
@@ -264,6 +265,17 @@ gh secret set DISTRIBUTION_SIGNING_KEY --env release -R roketag33/syncsave < dis
 ```
 
 `release-tool keygen` et `catalog-tool keygen` donnent le même fichier et la même entrée, là où l'on peut lancer un binaire du projet.
+
+### Créer la clé Android (une seule fois)
+
+L'application Android a sa propre clé, en plus de celle de la distribution : Android n'accepte une mise à jour que signée par la même clé que la version installée. Tant qu'elle n'existe pas, le workflow `release` publie les autres paquets et l'annonce par un avertissement.
+
+1. Dans Git Bash, à la racine du dépôt, sur `main` à jour : `bash packaging/android/create-key.sh ~/syncsave-cle-android`. Le dossier reçoit la clé et son mot de passe.
+2. Réponds `y` pour que le script range `ANDROID_SIGNING_KEY` et `ANDROID_SIGNING_PASSWORD` dans l'environnement `release` (il faut `gh` connecté à ton compte).
+3. Copie `~/syncsave-cle-android` dans ton gestionnaire de mots de passe ou sur une clé USB rangée. **Perdue, cette clé ne se remplace pas** : chaque joueur Android devrait désinstaller et réinstaller. Volée, elle permet de signer à ta place.
+4. Commite `packaging/keys/android.sha256`, l'empreinte publique que le script a écrite : la publication refuse toute autre clé.
+
+La version suivante contient alors l'APK. Une version déjà publiée sans lui ne peut pas le recevoir après coup : monte la version.
 
 ### Garder une copie
 

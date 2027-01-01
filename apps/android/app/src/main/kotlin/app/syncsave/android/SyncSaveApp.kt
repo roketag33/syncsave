@@ -28,8 +28,15 @@ class SyncSaveApp : Application() {
             config.serviceURL = BuildConfig.SERVICE_URL
             config.deviceName = Build.MODEL
             config.bootID = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT, 0).toString()
-            if (BuildConfig.E2E) config.licenceKeys = assets.open("licence-keys.json").reader().use { it.readText() }
+            config.updates = BuildConfig.UPDATES
+            config.version = BuildConfig.RELEASE_VERSION
+            if (BuildConfig.E2E) {
+                config.licenceKeys = asset("licence-keys.json")
+                config.releaseKeys = asset("release-keys.json")
+            }
             config
         }
     }
+
+    private fun asset(name: String) = assets.open(name).reader().use { it.readText() }
 }

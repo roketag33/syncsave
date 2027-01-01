@@ -769,13 +769,17 @@ var stateKeys = map[string]string{
 	daemon.StateFailed:        "state.failed",
 }
 
-// saveState is the most pressing state of a Save.
+// saveState is the most pressing state of a Save; an emulator the player
+// deleted it from does not count.
 func saveState(s daemon.StatusSave) string {
 	if s.Conflict != nil {
 		return daemon.StateConflict
 	}
 	best := len(statePriority)
 	for _, b := range s.Bindings {
+		if b.Cause == daemon.CauseSaveRemoved {
+			continue
+		}
 		if i := slices.Index(statePriority, b.State); i >= 0 && i < best {
 			best = i
 		}

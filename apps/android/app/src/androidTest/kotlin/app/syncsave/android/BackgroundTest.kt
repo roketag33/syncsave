@@ -20,6 +20,7 @@ import org.junit.runners.MethodSorters
 @FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class BackgroundTest : WithThePc() {
     private val jobs get() = app.getSystemService(JobScheduler::class.java)
+    private fun ofSaves() = jobs.allPendingJobs.filter { it.id != Later.UPDATE }
     private val runs get() = app.session.backgroundRuns
 
     /** Runs a job now, as Android does later, and waits for its end. */
@@ -172,11 +173,11 @@ class BackgroundTest : WithThePc() {
         pad("background")
         awaitText(text("android.settings.background_off"))
         assertEquals("background", focused())
-        assertEquals(emptyList<JobInfo>(), jobs.allPendingJobs)
+        assertEquals(emptyList<JobInfo>(), ofSaves())
         saves("melonds", DS_SAVE, progress("melonds", "level 7, kept"))
         home()
         SystemClock.sleep(1_000)
-        assertEquals(emptyList<JobInfo>(), jobs.allPendingJobs)
+        assertEquals(emptyList<JobInfo>(), ofSaves())
         shell("cmd jobscheduler run -f ${app.packageName} ${Later.REGULAR}")
         SystemClock.sleep(3_000)
         assertEquals(before, runs)

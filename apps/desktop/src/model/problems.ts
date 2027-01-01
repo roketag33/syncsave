@@ -3,7 +3,7 @@
 // E04-REQ-13), plus the failure of a synchronisation request, kept until the
 // next one succeeds. Each entry has a cause, a consequence and an action.
 import type { StateCode, StatusResult } from '../api/client';
-import type { GameRow } from './games';
+import { isRemoved, type GameRow } from './games';
 
 export type ProblemAction =
   | { kind: 'retry' }
@@ -154,11 +154,11 @@ export function updateProblem(failure: UpdateFailure): Problem {
 export function isSettled(status: StatusResult): boolean {
   if ((status.queue_length ?? 0) > 0) return false;
   const waiting: readonly StateCode[] = ['failed', 'local_changes', 'behind', 'upload_pending'];
-  return status.saves.every((s) => s.bindings.every((b) => !waiting.includes(b.state)));
+  return status.saves.every((s) => s.bindings.every((b) => !waiting.includes(b.state) || isRemoved(b)));
 }
 
-/** What waits for the player only: a game to launch here, the end of the one they play. */
-const waitsForThePlayer = ['game_not_launched', 'emulator_running'];
+/** What waits for the player only, or for nothing: a game to launch here, the end of the one they play, a save they deleted. */
+const waitsForThePlayer = ['game_not_launched', 'emulator_running', 'save_removed'];
 
 /**
  * Whether the notification area says that something waits, or that there is no

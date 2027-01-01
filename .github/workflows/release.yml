@@ -11,7 +11,8 @@ run-name: release ${{ inputs.version }}
 # 2. published  the version may follow the one already published
 # 3. sign       waits for the approval of the environment "release", the only
 #               place of the private distribution key; every refusal that can
-#               be decided is decided before
+#               be decided is decided before; the Android application gets
+#               its own signature here, or is left out while its key is missing
 # 4. image      the signed files go into an image, public files only
 # 5. place      a throwaway container on roketlab, without a network nor a
 #               key, puts them in the volume the Service serves read-only
@@ -55,6 +56,7 @@ jobs:
     outputs:
       tool: ${{ steps.tools.outputs.tool }}
       list: ${{ steps.tools.outputs.list }}
+      android: ${{ steps.tools.outputs.android }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,6 +85,14 @@ jobs:
         with:
           name: release-files
           path: files
+          run-id: ${{ steps.ci.outputs.run_id }}
+          github-token: ${{ github.token }}
+
+      # Story 10.7: built without a signature by the same ci.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-unsigned
+          path: android
           run-id: ${{ steps.ci.outputs.run_id }}
           github-token: ${{ github.token }}
 
@@ -115,11 +125,19 @@ jobs:
           cp files/files.txt tools/
           echo "tool=$(sha256sum tools/release-tool | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
           echo "list=$(sha256sum tools/files.txt | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "android=$(sha256sum android/unsigned.apk | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: checked-files
           path: files/*
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checked-android
+          path: android/unsigned.apk
           if-no-files-found: error
           retention-days: 7
 
@@ -187,16 +205,30 @@ jobs:
           name: tools
           path: tools
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checked-android
+          path: android
+
       # files.txt holds the digest of each file, checked by release-sign.sh.
       # Artifacts lose the right to be run.
       - name: Digests given by the job check
         env:
           TOOL: ${{ needs.check.outputs.tool }}
           LIST: ${{ needs.check.outputs.list }}
+          APK: ${{ needs.check.outputs.android }}
         run: |
           set -euo pipefail
-          printf '%s  %s\n' "$TOOL" tools/release-tool "$LIST" files/files.txt | sha256sum --check --strict
+          printf '%s  %s\n' "$TOOL" tools/release-tool "$LIST" files/files.txt "$APK" android/unsigned.apk | sha256sum --check --strict
           chmod 0755 tools/release-tool
+
+      # Story 10.7: without the Android key, a warning, and the other files go
+      # on; a wrong key, or half of its secrets, stops everything.
+      - name: Sign the Android application
+        env:
+          ANDROID_SIGNING_KEY: ${{ secrets.ANDROID_SIGNING_KEY }}
+          ANDROID_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
+        run: .github/scripts/release-android.sh android/unsigned.apk files
 
       - name: Sign, then check with the keys of the repository
         env:
@@ -208,6 +240,14 @@ jobs:
         with:
           name: signed-release
           path: signed/*
+          if-no-files-found: error
+          retention-days: 7
+
+      # The list again, with the Android application when it was signed.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-list
+          path: files/files.txt
           if-no-files-found: error
           retention-days: 7
 
@@ -298,6 +338,11 @@ jobs:
           name: tools
           path: tools
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-list
+          path: list
+
       - name: Signature, sizes and SHA-256 through HTTPS
         env:
           SITE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
@@ -305,7 +350,7 @@ jobs:
           RELEASE_TOOL: tools/release-tool
         run: |
           chmod 0755 tools/release-tool
-          .github/scripts/release-public-check.sh tools/files.txt
+          .github/scripts/release-public-check.sh list/files.txt
 
   tag:
     name: Tag the commit

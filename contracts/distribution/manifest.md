@@ -36,14 +36,14 @@ Le message signé est la chaîne `syncsave-signed-release-v1`, puis un saut de l
 - `format` vaut `syncsave-release-manifest-v1`.
 - `version` est une version stricte `X.Y.Z` : nombres sans zéro de tête, ni préfixe `v`, ni préversion, ni métadonnée de construction.
 - `files` nomme de 1 à 64 fichiers (`MaxFiles`), chacun avec :
-  - `kind` : `daemon` (le Démon seul), `desktop` (l'installateur de l'application et du Démon : NSIS sur `windows-amd64`, AppImage sur `linux-amd64`), `muos` (le paquet `.muxzip` de la console muOS sur `linux-arm64`, story 6.4 ; voir « Paquet muOS ») ou `decky` (le `.zip` du plugin Decky du Steam Deck sur `linux-amd64`, story 4.7 : le joueur l'installe à la main depuis la page de téléchargement, aucun Démon ne l'installe) ;
-  - `target` : `windows-amd64`, `linux-amd64`, `linux-arm64` ou `linux-armv7` ;
+  - `kind` : `daemon` (le Démon seul), `desktop` (l'installateur de l'application et du Démon : NSIS sur `windows-amd64`, AppImage sur `linux-amd64`), `muos` (le paquet `.muxzip` de la console muOS sur `linux-arm64`, story 6.4 ; voir « Paquet muOS ») ou `decky` (le `.zip` du plugin Decky du Steam Deck sur `linux-amd64`, story 4.7 : le joueur l'installe à la main depuis la page de téléchargement, aucun Démon ne l'installe) ou `android` (l'APK de l'application Android sur `android-arm64`, story 10.7 ; voir « Application Android ») ;
+  - `target` : `windows-amd64`, `linux-amd64`, `linux-arm64`, `linux-armv7` ou `android-arm64` ;
   - un genre ou une cible a toujours la forme `^[a-z][a-z0-9-]{0,31}$` : 1 à 32 lettres minuscules ASCII, chiffres ou `-`, en commençant par une lettre `[HYPOTHÈSE]` ;
   - `name` : 1 à 128 lettres ASCII, chiffres, `.`, `_` ou `-`, commençant par une lettre ou un chiffre, jamais `manifest.json` ; c'est le nom sous lequel le Service sert le fichier ;
   - `size` : de 1 octet à 2 Gio (`MaxFileBytes`) ;
   - `sha256` : le SHA-256 des octets du fichier, 64 caractères hexadécimaux minuscules.
 - Un nom n'apparaît qu'une fois ; un couple (`kind`, `target`) aussi.
-- **Le lecteur est tolérant, l'outil est strict** (story 4.7). Un lecteur (Démon, Service, `release-tool verify`) accepte un genre ou une cible qu'il ne connaît pas, s'ils ont la forme valide, et ignore ce fichier : un Démon déjà installé continue de se mettre à jour quand un nouveau genre apparaît. Les autres règles (nom, taille, SHA-256, doublons, nombre de fichiers) valent aussi pour un fichier ignoré, et une forme invalide refuse le manifeste (`update_invalid_manifest`). `release-tool sign` refuse tout genre et toute cible hors des listes ci-dessus.
+- **Le lecteur est tolérant, l'outil est strict** (story 4.7). Un lecteur (Démon, Service, `release-tool verify`) accepte un genre ou une cible qu'il ne connaît pas, s'ils ont la forme valide, et ignore ce fichier : un Démon déjà installé continue de se mettre à jour quand un nouveau genre apparaît. La CI le prouve pour `android` avec le code de la v0.1.0, première version publiée : il vérifie sans erreur un manifeste qui nomme un APK. Les autres règles (nom, taille, SHA-256, doublons, nombre de fichiers) valent aussi pour un fichier ignoré, et une forme invalide refuse le manifeste (`update_invalid_manifest`). `release-tool sign` refuse tout genre et toute cible hors des listes ci-dessus.
 - Un champ JSON inconnu reste refusé : un nouveau champ demande un nouveau `format`, servi à côté de celui-ci `[HYPOTHÈSE]`.
 - Le manifeste ne porte aucune date : seule `version` ordonne les versions (INV-16).
 
@@ -103,6 +103,9 @@ Codes de sortie : 0 succès, 1 refus ou échec, 2 erreur d'usage. Aucun message 
 | `daemon` `linux-amd64` | `syncsave-X.Y.Z-linux-amd64` |
 | `decky` `linux-amd64` | `SyncSave-X.Y.Z-decky.zip` |
 | `muos` `linux-arm64` | `SyncSave-X.Y.Z-arm64.muxzip` |
+| `android` `android-arm64` | `SyncSave-X.Y.Z-android.apk` |
+
+L'APK arrive à part (story 10.7) : la CI le construit sans signature, et le job qui signe la version lui donne d'abord sa signature Android (`packaging/android/sign.sh`). Tant que cette clé n'existe pas, la version est publiée sans lui, avec un avertissement. Une clé à moitié réglée, ou dont l'empreinte n'est pas celle de `packaging/keys/android.sha256`, arrête la publication avant toute signature.
 
 Le volume des versions est changé par `deploy/roketlab/release/place.sh`, dans cet ordre : contrôle de la signature et des fichiers avec les clés du dépôt ; refus d'une version qui n'est pas plus récente (INV-16), sauf la même version avec les mêmes fichiers ; écriture de chaque fichier sous un nom temporaire puis renommage ; renommage de `manifest.json` en dernier ; retrait des fichiers de l'ancienne version. Coupé n'importe où, le manifeste servi ne nomme que des fichiers présents et complets.
 
@@ -117,7 +120,7 @@ Rien de publié, un nom absent du manifeste ou un fichier manquant répondent 40
 
 ### Page de téléchargement
 
-Story 4.7. `/{lang}/download` (`en`, `fr`, `es`) montre la version et les fichiers d'un manifeste dont la signature vaut pour une clé embarquée dans le Service, et rien d'autre : sans un tel manifeste, elle dit qu'aucune version n'est disponible. Elle propose `desktop` `windows-amd64`, `desktop` `linux-amd64`, `decky` `linux-amd64` et `muos` `linux-arm64`, chacun seulement si le fichier est dans le dossier avec la taille du manifeste ; elle ne recalcule aucun SHA-256. Ses liens passent par `GET /v1/releases/files/{name}`. `SYNCSAVE_DOWNLOAD_PUBLIC=true` l'annonce (lien sur l'accueil, page indexable) ; sinon elle existe à son adresse, avec `noindex`.
+Story 4.7. `/{lang}/download` (`en`, `fr`, `es`) montre la version et les fichiers d'un manifeste dont la signature vaut pour une clé embarquée dans le Service, et rien d'autre : sans un tel manifeste, elle dit qu'aucune version n'est disponible. Elle propose `desktop` `windows-amd64`, `desktop` `linux-amd64`, `decky` `linux-amd64`, `muos` `linux-arm64` et `android` `android-arm64`, chacun seulement si le fichier est dans le dossier avec la taille du manifeste ; elle ne recalcule aucun SHA-256. Ses liens passent par `GET /v1/releases/files/{name}`. `SYNCSAVE_DOWNLOAD_PUBLIC=true` l'annonce (lien sur l'accueil, page indexable) ; sinon elle existe à son adresse, avec `noindex`.
 
 ## Démon
 
@@ -135,6 +138,7 @@ Story 4.7. `/{lang}/download` (`en`, `fr`, `es`) montre la version et les fichie
   - Succès : `installed`, `restart_required` vaut `true`. Le Démon répond, puis s'arrête proprement ; systemd (`Restart=always`) ou l'application lance la nouvelle version.
 - **Démon seul, celui du Steam Deck compris** (story 5.4). Tant qu'un émulateur du catalogue tourne, ou si la liste des processus est illisible, rien n'est installé : `postponed`, `update_game_running`. Le Démon ne réessaie pas de lui-même : le joueur redemande.
 - **Avancement et adresse** (story 5.4). Pendant le téléchargement, `GET /v1/status` rend `update_progress` (version, octets reçus, taille) ; il rend toujours `daemon_version`. `download_url` d'un résultat est l'adresse courte `<Service>/download`.
+- **Application de bureau** `[HYPOTHÈSE, 2026-12-31]`. Son Démon cherche à son démarrage puis toutes les 24 h, et réessaie après 15 minutes si le Service n'a pas répondu. Il n'installe rien de lui-même : l'application affiche la version trouvée et, sauf réglage contraire, demande l'installation quand personne ne regarde sa fenêtre (`background`), jamais pendant un jeu.
 - **Console muOS** (story 6.4). Voir « Paquet muOS » ci-dessous : report pendant un jeu, installation par transaction, relance par `exec`, vérification automatique.
 - **Refus visibles** (INV-9). Le dernier refus est gardé en mémoire par le processus du Démon et rendu par `GET /v1/status` dans `update_failure` (`code`, et `version` quand la signature a été vérifiée), jusqu'à une vérification ou une installation réussie ; `syncsave status` l'affiche et l'application le liste dans Problèmes. Un état `disabled` ne remplace pas un refus.
 
@@ -162,8 +166,18 @@ Story 6.4 (E06-REQ-67 à E06-REQ-72). La CI ou le fondateur publie le paquet de 
 - **Installation** (E06-REQ-70), sous le verrou des opérations, dans le dossier d'application : reprise d'une installation interrompue ; chaque entrée connue du paquet, sauf `syncsave.conf` (écrit seulement s'il manque), écrite en `<fichier>.new` et synchronisée ; copie du binaire en place en `syncsave.old`, sauf s'il est déjà le nouveau binaire (même version réinstallée : `syncsave.old` garde le binaire de la version précédente) ; journal `.update-commit` (liste des entrées, écrit par renommage) comme point de validation ; renommages `.new` → fichier, binaire en dernier ; journal retiré. Le script d'init va dans `<dossier d'application>/../../init/` s'il existe `[HYPOTHÈSE]`. Rien d'autre n'est écrit : ni `state/` (`state.json`, coffre, file), ni `run/`, ni un dossier de sauvegarde (INV-3).
 - **Coupure.** Au démarrage du Démon, et avant chaque installation, la reprise achève les renommages si le journal est là, et retire les `.new` sinon : tous les fichiers anciens ou tous nouveaux. Un Démon qui achève ainsi des renommages à son démarrage est l'ancien binaire à côté des nouveaux fichiers : il fait aussitôt `exec` du binaire installé. Si le binaire manque ou est vide, `mux_launch.sh` et le script d'init remettent `syncsave.old` avant de lancer le Démon.
 - **Relance.** Le Démon de la console n'a pas de superviseur : après `installed`, il s'arrête proprement, libère son verrou et fait `exec` du binaire installé avec les mêmes arguments ; si cet `exec` échoue, il lance `syncsave.old`, qui ne vérifie alors aucune mise à jour de lui-même `[HYPOTHÈSE : pendant toute la vie de ce processus, pour ne pas réinstaller en boucle un binaire signé qui ne se lance pas]`.
-- **Vérification automatique** `[HYPOTHÈSE : au démarrage du Démon puis toutes les 24 h de son horloge monotone quelle que soit l’issue, Service injoignable compris (au plus une fois par jour) ; seulement Wi-Fi levé, ou d'état inconnu quand son pilote ne le dit pas ; persister l'instant exigerait une horloge de la console (INV-16)]`. Elle installe directement une version plus récente ; un report est rejoué au premier tour sans jeu. Le Démon seul et l'application de bureau ne se mettent à jour que sur demande.
+- **Vérification automatique** `[HYPOTHÈSE : au démarrage du Démon puis toutes les 24 h de son horloge monotone quelle que soit l’issue, Service injoignable compris (au plus une fois par jour) ; seulement Wi-Fi levé, ou d'état inconnu quand son pilote ne le dit pas ; persister l'instant exigerait une horloge de la console (INV-16)]`. Elle installe directement une version plus récente ; un report est rejoué au premier tour sans jeu. Le Démon seul ne se met à jour que sur demande.
 - **Refus visible** (INV-9). Tant que `update_failure` est posé et qu'aucun échec de synchronisation n'est affiché, l'accueil de la console montre `console.update.refused`.
+
+## Application Android
+
+Story 10.7 (E10-REQ-64 à E10-REQ-72). Le Cœur tourne dans l'application (`mobile/updates.go`) ; genre `android`, cible `android-arm64`, un seul APK.
+
+- **Deux signatures.** Celle du manifeste, vérifiée par le Cœur avant tout téléchargement, puis taille et SHA-256 avant de donner le fichier à Android. Celle de l'APK, vérifiée par Android, qui refuse un autre identifiant, une autre clé ou un `versionCode` plus petit. Aucune ne remplace l'autre.
+- **Version.** `versionName` est celle du manifeste ; `versionCode` vaut `X × 1000000 + Y × 1000 + Z`.
+- **Installation.** L'APK vérifié passe à `PackageInstaller` sous le verrou des opérations du Cœur : aucune Sauvegarde ne s'écrit ni ne part jusqu'à la réponse d'Android (INV-3). Android remplace l'application par-dessus son état.
+- **Refus.** `update_no_file` et `update_downgrade` ne disent rien au joueur : il n'y a rien de plus récent pour lui. Une vérification qui échoue est refaite à l'ouverture suivante.
+- **Version d'essai.** `app.syncsave.debug`, signée par une clé publique, n'a aucune clé de confiance ni la permission d'installer : elle ne demande jamais rien au Service.
 
 ## Codes
 

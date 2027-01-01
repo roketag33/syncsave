@@ -232,6 +232,11 @@ Distribution (story 10.7) :
 - **E10-REQ-69 — Autre clé :** IF l'APK porte une autre clé Android, THEN la mise à jour doit échouer sans rien perdre.
 - **E10-REQ-70 — Mise à jour sans perte :** WHEN la mise à jour finit, l'application doit garder son compte, ses accès et ses versions en attente. (INV-3)
 - **E10-REQ-71 — Pas de mise à jour en cours d'écriture :** WHILE une Sauvegarde s'écrit ou s'envoie, l'application ne doit pas ouvrir l'installateur.
+- **E10-REQ-73 — Une ligne et un bouton :** WHEN une version plus récente est connue, l'accueil doit la dire en une ligne, avec « Mettre à jour » ; une pression télécharge, montre l'avancement, puis installe. `[HYPOTHÈSE]`
+- **E10-REQ-74 — Tout seul, jamais pendant un jeu :** WHILE la console est au repos, écran éteint, l'application doit installer seule une version plus récente, une fois par jour au plus, là où Android ne demande rien. `[HYPOTHÈSE]`
+- **E10-REQ-75 — Réglage :** Le joueur doit pouvoir arrêter les mises à jour automatiques ; l'application ne demande alors plus rien au Service à ce sujet.
+- **E10-REQ-76 — L'arrière-plan continue :** WHEN l'application a été remplacée, ses envois en arrière-plan doivent être prévus de nouveau sans ouverture, fenêtre ni notification.
+- **E10-REQ-77 — Version d'essai à part :** L'application `.debug` ne doit jamais être publiée ni chercher de mise à jour.
 - **E10-REQ-72 — Refus d'Android :** IF Android refuse l'installation, THEN l'application doit expliquer la cause connue.
 
 ## Story Coverage Matrix
@@ -244,7 +249,7 @@ Distribution (story 10.7) :
 | **10.2** | Une partie du PC reprend sur Android, et l'inverse | E10-REQ-35 à 46 | OKR-5 | construite, essai sur console à faire |
 | **10.5** | L'envoi part et se rattrape sans ouvrir SyncSave | E10-REQ-47 à 55 | OKR-3 | construite, sauf E10-REQ-55 |
 | **10.6** | Conflits, historique et export sur la console | E10-REQ-56 à 63 | OKR-3 | entrée prévue |
-| **10.7** | Téléchargement et mise à jour de l'APK signé | E10-REQ-64 à 72 | OKR-5 | entrée prévue |
+| **10.7** | Téléchargement et mise à jour de l'APK signé | E10-REQ-64 à 77 | OKR-5 | construite ; clé Android à créer par l'utilisateur |
 
 ## Done when
 
@@ -287,6 +292,9 @@ Distribution (story 10.7) :
 - Fait: 2026-12-28 — melonDS reste en mémoire après la partie : `FLAG_STOPPED` seul ne prouve presque jamais sa fermeture (10.2).
 - Decision: 2026-12-28 — La fermeture d'un émulateur se prouve par `FLAG_STOPPED`, ou, avec l'accès à l'usage, par l'ordre des écrans montrés depuis le démarrage. La preuve tombe dès que SyncSave n'est plus l'application au premier plan. Aucune date n'est lue (10.2, AD-07).
 - Decision: 2026-12-28 [HYPOTHÈSE] — L'accès à l'usage, prévu en 10.5 (E10-REQ-53), arrive en 10.2 : sans lui, melonDS serait à fermer avant chaque partie reçue. Il est proposé à partir de la deuxième fois.
+- Decision: 2026-12-31 [HYPOTHÈSE] — La 10.7 passe devant la 10.6, à la demande de l'utilisateur ; elle ne s'en sert pas.
+- Fait: 2026-12-31 — Une application peut se mettre à jour sans confirmation à partir d'Android 12, même installée à la main au départ, une fois que le joueur l'a autorisée à installer des applications. Sous Android 11, chaque mise à jour se confirme (plan de la 10.7).
+- Fait: 2026-12-31 — Google exigera des développeurs vérifiés pour toute installation sur les appareils Android certifiés, dans le monde entier en 2027 ; les mises à jour par roketlab en dépendront aussi.
 - Source conflict: AD-02 impose `CGO_ENABLED=0` à chaque binaire ; gomobile exige cgo. Proposition : une exception bornée à l'AAR Android. Ne bloque pas le spike, qui garde les autres binaires sans cgo.
 - Source conflict: INV-14 veut un émulateur trouvé sans chemin saisi ; Android impose que le joueur désigne le dossier. Lecture retenue : ouvrir le sélecteur au bon endroit et ne rien faire taper. `[HYPOTHÈSE]`
 - Assumption: La fermeture d'un émulateur de jeu s'établit par son état arrêté (`FLAG_STOPPED`) ou, avec l'accès à l'usage, par l'absence d'activité depuis le démarrage de l'appareil. Le spike 10.1 l'a éprouvé : le drapeau dit vrai, mais une lecture par SAF l'efface ; il se lit une fois, avant tout accès au dossier. `[HYPOTHÈSE]`

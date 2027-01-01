@@ -37,5 +37,10 @@
   "download.muos_action": "Descargar para muOS",
   "download.muos_step_1": "Copia el archivo en la carpeta ARCHIVE de la tarjeta SD de tu consola. No lo descomprimas.",
   "download.muos_step_2": "En la consola, abre Applications, luego Archive Manager, y elige el archivo.",
-  "download.muos_step_3": "Vuelve a Applications, abre {product} y déjate guiar."
+  "download.muos_step_3": "Vuelve a Applications, abre {product} y déjate guiar.",
+  "download.android_title": "Android",
+  "download.android_action": "Descargar para Android",
+  "download.android_step_1": "Necesitas Android 11 o posterior. Abre esta página en tu consola y descarga el archivo.",
+  "download.android_step_2": "Abre el archivo. Android pide una vez permiso para instalar desde tu navegador: acéptalo.",
+  "download.android_step_3": "Abre {product} y déjate guiar. Después te avisará de las nuevas versiones."
 }

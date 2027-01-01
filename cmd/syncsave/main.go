@@ -1012,9 +1012,13 @@ func printSync(w io.Writer, res daemon.SyncResult) bool {
 		return false
 	}
 	counts := map[string]int{}
-	sent, written, excluded := 0, 0, 0
+	sent, written, excluded, removed := 0, 0, 0, 0
 	for _, it := range res.Items {
-		counts[it.State]++
+		if it.Cause == daemon.CauseSaveRemoved {
+			removed++
+		} else {
+			counts[it.State]++
+		}
 		excluded += it.ExcludedFiles
 		if it.Action == daemon.ActionUpload && it.State == daemon.StateUpToDate {
 			sent++
@@ -1033,6 +1037,9 @@ func printSync(w io.Writer, res daemon.SyncResult) bool {
 		counts[daemon.StateConflict], counts[daemon.StateUploadPending], counts[daemon.StateFailed])
 	if n := counts[daemon.StateUnverified]; n > 0 {
 		fmt.Fprintf(w, "%d not verified: the Service could not be reached in time; they are verified at the next synchronisation.\n", n)
+	}
+	if removed > 0 {
+		fmt.Fprintf(w, "%d deleted from this device: nothing to do, the account keeps them.\n", removed)
 	}
 	if excluded > 0 {
 		// Counts only: the paths of the device are never printed.
@@ -1070,6 +1077,9 @@ func describeItem(it daemon.SyncItem) string {
 		}
 		return "local changes, not sent yet"
 	case daemon.StateBehind:
+		if it.Cause == daemon.CauseSaveRemoved {
+			return "deleted from this device; it stays in the account"
+		}
 		s := "behind"
 		if it.Head != "" {
 			s += " the Head " + shortID(it.Head)

@@ -42,6 +42,14 @@ export const statePriority: readonly StateCode[] = [
   'up_to_date',
 ];
 
+/** A save the player deleted from this device: nothing failed, nothing waits. */
+export function isRemoved(b: StatusBinding): boolean {
+  return b.state === 'behind' && b.cause === 'save_removed';
+}
+
+/** The look of a Save deleted from every emulator of this Deck. */
+export const removedLook: StateLook = { labelKey: 'decky.removed', icon: '−', tone: 'neutral' };
+
 /** The state of a Save: the first of its Bindings by priority; an open Conflict is a conflict. */
 export function saveState(bindings: readonly StatusBinding[], conflict: boolean): StateCode {
   let best = statePriority.length - 1;
@@ -77,6 +85,7 @@ export const knownCauses = [
   'storage_refused',
   'storage_kind_unsupported',
   'game_not_launched',
+  'save_removed',
 ] as const;
 
 /** The short text of every licence code (licence_*): the upload waits, the save stays (story 5.3). */
@@ -114,8 +123,9 @@ const globalLooks: Readonly<Record<GlobalCode, { key: string; icon: string; tone
 export function globalState(status: StatusResult, openConflicts: number, syncing: boolean, t: Translate): GlobalState {
   const states = new Set<StateCode>();
   for (const save of status.saves ?? []) {
-    // A game that never ran here is not late: it waits for the player.
-    for (const b of save.bindings ?? []) if (isStateCode(b.state) && b.cause !== 'game_not_launched') states.add(b.state);
+    // A game that never ran here is not late: it waits for the player. A save
+    // deleted from here waits for nothing.
+    for (const b of save.bindings ?? []) if (isStateCode(b.state) && b.cause !== 'game_not_launched' && !isRemoved(b)) states.add(b.state);
     if (save.conflict) states.add('conflict');
   }
   let code: GlobalCode = 'ok';

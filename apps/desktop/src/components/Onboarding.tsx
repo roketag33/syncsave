@@ -13,7 +13,7 @@ import { errorCode, type Outcome } from '../hooks/useDaemon';
 import { googleOffered, useGoogleDrive } from '../hooks/useGoogleDrive';
 import { languages, type Lang, type Translate } from '../i18n';
 import { emulatorNames, findEntry, laterRef } from '../model/conflicts';
-import { gameLabel, gameNames as namesOfGames, pills, programName, type GameInfo } from '../model/games';
+import { gameLabel, gameNames as namesOfGames, isRemoved, pills, programName, type GameInfo } from '../model/games';
 import { causeKey } from '../model/problems';
 import { ConflictDialog } from './ConflictDialog';
 import { ConflictList } from './ConflictList';
@@ -1132,7 +1132,7 @@ export function FirstSyncStep({
             .filter((i) => i.key)
             .map((i) => (
               <li key={`${i.adapter}/${i.key?.title_id ?? ''}`} data-state={i.state}>
-                {i.key ? gameLabel(names, i.key, t) : ''} · {t(pills[i.state].labelKey)}
+                {i.key ? gameLabel(names, i.key, t) : ''} · {t(isRemoved(i) ? 'desktop.games.removed' : pills[i.state].labelKey)}
               </li>
             ))}
         </ul>

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +73,42 @@ func TestAnUnpluggedDiskBringsNoOldCopy(t *testing.T) {
 	}
 }
 
+// The player showed the folder of an emulator, then moves it: its saves are
+// followed again from its next start, without a question.
+func TestAnEmulatorShownThenMovedIsFollowed(t *testing.T) {
+	svc := servicetest.New(t)
+	f := newFixture(t)
+	f.enroll(svc)
+	disk := t.TempDir()
+	first, second := filepath.Join(disk, "Cemu"), filepath.Join(disk, "Jeux", "Cemu")
+	cemuSave(t, first, "ten hours")
+	if _, err := f.ops.Link(context.Background(), "cemu", first); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	if err := os.MkdirAll(filepath.Dir(second), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(first, second); err != nil {
+		t.Fatal(err)
+	}
+	f.sync()
+	f.procs.folders = map[string]string{"cemu.exe": second}
+	f.tick()
+	f.procs.set("cemu.exe")
+	f.tick()
+	cemuSave(t, second, "eleven hours")
+	f.procs.set()
+	f.tick()
+	f.sync()
+	if b := f.binding("cemu", wiiUTitle); b.State != daemon.StateUpToDate || b.At.Dir == "" || !strings.HasPrefix(b.At.Dir, second) {
+		t.Errorf("%+v", b)
+	}
+	if n := len(svc.Versions(wiiUKey)); n != 2 || f.openConflicts() != 0 {
+		t.Errorf("%d versions, %d conflicts", n, f.openConflicts())
+	}
+}
+
 // The player deletes the save, then begins another playthrough: the new game is
 // of the new one, and the first one comes back when asked.
 func TestANewPlaythroughAfterADeletedSave(t *testing.T) {
@@ -79,7 +116,7 @@ func TestANewPlaythroughAfterADeletedSave(t *testing.T) {
 	if err := os.Remove(f.melonFile()); err != nil {
 		t.Fatal(err)
 	}
-	if it := f.sync()[melonItem]; it.Cause != daemon.CauseSaveAbsent {
+	if it := f.sync()[melonItem]; it.State != daemon.StateBehind || it.Cause != daemon.CauseSaveRemoved {
 		t.Errorf("a deleted save: %+v", it)
 	}
 	wantFile(t, f.melonFile(), nil)

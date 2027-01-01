@@ -407,6 +407,8 @@ def recover(home, env=None):
             counts["waiting"] += 1
         elif state in ("local_changes", "upload_pending"):
             counts["kept"] += 1
+        elif item.get("cause") == "save_removed":
+            continue  # deleted from this Deck by the player: nothing was missed
         elif state in ("behind", "unverified"):
             counts["missed"] += 1
     return {"ok": True, "result": counts}

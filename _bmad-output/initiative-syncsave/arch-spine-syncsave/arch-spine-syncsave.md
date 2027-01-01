@@ -370,7 +370,7 @@ sequenceDiagram
   - **Envoi à la sortie** : l'opération `finish` envoie la nouvelle Version.
   - **Rattrapage** : le Démon reprend la file au démarrage, au réveil et au retour du réseau.
   - **Synchroniser maintenant** : le joueur le déclenche à la main.
-  - Le Démon apprend les nouvelles Têtes par le flux de changements du Service (curseur), au plus une fois toutes les 15 minutes hors accroche `[HYPOTHÈSE]`.
+  - Le Démon apprend les nouvelles Têtes par le flux de changements du Service (curseur), au plus une fois toutes les 15 minutes hors accroche `[HYPOTHÈSE]`. L'application de bureau demande chaque minute, hors jeu, s'il y a du nouveau, et ne synchronise que si oui `[HYPOTHÈSE, 2026-12-31 : vu en vrai, une partie finie sur la console n'était pas sur le PC quand on s'y assoit]`.
   - Aucun client ne liste le stockage. Le MVP n'a pas de canal temps réel.
 - **Why :** OKR-4 mesure la disponibilité sur le Service, pas l'arrivée sur les autres Appareils ; la récupération au lancement suffit (recherche, §4 et §6).
 

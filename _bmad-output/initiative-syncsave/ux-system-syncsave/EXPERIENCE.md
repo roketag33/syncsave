@@ -251,6 +251,7 @@ Les sept états du diagramme d'états de la sauvegarde du PRD v1.6 (quatre état
 |---|---|---|
 | Premier lancement, aucun compte | bureau, Decky, console | bureau : ECR-10 ; Decky : ECR-31 ; console : ECR-40. Deux voies partout : « Commencer sur cet appareil » (nouveau compte, sans saisie) ou « J'utilise déjà {produit} sur un autre appareil » (code d'appairage) ; le bureau ajoute « J'ai une clé de licence ». Aucune autre fonction avant que l'appareil ait un compte (INV-20). |
 | Aucun émulateur trouvé | ECR-13 | « Aucun émulateur du catalogue trouvé à son emplacement habituel. » Actions : « Choisir un dossier » (ECR-25) et liste des émulateurs pris en charge. Jamais un écran vide. |
+| Sauvegarde supprimée de l'appareil | bureau, Decky | Ni échec, ni attente, ni notification : la ligne passe en fin de liste, pastille « Supprimée » (trait, `status-neutral`), et « Supprimée de cet appareil. Elle reste dans votre compte. » Elle ne compte dans aucun état global. Si un autre émulateur de l'appareil a encore la sauvegarde, la ligne ne parle que de lui. La console et Android ne montrent plus le jeu. Une sauvegarde dont le disque ou la carte n'est plus là reste un échec `[HYPOTHÈSE]`. |
 | Aucune sauvegarde encore | ECR-16 | « Jouez à un jeu : sa sauvegarde apparaîtra ici après la partie. » |
 | Chargement | toutes | squelette de liste sur le bureau ; texte « Chargement… » sur console ; jamais de spinner seul plus de 1 s sans texte |
 | Hors ligne | toutes | pastille globale « Hors ligne » ; les jeux restent jouables ; aucun message bloquant (sauf ECR-42 qui annonce 3 s le lancement non vérifié) |
@@ -583,6 +584,15 @@ La lecture des jeux ne bloque aucun écran, se compte et s'arrête. Un accès pe
   4. Partie non reçue : la cause, réessayer, ou jouer quand même.
 - Hors ligne, le jeu s'ouvre en moins de 10 s, avec `gate.offline` en message bref par-dessus l'émulateur, sans attente de 3 s.
 - **États** : les sept mots du vocabulaire, sur chaque jeu, avec une phrase qui les explique. Jaune pour une partie à sa place, rouge pour un échec ; le mot suffit sans la couleur.
+
+`[HYPOTHÈSE 2026-12-31]` Mise à jour de l'application, construite par la 10.7 :
+
+- **Accueil** : « Une nouvelle version de {produit} est prête. » et le bouton « Mettre à jour ». Jamais l'action principale : c'est « Jouer ». Rien d'autre ne le rappelle, ni notification ni fenêtre.
+- **La première fois**, un écran prévient qu'Android demande un accord, une seule fois ; au retour de la page d'Android, la suite est automatique, comme à la porte avant le jeu.
+- **Pendant** : l'avancement en pourcentage, ce qui va se passer ensuite (l'application se ferme, ou Android demande de confirmer sous Android 11), et ce qui reste en place. « Annuler » jusqu'à la fin du téléchargement ; quitter l'application arrête le téléchargement.
+- **Après** : l'application s'est fermée, le joueur la rouvre ; un message bref dit qu'elle est à jour.
+- **Tout seul** : console au repos, écran éteint, Wi-Fi. Le joueur ne voit que le message bref à l'ouverture suivante. Réglage « Mises à jour automatiques », oui par défaut.
+- **Échec** : une phrase, « Réessayer » et « Retour ». Une vérification manquée ne se dit pas.
 
 ## Parcours clés
 

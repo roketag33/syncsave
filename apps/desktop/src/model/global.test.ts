@@ -96,6 +96,11 @@ describe('globalState', () => {
     });
   });
 
+  it('is up to date when the only save left was deleted from this device', () => {
+    const s = statusOf([save(titleA, [binding('eden', 'behind', { cause: 'save_removed' })])]);
+    expect(globalState(input(s))).toMatchObject({ icon: 'ok', textKey: 'desktop.status.ok' });
+  });
+
   it('is up to date, or empty without a save', () => {
     expect(globalState(input(upToDate))).toMatchObject({ icon: 'ok', textKey: 'desktop.status.ok', offline: false });
     expect(globalState(input(statusOf([])))).toMatchObject({ icon: 'ok', textKey: 'desktop.status.empty' });
