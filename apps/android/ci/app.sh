@@ -52,12 +52,21 @@ timeout 180 bash -c 'until curl -sf http://127.0.0.1:8090/devices >/dev/null; do
 wait_for_device
 adb logcat -G 8M
 adb shell settings put global hide_error_dialogs 1
+# "Viewing full screen", which Android puts over a game the first time.
+adb shell settings put secure immersive_mode_confirmations confirmed
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global $scale 0
 done
 adb shell mkdir -p /sdcard/SyncSaveScreens
 adb install "$apks/app-e2e.apk"
 adb install -t "$apks/app-e2e-androidTest.apk"
+
+# The emulators that players have (real-emulators.sh), and the core of the
+# trials, for MelonTest and RetroArchTest.
+for apk in "$root"/real/*.apk; do
+  if [ -e "$apk" ]; then adb push "$apk" "/data/local/tmp/real-$(basename "$apk")" >/dev/null; fi
+done
+adb push "$apks/trial_core.so" /data/local/tmp/ >/dev/null
 
 # The tests install and remove these ones themselves (story 10.4).
 for apk in "$apks"/emulators-*-debug.apk; do adb push "$apk" /data/local/tmp/ >/dev/null; done
@@ -68,7 +77,7 @@ done
 adb push trees /data/local/tmp/ >/dev/null
 
 # FoldersTest leaves the console linked, for what follows.
-all="ClosureTest PathTest PathScreensTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest"
+all="ClosureTest OpenTest MelonTest RetroArchTest PathTest PathScreensTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest"
 control=http://127.0.0.1:8090
 # Android 11 ends SyncSave when it gives this one (UpdateTest).
 if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ]; then

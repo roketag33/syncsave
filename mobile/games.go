@@ -261,6 +261,8 @@ type gameView struct {
 	// Holds is the id of the playthrough that the folder of this emulator holds
 	// now, "" when it is none of Playthroughs: one of another player.
 	Holds string `json:"holds,omitempty"`
+	// Opens: the emulator can be told to open this game (Opening).
+	Opens bool `json:"opens,omitempty"`
 	// Key is the key of the Save, "" while it is held; Paths are its files
 	// in the authorised folders.
 	Key   string   `json:"key,omitempty"`
@@ -321,7 +323,7 @@ func (a *App) views(ctx context.Context, res daemon.SyncResult) ([]linkedView, s
 			}
 		}
 	}
-	out := []linkedView{}
+	out, openings := []linkedView{}, map[string]Opening{}
 	for _, app := range a.ops.AndroidApps() {
 		v := linkedView{ID: app.ID, Profiles: []profileView{}, Games: []gameView{}}
 		linked := false
@@ -360,6 +362,9 @@ func (a *App) views(ctx context.Context, res daemon.SyncResult) ([]linkedView, s
 						}
 					}
 				}
+				if o, ok := openingOf(app.ID, g); ok && gv.Title != "" {
+					gv.Opens, openings[openingKey(app.ID, id, gv.Title)] = true, o
+				}
 				if gv.Status == gameConfirm && ad != nil && ad.KeyFamily == adapters.KeyFamilyROMHash {
 					v.NeedsGames = true
 				}
@@ -370,6 +375,9 @@ func (a *App) views(ctx context.Context, res daemon.SyncResult) ([]linkedView, s
 			out = append(out, v)
 		}
 	}
+	a.mu.Lock()
+	a.openings = openings
+	a.mu.Unlock()
 	return out, ""
 }
 

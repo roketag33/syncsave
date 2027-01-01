@@ -85,6 +85,8 @@ type App struct {
 	mu           sync.Mutex
 	cancel       context.CancelFunc
 	cancelUpdate context.CancelFunc
+	// openings are the games the emulators can open, as last read.
+	openings map[string]Opening
 }
 
 // NewApp returns the operations of c.

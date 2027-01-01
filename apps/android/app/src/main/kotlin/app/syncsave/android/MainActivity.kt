@@ -571,6 +571,14 @@ class MainActivity : Activity() {
                 into.addView(ui.button("retry", t("android.retry"), main = true) { session.retry() }, ui.full(10))
                 anyway("android.gate.anyway", false)
             }
+            Step.LIST -> if (g.doubt) {
+                say(t("android.open.doubt"), t("android.open.doubt_body", "name" to name, "game" to chosen?.game.orEmpty()))
+                into.addView(ui.body(t("android.gate.close_how")), ui.full(6))
+                into.addView(ui.button("close", t("android.gate.close", "name" to name), main = true) { leave(session.closing()) }, ui.full(10))
+            } else {
+                say(t("android.open.title"), t("android.open.body", "name" to name, "game" to g.games.ifEmpty { chosen?.game.orEmpty() }))
+                into.addView(ui.button("list", t("android.open.list", "name" to name), main = true) { session.openList() }, ui.full(10))
+            }
             Step.HELD -> {
                 val why = when (g.refused) {
                     Mobile.RefusedOffline -> "android.held.offline"
@@ -847,9 +855,12 @@ class MainActivity : Activity() {
         if (!here) into.addView(ui.body(t("android.linked.gone", "name" to nameOf(m, m.app))), ui.full(6))
         else if (g.state in LOUD && g.why.isNotEmpty()) into.addView(ui.body(t(g.why)), ui.full(6))
         if (conflict) into.addView(ui.button("choose", t("android.conflict.choose"), main = true) { session.decide(m.app, g) }, ui.full(8))
+        // Said before the press: the emulator shows its list, not this game.
+        val direct = session.opensGame(m.app, g)
+        if (here && !direct && !m.renaming) into.addView(ui.body(t("android.open.before", "name" to nameOf(m, m.app), "game" to title(g))), ui.full(6))
         // A memory card of several games has one place, without a name.
         val all = g.playthroughs.ifEmpty { listOf(Playthrough("", "", active = true, started = true)) }
-        all.forEachIndexed { i, p -> into.addView(slot(m, g, i, p, here, conflict), ui.full(8)) }
+        all.forEachIndexed { i, p -> into.addView(slot(m, g, i, p, here, conflict, direct), ui.full(8)) }
         if (g.title.isEmpty() || m.renaming) return
         if (all.size >= Mobile.MaxPlaythroughs) {
             into.addView(ui.body(t("android.library.too_many_playthroughs"), 18, Colors.MIST), ui.full(10))
@@ -869,7 +880,7 @@ class MainActivity : Activity() {
 
     private fun number(text: String, color: Int) = ui.title(text, 54, color).apply { gravity = Gravity.CENTER_HORIZONTAL }
 
-    private fun slot(m: Model, g: Game, i: Int, p: Playthrough, here: Boolean, conflict: Boolean): View {
+    private fun slot(m: Model, g: Game, i: Int, p: Playthrough, here: Boolean, conflict: Boolean, direct: Boolean): View {
         val row = ui.panel(if (p.active) Colors.SAVE else Colors.LINE, ui.row(), if (p.active) Colors.SLOT else Colors.BOARD)
         row.gravity = Gravity.CENTER_VERTICAL
         row.addView(number("${i + 1}", if (p.active) Colors.SAVE else Colors.RIM), LinearLayout.LayoutParams(ui.dp(if (i < 9) 34 else 54), WRAP_CONTENT))
@@ -889,9 +900,13 @@ class MainActivity : Activity() {
         if (m.renaming) {
             row.addView(ui.button("save-${p.id}", t("android.saves.rename"), main = p.active) { session.name(p) }, ui.wrap())
         } else if (here) {
-            row.addView(ui.button("save-${p.id}", t("android.saves.play"), main = p.active && !conflict && m.problem == null) {
+            val play = if (direct) t("android.saves.play") else t("android.open.list", "name" to nameOf(m, m.app))
+            // The name of an emulator leaves no room beside it on a screen held
+            // upright.
+            val below = !direct && !ui.landscape
+            (if (below) text else row).addView(ui.button("save-${p.id}", play, main = p.active && !conflict && m.problem == null) {
                 if (g.title.isEmpty()) session.play(m.app) else session.play(p, nameOf(p))
-            }.apply { contentDescription = said(t("android.saves.play"), nameOf(p)) }, ui.wrap())
+            }.apply { contentDescription = said(play, nameOf(p)) }, ui.wrap(if (below) 8 else 0))
         }
         return row
     }
@@ -1171,7 +1186,7 @@ class MainActivity : Activity() {
             Screen.SETTINGS to listOf("name"),
             Screen.RENAME to listOf("key-65"), Screen.ACCOUNT to listOf("browser"), Screen.UNPAIR to listOf("cancel"), Screen.ABOUT to listOf("back"),
             Screen.EMULATORS to listOf("emulator-melonds", "emulator-retroarch", "emulator-eden"), Screen.FOLDER to listOf("pick"),
-            Screen.GATE to listOf("close", "retry", "choose", "here", "back"), Screen.CONFLICT to listOf("take-0"),
+            Screen.GATE to listOf("list", "close", "retry", "choose", "here", "back"), Screen.CONFLICT to listOf("take-0"),
             Screen.NEW_SAVE to listOf("zero"), Screen.UPDATE to listOf("allow", "retry", "back"),
             Screen.GAMES to listOf("allow", "show", "done", "again", "stop", "profile-0"),
         )
