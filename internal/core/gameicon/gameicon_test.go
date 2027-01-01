@@ -42,6 +42,7 @@ func samples() []sample {
 		{"3ds", gameicon.N3DS, synthtest.N3DSROM(0x0004000000055D00, false), 48, 48},
 		{"png", whole(gameicon.PNG), synthtest.PNG(144, 80), 144, 80},
 		{"jpeg", whole(gameicon.JPEG), synthtest.JPEG(256, 256), 256, 256},
+		{"cover", whole(func(b []byte) (image.Image, error) { return gameicon.Cover(nil, b) }), synthtest.PNG(200, 250), 200, 250},
 		{"tga", whole(gameicon.TGA), synthtest.TGA(128, 128), 128, 128},
 	}
 }
@@ -76,8 +77,8 @@ func TestPictures(t *testing.T) {
 				t.Errorf("%s at %v: %v, want %v", s.name, at, got, want)
 			}
 		}
-		data, err := gameicon.Encode(img)
-		again, _ := gameicon.Encode(img)
+		data, err := gameicon.Encode(img, gameicon.MaxSide)
+		again, _ := gameicon.Encode(img, gameicon.MaxSide)
 		if c, perr := png.DecodeConfig(bytes.NewReader(data)); err != nil || perr != nil || c.Width != s.w || !bytes.Equal(data, again) {
 			t.Errorf("%s: %v, %v", s.name, err, perr)
 		}
@@ -89,13 +90,37 @@ func TestLargePicturesShrink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := gameicon.Encode(img)
+	data, err := gameicon.Encode(img, gameicon.MaxSide)
 	if err != nil {
 		t.Fatal(err)
 	}
 	out, err := png.Decode(bytes.NewReader(data))
 	if err != nil || out.Bounds().Dx() != 256 || out.Bounds().Dy() != 128 || !near(out.At(3, 3), color.NRGBA{255, 0, 0, 255}) {
 		t.Errorf("%v, %v", out.Bounds(), err)
+	}
+}
+
+// A cover is known by its content; a WebP is read, and the bounds come first.
+func TestCovers(t *testing.T) {
+	// 1 by 1, lossless: the smallest WebP.
+	webp := []byte("RIFF\x1a\x00\x00\x00WEBPVP8L\x0d\x00\x00\x00\x2f\x00\x00\x00\x10\x07\x10\x11\x11\x88\x88\xfe\x07\x00")
+	for name, data := range map[string][]byte{"png": synthtest.PNG(700, 900), "jpeg": synthtest.JPEG(700, 900), "webp": webp} {
+		img, err := gameicon.Cover(nil, data)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		out, err := gameicon.Encode(img, gameicon.MaxCoverSide)
+		if c, cerr := png.DecodeConfig(bytes.NewReader(out)); err != nil || cerr != nil || c.Height > 512 || name != "webp" && c.Height != 512 {
+			t.Errorf("%s: %+v, %v, %v", name, c, err, cerr)
+		}
+	}
+	big := synthtest.PNG(1, 1)
+	copy(big[16:], "\x00\x00\x10\x00\x00\x00\x10\x00") // 4096 by 4096
+	for name, data := range map[string][]byte{"too many pixels": big, "too heavy": make([]byte, gameicon.MaxCoverFile+1), "a text": []byte("cover"), "cut": webp[:20], "empty": nil} {
+		if _, err := gameicon.Cover(nil, data); err != gameicon.ErrNone {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -151,7 +176,7 @@ func FuzzPictures(f *testing.F) {
 		if err != nil {
 			return
 		}
-		out, err := gameicon.Encode(img)
+		out, err := gameicon.Encode(img, gameicon.MaxSide)
 		if err != nil {
 			t.Fatal(err)
 		}

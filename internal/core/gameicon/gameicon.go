@@ -33,6 +33,8 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+
+	"golang.org/x/image/webp"
 )
 
 const (
@@ -42,6 +44,12 @@ const (
 	MaxFile = 1 << 20
 	// maxSource bounds the sides of a picture decoded.
 	maxSource = 1024
+	// MaxCoverSide, MaxCoverFile, maxCoverSource and maxCoverPixels are the
+	// bounds of a cover: those that launchers download may be large.
+	MaxCoverSide   = 512
+	MaxCoverFile   = 8 << 20
+	maxCoverSource = 4096
+	maxCoverPixels = 12 << 20
 )
 
 // ErrNone: the content has no picture this package reads.
@@ -342,6 +350,31 @@ func PNG(data []byte) (image.Image, error) { return decode(data, png.DecodeConfi
 
 func JPEG(data []byte) (image.Image, error) { return decode(data, jpeg.DecodeConfig, jpeg.Decode) }
 
+// Cover reads a cover: a PNG, a JPEG or a WebP, by what it holds and not by its
+// name. golang.org/x/image, which the consoles already draw their texts with,
+// reads WebP in Go alone: it is no new dependency.
+func Cover(_ io.ReaderAt, data []byte) (image.Image, error) {
+	config, read := png.DecodeConfig, png.Decode
+	switch {
+	case bytes.HasPrefix(data, []byte("\xFF\xD8")):
+		config, read = jpeg.DecodeConfig, jpeg.Decode
+	case bytes.HasPrefix(data, []byte("RIFF")):
+		config, read = webp.DecodeConfig, webp.Decode
+	}
+	if len(data) > MaxCoverFile {
+		return nil, ErrNone
+	}
+	c, err := config(bytes.NewReader(data))
+	if err != nil || c.Width < 1 || c.Height < 1 || c.Width > maxCoverSource || c.Height > maxCoverSource || c.Width*c.Height > maxCoverPixels {
+		return nil, ErrNone
+	}
+	img, err := read(bytes.NewReader(data))
+	if err != nil {
+		return nil, ErrNone
+	}
+	return img, nil
+}
+
 func decode(data []byte, config func(io.Reader) (image.Config, error), read func(io.Reader) (image.Image, error)) (image.Image, error) {
 	if len(data) > MaxFile {
 		return nil, ErrNone
@@ -385,26 +418,26 @@ func TGA(data []byte) (image.Image, error) {
 	return shown(img)
 }
 
-// Encode writes a picture as a PNG of MaxSide pixels a side at most. The same
+// Encode writes a picture as a PNG of side pixels a side at most. The same
 // picture always gives the same bytes.
-func Encode(img image.Image) ([]byte, error) {
+func Encode(img image.Image, side int) ([]byte, error) {
 	var out bytes.Buffer
-	if err := png.Encode(&out, fit(img)); err != nil {
+	if err := png.Encode(&out, fit(img, side)); err != nil {
 		return nil, err
 	}
 	return out.Bytes(), nil
 }
 
-// fit shrinks a picture larger than MaxSide, each pixel being the mean of those
+// fit shrinks a picture larger than most pixels a side, each pixel being the mean of those
 // it stands for.
-func fit(img image.Image) image.Image {
+func fit(img image.Image, most int) image.Image {
 	b := img.Bounds()
 	w, h := b.Dx(), b.Dy()
 	side := max(w, h)
-	if side <= MaxSide {
+	if side <= most {
 		return img
 	}
-	tw, th := max(1, w*MaxSide/side), max(1, h*MaxSide/side)
+	tw, th := max(1, w*most/side), max(1, h*most/side)
 	out := image.NewNRGBA(image.Rect(0, 0, tw, th))
 	for y := range th {
 		for x := range tw {

@@ -311,6 +311,12 @@ Décision de l'utilisateur : « un peu comme un Netflix du jeu » : on choisit s
 |---|---|---|
 | Où vont les recettes | Dans le code, pas au catalogue. | Les 0.3.0 et 0.4.0 publiées refusent tout champ inconnu (`DisallowUnknownFields`) : elles perdraient le catalogue. Même raison pour le nom des consoles. |
 | Id de l'image | Dans la requête (`?image_id=`), pas dans le chemin. | Le contrat n'a pas de paramètre de chemin et la coquille ne laisse passer que des chemins fixes. |
+| Jaquettes | Demande de l'utilisateur : celles qu'il a déjà par un autre lanceur, en premier. Boxshelf, ES-DE et RetroArch. | Le nom du fichier du jeu suffit à les trouver. Sources : `USERGUIDE.md` d'ES-DE, « ROMs, Playlists, and Thumbnails » de docs.libretro.com ; pour Boxshelf, les noms de dossiers donnés par l'utilisateur, son code (GPL-3.0) n'a pas été ouvert. |
+| LaunchBox et Playnite | Laissés de côté. | LaunchBox nomme ses images par le titre du jeu, Playnite par un identifiant de sa base : il faudrait deviner ou lire leur base. |
+| WebP | Lu, par `golang.org/x/image`. | Déjà une dépendance (les textes des consoles), en Go seul. |
+| Image du disque | Pas exposée. | L'écran n'en a pas l'usage. |
+| Options `-b`, `-batch`, `--no-gui` `[HYPOTHÈSE]` | Pas passées. | Elles changent ce que fait l'émulateur à la fin du jeu ; les réglages du joueur restent les siens. |
+| shadPS4 `[HYPOTHÈSE]` | Pas de recette. | Rien ne dit sûrement quel dossier de jeu va avec la sauvegarde. |
 | Plusieurs émulateurs pour une sauvegarde `[HYPOTHÈSE]` | Le jeu porte celui qui sait l'ouvrir directement, sinon le premier. | Le joueur attend son jeu. |
 | Deux copies d'un jeu `[HYPOTHÈSE]` | L'émulateur s'ouvre sur sa liste. | Rien ne dit laquelle il joue. |
 | Progression faite ailleurs et pas arrivée `[HYPOTHÈSE]` | Le jeu ne s'ouvre pas (`failed`), on peut réessayer. | Jouer sur l'ancienne créerait un choix à faire ensuite. |
@@ -325,6 +331,7 @@ Décision de l'utilisateur : « un peu comme un Netflix du jeu » : on choisit s
 |---|---|---|
 | melonDS | `melonDS <rom>` | `qt_sdl/main.cpp`, `CLI.cpp`, `Window.cpp` (`preloadROMs`), `EmuInstance.cpp` (`loadROM` nomme la sauvegarde) |
 | mGBA | `mGBA <rom>` | `platform/qt/Window.cpp` (`argumentsPassed` appelle `loadGame`) |
+| VisualBoyAdvance-M | `visualboyadvance-m <rom>` | `wx/wxvbam.cpp`, `wx/panel.cpp` (`pending_load`, comme son menu) |
 | DuckStation | `duckstation-qt -- <disque>` | `duckstation-qt/qthost.cpp` |
 | Dolphin | `Dolphin -e <disque>` | `UICommon/CommandLineParse.cpp`, `DolphinQt/Main.cpp` (`BootParameters::GenerateFromFile`) |
 | PPSSPP | `PPSSPP <iso>` | `UI/NativeApp.cpp` (`EmuScreen`) |

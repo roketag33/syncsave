@@ -520,11 +520,12 @@ func (o *Ops) libraryResult(st *state.State) LibraryResult {
 		if !seen {
 			i = len(res.Games)
 			index[key] = i
+			image, kind := o.imageOf(a.System, b.TitleID)
 			res.Games = append(res.Games, LibraryGame{
 				System: a.System, TitleID: b.TitleID, Adapter: a.ID,
 				FormatFamily: key.FormatFamily, Shared: a.KeyFamily == adapters.KeyFamilyMemoryCard,
 				Playthroughs: o.playthroughs(st, lib, res.Profile, a, key),
-				SystemName:   systemNames[a.System], ImageID: o.imageOf(a.System, b.TitleID),
+				SystemName:   systemNames[a.System], ImageID: image, ImageKind: kind,
 			})
 		}
 		if g := &res.Games[i]; !g.OpensGame && o.shelf.opens[gameOf{a.ID, b.TitleID}] {
