@@ -21,15 +21,17 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+use windows_sys::Win32::UI::Accessibility::NotifyWinEvent;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetFocus, RegisterHotKey, SendInput, SetFocus, UnregisterHotKey, INPUT, INPUT_0,
     INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_CONTROL, MOD_SHIFT, VK_CONTROL, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, FindWindowW, GetForegroundWindow,
-    GetWindowLongPtrW, GetWindowRect, IsWindowVisible, PeekMessageW, SetForegroundWindow,
-    WindowFromPoint, GWL_EXSTYLE, MSG, PM_REMOVE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, FindWindowW, GetDesktopWindow,
+    GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, PeekMessageW,
+    SetForegroundWindow, WindowFromPoint, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, MSG, OBJID_WINDOW,
+    PM_REMOVE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
 /// One desktop, one shortcut: the tests take turns.
@@ -433,6 +435,26 @@ fn the_shortcut_goes_back_when_the_game_leaves_the_front() {
     assert!(mark().is_none(), "a message stays after the game");
 }
 
+/// Windows may tell late that a window came to the front, once the game took
+/// its place: the game keeps the shortcut. It lost it until the next change of
+/// window (run 53141891322).
+#[test]
+fn late_news_of_another_window_changes_nothing() {
+    let _turn = desktop();
+    let daemon = daemon(Kind::Sent, Duration::ZERO);
+    let overlay = Overlay::new(daemon.clone());
+    let game = Game::open();
+    overlay.set(Some(settings()));
+    assert!(holds_the_shortcut(&overlay, &daemon));
+    unsafe {
+        let other = GetDesktopWindow();
+        NotifyWinEvent(EVENT_SYSTEM_FOREGROUND, other, OBJID_WINDOW, 0);
+    }
+    until(Duration::from_millis(500), || false);
+    assert_eq!(unsafe { GetForegroundWindow() }, game.0);
+    assert!(!shortcut_is_free(), "the game in front lost the shortcut");
+}
+
 #[test]
 fn a_shortcut_held_by_another_program_is_told() {
     let _turn = desktop();
@@ -496,38 +518,4 @@ fn it_costs_next_to_nothing_while_it_waits() {
         picture.width,
         picture.height
     );
-}
-
-/// DIAGNOSIS, not kept.
-#[test]
-fn zz_diagnosis() {
-    use syncsave_overlay::win::{say, LOG};
-    let _turn = desktop();
-    let (mut missed, mut later) = (0, 0);
-    for _ in 0..1500 {
-        LOG.lock().unwrap().clear();
-        say("open", null_mut(), 0);
-        let game = Game::open();
-        say("game in front", game.0, 0);
-        let daemon = daemon(Kind::Sent, Duration::ZERO);
-        let overlay = Overlay::new(daemon.clone());
-        overlay.set(Some(settings()));
-        say("set sent", null_mut(), 0);
-        if !holds_the_shortcut(&overlay, &daemon) {
-            say("probed: free", unsafe { GetForegroundWindow() }, 0);
-            missed += 1;
-            if missed <= 8 {
-                until(Duration::from_secs(1), || false);
-                let back = !shortcut_is_free();
-                later += u32::from(back);
-                let log = LOG.lock().unwrap().clone();
-                println!("DIAGNOSIS: missed; held 1 s later: {back}");
-                for (at, what, window, code) in &log {
-                    println!("DIAGNOSIS:   {:?} {what} {window:x} {code}", *at - log[0].0);
-                }
-            }
-        }
-        overlay.set(None);
-    }
-    println!("DIAGNOSIS: missed {missed} of 1500; {later} of the first 8 came within 1 s");
 }
