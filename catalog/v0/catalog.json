@@ -1,7 +1,8 @@
 {
   "format_version": 0,
   "catalog_version": 1,
-  "min_daemon_version": "0.2.0",
+  "min_daemon_version": "0.5.0",
+  "cover_sources": ["gametdb"],
   "adapters": [
     {
       "id": "eden",

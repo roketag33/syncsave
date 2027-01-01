@@ -359,3 +359,29 @@ Décision de l'utilisateur : « un peu comme un Netflix du jeu » : on choisit s
 | RPCS3 | `rpcs3 <jeu>` | `rpcs3.cpp` (`Emu.BootGame`) ; sans `--user-id`, l'utilisateur actif |
 
 Ces preuves viennent de la lecture du source. Aucun de ces émulateurs n'a été lancé par SyncSave pour de vrai : les essais utilisent un faux émulateur.
+
+## Le 2027-01-01 : les jaquettes téléchargées
+
+**Décision de l'utilisateur**, mot pour mot : « tu peux faire comme Boxshelf et reprendre les boîtes des jeux ou les photos des cartouches depuis les bases de données ». Puis : un interrupteur sur l'étagère entre les cartouches dessinées et les jaquettes. Règles : AD-27.
+
+**Le risque, dit avant sa décision et toujours vrai :** ces images appartiennent aux éditeurs des jeux, et SyncSave doit être vendu. Une source qui permet de s'en servir ne donne pas les droits des éditeurs. Ce qui le réduit, sans l'effacer : aucune image dans l'application, le dépôt, le site ou notre Service ; l'accord du joueur ; une source qui se coupe sans nouvelle version.
+
+### Les sources (conditions lues le 2027-01-01)
+
+| Source | Ce que disent ses pages officielles | Décision |
+|---|---|---|
+| GameTDB | [FAQ, « Developers »](https://www.gametdb.com/Main/FAQ) : base et images utilisables dans un logiciel, en mettant un lien vers GameTDB et en les prévenant du projet. Sur un site web, il faut une permission. Rien sur l'usage commercial, rien sur le rythme. [Page Legal](https://www.gametdb.com/Main/Legal) : marques à leurs propriétaires. [robots.txt de `art.gametdb.com`](https://art.gametdb.com/robots.txt) : interdit aux robots d'exploration ; l'application n'en est pas un, mais le site ne le dit pas. | Retenue. Le lien est à montrer à l'écran (`sources[].url`). **À faire par l'utilisateur : écrire à GameTDB pour présenter SyncSave, et demander si une application payante leur convient.** |
+| Miniatures libretro | Rien trouvé sur l'usage par une autre application : ni dans la [documentation](https://docs.libretro.com/guides/roms-playlists-thumbnails/), ni dans le [dépôt](https://github.com/libretro-thumbnails/libretro-thumbnails) (aucune licence), ni sur le [serveur](https://thumbnails.libretro.com/). Le dépôt dit que les images viennent des éditeurs. Les [conditions du forum](https://forums.libretro.com/tos) (CC BY-NC-SA, non commercial) ne parlent pas des miniatures. | Pas appelée. Le code et ses essais existent ; il manque une permission. Avec elle, ajouter `libretro` à `cover_sources` suffit. |
+
+### Choix pris à la place de l'utilisateur
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Consoles couvertes `[HYPOTHÈSE]` | DS, 3DS, GameCube, Wii, Wii U, PS3. Pas les Game Boy, NES, SNES, N64, Mega Drive, PS1, PS2, PSP ni la Switch. | GameTDB n'a pas les premières ; pour la Switch, son code n'est pas lisible sur l'appareil. |
+| Liste des sources | Des noms seulement au catalogue, les adresses dans le code. | Un catalogue, même signé par erreur, ne peut pas envoyer les demandes ailleurs. |
+| Catalogue embarqué | `min_daemon_version` passe de 0.2.0 à 0.5.0. | Les 0.3.0 et 0.4.0 refusent le champ. Elles gardent leur catalogue (`daemon_too_old`) jusqu'à leur mise à jour. |
+| Jeu sans jaquette `[HYPOTHÈSE]` | Pas redemandé, sauf si son fichier change, ou si le joueur dit non puis oui. | Le site n'est pas sollicité pour rien. |
+| Langue | L'écran la donne (`language`). | Le Démon ne la connaît pas, et une boîte européenne existe en plusieurs langues. |
+| ROM modifiée `[HYPOTHÈSE]` | Elle garde le code du jeu d'origine, donc sa jaquette. | Rien de sûr ne la distingue ; le joueur peut retirer la jaquette. |
+
+Mesure du 2027-01-01, sur des jeux pris au hasard dans des listes publiques (15 par console, adresses demandées sans garder d'image) : DS 14, 3DS 14, GameCube 14, Wii 14, PS3 10. Les codes GameCube et Wii viennent des réglages de Dolphin, donc de jeux plutôt connus. Wii U : deux adresses vérifiées, pas de mesure.

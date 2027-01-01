@@ -438,6 +438,11 @@ func runDaemon(args []string, d deps) int {
 		// Then the loop: a catch-up sync (E02-REQ-38), then ticks (E02-REQ-36).
 		runLoop(loopCtx, ops, d.TickEvery, autoUpdate, logger)
 	}()
+	loop.Add(1)
+	go func() {
+		defer loop.Done()
+		runCovers(loopCtx, ops, d.TickEvery)
+	}()
 	err = localapi.Serve(daemonCtx, ln, ops, dir, logger)
 	stopLoop()
 	loop.Wait()
@@ -506,6 +511,25 @@ func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, autoUpda
 			catalogTick(ctx, ops, logger)
 			gamesTick(ctx, ops, logger)
 			tickUpdate()
+		}
+	}
+}
+
+// runCovers looks for the covers of the games, one at a time, beside the loop: a
+// slow site never delays a save. Nothing leaves without the agreement of the
+// player (Ops.CoversTick).
+func runCovers(ctx context.Context, ops *daemon.Ops, every time.Duration) {
+	if every <= 0 {
+		every = 5 * time.Second
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			ops.CoversTick(ctx)
 		}
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/client/covers"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/detect"
 	"github.com/roketag33/syncsave/internal/core/gameicon"
@@ -113,7 +114,7 @@ const (
 	imagesDir = "images"
 	// maxImages and maxImagesBytes bound the pictures kept, maxImageBytes one of
 	// them, and maxImageIndex their list.
-	maxImages      = 2000
+	maxImages      = 4000 // two a game
 	maxImagesBytes = 128 << 20
 	maxImageBytes  = 1 << 20
 	maxImageIndex  = 2 << 20
@@ -135,6 +136,8 @@ type shelf struct {
 	games map[gameOf]detect.GameFile
 	roots map[string]string
 	opens map[gameOf]bool
+	// wanted are the games that have no cover of the player (covers.go).
+	wanted []wantedCover
 
 	mu sync.Mutex
 	// pictures are the ones kept, nil before the list is read; none are the
@@ -161,20 +164,38 @@ const (
 	ImageIcon  = "icon"
 )
 
-// imageOf is the id and the kind of the picture of a game, "" for none.
-func (o *Ops) imageOf(system, title string) (id, kind string) {
+// gameImages are the ids of the pictures of a game, "" for none: cover and icon,
+// then the one shown first and its kind; source is the name of the site a
+// downloaded cover came from.
+type gameImages struct{ cover, icon, image, kind, source string }
+
+// imagesOf gives the pictures of a game: the cover of the player, else the one
+// downloaded, else the icon.
+func (o *Ops) imagesOf(system, title string) gameImages {
 	s := &o.shelf
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o.loadPictures()
-	if i := s.find(system, title); i >= 0 {
-		return s.pictures[i].ID, s.pictures[i].Kind
+	var g gameImages
+	if i := s.find(system, title, ImageIcon); i >= 0 {
+		g.icon = s.pictures[i].ID
+		g.image, g.kind = g.icon, ImageIcon
 	}
-	return "", ""
+	if i := s.find(system, title, ImageCover); i >= 0 {
+		g.cover = s.pictures[i].ID
+	} else if k, ok := o.covers.Of(covers.Ref{System: system, Title: title}); ok {
+		if src := covers.Sources([]string{k.Source}); len(src) > 0 {
+			g.cover, g.source = k.ID, src[0].Name
+		}
+	}
+	if g.cover != "" {
+		g.image, g.kind = g.cover, ImageCover
+	}
+	return g
 }
 
-func (s *shelf) find(system, title string) int {
-	return slices.IndexFunc(s.pictures, func(p keptPicture) bool { return p.System == system && p.Title == title })
+func (s *shelf) find(system, title, kind string) int {
+	return slices.IndexFunc(s.pictures, func(p keptPicture) bool { return p.System == system && p.Title == title && p.Kind == kind })
 }
 
 // refreshShelf looks for the files and the pictures of the games after a
@@ -221,7 +242,11 @@ func (o *Ops) refreshPictures(st *state.State, found detect.Result, env detect.E
 	defer s.mu.Unlock()
 	o.loadPictures()
 	until := time.Now().Add(imagesTime)
-	changed, done := false, map[gameOf]bool{}
+	type one struct {
+		game gameOf
+		kind string
+	}
+	changed, whole, done := false, true, map[one]bool{}
 	total := int64(0)
 	for _, p := range s.pictures {
 		total += p.Size
@@ -234,19 +259,20 @@ func (o *Ops) refreshPictures(st *state.State, found detect.Result, env detect.E
 	}
 	slices.Sort(retro)
 	roots := detect.FindCoverRoots(env, slices.Compact(retro))
-	// A cover of any emulator of the game comes before the icon of another.
+	// The covers first: what is left of the time goes to the icons.
 	type look struct {
-		emu detect.Emulator
-		of  func(detect.Emulator, detect.Save) []detect.Picture
+		emu  detect.Emulator
+		kind string
+		of   func(detect.Emulator, detect.Save) []detect.Picture
 	}
 	var looks []look
 	for _, emu := range found.Emulators {
-		looks = append(looks, look{emu, func(e detect.Emulator, sv detect.Save) []detect.Picture {
+		looks = append(looks, look{emu, ImageCover, func(e detect.Emulator, sv detect.Save) []detect.Picture {
 			return roots.Covers(e.Adapter, sv, s.games[gameOf{e.Adapter.ID, sv.TitleID}])
 		}})
 	}
 	for _, emu := range found.Emulators {
-		looks = append(looks, look{emu, func(e detect.Emulator, sv detect.Save) []detect.Picture {
+		looks = append(looks, look{emu, ImageIcon, func(e detect.Emulator, sv detect.Save) []detect.Picture {
 			return s.finds.Pictures(e, sv, s.games[gameOf{e.Adapter.ID, sv.TitleID}], env)
 		}})
 	}
@@ -254,7 +280,7 @@ pass:
 	for _, l := range looks {
 		a := l.emu.Adapter
 		for _, sv := range l.emu.Saves {
-			game := gameOf{a.System, sv.TitleID}
+			game := one{gameOf{a.System, sv.TitleID}, l.kind}
 			if done[game] {
 				continue
 			}
@@ -263,13 +289,14 @@ pass:
 				if source == "" || s.none[source] {
 					continue
 				}
-				i := s.find(a.System, sv.TitleID)
+				i := s.find(a.System, sv.TitleID, l.kind)
 				if i >= 0 && s.pictures[i].Source == source {
 					done[game] = true
 					break
 				}
 				if time.Now().After(until) {
-					break pass // an icon must not pass before a cover not read yet
+					whole = whole && l.kind != ImageCover // all the covers were looked for
+					break pass
 				}
 				data, err := place.Load(env.FS)
 				if errors.Is(err, gameicon.ErrNone) || err == nil && len(data) > maxImageBytes {
@@ -284,10 +311,7 @@ pass:
 					continue
 				}
 				sum := sha256.Sum256(data)
-				p := keptPicture{System: a.System, Title: sv.TitleID, ID: hex.EncodeToString(sum[:]), Kind: ImageIcon, Source: source, Size: size}
-				if place.Cover {
-					p.Kind = ImageCover
-				}
+				p := keptPicture{System: a.System, Title: sv.TitleID, ID: hex.EncodeToString(sum[:]), Kind: l.kind, Source: source, Size: size}
 				if !o.keepPicture(p.ID, data) {
 					continue
 				}
@@ -302,17 +326,31 @@ pass:
 			}
 		}
 	}
+	// there are the games whose file is on the device now.
+	there := map[gameOf]bool{}
+	for _, emu := range found.Emulators {
+		for _, sv := range emu.Saves {
+			if g := s.games[gameOf{emu.Adapter.ID, sv.TitleID}]; g.File != "" && s.find(emu.Adapter.System, sv.TitleID, ImageCover) >= 0 {
+				if _, err := savefs.Or(env.FS).Stat(g.File); err == nil {
+					there[gameOf{emu.Adapter.System, sv.TitleID}] = true
+				}
+			}
+		}
+	}
 	// The pictures of the games that left this device go.
 	before := len(s.pictures)
 	s.pictures = slices.DeleteFunc(s.pictures, func(p keptPicture) bool {
-		return !slices.ContainsFunc(st.Bindings, func(b state.Binding) bool {
-			a, ok := o.cat.Lookup(b.Adapter)
-			return ok && a.System == p.System && b.TitleID == p.Title
-		})
+		if !o.follows(st, p.System, p.Title) {
+			return true
+		}
+		// A cover the player took away, and not one on a disk that is not there.
+		game := gameOf{p.System, p.Title}
+		return p.Kind == ImageCover && whole && !done[one{game, ImageCover}] && (done[one{game, ImageIcon}] || there[game])
 	})
 	if changed || len(s.pictures) != before {
 		o.savePictures()
 	}
+	o.wantCovers(st, found, whole, func(r covers.Ref) bool { return s.find(r.System, r.Title, ImageCover) >= 0 })
 }
 
 // sourceOf sums up what a picture is read from: a changed source is read again.
@@ -422,6 +460,9 @@ func (o *Ops) GameImage(_ context.Context, id string) (GameImage, error) {
 	o.loadPictures()
 	known := slices.ContainsFunc(s.pictures, func(p keptPicture) bool { return p.ID == id })
 	s.mu.Unlock()
+	if data, ok := o.covers.Read(id); ok {
+		return GameImage{PNG: data}, nil
+	}
 	if !known || !imageName.MatchString(id) {
 		return GameImage{}, unknown
 	}

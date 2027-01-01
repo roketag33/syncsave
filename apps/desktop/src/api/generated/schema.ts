@@ -807,7 +807,8 @@ export interface paths {
         put?: never;
         /**
          * Keep the agreement of the player, or what the shelf shows
-         * @description An absent field stays as it is. `allowed` is the answer of the player:
+         * @description An absent field stays as it is. `language`, the one of the screen, picks
+         *     the box of a game sold in several languages. `allowed` is the answer of the player:
          *     false stops the downloads and deletes the covers downloaded, not the
          *     ones the player has beside their games. `shown` is what the shelf shows:
          *     the screen sends it when the player switches between covers and
@@ -1796,6 +1797,8 @@ export interface components {
         CoversRequest: {
             allowed?: boolean;
             shown?: boolean;
+            /** @example fr */
+            language?: string;
         };
         CoverRef: {
             adapter: string;
@@ -4668,7 +4671,7 @@ export interface operations {
                     "application/json": components["schemas"]["Covers"];
                 };
             };
-            /** @description `invalid_request`: neither field. */
+            /** @description `invalid_request`: no field, or a `language` that is not one. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4724,7 +4727,7 @@ export interface operations {
             };
             401: components["responses"]["InvalidLocalToken"];
             403: components["responses"]["ForbiddenHost"];
-            /** @description `unknown_game`: this device does not follow this game. `unknown_image`: it has no downloaded cover. `not_found`: this Daemon downloads no cover. */
+            /** @description `unknown_image`: this device has no downloaded cover of this game. `not_found`: this Daemon downloads no cover. */
             404: {
                 headers: {
                     [name: string]: unknown;
