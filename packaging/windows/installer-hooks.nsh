@@ -4,11 +4,12 @@
 ; The installer runs for the current user, without elevation (E04-REQ-23).
 ;
 ; - NSIS_HOOK_PREINSTALL and NSIS_HOOK_PREUNINSTALL stop the application and
-;   then the Daemon installed next to it (syncsave.exe, a Tauri externalBin)
-;   so that their files can be replaced or removed: Tauri stops the
-;   application itself, after the hook, but never the Daemon. See
-;   SYNCSAVE_STOP_DAEMON below. The Daemon writes its state through a
-;   temporary file and a rename: being stopped loses nothing.
+;   then the Daemon installed next to it (syncsave.exe, a Tauri externalBin),
+;   and set their files aside so that they can be replaced or removed. See
+;   SYNCSAVE_STOP below. The Daemon writes its state through a temporary file
+;   and a rename: being stopped loses nothing.
+; - .onInstFailed puts the version in place back and, for an update, starts it
+;   again as it was.
 ; - NSIS_HOOK_POSTINSTALL makes the application start with the session of
 ;   the user (E04-REQ-26): a value of the Run key of HKCU naming the
 ;   installed application, unless the player turned the start with the
@@ -42,188 +43,386 @@
 !define SYNCSAVE_DAEMON_EXE "syncsave.exe"
 !define SYNCSAVE_DAEMON_NAME "SyncSave Daemon"
 
-; Restart Manager (RestartManager.h), read by SYNCSAVE_RM_STOP_DAEMON.
-; RM_PROCESS_INFO holds no pointer: RM_UNIQUE_PROCESS (a DWORD and a
-; FILETIME, 12 bytes, first), two WCHAR arrays (256 and 64) and four
-; DWORDs, 668 bytes on x86 as on x64.
-!define SYNCSAVE_RM_INFO_SIZE 668
-!define SYNCSAVE_RM_MAX 16
-!define /math SYNCSAVE_RM_BUFFER_SIZE ${SYNCSAVE_RM_MAX} * ${SYNCSAVE_RM_INFO_SIZE}
+; An update that failed once SyncSave was closed: its version, and the minutes
+; since Windows started at that time.
+!define SYNCSAVE_FAILED_VERSION "UpdateFailedVersion"
+!define SYNCSAVE_FAILED_AT "UpdateFailedAt"
+; [HYPOTHÈSE : trois heures] Before that, the same version does not close
+; SyncSave again unless the player asks. As updateAgain in
+; internal/client/daemon/update_offer.go, which the Daemon of 0.4.0 lacks.
+!define SYNCSAVE_FAILED_MINUTES 180
+
+!define SYNCSAVE_PROCESS_TERMINATE 0x0001
 !define SYNCSAVE_PROCESS_QUERY_LIMITED_INFORMATION 0x1000
+!define SYNCSAVE_DELETE 0x00010000
 
-; Tries of 500 ms: 30 s for the Daemon to stop after the Restart Manager
-; asked it to, 15 s more after taskkill.
-!define SYNCSAVE_WAIT_STOP_TRIES 60
-!define SYNCSAVE_WAIT_KILL_TRIES 30
+; PROCESSENTRY32W (tlhelp32.h): its size and the offset of szExeFile. The
+; identifier of the process is at 8 on both.
+!if "${NSIS_PTR_SIZE}" > 4
+  !define SYNCSAVE_ENTRY_SIZE 568
+  !define SYNCSAVE_ENTRY_NAME 44
+!else
+  !define SYNCSAVE_ENTRY_SIZE 556
+  !define SYNCSAVE_ENTRY_NAME 36
+!endif
 
+; Tries of 500 ms: 30 s for the files to be free before anything is closed,
+; then as long once SyncSave is closed. The Daemon that launched an update
+; starts no synchronisation for 2 minutes (updateLeaving): both fit in.
+!define SYNCSAVE_FREE_TRIES 60
+; Tries of 250 ms after the Restart Manager, which has a limit of its own.
+!define SYNCSAVE_STOP_TRIES 60
+
+; A file that cannot be written stops the install: in silence, NSIS would
+; skip it and leave two versions side by side. Asked by hand, the question
+; stays, without its "Ignore".
+AllowSkipFiles off
+
+; The file name of the application, and the version installed: the defines of
+; Tauri come after this file, the hooks set both.
+Var SyncSaveApp
+Var SyncSaveVersion
+; The file the functions below work on, in $INSTDIR.
+Var SyncSaveExe
+; What SyncSaveProcesses does of the processes it finds: nothing, "stop" or
+; "end"; and how many it found.
+Var SyncSaveAct
+Var SyncSaveCount
+Var SyncSaveSession
 Var SyncSaveTry
-Var SyncSaveLocked
-Var SyncSaveHandle
-Var SyncSaveUser
-Var SyncSaveDaemonPath
-Var SyncSaveRmList
-Var SyncSaveRmStop
-Var SyncSaveRmBuffer
-Var SyncSaveRmCount
-Var SyncSaveRmIndex
-Var SyncSaveRmEntry
-Var SyncSaveRmOurs
-Var SyncSaveRmResult
+; 1 when a file cannot be renamed now.
+Var SyncSaveHeld
+; 1 once files are set aside; 1 once SyncSave was told to stop.
+Var SyncSaveAside
+Var SyncSaveStopped
+Var SyncSaveArgs
+Var SyncSaveNow
 Var SyncSaveAutostartOff
 
-; Sets $SyncSaveLocked to 1 while the installed Daemon file cannot be opened
-; for writing (a running process maps it), to 0 otherwise or when it is
-; absent. Only a file that exists is opened: mode "a" would create it.
-!macro SYNCSAVE_DAEMON_FILE_LOCKED
-  StrCpy $SyncSaveLocked 0
-  ${If} ${FileExists} "$INSTDIR\${SYNCSAVE_DAEMON_EXE}"
-    ClearErrors
-    FileOpen $SyncSaveHandle "$INSTDIR\${SYNCSAVE_DAEMON_EXE}" a
-    ${If} ${Errors}
-      StrCpy $SyncSaveLocked 1
+!macro SYNCSAVE_FUNCTIONS un
+
+; Finds the processes that run $INSTDIR\$SyncSaveExe, and those only: their
+; image is that file (QueryFullProcessImageNameW), not their name alone.
+;
+; Tauri's CheckIfAppIsRunning is not used in silence. Given a file, it shuts
+; down every process that holds it, whatever it is, and aborts at once, without
+; a word, when one of them cannot be closed (an antivirus that reads a new
+; file). The application was then closed, and nobody opened it again.
+;
+; "stop" registers each process, with its start time, in a session of the
+; Restart Manager, which ends it: a console process such as the Daemon receives
+; CTRL_C_EVENT, which it handles as an interrupt; a process that does not
+; answer is forced to stop (RmForceShutdown). "end" terminates it.
+Function ${un}SyncSaveProcesses
+  System::Store S
+  StrCpy $SyncSaveCount 0
+  StrCpy $SyncSaveSession ""
+  ${If} $SyncSaveAct == "stop"
+    !insertmacro RestartManager_StartSession $SyncSaveSession
+  ${EndIf}
+  StrCpy $R0 "$INSTDIR\$SyncSaveExe"
+  System::Call 'kernel32::GetLongPathNameW(w "$R0", w .r7, i ${NSIS_MAX_STRLEN}) i .r9'
+  ${If} $9 > 0
+  ${AndIf} $9 < ${NSIS_MAX_STRLEN}
+    StrCpy $R0 $7
+  ${EndIf}
+  ; TH32CS_SNAPPROCESS
+  System::Call 'kernel32::CreateToolhelp32Snapshot(i 2, i 0) p .r0'
+  System::Alloc ${SYNCSAVE_ENTRY_SIZE}
+  Pop $1
+  System::Call '*$1(i ${SYNCSAVE_ENTRY_SIZE})'
+  System::Call 'kernel32::Process32FirstW(p r0, p r1) i .r2'
+  ${While} $2 = 1
+    IntPtrOp $6 $1 + ${SYNCSAVE_ENTRY_NAME}
+    System::Call '*$6(&w260 .r4)'
+    ${If} $4 == $SyncSaveExe
+      IntPtrOp $6 $1 + 8
+      System::Call '*$6(i .r3)'
+      StrCpy $R1 ${SYNCSAVE_PROCESS_QUERY_LIMITED_INFORMATION}
+      ${If} $SyncSaveAct == "end"
+        IntOp $R1 $R1 | ${SYNCSAVE_PROCESS_TERMINATE}
+      ${EndIf}
+      System::Call 'kernel32::OpenProcess(i $R1, i 0, i r3) p .r5'
+      ${If} $5 <> 0
+        StrCpy $7 ""
+        System::Call 'kernel32::QueryFullProcessImageNameW(p r5, i 0, w .r7, *i ${NSIS_MAX_STRLEN} r8) i .r9'
+        ${If} $9 <> 0
+        ${AndIf} $7 == $R0
+          IntOp $SyncSaveCount $SyncSaveCount + 1
+          ${If} $SyncSaveAct == "end"
+            System::Call 'kernel32::TerminateProcess(p r5, i 1)'
+          ${ElseIf} $SyncSaveSession != ""
+            ; RM_UNIQUE_PROCESS (the identifier, then the creation time), and
+            ; room for the three other times.
+            System::Alloc 36
+            Pop $R2
+            System::Call '*$R2(i r3)'
+            IntPtrOp $R3 $R2 + 4
+            IntPtrOp $R4 $R2 + 12
+            IntPtrOp $R5 $R2 + 20
+            IntPtrOp $R6 $R2 + 28
+            System::Call 'kernel32::GetProcessTimes(p r5, p $R3, p $R4, p $R5, p $R6) i .r9'
+            ${If} $9 <> 0
+              System::Call 'RSTRTMGR::RmRegisterResources(i $SyncSaveSession, i 0, p 0, i 1, p $R2, i 0, p 0) i .r9'
+            ${EndIf}
+            System::Free $R2
+          ${EndIf}
+        ${EndIf}
+        System::Call 'kernel32::CloseHandle(p r5)'
+      ${EndIf}
+    ${EndIf}
+    System::Call 'kernel32::Process32NextW(p r0, p r1) i .r2'
+  ${EndWhile}
+  System::Free $1
+  System::Call 'kernel32::CloseHandle(p r0)'
+  ${If} $SyncSaveSession != ""
+    ${If} $SyncSaveCount > 0
+      System::Call 'RSTRTMGR::RmShutdown(i $SyncSaveSession, i ${RmForceShutdown}, p 0) i .r9'
+    ${EndIf}
+    !insertmacro RestartManager_EndSession $SyncSaveSession
+  ${EndIf}
+  System::Store L
+FunctionEnd
+
+; Stops the processes of $SyncSaveExe; $SyncSaveCount is what is left.
+Function ${un}SyncSaveStop
+  StrCpy $SyncSaveAct "stop"
+  Call ${un}SyncSaveProcesses
+  Call ${un}SyncSaveWaitStop
+  ${If} $SyncSaveCount > 0
+    StrCpy $SyncSaveAct "end"
+    Call ${un}SyncSaveProcesses
+    Call ${un}SyncSaveWaitStop
+  ${EndIf}
+FunctionEnd
+
+Function ${un}SyncSaveWaitStop
+  StrCpy $SyncSaveAct ""
+  ${For} $SyncSaveTry 1 ${SYNCSAVE_STOP_TRIES}
+    Call ${un}SyncSaveProcesses
+    ${If} $SyncSaveCount = 0
+      ${ExitFor}
+    ${EndIf}
+    Sleep 250
+  ${Next}
+FunctionEnd
+
+; What an install that was cut left: the file set aside comes back when it has
+; no successor, and goes otherwise.
+Function ${un}SyncSaveSettle
+  ${If} ${FileExists} "$INSTDIR\$SyncSaveExe.old"
+    ${If} ${FileExists} "$INSTDIR\$SyncSaveExe"
+      Delete "$INSTDIR\$SyncSaveExe.old"
     ${Else}
-      FileClose $SyncSaveHandle
+      Rename "$INSTDIR\$SyncSaveExe.old" "$INSTDIR\$SyncSaveExe"
     ${EndIf}
   ${EndIf}
-!macroend
+FunctionEnd
 
-; Waits up to tries x 500 ms for the installed Daemon file to be released.
-!macro SYNCSAVE_WAIT_DAEMON_FILE tries
-  ${For} $SyncSaveTry 1 ${tries}
-    !insertmacro SYNCSAVE_DAEMON_FILE_LOCKED
-    ${If} $SyncSaveLocked = 0
+; Sets $SyncSaveHeld to 1 when $SyncSaveExe cannot be renamed now. SyncSave
+; itself does not prevent it: Windows lets a running program be renamed.
+Function ${un}SyncSaveLook
+  Call ${un}SyncSaveSettle
+  ${If} ${FileExists} "$INSTDIR\$SyncSaveExe.old"
+    StrCpy $SyncSaveHeld 1
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\$SyncSaveExe"
+    System::Store S
+    ; Shared with everybody (7), OPEN_EXISTING (3).
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\$SyncSaveExe", i ${SYNCSAVE_DELETE}, i 7, p 0, i 3, i 0, p 0) p .r0'
+    ${If} $0 = -1
+      StrCpy $SyncSaveHeld 1
+    ${Else}
+      System::Call 'kernel32::CloseHandle(p r0)'
+    ${EndIf}
+    System::Store L
+  ${EndIf}
+FunctionEnd
+
+; Waits for both files to be free, while SyncSave goes on.
+Function ${un}SyncSaveWaitFree
+  ${For} $SyncSaveTry 1 ${SYNCSAVE_FREE_TRIES}
+    StrCpy $SyncSaveHeld 0
+    StrCpy $SyncSaveExe $SyncSaveApp
+    Call ${un}SyncSaveLook
+    StrCpy $SyncSaveExe "${SYNCSAVE_DAEMON_EXE}"
+    Call ${un}SyncSaveLook
+    ${If} $SyncSaveHeld = 0
       ${ExitFor}
     ${EndIf}
     Sleep 500
   ${Next}
-!macroend
+FunctionEnd
 
-; Asks the Restart Manager to stop the processes that run the installed
-; Daemon, and those only, and never aborts: the file decides afterwards.
-;
-; Tauri's CheckIfAppIsRunning is not used for the Daemon. Given a file, it
-; shuts down every process that holds it, whatever it is (Explorer reading
-; its icon, a scanner, another user's process), and aborts the whole
-; install or uninstall, silently with /S, as soon as one holder cannot be
-; closed or RmShutdown returns anything but 0, before the hook can wait or
-; fall back. A scanner reading the Daemon just started, or a transient error
-; of the Restart Manager (ERROR_SEM_TIMEOUT), was enough to leave the
-; uninstaller in place, its uninstall entry and the Daemon with it.
-;
-; Here a first session lists the holders of the file (RmGetList); each
-; holder whose image is the installed Daemon (QueryFullProcessImageNameW,
-; compared with the long path of the file, case-insensitively) is
-; registered by process, with its start time, in a second session, which
-; RmShutdown then stops: a console process such as the Daemon receives
-; CTRL_C_EVENT, which it handles as an interrupt, and is forced to stop if
-; it does not answer (RmForceShutdown). No other holder is touched. Sets
-; $SyncSaveRmOurs to the number of Daemon processes registered and
-; $SyncSaveRmResult to the result of RmShutdown ("" when not called).
-; Saves and restores $0 to $9.
-!macro SYNCSAVE_RM_STOP_DAEMON
-  StrCpy $SyncSaveRmOurs 0
-  StrCpy $SyncSaveRmResult ""
-  ${If} ${FileExists} "$INSTDIR\${SYNCSAVE_DAEMON_EXE}"
-    Push $0
-    Push $1
-    Push $2
-    Push $3
-    Push $4
-    Push $5
-    Push $6
-    Push $7
-    Push $8
-    Push $9
-    StrCpy $SyncSaveDaemonPath "$INSTDIR\${SYNCSAVE_DAEMON_EXE}"
-    System::Call 'kernel32::GetLongPathNameW(w "$SyncSaveDaemonPath", w .r7, i ${NSIS_MAX_STRLEN}) i .r9'
-    ${If} $9 > 0
-    ${AndIf} $9 < ${NSIS_MAX_STRLEN}
-      StrCpy $SyncSaveDaemonPath $7
+Function ${un}SyncSaveMove
+  ${If} ${FileExists} "$INSTDIR\$SyncSaveExe"
+    ClearErrors
+    Rename "$INSTDIR\$SyncSaveExe" "$INSTDIR\$SyncSaveExe.old"
+    ${If} ${Errors}
+      StrCpy $SyncSaveHeld 1
+    ${Else}
+      StrCpy $SyncSaveAside 1
     ${EndIf}
-    !insertmacro RestartManager_StartSession $SyncSaveRmList
-    ${If} $SyncSaveRmList != ""
-      !insertmacro RestartManager_StartSession $SyncSaveRmStop
-      ${If} $SyncSaveRmStop != ""
-        ; RestartManager_RegisterFile writes its result to $0.
-        !insertmacro RestartManager_RegisterFile $SyncSaveRmList "$SyncSaveDaemonPath"
-        ${If} $0 = 0
-          System::Alloc ${SYNCSAVE_RM_BUFFER_SIZE}
-          Pop $SyncSaveRmBuffer
-          ${If} $SyncSaveRmBuffer != 0
-            System::Call 'RSTRTMGR::RmGetList(i $SyncSaveRmList, *i .r1, *i ${SYNCSAVE_RM_MAX} r2, p $SyncSaveRmBuffer, *i .r3) i .r0'
-            ; 0: $2 entries filled. ERROR_MORE_DATA (more than
-            ; SYNCSAVE_RM_MAX holders) or an error: none read, the file
-            ; and the fallback decide.
-            ${If} $0 = 0
-              StrCpy $SyncSaveRmCount $2
-              StrCpy $SyncSaveRmIndex 0
-              ${While} $SyncSaveRmIndex < $SyncSaveRmCount
-                IntOp $4 $SyncSaveRmIndex * ${SYNCSAVE_RM_INFO_SIZE}
-                IntPtrOp $SyncSaveRmEntry $SyncSaveRmBuffer + $4
-                ; RM_UNIQUE_PROCESS.dwProcessId, at offset 0.
-                System::Call '*$SyncSaveRmEntry(i .r5)'
-                System::Call 'kernel32::OpenProcess(i ${SYNCSAVE_PROCESS_QUERY_LIMITED_INFORMATION}, i 0, i r5) p .r6'
-                ${If} $6 <> 0
-                  StrCpy $7 ""
-                  System::Call 'kernel32::QueryFullProcessImageNameW(p r6, i 0, w .r7, *i ${NSIS_MAX_STRLEN} r8) i .r9'
-                  System::Call 'kernel32::CloseHandle(p r6)'
-                  ${If} $9 <> 0
-                  ${AndIf} $7 == $SyncSaveDaemonPath
-                    System::Call 'RSTRTMGR::RmRegisterResources(i $SyncSaveRmStop, i 0, p 0, i 1, p $SyncSaveRmEntry, i 0, p 0) i .r9'
-                    ${If} $9 = 0
-                      IntOp $SyncSaveRmOurs $SyncSaveRmOurs + 1
-                    ${EndIf}
-                  ${EndIf}
-                ${EndIf}
-                IntOp $SyncSaveRmIndex $SyncSaveRmIndex + 1
-              ${EndWhile}
-            ${EndIf}
-            System::Free $SyncSaveRmBuffer
-          ${EndIf}
-        ${EndIf}
-        ${If} $SyncSaveRmOurs > 0
-          System::Call 'RSTRTMGR::RmShutdown(i $SyncSaveRmStop, i ${RmForceShutdown}, p 0) i .r0'
-          StrCpy $SyncSaveRmResult $0
-        ${EndIf}
-        !insertmacro RestartManager_EndSession $SyncSaveRmStop
-      ${EndIf}
-      !insertmacro RestartManager_EndSession $SyncSaveRmList
-    ${EndIf}
-    Pop $9
-    Pop $8
-    Pop $7
-    Pop $6
-    Pop $5
-    Pop $4
-    Pop $3
-    Pop $2
-    Pop $1
-    Pop $0
+    ClearErrors
   ${EndIf}
+FunctionEnd
+
+; Sets both files aside, or none: $SyncSaveHeld is 1 when it could not.
+Function ${un}SyncSaveSetAside
+  StrCpy $SyncSaveExe $SyncSaveApp
+  Call ${un}SyncSaveSettle
+  StrCpy $SyncSaveExe "${SYNCSAVE_DAEMON_EXE}"
+  Call ${un}SyncSaveSettle
+  ${For} $SyncSaveTry 1 ${SYNCSAVE_FREE_TRIES}
+    StrCpy $SyncSaveHeld 0
+    StrCpy $SyncSaveExe $SyncSaveApp
+    Call ${un}SyncSaveMove
+    StrCpy $SyncSaveExe "${SYNCSAVE_DAEMON_EXE}"
+    Call ${un}SyncSaveMove
+    ${If} $SyncSaveHeld = 0
+      ${ExitFor}
+    ${EndIf}
+    Sleep 500
+  ${Next}
+  ${If} $SyncSaveHeld = 1
+    Call ${un}SyncSaveRollback
+  ${EndIf}
+FunctionEnd
+
+; Puts the files set aside back in place of whatever took it.
+Function ${un}SyncSaveRollback
+  ${If} $SyncSaveAside = 1
+    ${For} $SyncSaveTry 1 ${SYNCSAVE_FREE_TRIES}
+      StrCpy $SyncSaveExe $SyncSaveApp
+      Call ${un}SyncSaveBack
+      StrCpy $SyncSaveExe "${SYNCSAVE_DAEMON_EXE}"
+      Call ${un}SyncSaveBack
+      ${IfNot} ${FileExists} "$INSTDIR\$SyncSaveApp.old"
+      ${AndIfNot} ${FileExists} "$INSTDIR\${SYNCSAVE_DAEMON_EXE}.old"
+        StrCpy $SyncSaveAside 0
+        ${ExitFor}
+      ${EndIf}
+      Sleep 500
+    ${Next}
+  ${EndIf}
+FunctionEnd
+
+Function ${un}SyncSaveBack
+  ${If} ${FileExists} "$INSTDIR\$SyncSaveExe.old"
+    Delete "$INSTDIR\$SyncSaveExe"
+    Rename "$INSTDIR\$SyncSaveExe.old" "$INSTDIR\$SyncSaveExe"
+  ${EndIf}
+FunctionEnd
+
+; The new files are in place, or the old ones are to go. What a program still
+; reads goes at the next install (SyncSaveSettle).
+Function ${un}SyncSaveClean
+  ${For} $SyncSaveTry 1 10
+    Delete "$INSTDIR\$SyncSaveApp.old"
+    Delete "$INSTDIR\${SYNCSAVE_DAEMON_EXE}.old"
+    ${IfNot} ${FileExists} "$INSTDIR\$SyncSaveApp.old"
+    ${AndIfNot} ${FileExists} "$INSTDIR\${SYNCSAVE_DAEMON_EXE}.old"
+      ${ExitFor}
+    ${EndIf}
+    Sleep 300
+  ${Next}
+  StrCpy $SyncSaveAside 0
+  ClearErrors
+FunctionEnd
+
+!macroend
+!insertmacro SYNCSAVE_FUNCTIONS ""
+!insertmacro SYNCSAVE_FUNCTIONS "un."
+
+; Sets $SyncSaveNow to the minutes since Windows started: no date is read.
+Function SyncSaveUptime
+  System::Store S
+  System::Call 'kernel32::GetTickCount64() l .r0'
+  System::Int64Op $0 / 60000
+  Pop $SyncSaveNow
+  System::Store L
+FunctionEnd
+
+; Sets $SyncSaveHeld to 1 when this version closed SyncSave for nothing a
+; short while ago and the player did not ask for it.
+Function SyncSaveTooSoon
+  StrCpy $SyncSaveHeld 0
+  ${GetOptions} $CMDLINE "/ARGS" $SyncSaveArgs
+  ReadRegStr $SyncSaveTry HKCU "${SYNCSAVE_SETTINGS_KEY}" "${SYNCSAVE_FAILED_VERSION}"
+  ${If} $SyncSaveArgs == "--background"
+  ${AndIf} $SyncSaveTry == $SyncSaveVersion
+    Call SyncSaveUptime
+    ReadRegDWORD $SyncSaveTry HKCU "${SYNCSAVE_SETTINGS_KEY}" "${SYNCSAVE_FAILED_AT}"
+    IntOp $SyncSaveTry $SyncSaveNow - $SyncSaveTry
+    ${If} $SyncSaveTry >= 0
+    ${AndIf} $SyncSaveTry < ${SYNCSAVE_FAILED_MINUTES}
+      StrCpy $SyncSaveHeld 1
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+FunctionEnd
+
+; The install stopped, here or in Tauri's part. The version in place comes
+; back whole. After an update (/S /R), it runs again as it did (/ARGS), unless
+; it was never closed.
+Function .onInstFailed
+  Call SyncSaveRollback
+  ${If} ${Silent}
+  ${AndIf} $SyncSaveStopped = 1
+    ${GetOptions} $CMDLINE "/R" $SyncSaveArgs
+    ${IfNot} ${Errors}
+      Call SyncSaveUptime
+      WriteRegStr HKCU "${SYNCSAVE_SETTINGS_KEY}" "${SYNCSAVE_FAILED_VERSION}" $SyncSaveVersion
+      WriteRegDWORD HKCU "${SYNCSAVE_SETTINGS_KEY}" "${SYNCSAVE_FAILED_AT}" $SyncSaveNow
+      StrCpy $SyncSaveExe $SyncSaveApp
+      StrCpy $SyncSaveAct ""
+      Call SyncSaveProcesses
+      ${If} $SyncSaveCount = 0
+        ${GetOptions} $CMDLINE "/ARGS" $SyncSaveArgs
+        Exec '"$INSTDIR\$SyncSaveApp" $SyncSaveArgs'
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Function un.onUninstFailed
+  Call un.SyncSaveRollback
+FunctionEnd
+
+; Stops everything, with the reason on the console in silence, in a message
+; otherwise.
+!macro SYNCSAVE_GIVE_UP message
+  !ifmacrodef WriteErrorToConsole
+    ${If} ${Silent}
+      !insertmacro WriteErrorToConsole "${message}$\n"
+    ${EndIf}
+  !endif
+  MessageBox MB_ICONSTOP|MB_OK "${message}" /SD IDOK
+  Abort "${message}"
 !macroend
 
-; Stops the application, then the Daemon installed in $INSTDIR, and waits
-; until the file of the Daemon is released.
+; Frees the files of the application and of the Daemon in $INSTDIR.
 ;
-; - The application goes first, through Tauri's CheckIfAppIsRunning with its
-;   full path (Tauri calls it again after this hook): it would launch the
-;   Daemon again while it runs, and stops the Daemon it launched when it
-;   exits. A bare file name matches no process, which is why the
-;   uninstaller once left the Daemon running.
-; - The Daemon is stopped by SYNCSAVE_RM_STOP_DAEMON, which never aborts;
-;   then the hook waits up to 30 s for its file to be released (a
-;   graceful stop, a busy runner, a scanner still reading the file).
-; - If the file is still held, the Restart Manager could not help (no
-;   session, the process of another user): taskkill /F stops the
-;   syncsave.exe processes of the current user only, then the hook waits
-;   15 s more and aborts rather than leave a half-removed or half-updated
-;   install.
-!macro SYNCSAVE_STOP_DAEMON
+; In silence (an update, a silent uninstall):
+; 1. it waits up to 30 s for the files to be free, and gives up without
+;    closing anything when they are not;
+; 2. it stops the application, which would launch the Daemon again, then the
+;    Daemon, and no other process;
+; 3. it renames both files, for up to 30 s more. The new ones are written
+;    beside them, so that nobody reads them yet, and Tauri's own check, which
+;    follows this hook, finds no file, hence nobody to close.
+;
+; By hand, Tauri's check of the application asks first, as always. When the
+; files cannot be renamed, they stay, and what follows asks as always.
+!macro SYNCSAVE_STOP un
   !ifndef MAINBINARYNAME
     !error "installer-hooks.nsh: Tauri's installer.nsi no longer defines MAINBINARYNAME"
   !endif
   !ifndef PRODUCTNAME
     !error "installer-hooks.nsh: Tauri's installer.nsi no longer defines PRODUCTNAME"
+  !endif
+  !ifndef VERSION
+    !error "installer-hooks.nsh: Tauri's installer.nsi no longer defines VERSION"
   !endif
   !ifmacrondef CheckIfAppIsRunning
     !error "installer-hooks.nsh: Tauri's installer.nsi no longer defines CheckIfAppIsRunning"
@@ -231,36 +430,53 @@ Var SyncSaveAutostartOff
   !ifmacrondef RestartManager_StartSession
     !error "installer-hooks.nsh: Tauri's installer.nsi no longer includes Win\RestartManager.nsh"
   !endif
-  !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
-  !insertmacro SYNCSAVE_RM_STOP_DAEMON
-  !insertmacro SYNCSAVE_WAIT_DAEMON_FILE ${SYNCSAVE_WAIT_STOP_TRIES}
-  ${If} $SyncSaveLocked = 1
-    ReadEnvStr $SyncSaveUser USERNAME
-    ${If} $SyncSaveUser != ""
-      nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM ${SYNCSAVE_DAEMON_EXE} /FI "USERNAME eq $SyncSaveUser"'
-      Pop $SyncSaveHandle ; exit code of taskkill, judged by the file below
-      !insertmacro SYNCSAVE_WAIT_DAEMON_FILE ${SYNCSAVE_WAIT_KILL_TRIES}
-    ${EndIf}
-  ${EndIf}
-  ${If} $SyncSaveLocked = 1
-    !ifmacrodef WriteErrorToConsole
-      ${If} ${Silent}
-        !insertmacro WriteErrorToConsole "${SYNCSAVE_DAEMON_NAME} is still running or its file is in use: $INSTDIR\${SYNCSAVE_DAEMON_EXE} (Daemon processes stopped by the Restart Manager: $SyncSaveRmOurs, RmShutdown: $SyncSaveRmResult).$\n"
+  StrCpy $SyncSaveApp "${MAINBINARYNAME}.exe"
+  StrCpy $SyncSaveVersion "${VERSION}"
+  StrCpy $SyncSaveAside 0
+  StrCpy $SyncSaveStopped 0
+  ${If} ${Silent}
+    !if "${un}" == ""
+      Call SyncSaveTooSoon
+      ${If} $SyncSaveHeld = 1
+        !insertmacro SYNCSAVE_GIVE_UP "This version could not be installed a short while ago."
       ${EndIf}
     !endif
-    MessageBox MB_ICONSTOP|MB_OK "${SYNCSAVE_DAEMON_NAME} is still running." /SD IDOK
-    Abort "${SYNCSAVE_DAEMON_NAME} is still running."
+    Call ${un}SyncSaveWaitFree
+    ${If} $SyncSaveHeld = 1
+      !insertmacro SYNCSAVE_GIVE_UP "Another program uses a file of ${PRODUCTNAME} in $INSTDIR. Nothing was changed."
+    ${EndIf}
+  ${Else}
+    !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
+  ${EndIf}
+  StrCpy $SyncSaveStopped 1
+  StrCpy $SyncSaveExe $SyncSaveApp
+  Call ${un}SyncSaveStop
+  ${If} $SyncSaveCount > 0
+    !insertmacro SYNCSAVE_GIVE_UP "${PRODUCTNAME} is still running."
+  ${EndIf}
+  StrCpy $SyncSaveExe "${SYNCSAVE_DAEMON_EXE}"
+  Call ${un}SyncSaveStop
+  ${If} $SyncSaveCount > 0
+    !insertmacro SYNCSAVE_GIVE_UP "${SYNCSAVE_DAEMON_NAME} is still running."
+  ${EndIf}
+  Call ${un}SyncSaveSetAside
+  ${If} $SyncSaveHeld = 1
+  ${AndIf} ${Silent}
+    !insertmacro SYNCSAVE_GIVE_UP "Another program uses a file of ${PRODUCTNAME} in $INSTDIR. The version in place stays."
   ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
-  !insertmacro SYNCSAVE_STOP_DAEMON
+  !insertmacro SYNCSAVE_STOP ""
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
   !ifndef MAINBINARYNAME
     !error "installer-hooks.nsh: Tauri's installer.nsi no longer defines MAINBINARYNAME"
   !endif
+  Call SyncSaveClean
+  DeleteRegValue HKCU "${SYNCSAVE_SETTINGS_KEY}" "${SYNCSAVE_FAILED_VERSION}"
+  DeleteRegValue HKCU "${SYNCSAVE_SETTINGS_KEY}" "${SYNCSAVE_FAILED_AT}"
   ; The quoted path of the installed application, which starts the Daemon,
   ; unless the player turned the start with the session off (story 4.6). A
   ; missing marker reads as empty and sets the error flag, cleared here.
@@ -273,10 +489,15 @@ Var SyncSaveAutostartOff
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
-  !insertmacro SYNCSAVE_STOP_DAEMON
+  !insertmacro SYNCSAVE_STOP "un."
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
+  Call un.SyncSaveClean
+  ; Tauri tried before the files set aside were gone.
+  RMDir "$INSTDIR"
+  DeleteRegValue HKCU "${SYNCSAVE_SETTINGS_KEY}" "${SYNCSAVE_FAILED_VERSION}"
+  DeleteRegValue HKCU "${SYNCSAVE_SETTINGS_KEY}" "${SYNCSAVE_FAILED_AT}"
   ; The marker SYNCSAVE_AUTOSTART_OFF stays: see the head of this file.
   DeleteRegValue HKCU "${SYNCSAVE_RUN_KEY}" "${SYNCSAVE_RUN_VALUE}"
 !macroend

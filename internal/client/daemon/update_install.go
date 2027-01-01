@@ -25,7 +25,9 @@ import (
 //     the new one after Config.Restart stops this process;
 //   - a desktop file on Windows is the verified NSIS installer, launched
 //     detached and silent (/S, then /R to start the application again, with
-//     /ARGS when it had no window).
+//     /ARGS when it had no window). It waits for a file another program
+//     holds, and puts the version in place back when it gives up
+//     (packaging/windows/installer-hooks.nsh).
 //     Assumption, to be confirmed by the user: the installer replaces the
 //     application and the Daemon in place, for the current user;
 //   - a desktop file on Linux is the verified AppImage, which replaces the
@@ -133,7 +135,7 @@ func (s SystemInstaller) Install(ctx context.Context, req InstallRequest) error 
 		case "windows":
 			launch := s.Launch
 			if launch == nil {
-				launch = launchDetached
+				launch = func(path string, args ...string) error { return launchDetached(req.Ended, path, args...) }
 			}
 			args := []string{"/S", "/R"}
 			if req.Background {

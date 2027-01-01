@@ -799,12 +799,18 @@ func New(cfg Config) (*Ops, error) {
 	}
 	if cfg.GOOS == "darwin" && o.isDesktop() {
 		if v := macapp.Failed(cfg.StateDir); v != "" {
-			o.offer.setFailed(v)
-			if current, err := releasesign.ParseVersion(cfg.DaemonVersion); err == nil {
-				if failed, err := releasesign.ParseVersion(v); err == nil && releasesign.Compare(failed, current) > 0 {
-					o.setUpdateFailure(&UpdateFailure{Code: CodeUpdateInstallFailed, Version: v})
-				}
+			o.offer.setFailed(v, 0)
+			if o.newer(v) {
+				o.setUpdateFailure(&UpdateFailure{Code: CodeUpdateInstallFailed, Version: v})
 			}
+		}
+	}
+	if cfg.GOOS == "windows" && o.isDesktop() {
+		if v := o.leftInstalling(); o.newer(v) {
+			o.offer.setFailed(v, o.cfg.CatalogClock.Now()+updateAgain)
+			o.setUpdateFailure(&UpdateFailure{Code: CodeUpdateInstallFailed, Version: v})
+		} else if v != "" {
+			o.forgetInstalling()
 		}
 	}
 	return o, nil

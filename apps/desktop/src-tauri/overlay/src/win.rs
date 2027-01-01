@@ -299,7 +299,13 @@ fn run(inbox: &Receiver<Call>, asks: Sender<Ask>, pace: Pace) {
     let mut message = MSG::default();
     'loop_: while unsafe { GetMessageW(&mut message, null_mut(), 0, 0) } > 0 {
         match message.message {
-            FRONT => mark.front(message.lParam as HWND),
+            FRONT => {
+                // Windows may tell it late, once yet another window took the
+                // front: what is in front now counts.
+                let now = unsafe { GetForegroundWindow() };
+                let told = message.lParam as HWND;
+                mark.front(if now.is_null() { told } else { now });
+            }
             WM_HOTKEY => mark.pressed(),
             WM_TIMER if message.hwnd.is_null() => mark.timer(message.wParam),
             CALL => {

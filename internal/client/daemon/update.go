@@ -176,6 +176,10 @@ type InstallRequest struct {
 	Path string
 	// Background: the desktop application starts again without a window.
 	Background bool
+	// Ended is told how an installer that runs apart ended, when this Daemon
+	// is still there to hear it: on Windows, an error says that it gave up
+	// before it closed anything.
+	Ended func(error)
 }
 
 // Installer installs a verified file. Ops calls it under its lock, so
@@ -355,11 +359,18 @@ func (o *Ops) UpdateApplyWith(ctx context.Context, opts UpdateOptions) (UpdateRe
 		return res, nil
 	}
 	o.updatePending = false
+	apart := desktop && o.cfg.GOOS == "windows"
+	if apart {
+		o.noteInstalling(res.AvailableVersion)
+	}
 	err = o.cfg.Installer.Install(ctx, InstallRequest{
 		Kind: res.Kind, Target: res.Target, Version: res.AvailableVersion, Name: plan.file.Name, Path: path,
-		Background: opts.Background,
+		Background: opts.Background, Ended: func(err error) { o.installerEnded(res.AvailableVersion, err) },
 	})
 	if err != nil {
+		if apart {
+			o.forgetInstalling()
+		}
 		res.State, res.Code = UpdateRefused, CodeUpdateInstallFailed
 		if errors.Is(err, muos.ErrInvalidPackage) {
 			res.Code = CodeUpdateInvalidPackage
@@ -599,7 +610,7 @@ func (o *Ops) recordUpdateOf(res UpdateResult, background bool) {
 	case UpdateUpToDate, UpdateAvailable, UpdateInstalled:
 		o.setUpdateFailure(nil)
 		if res.State == UpdateAvailable && o.offer.gaveUp(res.AvailableVersion) {
-			// It came back to this version (macOS): that stays told.
+			// It came back to this version: that stays told.
 			o.setUpdateFailure(&UpdateFailure{Code: CodeUpdateInstallFailed, Version: res.AvailableVersion})
 		}
 	}
