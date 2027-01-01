@@ -33,6 +33,8 @@ class MelonTest : WithThePc() {
     /** The player tells melonDS where the games are, in its first screen. */
     private fun chooseGames(vararg path: String, game: String) {
         shell("pm install /data/local/tmp/real-melonds.apk").let { assertTrue(it, "Success" in it) }
+        // The picker of Android comes back where this application left it.
+        for (name in listOf("com.android.documentsui", "com.google.android.documentsui")) shell("pm clear $name")
         am("start -W -n $LIST")
         click(named("Set ROM directory"))
         val picker = eventually("the picker", 30) { device.currentPackageName?.takeIf { it.contains("documentsui") } }

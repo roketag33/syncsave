@@ -32,7 +32,11 @@ class RetroArchTest : WithThePc() {
         eventually("the settings of RetroArch", 120) {
             true.takeIf { "retroarch.cfg" in shell("su 0 ls /data/media/0/Android/data/$RETRO/files") }
         }
-        SystemClock.sleep(20_000) // it unpacks its files
+        runCatching {
+            eventually("its files unpacked", 90) {
+                true.takeIf { Regex("bundle_assets_extract_last_version = \"[1-9]").containsMatchIn(shell("su 0 cat /data/media/0/Android/data/$RETRO/files/retroarch.cfg")) }
+            }
+        }
         shell("screencap -p /sdcard/SyncSaveScreens/retroarch-first.png")
         am("force-stop $RETRO")
         if (!core) return
@@ -59,6 +63,8 @@ class RetroArchTest : WithThePc() {
         await("the games recognised", 60) { m -> !m.scanning && m.folders[0].games.isNotEmpty() && m.folders[0].games.all { it.status == "known" } }
         pad("done")
         synced()
+        // The picker of Android showed its folders, which woke it.
+        am("force-stop $RETRO")
     }
 
     private fun start() {

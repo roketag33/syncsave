@@ -1184,7 +1184,7 @@ class MainActivity : Activity() {
             Screen.SETTINGS to listOf("name"),
             Screen.RENAME to listOf("key-65"), Screen.ACCOUNT to listOf("browser"), Screen.UNPAIR to listOf("cancel"), Screen.ABOUT to listOf("back"),
             Screen.EMULATORS to listOf("emulator-melonds", "emulator-retroarch", "emulator-eden"), Screen.FOLDER to listOf("pick"),
-            Screen.GATE to listOf("close", "retry", "choose", "here", "back"), Screen.CONFLICT to listOf("take-0"),
+            Screen.GATE to listOf("list", "close", "retry", "choose", "here", "back"), Screen.CONFLICT to listOf("take-0"),
             Screen.NEW_SAVE to listOf("zero"), Screen.UPDATE to listOf("allow", "retry", "back"),
             Screen.GAMES to listOf("allow", "show", "done", "again", "stop", "profile-0"),
         )
