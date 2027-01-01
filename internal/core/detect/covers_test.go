@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -75,8 +76,14 @@ func TestCoversFollowNoLink(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "covers"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if os.Symlink(secret, filepath.Join(dir, "covers", "Game.png")) != nil || os.Symlink(filepath.Dir(secret), filepath.Join(dir, "Boxshelf Art")) != nil {
-		t.Skip("no link may be made on this system")
+	art := filepath.Join(dir, "Boxshelf Art")
+	if runtime.GOOS == "windows" {
+		junctionOrSkip(t, filepath.Dir(secret), art)
+	} else if err := os.Symlink(filepath.Dir(secret), art); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(dir, "covers", "Game.png")); err != nil {
+		t.Logf("only a folder may be linked on this system: %v", err)
 	}
 	cat, _ := adapters.Embedded()
 	a, _ := cat.Lookup("melonds")
