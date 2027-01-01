@@ -251,7 +251,7 @@ Distribution (story 10.7) :
 ### Le jeu s'ouvre tout seul `[DEMANDE DE L'UTILISATEUR 2027-01-01]`
 
 - **E10-REQ-84 — Le jeu, pas la liste :** WHEN la sauvegarde choisie est en place et qu'une recette est prouvée, l'application doit ouvrir ce jeu dans l'émulateur. Les refus de E10-REQ-37 et E10-REQ-81 passent avant.
-- **E10-REQ-85 — La même sauvegarde :** Une recette ne doit exister que si l'émulateur lit et écrit alors la même sauvegarde que depuis sa liste. Pour melonDS, l'application ne doit donner qu'un chemin, jamais une adresse. (INV-3)
+- **E10-REQ-85 — La même sauvegarde :** Une recette ne doit exister que si l'émulateur lit et écrit alors la même sauvegarde que depuis sa liste. Pour melonDS, l'application ne doit jamais donner l'adresse du fichier lui-même, qui peut mener à une sauvegarde dans son dossier privé. (INV-3)
 - **E10-REQ-86 — Dit avant :** IF le jeu ne peut pas s'ouvrir tout seul, THEN l'écran doit le dire avant d'ouvrir l'émulateur, et nommer le jeu à choisir.
 - **E10-REQ-87 — Le bon fichier ou rien :** L'application doit ouvrir un fichier de jeu seulement s'il est le seul possible pour cette sauvegarde. Elle ne doit ni le copier, ni l'envoyer, ni journaliser son chemin. (INV-1, INV-2)
 - **E10-REQ-88 — Aucun jeu en cours perdu :** L'application ne doit pas demander un jeu à un émulateur ouvert qui se fermerait sans écrire sa sauvegarde.
