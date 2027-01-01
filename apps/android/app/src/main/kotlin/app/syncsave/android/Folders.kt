@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
-import android.system.Os
 import app.syncsave.core.mobile.App
 import app.syncsave.core.mobile.Mobile
 import app.syncsave.core.mobile.Profiles
@@ -282,13 +281,13 @@ class Folders(private val context: Context, private val closure: Closure) {
     fun ready(core: App, app: String, adapter: String, title: String): Ready? = runCatching {
         val game = core.opening(app, adapter, title)
         val tree = game.role.takeIf { game.file.isNotEmpty() }?.let { tree(app, it) } ?: return null
-        val path = try {
-            ParcelFileDescriptor.adoptFd(documents(tree).openRead(game.file)).use { Os.readlink("/proc/self/fd/${it.fd}") }
+        val ready = try {
+            Ready.of(ParcelFileDescriptor.adoptFd(documents(tree).openRead(game.file)), game.core)
         } finally {
             rest()
         }
         // A pipe of the provider, or a file deleted meanwhile, has another name.
-        Ready(path, game.core).takeIf { path.startsWith("/") && File(path).name == File(game.file).name }
+        ready.takeIf { it.path.startsWith("/") && File(it.path).name == File(game.file).name }
     }.getOrNull()
 
     /** Reads the folders linked again, and says what they hold. */
