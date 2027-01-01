@@ -87,7 +87,8 @@ function continueButton(dialog: HTMLElement) {
 }
 
 async function openGame(user: UserEvent) {
-  await user.click(await screen.findByRole('button', { name: game }));
+  await screen.findByRole('button', { name: game });
+  await user.click(screen.getByRole('button', { name: t('desktop.history.title') }));
   return screen.findByTestId('game-detail');
 }
 
@@ -635,12 +636,12 @@ describe('history (E04-REQ-49, INV-8, INV-16)', () => {
     for (const button of within(detail).getAllByRole('button', { name: t('conflict.continue') })) expect(button).toBeDisabled();
   });
 
-  it('has no detail for the row of an emulator no longer supported', async () => {
+  it('has no history for an emulator no longer supported', async () => {
     const fake = new FakeTransport();
     fake.status = statusOf([{ bindings: [binding('gone', 'failed', { cause: 'unknown_adapter', display_name: undefined })] }]);
     start(fake);
-    const row = await screen.findByTestId('game-row');
-    expect(within(row).queryByRole('button')).toBeNull();
+    await screen.findByTestId('game-row');
+    expect(within(screen.getByTestId('game-panel')).queryByRole('button')).toBeNull();
   });
 });
 
@@ -892,8 +893,7 @@ describe('restoring beside a Version not sent yet (follow-up review)', () => {
   }
 
   async function openRestore(user: UserEvent) {
-    await user.click(await screen.findByRole('button', { name: game }));
-    const detail = await screen.findByTestId('game-detail');
+    const detail = await openGame(user);
     const items = await within(detail).findAllByTestId('history-item');
     const item = items.find((i) => i.dataset.version === versionC) as HTMLElement;
     await user.click(within(item).getByRole('button', { name: t('conflict.continue') }));

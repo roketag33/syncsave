@@ -7,7 +7,7 @@
 // (a disposable Postgres). Every value here is synthetic.
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, closeSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync, closeSync } from 'node:fs';
 import { createServer as createHttpServer, request as httpRequest, type Server } from 'node:http';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -242,7 +242,25 @@ export class Harness {
 
   private daemonEnv(): NodeJS.ProcessEnv {
     const fresh = this.options.fresh ? this.freshEnv(this.dir) : {};
-    return { ...process.env, ...fresh, SYNCSAVE_STATE_DIR: this.stateDir };
+    // What the Daemon starts inherits it: the fake emulator, which is Node.
+    return { ...process.env, ...fresh, SYNCSAVE_STATE_DIR: this.stateDir, NODE_OPTIONS: `--require "${this.emulatorScript()}"` };
+  }
+
+  /** What the fake emulator does, and no other Node: a line in emulatorStarts, then 8 seconds of game. */
+  private emulatorScript(): string {
+    const script = path.join(this.dir, 'fake-emulator.cjs');
+    if (!existsSync(script)) {
+      const starts = JSON.stringify(this.emulatorStarts);
+      writeFileSync(
+        script,
+        `if (/^eden(\\.exe)?$/.test(require('node:path').basename(process.execPath))) {
+  require('node:fs').appendFileSync(${starts}, 'started\\n');
+  setTimeout(() => process.exit(0), 8000);
+}
+`,
+      );
+    }
+    return script.replaceAll('\\', '/');
   }
 
   private deviceEnv(): NodeJS.ProcessEnv {
@@ -388,6 +406,29 @@ export class Harness {
       child.stderr?.on('data', (b: Buffer) => (stderr += b.toString('utf8')));
       child.on('error', reject);
       child.on('close', (code) => resolve({ code, stderr }));
+    });
+  }
+
+  /** What the fake emulator writes each time it starts. */
+  get emulatorStarts(): string {
+    return path.join(this.dir, 'emulator-starts');
+  }
+
+  /**
+   * A fake Eden in a folder of its own: Node under the name of the emulator.
+   * A script read before anything else notes that it started, then ends after
+   * a while. The player runs it once: the Daemon learns where it is.
+   */
+  async playOnceInEmulator(): Promise<void> {
+    const folder = path.join(this.dir, 'apps', 'eden');
+    mkdirSync(folder, { recursive: true });
+    const exe = path.join(folder, process.platform === 'win32' ? 'eden.exe' : 'eden');
+    copyFileSync(process.execPath, exe);
+    chmodSync(exe, 0o755);
+    const child = spawn(exe, [], { env: this.daemonEnv(), stdio: 'ignore' });
+    await new Promise<void>((resolve, reject) => {
+      child.on('error', reject);
+      child.on('close', () => resolve());
     });
   }
 

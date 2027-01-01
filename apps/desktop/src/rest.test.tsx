@@ -57,7 +57,7 @@ describe('the application at rest', () => {
     const fake = quietFake();
     fake.attention = 'ab12';
     render(<App transport={fake} lang="fr" />);
-    await screen.findByText('Synthetic Quest');
+    await screen.findByRole('button', { name: 'Synthetic Quest' });
     await poll();
     await poll();
     await waitFor(() => expect(fake.rests).toContain('ab12'));

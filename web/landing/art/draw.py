@@ -856,6 +856,296 @@ def fireside():
     return a
 
 
+# The shelf of the applications: each game stands on a plank, in the shape of
+# what its console reads. Generic shapes: no mark, no name, no colour of a brand.
+
+CART = (56, 50)  # a cell of carts.png; each shape stands at its bottom left
+
+
+class Cart(Body):
+    """A shape with a window: the label shows through it, drawn by the page."""
+
+    def __init__(self, w, h, label, round_label=False):
+        super().__init__(w, h)
+        self.label, self.round_label = label, round_label
+
+    def rect(self, x0, y0, x1, y1, col):
+        for y in range(y0, y1):
+            for x in range(x0, x1):
+                self.a.put(x, y, col)
+
+    def clear(self, x0, y0, x1, y1):
+        self.a.px[y0:y1, x0:x1] = 0
+
+    def window(self, rim):
+        x, y, w, h = self.label
+        self.rect(x - 1, y - 1, x + w + 1, y + h + 1, rim)
+        self.clear(x, y, x + w, y + h)
+
+    def pins(self, x0, x1, y, step=4, w=2, h=2):
+        for x in range(x0, x1, step):
+            self.rect(x, y, x + w, y + h, '#c9a24a')
+
+
+def cart_nds():
+    b = Cart(44, 46, (6, 7, 32, 32))
+    b.shell(0, 0, 43, 45, 1, '#2b323d', '#5d6878', '#171c24')
+    b.clear(0, 6, 1, 12)
+    b.clear(43, 6, 44, 12)
+    b.rect(4, 5, 40, 41, '#11161d')
+    b.window('#11161d')
+    b.pins(8, 36, 42)
+    return b
+
+
+def cart_n3ds():
+    b = Cart(46, 46, (6, 8, 32, 31))
+    b.shell(0, 0, 43, 45, 1, '#8f9aa5', '#c6d0d6', '#5a6570')
+    b.shell(40, 3, 45, 13, 1, '#8f9aa5', '#c6d0d6', '#5a6570')
+    b.rect(40, 4, 44, 13, '#8f9aa5')
+    b.rect(4, 6, 40, 41, '#5a6570')
+    b.window('#3a434d')
+    b.pins(8, 36, 42)
+    return b
+
+
+def cart_switch():
+    b = Cart(32, 46, (4, 7, 24, 29))
+    b.shell(0, 0, 31, 45, 1, '#1c2029', '#4b5566', '#0e1117')
+    b.rect(3, 4, 29, 37, '#39424f')
+    b.window('#39424f')
+    b.rect(11, 39, 21, 43, '#0e1117')
+    b.rect(12, 39, 20, 40, '#39424f')
+    return b
+
+
+def cart_gba():
+    b = Cart(56, 34, (8, 7, 40, 20))
+    b.shell(0, 0, 55, 33, 1, '#4a4f63', '#868ca6', '#2b2f3e')
+    b.clear(0, 26, 3, 34)
+    b.clear(53, 26, 56, 34)
+    b.rect(3, 26, 4, 34, '#868ca6')
+    b.rect(52, 26, 53, 34, '#2b2f3e')
+    b.window('#1a1d28')
+    b.pins(9, 48, 30)
+    return b
+
+
+def cart_gb():
+    b = Cart(44, 50, (6, 13, 32, 30))
+    b.shell(0, 0, 43, 49, 1, '#8a8f98', '#c3c8cd', '#565b65')
+    b.clear(39, 0, 44, 5)
+    b.rect(38, 1, 39, 5, '#565b65')
+    b.rect(38, 5, 43, 6, '#c3c8cd')
+    for y in (3, 6, 9):
+        b.rect(4, y, 36, y + 1, '#565b65')
+        b.rect(4, y + 1, 36, y + 2, '#c3c8cd')
+    b.window('#565b65')
+    for i, n in enumerate((7, 5, 3, 1)):
+        b.rect(22 - n // 2, 45 + i, 23 + n // 2, 46 + i, '#565b65')
+    return b
+
+
+def cart_nes():
+    b = Cart(50, 50, (17, 5, 28, 36))
+    b.shell(0, 0, 49, 49, 1, '#7d8087', '#b5b8bd', '#4b4d55')
+    for y in range(5, 41, 4):
+        b.rect(4, y, 13, y + 2, '#4b4d55')
+        b.rect(4, y + 2, 13, y + 3, '#a0a3a9')
+    b.window('#4b4d55')
+    b.rect(8, 44, 42, 50, '#2b2d34')
+    b.pins(11, 40, 46, 3, 2, 4)
+    return b
+
+
+def cart_snes():
+    b = Cart(56, 42, (12, 8, 32, 23))
+    b.shell(0, 9, 55, 41, 2, '#8d8a99', '#c5c2cf', '#575466')
+    b.shell(7, 0, 48, 41, 3, '#8d8a99', '#c5c2cf', '#575466')
+    b.rect(1, 41, 55, 42, '#575466')
+    for x in (3, 50):
+        for y in range(15, 36, 4):
+            b.rect(x, y, x + 3, y + 2, '#575466')
+    b.window('#575466')
+    b.rect(18, 35, 38, 39, '#575466')
+    b.rect(18, 38, 38, 39, '#c5c2cf')
+    return b
+
+
+def cart_n64():
+    b = Cart(54, 42, (10, 9, 34, 25))
+    for x in range(54):  # a round top
+        top = int(round(7 * (abs(x - 26.5) / 27) ** 2.4))
+        for y in range(top, 42):
+            b.a.put(x, y, '#c5c2cf' if y == top else '#9ba0a8' if x in (0, 1) else '#4f545d' if x in (52, 53) or y == 41 else '#737983')
+    b.rect(5, 6, 6, 38, '#4f545d')
+    b.rect(48, 6, 49, 38, '#4f545d')
+    b.window('#4f545d')
+    b.rect(14, 37, 40, 41, '#33373e')
+    return b
+
+
+def cart_md():
+    b = Cart(54, 42, (9, 8, 36, 24))
+    b.shell(0, 4, 53, 41, 5, '#22252b', '#565c66', '#0d0f13')
+    b.shell(4, 0, 49, 36, 3, '#22252b', '#565c66', '#0d0f13')
+    b.rect(1, 9, 53, 34, '#22252b')
+    b.rect(0, 9, 1, 34, '#565c66')
+    b.rect(53, 9, 54, 34, '#0d0f13')
+    b.window('#0d0f13')
+    for x in range(12, 42, 4):
+        b.rect(x, 36, x + 2, 39, '#0d0f13')
+        b.rect(x + 2, 36, x + 3, 39, '#3a3f48')
+    return b
+
+
+def cart_disc(n, rim, light, hub, core):
+    """A disc; its label is a circle, and the hub stands on it."""
+    b = Cart(n, n, (1, 1, n - 2, n - 2), True)
+    mid = (n - 1) / 2
+    for y in range(n):
+        for x in range(n):
+            r = np.hypot(x - mid, y - mid)
+            if r <= mid and r > mid - 1.6:
+                b.a.put(x, y, light if x + y < n * 0.8 else rim)
+            elif r <= 3:
+                b.a.put(x, y, '#08131d')
+            elif r <= 6:
+                b.a.put(x, y, core)
+            elif r <= 8:
+                b.a.put(x, y, light if x + y < n - 1 else hub)
+    return b
+
+
+def cart_umd():
+    b = Cart(46, 46, (6, 5, 34, 34), True)
+    b.shell(0, 0, 45, 45, 10, '#b9c0c6', '#eef2f2', '#727c86')
+    b.rect(0, 34, 46, 46, '#b9c0c6')
+    b.shell(0, 30, 45, 45, 2, '#b9c0c6', '#b9c0c6', '#727c86')
+    b.rect(1, 29, 45, 32, '#b9c0c6')
+    for y in range(46):
+        for x in range(46):
+            r = np.hypot(x - 22.5, y - 21.5)
+            if r <= 17:
+                b.a.px[y, x] = 0
+            elif r <= 18.2:
+                b.a.put(x, y, '#727c86')
+            if r <= 2.5:
+                b.a.put(x, y, '#08131d')
+            elif r <= 6:
+                b.a.put(x, y, '#eef2f2' if x + y < 44 else '#8d98a2')
+    b.rect(16, 42, 30, 44, '#727c86')
+    return b
+
+
+def cart_card():
+    """Any other console."""
+    b = Cart(38, 46, (4, 5, 30, 34))
+    b.shell(0, 0, 37, 45, 2, '#35515c', '#7fa3a6', '#16303a')
+    b.window('#16303a')
+    b.rect(10, 41, 28, 43, '#16303a')
+    return b
+
+
+def cart_none():
+    """The outline of a game that is not there, as the one of a new player."""
+    b = Cart(38, 46, (4, 5, 30, 34))
+    for y in range(46):
+        for x in range(38):
+            edge = min(x, 37 - x, y, 45 - y)
+            corner = min(x, 37 - x) + min(y, 45 - y)
+            if corner >= 2:
+                b.a.put(x, y, '#7fb0ab' if edge == 0 or corner == 2 else '#142c3c')
+    for x in range(13, 25):
+        for d in (0, 1):
+            b.a.put(x, 22 + d, '#7fb0ab')
+            b.a.put(18 + d, x + 4, '#7fb0ab')
+    return b
+
+
+# In the order of carts.png. apps/desktop/src/model/shelf.ts has the same
+# sizes and labels: change both.
+CARTS = {
+    'nds': cart_nds, 'n3ds': cart_n3ds, 'switch': cart_switch, 'gba': cart_gba, 'gb': cart_gb, 'nes': cart_nes, 'snes': cart_snes, 'n64': cart_n64, 'md': cart_md,
+    'gc': lambda: cart_disc(40, '#7d8792', '#c9d0d8', '#9aa3ad', '#6d7886'), 'wii': lambda: cart_disc(46, '#a9b4bb', '#f1f5f5', '#c3ccd1', '#8b979f'),
+    'wiiu': lambda: cart_disc(46, '#2f5f74', '#9fd3e0', '#5f93a6', '#274c5c'), 'ps': lambda: cart_disc(46, '#22252b', '#6d7480', '#3a3f48', '#14161b'),
+    'umd': cart_umd, 'card': cart_card, 'none': cart_none,
+}
+
+
+def carts():
+    w, h = CART
+    a = Canvas(0, 0, w * len(CARTS), h)
+    for i, draw in enumerate(CARTS.values()):
+        b = draw()
+        a.paste(i * w, h - b.a.h, b.a.px)
+    return a.px
+
+
+# The drawn label of a game without a picture: one of four views, in the shade
+# of one of the capes. The page writes the name over the plain part, above.
+
+LABEL = 48
+
+
+def label(hue, view):
+    cape, shade, light = CAPES[hue]
+    dark = '#%02x%02x%02x' % tuple(int(v * 0.52) for v in rgb(shade))
+    mid = '#%02x%02x%02x' % tuple(int(a * 0.55 + b * 0.45) for a, b in zip(rgb(shade), rgb(cape)))
+    a = Canvas(0, 0, LABEL, LABEL, seed=hue * 4 + view)
+    for y in a.ys:
+        for x in a.xs:
+            a.put(x, y, mid if (y - 24) / 26 > BAYER[y % 4, x % 4] else shade)
+    if view == 0:  # two peaks
+        for px, top in ((15, 30), (35, 35)):
+            for y in range(top, LABEL):
+                for x in range(px - (y - top), px + (y - top) + 1):
+                    a.put(x, y, light if x < px and y < top + 4 else cape if x < px else dark)
+    elif view == 1:  # the sea
+        for y in range(36, LABEL):
+            for x in a.xs:
+                wave = (x + (y // 3) * 5) % 12
+                a.put(x, y, light if y % 3 == 0 and wave < 4 else cape if y % 3 == 0 and wave < 7 else dark)
+    elif view == 2:  # firs
+        for px, top in ((6, 35), (17, 30), (28, 34), (40, 31)):
+            for y in range(top, LABEL):
+                k = (y - top) % 6 // 2 + (y - top) // 6 * 2 + 1
+                for x in range(px - k, px + k + 1):
+                    a.put(x, y, cape if x <= px - k + 1 else dark)
+        for x in a.xs:
+            for y in (46, 47):
+                a.put(x, y, dark)
+    else:  # towers
+        for px, w, top in ((3, 9, 36), (14, 12, 30), (28, 7, 38), (37, 9, 33)):
+            for y in range(top, LABEL):
+                for x in range(px, px + w):
+                    if y < top + 2 and (x - px) % 4 > 1:
+                        continue
+                    a.put(x, y, cape if x < px + 2 else dark)
+            a.put(px + w // 2, top + 5, light)
+            a.put(px + w // 2, top + 6, light)
+        for x in a.xs:
+            for y in (45, 46, 47):
+                a.put(x, y, dark)
+    return a.px
+
+
+def labels():
+    """The capes from left to right, the views from top to bottom."""
+    return np.concatenate([np.concatenate([label(h, v) for h in range(len(CAPES))], 1) for v in range(4)], 0)
+
+
+def plank():
+    a = Canvas(0, 0, 300, 14)
+    for x in a.xs:
+        for y in a.ys:
+            col = '#e0a35c' if y == 0 else '#a8643a' if y < 5 else '#8a4f30' if y < 9 else '#6d3b2e' if y < 12 else '#3a1f20'
+            if 1 < y < 12 and (x * 7 + y * 13) % 41 < 3:
+                col = '#6d3b2e' if y < 9 else '#552c26'
+            a.put(x, y, col)
+    return a.px
+
+
 # What the page never syncs, in cold greys: nothing here is a save.
 
 COLD = ('#7f979d', '#b7c6c4', '#3f5963')
@@ -985,6 +1275,9 @@ def main():
     save(moon(), 'moon')
     save(traveller(), 'walk')
     save(players(), 'players')
+    save(carts(), 'carts')
+    save(labels(), 'labels')
+    save(plank(), 'plank')
     for name, draw in (('step-1', step_install), ('step-2', step_find), ('step-3', step_play), ('dawn', dawn), ('lost', lost), ('rest', rest), ('fireside', fireside)):
         save(draw().px, name)
     for kind in ('pc', 'deck', 'hand', 'phone'):
@@ -1025,6 +1318,20 @@ def main():
             sheet.alpha_composite(im, (x, y))
             x, line = x + im.width + 14, max(line, im.height)
         sheet.convert('RGB').save(look / 'look-scenes.png')
+        shelf = Image.new('RGBA', (CART[0] * len(CARTS), LABEL * 4 + CART[1]), rgb('#0b1a28') + (255,))
+        shelf.alpha_composite(Image.open(out / 'labels.png').convert('RGBA'), (0, CART[1]))
+        for i, draw in enumerate(CARTS.values()):
+            b, view = draw(), label(i % len(CAPES), i % 4)
+            x, y, w, h = b.label
+            left, top = i * CART[0], CART[1] - b.a.h
+            if list(CARTS)[i] != 'none':
+                part = Image.fromarray(view[LABEL - h:, (LABEL - w) // 2:(LABEL - w) // 2 + w].copy(), 'RGBA')
+                if b.round_label:
+                    yy, xx = np.mgrid[0:h, 0:w]
+                    part.putalpha(Image.fromarray(np.where(np.hypot(xx - (w - 1) / 2, yy - (h - 1) / 2) <= w / 2, 255, 0).astype(np.uint8)))
+                shelf.alpha_composite(part, (left + x, top + y))
+            shelf.alpha_composite(Image.fromarray(b.a.px, 'RGBA'), (left, top))
+        shelf.resize((shelf.width * 2, shelf.height * 2), Image.NEAREST).convert('RGB').save(look / 'look-shelf.png')
         Image.open(out / 'dawn.png').convert('RGB').resize((W * 3, 122 * 3), Image.NEAREST).save(look / 'look-dawn.png')
 
 

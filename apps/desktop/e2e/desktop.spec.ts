@@ -129,10 +129,10 @@ test.describe.serial('desktop interface', () => {
     await page.getByTestId('player').first().click();
     await expect(page.getByTestId('change-player')).toContainText(fr['desktop.profiles.main'] ?? '');
 
-    // Its game says when and where the save was made; a click opens its saves.
+    // Its game is chosen on the shelf; under it, its save says when and where it was made.
     await expectUpToDate(page);
-    await expect(row(page).getByTestId('current-save')).toContainText(fr['desktop.playthroughs.here'] ?? '', settle);
-    await row(page).getByRole('button').click();
+    await expect(row(page).getByRole('button')).toHaveAttribute('aria-current', 'true');
+    await expect(slot(fr['desktop.playthroughs.main'] ?? '')).toContainText(fr['desktop.playthroughs.here'] ?? '', settle);
     await expect(slot(fr['desktop.playthroughs.main'] ?? '')).toContainText(active);
 
     // A new one, from the beginning: no name, no save.
@@ -145,8 +145,61 @@ test.describe.serial('desktop interface', () => {
     expect(existsSync(h.saveFile)).toBe(false);
 
     // The first one is back, byte for byte.
-    await slot(fr['desktop.playthroughs.main'] ?? '').getByRole('button', { name: fr['desktop.playthroughs.use'] }).click();
+    await slot(fr['desktop.playthroughs.main'] ?? '').getByRole('button').click();
+    await page
+      .getByTestId('game-panel')
+      .getByRole('button', { name: fr['desktop.play.use_only'] })
+      .click();
     await expect(slot(fr['desktop.playthroughs.main'] ?? '')).toContainText(active, settle);
+    expect(readFileSync(h.saveFile).equals(first)).toBe(true);
+  });
+
+  // The shelf: the player, the game, another save, "Play", with a fake
+  // emulator. Nothing tells which file is the game: the emulator opens on its list.
+  test('"Play" puts another save in place, then opens the emulator this device saw run', async ({ page }) => {
+    test.setTimeout(300_000);
+    const h = harness!;
+    const first = readFileSync(h.saveFile);
+    const starts = () => (existsSync(h.emulatorStarts) ? readFileSync(h.emulatorStarts, 'utf8').split('\n').length - 1 : 0);
+    const slot = (name: string) => page.getByTestId('playthrough').filter({ hasText: name });
+    const outcome = page.getByTestId('play-outcome');
+    await page.goto(h.appUrl);
+    await enterAsLastPlayer(page);
+    await expectUpToDate(page);
+
+    // The emulator never ran here: the window says what to do, and nothing opens.
+    await expect(page.getByTestId('play')).toHaveText((fr['desktop.play.open_emulator'] ?? '').replace('{emulator}', 'Eden'), settle);
+    await page.getByTestId('play').click();
+    await expect(outcome).toHaveAttribute('data-outcome', 'no_program', settle);
+    await expect(page.getByTestId('play')).toHaveCount(0);
+    expect(starts()).toBe(0);
+
+    // The player opens it once: from then on, this device knows.
+    await h.playOnceInEmulator();
+    expect(starts()).toBe(1);
+    await slot('Sans mourir').getByRole('button').click();
+    await expect(slot('Sans mourir').getByRole('button')).toHaveAttribute('aria-pressed', 'true');
+    expect(readFileSync(h.saveFile).equals(first)).toBe(true);
+    await page.getByTestId('play').click();
+    await expect(outcome).toHaveAttribute('data-outcome', 'opened_emulator', settle);
+    await expect.poll(starts, settle).toBe(2);
+    await expect(slot('Sans mourir')).toHaveAttribute('aria-current', 'true', settle);
+    expect(existsSync(h.saveFile)).toBe(false);
+
+    // While it runs, no second one opens and no save changes place.
+    const main = fr['desktop.playthroughs.main'] ?? '';
+    await slot(main).getByRole('button').click();
+    await page.getByTestId('play').click();
+    await expect(outcome).toHaveAttribute('data-outcome', 'emulator_open', settle);
+    expect(starts()).toBe(2);
+    expect(existsSync(h.saveFile)).toBe(false);
+
+    // The first save comes back, byte for byte, once the emulator is closed.
+    await expect(async () => {
+      await page.getByTestId('play').click();
+      await expect(outcome).toHaveAttribute('data-outcome', 'opened_emulator', { timeout: 10_000 });
+    }).toPass(settle);
+    await expect(slot(main)).toHaveAttribute('aria-current', 'true', settle);
     expect(readFileSync(h.saveFile).equals(first)).toBe(true);
   });
 

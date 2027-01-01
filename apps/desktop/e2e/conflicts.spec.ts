@@ -156,8 +156,9 @@ test.describe.serial('Conflicts, history and restoration', () => {
 
     // The history of the game: the Version not taken comes first (E04-REQ-50).
     await page.getByRole('button', { name: msg('desktop.action.back') }).click();
-    await page.getByRole('button', { name: game }).click();
-    await page.getByTestId('game-detail').locator('[aria-expanded=false]').click();
+    await page.getByRole('button', { name: game, exact: true }).click();
+    const named = msg('desktop.history.go_back', { name: msg('desktop.playthroughs.main') });
+    await page.getByTestId('game-panel').getByRole('button', { name: named }).click();
     const items = page.getByTestId('history-item');
     await expect(items.first()).toContainText(msg('desktop.history.not_taken'), settle);
 

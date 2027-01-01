@@ -2,11 +2,15 @@
 // unit and component tests. No real save, device or token.
 import type {
   ConflictEntry,
+  Covers,
+  CoversRequest,
   ConflictsResult,
   ConflictVersions,
   HistoryEntry,
   LaunchState,
   LibraryResult,
+  OpenGameRequest,
+  OpenGameResult,
   SaveKey,
   StateCode,
   StatusBinding,
@@ -192,6 +196,28 @@ export class FakeTransport implements Transport {
    */
   library: LibraryResult | null = null;
   onLibrary: (path: string, body: unknown) => Promise<LibraryResult> = async () => this.library ?? soloLibrary;
+  /** What GET /v1/game-images answers: a PNG in base64; by default this device has none any more. */
+  onGameImage: (id: string) => Promise<{ png: string }> = async () => {
+    throw new LocalApiError(404, 'unknown_image');
+  };
+  /** What GET /v1/covers answers; null is a Daemon that downloads none. */
+  covers: Covers | null = null;
+  onCovers: (body: CoversRequest) => Promise<Covers> = async (body) => {
+    this.covers = { ...(this.covers as Covers), ...body, ...(body.allowed === undefined ? {} : { answered: true }) };
+    return this.covers;
+  };
+  onRemoveCover: (body: { adapter: string; title_id: string }) => Promise<LibraryResult> = async (body) => {
+    const game = this.library?.games.find((g) => g.adapter === body.adapter && g.title_id === body.title_id);
+    if (!game) throw new LocalApiError(404, 'unknown_game');
+    for (const key of ['cover_id', 'cover_source', 'image_id', 'image_kind'] as const) delete game[key];
+    return this.library as LibraryResult;
+  };
+  /** What POST /v1/games/open answers; by default the save asked is in place and the game opens. */
+  onOpenGame: (body: OpenGameRequest) => Promise<OpenGameResult> = async (body) => {
+    const game = this.library?.games.find((g) => g.adapter === body.adapter && g.title_id === body.title_id);
+    if (game && body.playthrough) for (const p of game.playthroughs) p.active = p.here = p.id === body.playthrough;
+    return { outcome: game?.opens_game ? 'opened_game' : 'opened_emulator', emulator: 'Eden' };
+  };
   /**
    * What GET /v1/conflicts answers; when null, one entry without Versions
    * for each Save the status says is in conflict.
@@ -369,6 +395,17 @@ export class FakeTransport implements Transport {
       case 'POST /v1/library/playthroughs':
         this.library = await this.onLibrary(path, options.body);
         return structuredClone(this.library) as T;
+      case 'GET /v1/game-images':
+        return (await this.onGameImage(options.query?.image_id ?? '')) as T;
+      case 'GET /v1/covers':
+        if (this.covers === null) throw new LocalApiError(404, 'not_found');
+        return structuredClone(this.covers) as T;
+      case 'POST /v1/covers':
+        return structuredClone(await this.onCovers(options.body as CoversRequest)) as T;
+      case 'POST /v1/covers/remove':
+        return structuredClone(await this.onRemoveCover(options.body as { adapter: string; title_id: string })) as T;
+      case 'POST /v1/games/open':
+        return (await this.onOpenGame(options.body as OpenGameRequest)) as T;
       case 'GET /v1/games':
         return { games: structuredClone(this.games) } as T;
       case 'POST /v1/sync': {

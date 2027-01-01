@@ -252,7 +252,7 @@ Les sept états du diagramme d'états de la sauvegarde du PRD v1.6 (quatre état
 | Premier lancement, aucun compte | bureau, Decky, console | bureau : ECR-10 ; Decky : ECR-31 ; console : ECR-40. Deux voies partout : « Commencer sur cet appareil » (nouveau compte, sans saisie) ou « J'utilise déjà {produit} sur un autre appareil » (code d'appairage) ; le bureau ajoute « J'ai une clé de licence ». Aucune autre fonction avant que l'appareil ait un compte (INV-20). |
 | Aucun émulateur trouvé | ECR-13 | « Aucun émulateur du catalogue trouvé à son emplacement habituel. » Actions : « Choisir un dossier » (ECR-25) et liste des émulateurs pris en charge. Jamais un écran vide. |
 | Sauvegarde supprimée de l'appareil | bureau, Decky | Ni échec, ni attente, ni notification : la ligne passe en fin de liste, pastille « Supprimée » (trait, `status-neutral`), et « Supprimée de cet appareil. Elle reste dans votre compte. » Elle ne compte dans aucun état global. Si un autre émulateur de l'appareil a encore la sauvegarde, la ligne ne parle que de lui. La console et Android ne montrent plus le jeu. Une sauvegarde dont le disque ou la carte n'est plus là reste un échec `[HYPOTHÈSE]`. |
-| Aucune sauvegarde encore | ECR-16 | « Jouez à un jeu : sa sauvegarde apparaîtra ici ensuite. » |
+| Aucune sauvegarde encore | ECR-16 | La planche, la silhouette « Un jeu manque ? » et « Jouez à un jeu : sa sauvegarde apparaîtra ici ensuite. » |
 | Chargement | toutes | squelette de liste sur le bureau ; texte « Chargement… » sur console ; jamais de spinner seul plus de 1 s sans texte |
 | Hors ligne | toutes | pastille globale « Hors ligne » ; les jeux restent jouables ; aucun message bloquant (sauf ECR-42 qui annonce 3 s le lancement non vérifié) |
 | Stockage en erreur | bureau, Decky, console | bandeau Problèmes ; `failure.storage` ; action « Reconnecter » sur le bureau, renvoi vers le bureau ou ECR-06 sur les surfaces manette |
@@ -278,7 +278,7 @@ Les sept états du diagramme d'états de la sauvegarde du PRD v1.6 (quatre état
 
 ## Primitives d'interaction
 
-**Bureau (souris et clavier).** Tout se fait au clavier : Tab dans l'ordre de lecture, Entrée active, Échap ferme la modale du dessus. Raccourci global optionnel « Synchroniser maintenant » `[HYPOTHÈSE]`. Le clic sur l'icône de la zone de notification ouvre ECR-22 ; le double-clic ouvre ECR-16.
+**Bureau (souris et clavier).** Tout se fait au clavier : Tab dans l'ordre de lecture, Entrée active, Échap ferme la modale du dessus, sinon remonte d'un pas. Une manette fait de même quand la fenêtre est devant `[2027-01-01]`. Raccourci global optionnel « Synchroniser maintenant » `[HYPOTHÈSE]`. Le clic sur l'icône de la zone de notification ouvre ECR-22 ; le double-clic ouvre ECR-16.
 
 **Decky (manette du Steam Deck).** Conventions Steam : croix directionnelle pour le focus, A valide, B revient, Y ouvre les détails, X lance « Synchroniser maintenant » sur le panneau `[HYPOTHÈSE]`. L'écran tactile marche aussi, jamais exigé. Le clavier Steam s'ouvre pour la saisie du code d'appairage.
 
@@ -438,8 +438,30 @@ Mise en route visée : moins de 5 minutes d'effort du joueur, soit le palier Bon
 - **ECR-14 — Premier rapprochement.** Seulement si des jeux existent déjà sur le compte avec un contenu différent. « Ce PC a déjà des sauvegardes de 2 jeux que vous avez ailleurs. » Une carte de conflit par jeu ([CONF-1 à CONF-10](#règles)).
 - **ECR-15 — Premier envoi et réussite.** Barre de progression par jeu, puis `first_sync.done` avec le nombre de sauvegardes. Action suivante proposée : « Ajouter un autre appareil » (ECR-21), accompagnée de `account.trial_hint` pendant l'essai (R-10). Le temps depuis le premier lancement est mesuré ici, en horloge monotone (OKR-5, INV-16).
 - **ECR-29 — « Qui joue ? » (premier écran).** `[2027-01-01, demande de l'utilisateur : « d'abord choisir ton profil, ensuite choisir ton jeu et après choisir ta sauvegarde »]` Les joueurs autour du feu, puis « Nouveau joueur » (huit joueurs au plus). S'ouvre **toujours** quand le joueur ouvre la fenêtre, même avec un seul joueur (sa décision du 2027-01-01). Le dernier joueur a le focus : un appui ou Entrée suffit, sans attente ni changement, hors ligne compris ; les flèches vont de l'un à l'autre, Échap garde le joueur actuel. Jamais devant un Conflit ou un jeu en pause, pendant l'installation guidée, ni dans une fenêtre ouverte cachée, où il attend que quelqu'un la regarde. « Joueur 1 » a un lien « Donner un nom ». Créer un joueur ne le fait pas jouer : il rejoint le feu et reçoit le focus `[HYPOTHÈSE]`. Un échec se dit sur place.
-- **ECR-16 — Jeux (fenêtre principale).** `[2027-01-01]` Titre « Les jeux de {joueur} » ; en haut à gauche, le joueur et « Changer de joueur », même quand il est seul. Une ligne par jeu, qui s'ouvre tout entière : nom, nombre de sauvegardes, la sauvegarde que le jeu ouvre avec sa date et son appareil, l'état quand il n'est pas « À jour ». Les émulateurs et la dernière activité n'y sont plus. Onglets Jeux, Appareils, Réglages. Avant : ligne d'état global plus « Synchroniser maintenant » ; bandeaux À trancher et Problèmes ; liste des jeux avec pastilles ; recherche et filtre par état. Nom des jeux Switch : donné par un catalogue embarqué à partir du TitleID ; un TitleID absent du catalogue est montré au joueur, et le jeu reste « à confirmer » jusqu'à ce qu'il confirme de quel jeu il s'agit (ECR-25, `catalog.unknown_title`) (UXQ-7) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
-- **ECR-17 — « Quelle sauvegarde ? ».** `[2027-01-01]` Un emplacement numéroté par sauvegarde : nom, date et appareil, ou « Pas encore commencée » ; « Le jeu ouvre celle-ci » en jaune sur une seule ; « Choisir » sur les autres ; « Renommer » ; « Nouvelle sauvegarde » (20 au plus). Émulateur ouvert : « Fermez {émulateur} : le jeu ouvrira celle-ci ensuite. » Une carte mémoire de plusieurs jeux n'a qu'un emplacement, et le dit. L'historique est sous le lien « Revenir en arrière dans « {sauvegarde} » », lu seulement quand il s'ouvre.
+- **ECR-16 — L'étagère (fenêtre principale).** `[2027-01-01, demande de l'utilisateur : « comme sur Netflix, notre profil, ensuite le jeu, parmi les différents jeux classés par console, et ensuite la save »]` Les jeux sont debout sur une planche, chacun sous la forme du support de sa console ; le jeu choisi est en grand.
+  - **En haut** : le joueur (« Changer de joueur », même quand il est seul), les onglets Jeux, Appareils, Réglages, l'état global et « Synchroniser maintenant » ; puis les bandeaux À trancher et Problèmes s'il y en a ; puis les consoles du joueur, « Tous » d'abord, dès qu'il en a deux. Une recherche par nom apparaît à partir de 13 jeux `[HYPOTHÈSE]`.
+  - **L'ordre** : le dernier jeu joué est choisi à l'arrivée et vient en premier, avec les autres jeux de sa console ; le reste par console, puis par nom. L'ordre se fixe à l'ouverture : une synchro ne déplace jamais un jeu sous la main. « Dernier joué » vient de la date du Service (INV-16), jamais de celle d'un appareil (E04-REQ-17).
+  - **« Cartouches » ou « Jaquettes »** `[2027-01-01, décision de l'utilisateur : passer facilement de l'un à l'autre]` : un interrupteur toujours visible au-dessus de la planche ; un clic, la touche V ou le bouton du haut de la manette. L'étagère change sur place : même jeu choisi, au même endroit, même focus. Le choix est gardé et dit au Démon (`shown`). Au départ : cartouches `[HYPOTHÈSE]`. En mode « Cartouches », aucune jaquette n'est lue ni téléchargée. En mode « Jaquettes », un jeu sans jaquette garde sa cartouche.
+  - **L'accord pour télécharger** : la première fois que « Jaquettes » est choisi et qu'il en manque, une question sous « Jouer » : « Télécharger les jaquettes ? Le nom ou le code de vos jeux est envoyé à {site}, qui les fournit. Rien d'autre ne part. » « Oui » et « Non » ont la même touche ; rien n'attend la réponse ; elle ne revient pas. « Non » laisse le mode « Jaquettes ». ECR-26, « Jaquettes », permet de changer d'avis et donne le lien du site ; décocher efface celles qui ont été téléchargées, jamais celles du joueur.
+  - **Une mauvaise jaquette** téléchargée se retire par un lien sous le jeu, « Retirer cette jaquette », confirmé d'un mot : aucune autre ne viendra pour ce jeu sur cet appareil. Une jaquette du joueur n'a pas ce lien.
+  - **L'image** : avec une jaquette, le jeu est une boîte aux proportions de la jaquette ; avec une icône, elle est sur l'étiquette de la cartouche ou du disque ; sans image, un dessin qui porte son nom, toujours le même pour ce jeu. Une jaquette qui arrive prend la place de la cartouche sans pousser les autres jeux. Un jeu qui n'est pas « À jour » a une petite marque au coin ; le mot est dessous.
+  - **Se déplacer** : flèches, Début, Fin, molette, doigt, ou manette. Entrée sur un jeu mène à « Jouer », Entrée encore joue. Échap remonte : sauvegardes, étagère, « Qui joue ? ». Page suivante et Page précédente changent de console. Manette : croix et stick gauche pour parcourir, gâchettes pour changer de console, bouton du bas pour jouer (sur une sauvegarde : la prendre, puis jouer), bouton de droite pour revenir, bouton du haut pour passer des cartouches aux jaquettes ; rien n'est lu quand une autre fenêtre est devant.
+  - **Au bout de la planche**, la silhouette « Un jeu manque ? » mène à ECR-25. Sans aucun jeu, elle est seule sur la planche, avec la phrase qui dit comment un jeu arrive.
+  - Nom des jeux Switch : donné par un catalogue embarqué à partir du TitleID (ECR-25, `catalog.unknown_title`) (UXQ-7) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
+- **ECR-17 — Le jeu choisi, ses sauvegardes et « Jouer ».** `[2027-01-01]` Sous la planche, sans changer d'écran : le nom du jeu, sa console, son état s'il n'est pas « À jour », puis un emplacement par sauvegarde (nom, date et appareil, ou « Pas encore commencée »), celle que le jeu ouvre en jaune, et « Nouvelle » (20 au plus). Prendre un emplacement ne change rien : c'est **« Jouer »** qui met cette sauvegarde en place, puis ouvre le jeu. « Le jeu ouvrira « 100 % ». « Sans mourir » est gardée. » le dit avant. « Choisir sans jouer » met la sauvegarde en place sans rien ouvrir. « Renommer » et « Revenir en arrière dans « {sauvegarde} » » sont en liens, dessous. Une carte mémoire de plusieurs jeux n'a qu'un emplacement, et le dit.
+  - **Quand seul l'émulateur s'ouvre**, le bouton dit « Ouvrir Eden », et une phrase dit quel jeu y choisir.
+  - **Quand cet appareil ne sait pas lancer** (Démon plus ancien), pas de bouton « Jouer » : « Lancez ce jeu comme d'habitude : il ouvrira « Sans mourir ». » Une autre sauvegarde se prend avec « Choisir ».
+  - **Chaque refus a sa phrase et sa suite :**
+
+    | Réponse | Ce que le joueur lit | Ce qu'il peut faire |
+    |---|---|---|
+    | `emulator_open` | Eden est déjà ouvert. Fermez-le, puis recommencez. | « Jouer » |
+    | `offline` | Pas de connexion : « 100 % » n'est pas sur cet appareil. | « Prendre « Sans mourir » », celle qui y est |
+    | `not_sent` | Votre dernière partie n'est pas encore envoyée. | « Synchroniser maintenant » |
+    | `conflict` | Ce jeu a deux sauvegardes différentes. | « Choisir », qui ouvre ECR-19 |
+    | `no_program` | Ouvrez Eden une fois vous-même, puis revenez. | « Réessayer » ; « Jouer » disparaît |
+    | `failed` (ou une progression faite ailleurs qui n'est pas encore arrivée) | Ce jeu n'est pas encore prêt. Réessayez dans un instant. | « Jouer » |
+
   - **Nouvelle sauvegarde.** Le nom d'abord, obligatoire : « Créer » est inactif tant qu'il est vide. Puis « Depuis le début » (choisi d'avance) ou « Comme « {sauvegarde en cours} » ». Le jeu ouvre ensuite la nouvelle. Rien n'est créé avant « Créer », et deux appuis rapides n'en créent qu'une.
   - **Historique.** Emplacements (émulateur et appareil), état, réglage « Garder ensemble » pour deux émulateurs du même PC, liste des versions (les 10 dernières et toutes celles de moins de 30 jours, au-delà du plancher d'INV-8 ; OQ-14 `[DÉCISION DÉLÉGUÉE 2026-12-07]`) en cartes compactes : origine, session, état d'envoi, taille. Action par version : « Reprendre cette version » (ECR-20).
 - **ECR-18 — Conflit (bureau).** Voir [Résolution des conflits](#résolution-des-conflits).
@@ -459,17 +481,20 @@ Mise en route visée : moins de 5 minutes d'effort du joueur, soit le palier Bon
 - **ECR-27 — Licence : essai terminé, remboursée ou non vérifiable ; option hébergée terminée.** Couvre les états qui déclenchent INV-15 ([États de licence](#états-de-licence)). L'envoi automatique est suspendu ; la récupération, la restauration de l'historique et l'export restent ouverts. Texte `licence.paused` pour l'essai terminé ; variante `hosting.ended` pour l'option hébergée terminée, avec la date de suppression à 90 jours ([États globaux](#états-globaux)) ; variantes Remboursée et Non vérifiable détaillées par le run `ux-epic` de E07. Actions : « Acheter la licence » (ou « Saisir une clé de licence ») et « Récupérer mes sauvegardes ». La licence s'achète sur le site, chez le marchand : « Acheter la licence » ouvre la page d'achat dans le navigateur ; sur Decky et console, l'écran montre l'adresse et un QR code, sans achat dans le plugin ni boutique d'applications (OQ-3) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. « Récupérer mes sauvegardes » (téléchargement de toutes les dernières versions sur cet appareil ou en archive). Licence non vérifiable hors ligne : la synchro continue pendant la validité hors ligne (OQ-22, OQ-30), sans message tant qu'elle n'expire pas (INV-15).
 
 ```
-ECR-16 Jeux
+ECR-16 et ECR-17 L'étagère
 ┌ {produit} ──────────────────────────────────────── _ □ × ┐
-│ [☺ Léo  Changer de joueur]   ✓ Tout est à jour  [Synchroniser maintenant] │
-│ Jeux · Appareils · Réglages                              │
-│ ──────────────────────────────────────────────────────── │
-│ Les jeux de Léo                                          │
-│ [ Jeu A                     ◆ Sans mourir              ›] │
-│ [ 3 sauvegardes               hier, 21 h 14, sur Retroid ] │
-│ [ Jeu B                     ◆ Sauvegarde 1             ›] │
-│ [ 1 sauvegarde · ↑ À envoyer  mardi, 18 h 02, sur ce PC  ] │
-│ Un jeu manque ?                                          │
+│ [☺ Léo]  Jeux  Appareils  Réglages    ✓ Tout est à jour [↻] │
+│ Tous  DS  GameCube  Switch                               │
+│ ┌────────┐                                               │
+│ │        │ ┌────┐ ┌────┐ │  .--.  │ ┌──┐ ┌──┐ ┌ ─ ┐       │
+│ │ jeu A  │ │ B  │ │ C  │ │ ( D  ) │ │E │ │F │   +         │
+│ └────────┘ └────┘ └────┘ │  '--'  │ └──┘ └──┘ └ ─ ┘       │
+│▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│
+│ Jeu A                                        [  Jouer  ] │
+│ Nintendo DS                                              │
+│ [◆ Sans mourir     ] [ 100 %            ] [ + Nouvelle ] │
+│ [hier, sur Retroid ] [ 3 déc., sur ce PC]                │
+│ Renommer   Revenir en arrière                            │
 └──────────────────────────────────────────────────────────┘
 ```
 

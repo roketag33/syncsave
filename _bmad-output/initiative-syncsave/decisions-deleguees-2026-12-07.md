@@ -293,6 +293,20 @@ Demande de l'utilisateur : « quand tu lances, tu devrais d'abord choisir ton pr
 | Nom des appareils `[HYPOTHÈSE]` | « sur Retroid », sans article ; « sur ce PC » ou « sur ce Mac » pour celui-ci. | L'application ne connaît pas le genre d'un nom choisi par le joueur. |
 | En-tête | Le joueur prend la place du dessin du campement ; les émulateurs et la dernière activité quittent la liste. | La maquette du 2027-01-01. Les émulateurs restent avec l'historique. |
 
+## Le 2027-01-01 : l'étagère de l'application de bureau
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Ordre des jeux `[HYPOTHÈSE]` | Le dernier joué et sa console d'abord, puis par console et par nom, fixé à l'ouverture. | Une étagère rangée par date change de place chaque jour ; on retrouve un jeu parce qu'il ne bouge pas. |
+| Entrée sur un jeu `[HYPOTHÈSE]` | Mène à « Jouer », ne lance pas. | Le joueur voit quelle sauvegarde s'ouvrira avant de lancer. |
+| Prendre une sauvegarde | Ne change rien avant « Jouer » ou « Choisir sans jouer ». | Regarder ne doit rien déplacer. |
+| « Un jeu manque ? » `[HYPOTHÈSE]` | Une silhouette au bout de la planche, comme « Nouveau joueur » autour du feu. | La place où l'on cherche le jeu absent. |
+| Recherche `[HYPOTHÈSE]` | À partir de 13 jeux. | En dessous, tout se voit en un ou deux gestes. |
+| Place de la question des jaquettes `[HYPOTHÈSE]` | Sous « Jouer », jamais dans une fenêtre. | Ni l'étagère ni « Jouer » ne bougent ; rien n'attend la réponse. |
+| Jaquette qui arrive `[HYPOTHÈSE]` | La boîte se loge dans la place de la cartouche ; sa vraie largeur vient au prochain passage. | Rien ne glisse sous la main. |
+| « Synchroniser maintenant » | Touche secondaire ; un dessin seul sous 1 200 px. | L'action de l'écran est « Jouer ». |
+| Couleurs des supports | Propres à l'application, sans signe ni teinte d'une marque. | Aucun logo ni jaquette : demande de l'utilisateur. |
+
 ## Le 2027-01-01 : installation et mise à jour sûres sous Windows
 
 | Sujet | Décision | Pourquoi |

@@ -3,7 +3,7 @@
 // Daemon decides everything; a change sends what the folders hold, then
 // writes what is chosen, so it may take a while.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { LibraryResult, LocalApi, StatusResult } from '../api/client';
+import type { LibraryResult, LocalApi, OpenGameRequest, OpenGameResult, StatusResult } from '../api/client';
 import { DaemonUnreachableError } from '../api/transport';
 import { errorCode, type Outcome } from './useDaemon';
 
@@ -16,8 +16,12 @@ export interface LibraryView {
   /** A change is in progress: one at a time. */
   busy: boolean;
   change: LibraryChange;
-  /** Reads the library when this status calls for it; never rejects. */
-  follow(status: StatusResult): Promise<void>;
+  /** Puts a save in place and opens its game, then reads the library again. */
+  open(request: OpenGameRequest): Promise<Outcome<OpenGameResult>>;
+  /** Reads the library again now; never rejects. */
+  reload(): Promise<void>;
+  /** Reads the library when this status calls for it, and says whether there is one; never rejects. */
+  follow(status: StatusResult): Promise<boolean>;
 }
 
 /** What makes the library worth another read: the saves and their states. */
@@ -34,6 +38,7 @@ export function useLibrary(api: LocalApi, now: () => number = () => performance.
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const read = useRef<{ signature: string; at: number } | null>(null);
+  const has = useRef(false);
   const mounted = useRef(true);
   const clock = useRef(now);
   useEffect(() => {
@@ -54,41 +59,58 @@ export function useLibrary(api: LocalApi, now: () => number = () => performance.
     }
     if (!mounted.current) return;
     setAnswered(true);
+    has.current ||= value !== null;
     // A change made meanwhile knows more than this read.
     if (value !== null && !running.current) setLibrary(value);
   }, [api]);
 
   const follow = useCallback(
     async (status: StatusResult) => {
-      if (running.current) return;
+      if (running.current) return has.current;
       const signature = librarySignature(status);
       const at = clock.current();
-      if (read.current?.signature === signature && at - read.current.at < libraryRefreshMs) return;
+      if (read.current?.signature === signature && at - read.current.at < libraryRefreshMs) return has.current;
       read.current = { signature, at };
       await load();
+      return has.current;
     },
     [load],
   );
 
+  /** One request at a time. */
+  const alone = useCallback(async function alone<T>(run: () => Promise<T>): Promise<Outcome<T>> {
+    if (running.current) return { ok: false, code: 'busy' };
+    running.current = true;
+    setBusy(true);
+    try {
+      return { ok: true, value: await run() };
+    } catch (err) {
+      return { ok: false, code: errorCode(err) };
+    } finally {
+      running.current = false;
+      read.current = null;
+      if (mounted.current) setBusy(false);
+    }
+  }, []);
+
   const change = useCallback<LibraryChange>(
     async (run) => {
-      if (running.current) return { ok: false, code: 'busy' };
-      running.current = true;
-      setBusy(true);
-      try {
-        const value = await run(api);
-        if (mounted.current) setLibrary(value);
-        return { ok: true, value };
-      } catch (err) {
-        return { ok: false, code: errorCode(err) };
-      } finally {
-        running.current = false;
-        read.current = null;
-        if (mounted.current) setBusy(false);
-      }
+      const outcome = await alone(() => run(api));
+      if (outcome.ok && mounted.current) setLibrary(outcome.value);
+      return outcome;
     },
-    [api],
+    [alone, api],
   );
 
-  return { library, answered, busy, change, follow };
+  const open = useCallback(
+    async (request: OpenGameRequest) => {
+      const outcome = await alone(() => api.openGame(request));
+      // Whatever became of it, the save asked may be in place now.
+      if (outcome.ok || outcome.code !== 'busy') await load();
+      return outcome;
+    },
+    [alone, api, load],
+  );
+
+  return { library, answered, busy, change, open, reload: load, follow };
 }
