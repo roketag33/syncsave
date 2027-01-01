@@ -230,5 +230,7 @@
   "android.open.before": "{name} se abrirá en su lista de juegos: elige allí «{game}».",
   "android.open.list": "Abrir {name}",
   "android.open.title": "Este juego no se ha abierto",
-  "android.open.body": "Abre {name} y elige «{game}» en su lista."
+  "android.open.body": "Abre {name} y elige «{game}» en su lista.",
+  "android.open.doubt": "¿Este juego no se ha abierto?",
+  "android.open.doubt_body": "Si la pantalla se quedó en negro, cierra {name}. Después elegirás «{game}» en su lista. Si no, pulsa «Volver»."
 }

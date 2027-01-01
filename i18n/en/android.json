@@ -230,5 +230,7 @@
   "android.open.before": "{name} will open on its list of games: choose “{game}” there.",
   "android.open.list": "Open {name}",
   "android.open.title": "This game did not open",
-  "android.open.body": "Open {name}, then choose “{game}” in its list."
+  "android.open.body": "Open {name}, then choose “{game}” in its list.",
+  "android.open.doubt": "This game did not open?",
+  "android.open.doubt_body": "If the screen stayed black, close {name}. You will then choose “{game}” in its list. Otherwise, press “Back”."
 }

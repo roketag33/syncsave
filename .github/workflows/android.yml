@@ -281,7 +281,7 @@ jobs:
           path: |
             screens/jeu-direct-*
             screens/parcours-1240x1080-*-3-saves*
-            screens/parcours-1240x1080-*-5-play-list.png
+            screens/parcours-1240x1080-*-5-play-list*.png
           if-no-files-found: ignore
           retention-days: 30
 

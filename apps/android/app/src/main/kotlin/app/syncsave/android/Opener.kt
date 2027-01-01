@@ -37,8 +37,8 @@ class Opener(private val context: Context) {
         }.getOrDefault(false)
     } == true
 
-    /** It leaves without a word when it cannot open the game. */
-    fun leavesSilently(e: Emulator) = e.id == "retroarch"
+    /** Without the core of the game, it stays on a black screen. */
+    fun saysNothing(e: Emulator) = e.id == "retroarch"
 
     /** What opens the game; list is what opens the emulator. Null when this
      *  game cannot be named to it for sure. */

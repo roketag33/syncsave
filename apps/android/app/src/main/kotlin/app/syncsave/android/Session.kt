@@ -55,6 +55,9 @@ data class Gate(
      *  is, null when this player has none there. */
     val refused: String = "",
     val held: Playthrough? = null,
+    /** The player came back soon from an emulator that shows nothing when it
+     *  cannot open a game: it is to be closed first. */
+    val doubt: Boolean = false,
 )
 
 /** What the screen shows. Texts are keys of the message catalogue. */
@@ -167,8 +170,8 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     /** The file of the game chosen last, for its emulator to open it. */
     private var ready: Ready? = null
 
-    /** The game just opened by an emulator that may leave without a word, and
-     *  when. */
+    /** The game just opened by an emulator that says nothing when it cannot,
+     *  and when. */
     private var opened: Pair<Gate, Long>? = null
     private val later = Later(context)
     private val updates = Updates(context)
@@ -595,9 +598,10 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         opened = null
         if (failed != null && model.screen == Screen.HOME && !model.busy) {
             due = true
-            return show(model.copy(screen = Screen.GATE, gate = failed.copy(step = Step.LIST), problem = null, notice = null))
+            return show(model.copy(screen = Screen.GATE, gate = failed.copy(step = Step.LIST, doubt = !stopped(failed.app)), problem = null, notice = null))
         }
         when {
+            model.screen == Screen.GATE && gate?.doubt == true -> if (stopped(gate.app)) show(model.copy(gate = gate.copy(doubt = false)))
             // Back from the page of Android that closes the emulator: it goes
             // on without another question (E10-REQ-38).
             model.screen == Screen.GATE && gate?.step == Step.CLOSE && !model.busy -> fetch(gate)
@@ -788,13 +792,16 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     }
 
     /** "Play" opens this game, not the list of its emulator. */
-    fun opensGame(app: String, g: Game) = g.opens && model.emulators.find { it.id == app }?.let(opener::can) == true
+    fun opensGame(app: String, g: Game) =
+        g.opens && "$app/${g.adapter}" !in onList && model.emulators.find { it.id == app }?.let(opener::can) == true
 
-    /** SyncSave was opened by the player, not uncovered by an emulator that
-     *  left. */
-    fun openedByPlayer() {
-        opened = null
-    }
+    /** The games that the player had to choose on the list of their emulator,
+     *  by Adapter: a core of RetroArch that is not there any more opens none. */
+    private var onList: Set<String>
+        get() = prefs.getStringSet("on_list", null).orEmpty().toSet()
+        set(value) = prefs.edit().putStringSet("on_list", value).apply()
+
+    private fun stopped(app: String) = model.emulators.find { it.id == app }?.installed?.let { Closure.isStopped(context, it) } == true
 
     private fun fetch(gate: Gate) {
         retry = { fetch(gate) }
@@ -898,10 +905,10 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         val e = model.emulators.find { it.id == id }
         val intent = e?.let(folders::launcher)
         playing = id
-        val file = ready.takeIf { gate.chosen != null && !list }
+        val file = ready.takeIf { gate.chosen != null && !list && "$id/${gate.chosen.adapter}" !in onList }
         val game = if (e != null && intent != null && file != null) runCatching { opener.intents(e, intent, file) }.getOrNull() else null
         val open = game != null && runCatching { context.startActivities(game) }.isSuccess
-        if (open) opened = e?.takeIf(opener::leavesSilently)?.let { gate to SystemClock.elapsedRealtime() }
+        if (open) opened = e?.takeIf(opener::saysNothing)?.let { gate to SystemClock.elapsedRealtime() }
         if (!open && intent != null && gate.chosen?.told == false) {
             playing = null
             return show(model.copy(screen = Screen.GATE, gate = gate.copy(step = Step.LIST)))
@@ -922,6 +929,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         val gate = requireNotNull(model.gate)
         prefs.edit().putBoolean("closed_once", true).apply()
         show(model.copy(gate = gate.copy(asked = true)))
+        if (gate.doubt) gate.chosen?.let { onList += "${gate.app}/${it.adapter}" }
         val e = model.emulators.first { it.id == gate.app }
         val name = closure.open(e) ?: e.installed
         return Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$name"))
@@ -1269,8 +1277,8 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         const val SETTLE = 500L
         const val MAX_NAME = 64
 
-        /** An emulator back before that did not open the game. */
-        const val OPENS = 5_000L
+        /** Back from a game before that, it may not have opened. */
+        const val OPENS = 60_000L
         val UNSENT = setOf("local_changes", "upload_pending")
 
         /** The screens of one game. */

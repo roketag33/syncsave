@@ -2,6 +2,7 @@ package app.syncsave.android
 
 import android.content.pm.PackageManager
 import android.os.SystemClock
+import android.view.KeyEvent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -98,8 +99,10 @@ class RetroArchTest : WithThePc() {
         // It runs now, perhaps with a game not saved: it is not told to open
         // another one, and the page says so.
         open()
-        synced()
-        openGame("Star Runner")
+        // Back at once: SyncSave asks, and "Back" goes on as usual.
+        await("the question", 30) { it.gate?.doubt == true }
+        press(KeyEvent.KEYCODE_BUTTON_B)
+        await("the saves", 60) { it.screen == Screen.GAME && !it.busy && !it.scanning }
         awaitText(text("android.open.before", "name" to "RetroArch", "game" to "Star Runner"))
         pad(currentSave())
         awaitEmulator(RETRO, 60)
@@ -110,8 +113,8 @@ class RetroArchTest : WithThePc() {
         report("vrai RetroArch 1.22.2 : déjà ouvert, il garde son jeu, et l'écran l'a dit avant")
     }
 
-    /** The core went away: RetroArch leaves, or stays on its menu. SyncSave
-     *  never shows its home screen as if the game had been played. */
+    /** The core went away: RetroArch stays on a black screen and says nothing.
+     *  SyncSave does, and does not try that core again. */
     @Test
     fun b_theCoreIsMissing() {
         start()
@@ -120,15 +123,29 @@ class RetroArchTest : WithThePc() {
         store("retroarch", "games", "Roms")
         linked()
         openGame("Star Runner")
+        awaitText(text("android.saves.play"))
         pad(currentSave())
-        SystemClock.sleep(15_000)
+        awaitEmulator(RETRO, 60)
+        SystemClock.sleep(8_000)
+        open()
+        await("the question", 30) { it.gate?.doubt == true }
+        awaitText(text("android.open.doubt"))
+        assertEquals("close", focused())
+        pad("close")
+        forceStop(RETRO)
+        await("the list", 30) { it.gate?.step == Step.LIST && it.gate?.doubt == false }
+        awaitText(text("android.open.body", "name" to "RetroArch", "game" to "Star Runner"))
+        assertEquals("list", focused())
+        pad("list")
+        awaitEmulator(RETRO, 60)
+        SystemClock.sleep(8_000)
         shell("screencap -p /sdcard/SyncSaveScreens/jeu-direct-retroarch-sans-coeur.png")
-        val log = shell("logcat -d -v brief -s RetroArch:*").lines().takeLast(40).joinToString("\n")
-        android.util.Log.i("SyncSaveTrial", "without the core, on ${device.currentPackageName}:\n$log")
-        if (device.currentPackageName == RETRO) return report("vrai RetroArch 1.22.2 : cœur absent, il reste ouvert")
-        await("what to do", 30) { it.gate?.step == Step.LIST }
-        awaitText(text("android.open.title"))
-        report("vrai RetroArch 1.22.2 : cœur absent, il se ferme, et SyncSave dit quoi faire")
+        am("force-stop $RETRO")
+        open()
+        synced()
+        openGame("Star Runner")
+        awaitText(text("android.open.before", "name" to "RetroArch", "game" to "Star Runner"))
+        report("vrai RetroArch 1.22.2 : cœur absent, il reste noir ; SyncSave le dit, aide à le fermer, ouvre sa liste, et ne réessaie plus ce cœur")
     }
 
     @Test

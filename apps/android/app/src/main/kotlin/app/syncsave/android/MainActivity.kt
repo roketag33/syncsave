@@ -86,11 +86,6 @@ class MainActivity : Activity() {
         tick()
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        session.openedByPlayer()
-    }
-
     override fun onStop() {
         super.onStop()
         clock.removeCallbacksAndMessages(null)
@@ -576,7 +571,11 @@ class MainActivity : Activity() {
                 into.addView(ui.button("retry", t("android.retry"), main = true) { session.retry() }, ui.full(10))
                 anyway("android.gate.anyway", false)
             }
-            Step.LIST -> {
+            Step.LIST -> if (g.doubt) {
+                say(t("android.open.doubt"), t("android.open.doubt_body", "name" to name, "game" to chosen?.game.orEmpty()))
+                into.addView(ui.body(t("android.gate.close_how")), ui.full(6))
+                into.addView(ui.button("close", t("android.gate.close", "name" to name), main = true) { leave(session.closing()) }, ui.full(10))
+            } else {
                 say(t("android.open.title"), t("android.open.body", "name" to name, "game" to g.games.ifEmpty { chosen?.game.orEmpty() }))
                 into.addView(ui.button("list", t("android.open.list", "name" to name), main = true) { session.openList() }, ui.full(10))
             }

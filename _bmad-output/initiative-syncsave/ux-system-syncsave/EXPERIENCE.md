@@ -618,7 +618,8 @@ La lecture des jeux ne bloque aucun écran, se compte et s'arrête. Un accès pe
 
 - **Le jeu s'ouvre tout seul** quand une recette est prouvée pour l'émulateur, et que SyncSave sait quel fichier de jeu va avec la sauvegarde. Le bouton dit « Jouer ».
 - **Sinon, l'écran le dit avant** `[HYPOTHÈSE]` : le bouton devient « Ouvrir {émulateur} », et une phrase au-dessus des sauvegardes dit quel jeu choisir dans sa liste. Un appui suffit, comme avant.
-- **Prévu, mais impossible au dernier moment** (fichier du jeu disparu, émulateur ouvert entre-temps, RetroArch qui se referme aussitôt) : l'écran « Ce jeu ne s'est pas ouvert » dit quoi faire, avec « Ouvrir {émulateur} ». Jamais la liste par surprise.
+- **Prévu, mais impossible au dernier moment** (fichier du jeu disparu, émulateur ouvert entre-temps) : l'écran « Ce jeu ne s'est pas ouvert » dit quoi faire, avec « Ouvrir {émulateur} ». Jamais la liste par surprise.
+- **RetroArch sans le cœur du jeu** `[HYPOTHÈSE]` : il reste sur un écran noir et ne dit rien, et Android ne laisse pas voir si le cœur est là. Au retour dans la minute, SyncSave demande « Ce jeu ne s'est pas ouvert ? », aide à fermer RetroArch, puis l'ouvre sur sa liste. Ce cœur n'est plus essayé ensuite. « Retour » continue comme si de rien n'était.
 - **Retour** : quitter le jeu dans melonDS montre sa liste, puis SyncSave, comme quand on l'y ouvre à la main. C'est aussi ce qui prouve, avec l'accès à l'usage, que le jeu est quitté (E10-REQ-37).
 
 Règle d'une recette : le jeu ouvert ainsi lit et écrit **la même sauvegarde** que depuis la liste de l'émulateur. Sans certitude, pas de recette. Sources lues le 2027-01-01 :
