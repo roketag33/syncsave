@@ -406,6 +406,9 @@ const (
 	// nothing of it. It is modePoll with the emulator as the only source,
 	// and it opens the session of the emulator when none is open (OKR-3).
 	modeStarted
+	// modePlaying: a save made in a running game stands still (ingame.go): it
+	// leaves now. Its emulators are the sources; the session goes on.
+	modePlaying
 )
 
 func (m mode) finish() bool { return m == modeFinish || m == modeClosed }
@@ -949,7 +952,8 @@ func holder(ws []*work, key protocol.SaveKey, id string) string {
 // by itself (modePoll) sends nothing of a game in progress either: the
 // close or the finish sends it, with the length of its session
 // (E02-REQ-49, E02-REQ-56). The run of an emulator the loop saw start
-// (modeStarted) is treated as modePoll.
+// (modeStarted) is treated as modePoll. Only a save that stood still for a
+// minute leaves during the game (modePlaying).
 func (o *Ops) stabilize(ctx context.Context, st *state.State, ws []*work, md mode) error {
 	if o.driven() {
 		return o.stabilizeDriven(ctx, st, ws, md)
@@ -2190,6 +2194,10 @@ func (o *Ops) Tick(ctx context.Context) error {
 			if ran {
 				return errors.Join(errs...)
 			}
+		}
+		if ids := o.savedInGame(st, now); len(ids) > 0 {
+			_, err := o.run(ctx, ids, modePlaying, now)
+			return err
 		}
 		for _, b := range st.Bindings {
 			if b.PendingWrite != nil && !running[b.Adapter] {

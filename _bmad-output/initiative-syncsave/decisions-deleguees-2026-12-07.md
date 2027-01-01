@@ -202,3 +202,12 @@ L'utilisateur a demandé que l'application se mette à jour seule, console porta
 | Empreinte de la clé dans le dépôt `[HYPOTHÈSE]` | `packaging/keys/android.sha256`, publique, écrite par le script de création. | Refuser une autre clé avant de signer quoi que ce soit. |
 | Page de téléchargement `[HYPOTHÈSE]` | Elle propose Android dès qu'une version porte l'APK. La page d'accueil garde « Android : bientôt ». | Il faut une première installation ; l'annonce aux joueurs attend le contrôle sur une vraie console. |
 | Passage de la version d'essai à l'officielle | Nouvelle installation et nouvel appairage ; l'essai se désinstalle ensuite. | Autre identifiant et autre clé : pour Android, ce sont deux applications. |
+
+## Le 2027-01-01 : pendant le jeu
+
+L'utilisateur a demandé ce qui arrive si le courant saute pendant une partie, puis accepté l'envoi pendant le jeu. Il a aussi proposé un petit repère à l'écran, « comme Discord », avec un raccourci et un rappel de sauvegarder.
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Envoi pendant le jeu `[HYPOTHÈSE]` | Une minute sans changement, au plus un envoi toutes les dix minutes par émulateur ; la fermeture envoie toujours le dernier état. | Une longue partie ne restait que sur le PC jusqu'à la fermeture. Le Service garde chaque version 30 jours : sans limite, une sauvegarde automatique de jeu remplirait le disque. |
+| Console muOS `[HYPOTHÈSE]` | Pas concernée pour l'instant. | Peu de mémoire et de batterie ; elle envoie déjà à la fermeture. |

@@ -480,6 +480,11 @@ type Ops struct {
 	marks map[string]closeMark
 	// lastRun is when Sync or Finish last ran; ran is false before.
 	lastRun time.Duration
+	// played are the saves of the running games, playLooked when they were last
+	// looked at, and playSent when one of an emulator last left (ingame.go).
+	played     map[bindingKey]*playedSave
+	playLooked time.Duration
+	playSent   map[string]time.Duration
 	// lastPeek is when the changes feed was last asked for news only.
 	lastPeek time.Duration
 	ran      bool
