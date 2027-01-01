@@ -824,17 +824,12 @@ def players():
 def fireside():
     """Who plays: a camp at night, the fire in the middle, room on both sides.
 
-    The ground is 24 pixels above the bottom, and the top row is the night of
-    the page above.
+    The travellers stand on row 176 of 216. The top rows turn into NIGHT[0] and
+    the last one is DIRT: a page larger than the picture goes on in plain colour.
     """
-    a = Canvas(0, GROUND - 176, 640, 200, mood=1, seed=11)
+    a = Canvas(0, GROUND - 176, 640, 216, mood=1, seed=11)
     mid = 320
-    for y in a.ys:
-        for x in a.xs:
-            a.put(x, y, NIGHT[0])
-    top = Canvas(a.x, a.y, a.w, a.h, mood=1)
-    sky(top, (Sun(NIGHT, mid, 176, 300, 118),), 0.2)
-    a.px = top.px
+    sky(a, (Sun(NIGHT, mid, 176, 300, 118),), 0.2)
     stars(a, 250, (), a.y + 2, 140)
     lit = lambda x: x < mid
     mountains(a, [(px, py, wl, wr) for px, py, wl, wr in (
@@ -853,6 +848,11 @@ def fireside():
                 a.put(x, y, (min(255, r + 64), min(255, g + 30), min(255, b + 4)))
     fire = [''.join(ch * 2 for ch in row) for row in FIRE for _ in (0, 1)]
     a.sprite(mid - 7, GROUND - 13, fire, FIRE_PAL)
+    for y in range(a.y, a.y + 12):
+        for x in a.xs:
+            if BAYER[y % 4, x % 4] > (y - a.y) / 12:
+                a.put(x, y, NIGHT[0])
+    dissolve(a, GROUND + 26, 13, DIRT[1][0])
     return a
 
 
