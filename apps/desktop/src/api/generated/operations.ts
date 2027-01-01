@@ -49,6 +49,8 @@ export const routes = [
   { operationId: 'putProfile', method: 'POST', path: '/v1/library/profiles' },
   { operationId: 'useProfile', method: 'POST', path: '/v1/library/profile' },
   { operationId: 'putPlaythrough', method: 'POST', path: '/v1/library/playthroughs' },
+  { operationId: 'gameImage', method: 'GET', path: '/v1/game-images' },
+  { operationId: 'openGame', method: 'POST', path: '/v1/games/open' },
   { operationId: 'confirmGame', method: 'POST', path: '/v1/games/confirm' },
   { operationId: 'ignoreGame', method: 'POST', path: '/v1/games/ignore' },
   { operationId: 'unignoreGame', method: 'POST', path: '/v1/games/unignore' },
@@ -186,6 +188,12 @@ export function createLocalApi(t: CallTransport) {
     /** Create, name, archive or open a Playthrough of a game */
     putPlaythrough: (body: JsonBody<'putPlaythrough'>) =>
       t.call<Json200<'putPlaythrough'>>('POST', '/v1/library/playthroughs', { body }),
+    /** Give the picture of a game of this device */
+    gameImage: (query: operations['gameImage']['parameters']['query']) =>
+      t.call<Json200<'gameImage'>>('GET', '/v1/game-images', { query }),
+    /** Put a playthrough in place, then open its game */
+    openGame: (body: JsonBody<'openGame'>) =>
+      t.call<Json200<'openGame'>>('POST', '/v1/games/open', { body }),
     /** Confirm, and name, the Game of a Save */
     confirmGame: (body: JsonBody<'confirmGame'>) =>
       t.call<Json200<'confirmGame'>>('POST', '/v1/games/confirm', { body }),

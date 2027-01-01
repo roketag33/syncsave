@@ -80,7 +80,14 @@ type LibraryGame struct {
 	// their saves have each their own Playthroughs.
 	FormatFamily string `json:"format_family"`
 	// Shared: a memory card of several games, which starts no Playthrough.
-	Shared       bool                 `json:"shared,omitempty"`
+	Shared bool `json:"shared,omitempty"`
+	// SystemName, ImageID, ImageKind and OpensGame are for the shelf (shelf.go): the name
+	// of the console, the picture of the game, and whether OpenGame opens that
+	// very game.
+	SystemName   string               `json:"system_name,omitempty"`
+	ImageID      string               `json:"image_id,omitempty"`
+	ImageKind    string               `json:"image_kind,omitempty"`
+	OpensGame    bool                 `json:"opens_game"`
 	Playthroughs []LibraryPlaythrough `json:"playthroughs"`
 }
 
@@ -513,11 +520,17 @@ func (o *Ops) libraryResult(st *state.State) LibraryResult {
 		if !seen {
 			i = len(res.Games)
 			index[key] = i
+			image, kind := o.imageOf(a.System, b.TitleID)
 			res.Games = append(res.Games, LibraryGame{
 				System: a.System, TitleID: b.TitleID, Adapter: a.ID,
 				FormatFamily: key.FormatFamily, Shared: a.KeyFamily == adapters.KeyFamilyMemoryCard,
 				Playthroughs: o.playthroughs(st, lib, res.Profile, a, key),
+				SystemName:   systemNames[a.System], ImageID: image, ImageKind: kind,
 			})
+		}
+		if g := &res.Games[i]; !g.OpensGame && o.shelf.opens[gameOf{a.ID, b.TitleID}] {
+			// Of the emulators that share the save, one that opens the game.
+			g.Adapter, g.OpensGame = a.ID, true
 		}
 		for j := range res.Games[i].Playthroughs {
 			p := &res.Games[i].Playthroughs[j]

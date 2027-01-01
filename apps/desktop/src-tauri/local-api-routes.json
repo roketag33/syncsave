@@ -155,6 +155,16 @@
     "operationId": "putPlaythrough"
   },
   {
+    "method": "GET",
+    "path": "/v1/game-images",
+    "operationId": "gameImage"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/games/open",
+    "operationId": "openGame"
+  },
+  {
     "method": "POST",
     "path": "/v1/games/confirm",
     "operationId": "confirmGame"

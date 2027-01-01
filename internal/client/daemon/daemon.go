@@ -346,6 +346,11 @@ type Config struct {
 	// ProgramFolder is the folder of the executable of a running process, ""
 	// when unknown; it defaults to procs.Folder.
 	ProgramFolder func(name string) string
+	// Program is what starts again the program of a running process, ""
+	// when unknown; it defaults to procs.Program. Start starts it; it defaults to
+	// procs.Start.
+	Program func(name string) string
+	Start   func(program string, args []string) (ended <-chan struct{}, err error)
 	// Volume names the disk of a folder; it defaults to fsx.Volume.
 	Volume func(dir string) string
 	// GateTimeout bounds every call to the Service of a prepare (the gate,
@@ -496,6 +501,13 @@ type Ops struct {
 	// (play.go).
 	play     *playing
 	playNews playNews
+	// shelf is what the shelf knows of the games (shelf.go), and opened the last
+	// game opened of each program, by its name (opengame.go); both under mu, but
+	// for the pictures, which have their own lock. openMu lets one game open at a
+	// time; it is taken before mu.
+	shelf  shelf
+	opened map[string]openedGame
+	openMu sync.Mutex
 	// lastPeek is when the changes feed was last asked for news only.
 	lastPeek time.Duration
 	ran      bool
@@ -680,9 +692,18 @@ func New(cfg Config) (*Ops, error) {
 		if cfg.ProgramFolder == nil {
 			cfg.ProgramFolder = procs.Folder
 		}
+		if cfg.Program == nil {
+			cfg.Program = procs.Program
+		}
 	}
 	if cfg.ProgramFolder == nil {
 		cfg.ProgramFolder = func(string) string { return "" }
+	}
+	if cfg.Program == nil {
+		cfg.Program = func(string) string { return "" }
+	}
+	if cfg.Start == nil {
+		cfg.Start = procs.Start
 	}
 	if cfg.Volume == nil {
 		cfg.Volume = fsx.Volume

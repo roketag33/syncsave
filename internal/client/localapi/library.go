@@ -36,6 +36,7 @@ var libraryStatuses = map[string]int{
 	protocol.CodeUnknownProfile:     http.StatusNotFound,
 	protocol.CodeUnknownPlaythrough: http.StatusNotFound,
 	daemon.CodeUnknownAdapter:       http.StatusNotFound,
+	daemon.CodeUnknownImage:         http.StatusNotFound,
 }
 
 func (s *server) answerLibrary(w http.ResponseWriter, v any, err error) {

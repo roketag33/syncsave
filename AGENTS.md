@@ -24,7 +24,7 @@ Dans `_bmad-output/initiative-syncsave/` :
 
 - ticket d'initiative : `initiative-syncsave.md` ; epics et stories : `tickets/` ;
 - périmètre, invariants, questions ouvertes : `prd-syncsave/prd-syncsave.md` ;
-- décisions d'architecture (AD-01 à AD-24) et contrats : `arch-spine-syncsave/arch-spine-syncsave.md` ; placer le nouveau code aux emplacements de sa section Monorepo ;
+- décisions d'architecture (AD-01 à AD-26) et contrats : `arch-spine-syncsave/arch-spine-syncsave.md` ; placer le nouveau code aux emplacements de sa section Monorepo ;
 - UX : `ux-system-syncsave/EXPERIENCE.md` et `ux-system-syncsave/DESIGN.md`.
 
 Android : façade Go `mobile/`, application `apps/android/app`, pilote SAF `apps/android/saf` et ses essais, vérifiés par `.github/workflows/android.yml` (`gh workflow run android --ref BRANCHE`, avec `-f emulators='[]'` pour sauter les essais SAF et `-f app_tests='PlayTest'` pour n'en jouer que certains), à part de la CI. L'APK à installer à la main est l'artefact `syncsave-android-debug` ; sa clé `apps/android/keys/` est publique et ne signe que `.debug` et `.e2e`. La version à publier (`app.syncsave`) est construite sans signature par la CI (`packaging/android/build.sh`) et signée par `release.yml` seul (`packaging/android/sign.sh`) ; la clé, que l'utilisateur crée avec `packaging/android/create-key.sh`, n'entre jamais dans le dépôt.

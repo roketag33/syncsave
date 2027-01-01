@@ -73,6 +73,11 @@ info:
     got, and `POST /v1/sync` when the Deck wakes up. Its CLI twin is
     `syncsave shortcut <game-id>`.
 
+    **Shelf.** The games of `GET /v1/library` carry the name of their
+    console, a picture read on this device (`GET /v1/game-images`) and
+    whether `POST /v1/games/open` opens that very game. These fields are
+    absent from an older Daemon, whose operations answer 404 `not_found`.
+
     **Version references.** Where a request names a Version (`version`,
     `ref`), it gives its full id (`sha256:` and 64 hex characters) or a hex
     prefix of 8 characters or more, with or without `sha256:`. A prefix
@@ -1407,6 +1412,101 @@ paths:
           $ref: '#/components/responses/ServiceError'
         '503':
           $ref: '#/components/responses/ServiceUnreachable'
+  /v1/game-images:
+    get:
+      operationId: gameImage
+      summary: Give the picture of a game of this device
+      description: |
+        The picture that `image_id` of a game of the library names: a cover the
+        player already has on this device, else what an emulator, a save or a
+        game file holds, as a
+        PNG. It is read on the device, never downloaded and never sent
+        (INV-1, INV-2). The id is the one of its content: the same id always
+        gives the same picture, and a change of picture changes the id.
+      parameters:
+        - name: image_id
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/ImageId'
+      responses:
+        '200':
+          description: The picture.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameImage'
+        '400':
+          description: '`invalid_request`: no `image_id`, or one that is not an id.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`unknown_image`: this device has no such picture any more; read the library again. `not_found`: this Daemon gives no picture.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/games/open:
+    post:
+      operationId: openGame
+      summary: Put a playthrough in place, then open its game
+      description: |
+        The "Play" of the shelf. Makes `playthrough` the active one of the
+        game when it is not (AD-25), prepares the emulator as
+        `POST /v1/prepare` does, under the same gate, then starts the
+        emulator on that game. The game opens only when its folder holds the
+        playthrough asked, or when the player changes nothing and the Service
+        does not answer: the game then opens with what this device holds, as
+        for any prepare. Nothing opens while an emulator of the same program
+        runs, nor during an update of SyncSave. Two requests in a row open
+        one game.
+
+        The executable is the one this device saw the player run, never one
+        that a request, a save or the Service names. Every outcome below is an
+        answer 200.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OpenGameRequest'
+      responses:
+        '200':
+          description: What became of it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenGameResult'
+        '400':
+          description: '`invalid_request`: no body, an unknown field, no `adapter` or `title_id`, or a `playthrough` that is not an id.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`unknown_game` (no save of this Device is that game), `unknown_adapter`, `unknown_playthrough`, or `not_found`: this Daemon opens no game.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '413':
+          $ref: '#/components/responses/RequestTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /v1/games/confirm:
     post:
       operationId: confirmGame
@@ -2870,11 +2970,89 @@ components:
         shared:
           type: boolean
           description: A memory card of several games, which starts no playthrough; absent otherwise.
+        system_name:
+          type: string
+          description: |
+            The name of the console as the player knows it, the same in every
+            language; absent when this Daemon does not know it.
+          examples: [Nintendo DS]
+        image_id:
+          $ref: '#/components/schemas/ImageId'
+        image_kind:
+          type: string
+          enum: [cover, icon]
+          description: |
+            What the picture of `image_id` is; present whenever `image_id` is.
+            `cover`: the front of the box, of any proportions, that the player
+            already has beside their games or in another launcher. `icon`: the
+            small picture that the game, its save or its emulator holds, 16 to
+            256 pixels a side.
+        opens_game:
+          type: boolean
+          description: |
+            `POST /v1/games/open` opens this very game. False: it opens the
+            emulator only, on its list of games. Absent: an older Daemon,
+            which opens nothing.
         playthroughs:
           type: array
           description: Those of the Profile of this Device that are not archived, the main one first; never null.
           items:
             $ref: '#/components/schemas/LibraryPlaythrough'
+    ImageId:
+      type: string
+      description: |
+        Id of the picture of a game, the hash of its content, for
+        `GET /v1/game-images`; absent from a game without a picture.
+      pattern: '^[0-9a-f]{64}$'
+    GameImage:
+      type: object
+      required: [png]
+      properties:
+        png:
+          type: string
+          contentEncoding: base64
+          description: |
+            The picture, a PNG: a cover of 512 pixels a side at most, or an
+            icon of 256 at most, often 32 or 48.
+    OpenGameRequest:
+      type: object
+      additionalProperties: false
+      required: [adapter, title_id]
+      properties:
+        adapter:
+          type: string
+          minLength: 1
+          description: The one of the game in the library.
+          examples: [melonds]
+        title_id:
+          type: string
+          minLength: 1
+        playthrough:
+          $ref: '#/components/schemas/LibraryId'
+    OpenGameResult:
+      type: object
+      required: [outcome, emulator]
+      properties:
+        outcome:
+          type: string
+          enum: [opened_game, opened_emulator, emulator_open, offline, not_sent, conflict, no_program, failed]
+          description: |
+            `opened_game`: the game starts on the playthrough asked.
+            `opened_emulator`: the playthrough is in place and the emulator
+            starts on its list of games. With every other outcome nothing
+            opened. `emulator_open`: the emulator runs already; the player
+            closes it first. `offline`: the Service does not answer, and the
+            playthrough asked is not the one this device holds. `not_sent`:
+            the last progress of the game did not reach the account yet, so
+            another playthrough cannot take its place. `conflict`: the player
+            has a choice to make first. `no_program`: this device does not
+            know where the emulator is; it learns it the first time the
+            player starts it. `failed`: anything else, such as an update of
+            SyncSave in progress; trying again may work.
+        emulator:
+          type: string
+          description: Name of the emulator, for the message to the player.
+          examples: [melonDS]
     LibraryPlaythrough:
       type: object
       required: [id, active, here, started]

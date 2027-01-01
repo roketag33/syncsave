@@ -762,6 +762,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/game-images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Give the picture of a game of this device
+         * @description The picture that `image_id` of a game of the library names: a cover the
+         *     player already has on this device, else what an emulator, a save or a
+         *     game file holds, as a
+         *     PNG. It is read on the device, never downloaded and never sent
+         *     (INV-1, INV-2). The id is the one of its content: the same id always
+         *     gives the same picture, and a change of picture changes the id.
+         */
+        get: operations["gameImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/games/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a playthrough in place, then open its game
+         * @description The "Play" of the shelf. Makes `playthrough` the active one of the
+         *     game when it is not (AD-25), prepares the emulator as
+         *     `POST /v1/prepare` does, under the same gate, then starts the
+         *     emulator on that game. The game opens only when its folder holds the
+         *     playthrough asked, or when the player changes nothing and the Service
+         *     does not answer: the game then opens with what this device holds, as
+         *     for any prepare. Nothing opens while an emulator of the same program
+         *     runs, nor during an update of SyncSave. Two requests in a row open
+         *     one game.
+         *
+         *     The executable is the one this device saw the player run, never one
+         *     that a request, a save or the Service names. Every outcome below is an
+         *     answer 200.
+         */
+        post: operations["openGame"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/games/confirm": {
         parameters: {
             query?: never;
@@ -1598,8 +1655,74 @@ export interface components {
             format_family: string;
             /** @description A memory card of several games, which starts no playthrough; absent otherwise. */
             shared?: boolean;
+            /**
+             * @description The name of the console as the player knows it, the same in every
+             *     language; absent when this Daemon does not know it.
+             * @example Nintendo DS
+             */
+            system_name?: string;
+            image_id?: components["schemas"]["ImageId"];
+            /**
+             * @description What the picture of `image_id` is; present whenever `image_id` is.
+             *     `cover`: the front of the box, of any proportions, that the player
+             *     already has beside their games or in another launcher. `icon`: the
+             *     small picture that the game, its save or its emulator holds, 16 to
+             *     256 pixels a side.
+             * @enum {string}
+             */
+            image_kind?: "cover" | "icon";
+            /**
+             * @description `POST /v1/games/open` opens this very game. False: it opens the
+             *     emulator only, on its list of games. Absent: an older Daemon,
+             *     which opens nothing.
+             */
+            opens_game?: boolean;
             /** @description Those of the Profile of this Device that are not archived, the main one first; never null. */
             playthroughs: components["schemas"]["LibraryPlaythrough"][];
+        };
+        /**
+         * @description Id of the picture of a game, the hash of its content, for
+         *     `GET /v1/game-images`; absent from a game without a picture.
+         */
+        ImageId: string;
+        GameImage: {
+            /**
+             * @description The picture, a PNG: a cover of 512 pixels a side at most, or an
+             *     icon of 256 at most, often 32 or 48.
+             */
+            png: string;
+        };
+        OpenGameRequest: {
+            /**
+             * @description The one of the game in the library.
+             * @example melonds
+             */
+            adapter: string;
+            title_id: string;
+            playthrough?: components["schemas"]["LibraryId"];
+        };
+        OpenGameResult: {
+            /**
+             * @description `opened_game`: the game starts on the playthrough asked.
+             *     `opened_emulator`: the playthrough is in place and the emulator
+             *     starts on its list of games. With every other outcome nothing
+             *     opened. `emulator_open`: the emulator runs already; the player
+             *     closes it first. `offline`: the Service does not answer, and the
+             *     playthrough asked is not the one this device holds. `not_sent`:
+             *     the last progress of the game did not reach the account yet, so
+             *     another playthrough cannot take its place. `conflict`: the player
+             *     has a choice to make first. `no_program`: this device does not
+             *     know where the emulator is; it learns it the first time the
+             *     player starts it. `failed`: anything else, such as an update of
+             *     SyncSave in progress; trying again may work.
+             * @enum {string}
+             */
+            outcome: "opened_game" | "opened_emulator" | "emulator_open" | "offline" | "not_sent" | "conflict" | "no_program" | "failed";
+            /**
+             * @description Name of the emulator, for the message to the player.
+             * @example melonDS
+             */
+            emulator: string;
         };
         LibraryPlaythrough: {
             id: components["schemas"]["LibraryId"];
@@ -4337,6 +4460,96 @@ export interface operations {
             500: components["responses"]["InternalError"];
             502: components["responses"]["ServiceError"];
             503: components["responses"]["ServiceUnreachable"];
+        };
+    };
+    gameImage: {
+        parameters: {
+            query: {
+                image_id: components["schemas"]["ImageId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameImage"];
+                };
+            };
+            /** @description `invalid_request`: no `image_id`, or one that is not an id. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `unknown_image`: this device has no such picture any more; read the library again. `not_found`: this Daemon gives no picture. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    openGame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenGameRequest"];
+            };
+        };
+        responses: {
+            /** @description What became of it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenGameResult"];
+                };
+            };
+            /** @description `invalid_request`: no body, an unknown field, no `adapter` or `title_id`, or a `playthrough` that is not an id. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `unknown_game` (no save of this Device is that game), `unknown_adapter`, `unknown_playthrough`, or `not_found`: this Daemon opens no game. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["NotEnrolled"];
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
         };
     };
     confirmGame: {

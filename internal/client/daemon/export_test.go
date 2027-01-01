@@ -1,6 +1,14 @@
 package daemon
 
-import "os"
+import (
+	"maps"
+	"os"
+	"slices"
+	"time"
+
+	"github.com/roketag33/syncsave/internal/core/adapters"
+	"github.com/roketag33/syncsave/internal/core/detect"
+)
 
 // SetCreateTemp replaces the creation of the temporary file of a download,
 // for tests; the returned function puts the default back.
@@ -32,3 +40,18 @@ func LockOps(o *Ops) func() {
 // SetProposeOnly makes the identity of the Saves for which f answers true
 // only proposed, as a key family without an internal id would (story 3.3).
 func SetProposeOnly(o *Ops, f func(adapter, ref string) bool) { o.proposeOnly = f }
+
+// SetUpdateLeaving makes o a Daemon that an installer is about to stop.
+func SetUpdateLeaving(o *Ops) {
+	o.offer.mu.Lock()
+	defer o.offer.mu.Unlock()
+	o.offer.installed, o.offer.until = "9.9.9", o.cfg.CatalogClock.Now()+time.Hour
+}
+
+// Recipes are the Adapters that open one game.
+func Recipes() []string { return slices.Sorted(maps.Keys(recipes)) }
+
+// OpenArgs is openArgs.
+func OpenArgs(a *adapters.Adapter, file, core string) []string {
+	return openArgs(a, detect.GameFile{File: file, Core: core})
+}

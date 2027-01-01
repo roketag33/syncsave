@@ -230,6 +230,11 @@ func (o *Ops) updateKind() string {
 // of the catalogue in use runs. A process list that cannot be read counts
 // as a game running (story 6.4, E06-REQ-71).
 func (o *Ops) gameRunning() bool {
+	for program := range o.opened {
+		if o.justOpened(program) {
+			return true
+		}
+	}
 	set, err := o.cfg.Processes()
 	if err != nil {
 		return true

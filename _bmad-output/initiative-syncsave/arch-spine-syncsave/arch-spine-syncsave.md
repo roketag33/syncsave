@@ -25,7 +25,7 @@ sources:
 - [Contexte et invariants hérités](#contexte-et-invariants-hérités) : sources, OKR et invariants à tenir, contraintes fixées par l'utilisateur.
 - [Radar de couplage](#radar-de-couplage) : les signaux des notes « Saved for this epic » qui touchent plusieurs epics.
 - [Paradigme et frontières](#paradigme-et-frontières) : composants, propriété des données, sens des dépendances.
-- [Invariants et décisions](#invariants-et-décisions) : AD-01 à AD-24, réponses retenues à OQ-16…OQ-23, vérification contre les OKR et les INV.
+- [Invariants et décisions](#invariants-et-décisions) : AD-01 à AD-26, réponses retenues à OQ-16…OQ-23, vérification contre les OKR et les INV.
 - [Conventions de cohérence](#conventions-de-cohérence) : noms, formats, erreurs, chemins locaux ; les sept états d'une Sauvegarde et leurs transitions.
 - [Pile technique](#pile-technique) : langages, bibliothèques et versions à épingler ; pilote fichiers à la place de MinIO.
 - [Socle structurel et exploitation](#socle-structurel-et-exploitation) : déploiement sur roketlab, limites (0,80 cœur attribué), copie hors machine, recette entre Appareils, monorepo, modèle de données.
@@ -480,6 +480,19 @@ sequenceDiagram
 - **Bornes** `[HYPOTHÈSE]` **:** 8 Profils par compte, 20 Parties par Jeu et par Profil, non archivés. Les Profils font partie de l'essai et de la licence : il n'existe pas de version gratuite dont les séparer.
 - **Reporté :** un profil d'émulateur (utilisateur Eden) par Profil SyncSave ; le choix de la Partie à l'écran de lancement d'une console.
 - **Why :** l'emplacement est déjà dans la clé, dans l'unicité du Service, dans l'historique et dans le flux : une Partie de plus n'ajoute ni table de Versions ni règle de Conflit.
+
+### AD-26 — L'étagère : l'image d'un jeu et « Jouer »
+- **Binds :** E04, et E10 pour la même idée sur Android. Demandé par l'utilisateur le 2027-01-01 : choisir le joueur, le jeu, la sauvegarde, puis ouvrir ce jeu-là et pas la liste de l'émulateur.
+- **Prevents :** un jeu ouvert sur une autre sauvegarde que celle choisie ; un programme lancé parce qu'une page, un fichier ou le réseau l'a nommé ; une ROM ou une image qui quitte l'appareil.
+- **Rule :**
+  - **Images.** Lues sur l'appareil dans ce que le joueur a déjà (`internal/core/gameicon`, sources en tête du paquet) : ni téléchargées, ni envoyées, ni journalisées (INV-1, INV-2). Lecture à des places et de tailles fixes ; aucune allocation dictée par le fichier ; aucune clé : un jeu chiffré n'a pas d'image. Rien ne se lit pendant un jeu. Le cache `images/` du dossier d'état est borné (2000 images, 128 Mio) et se vide des jeux partis.
+  - **Jaquettes d'abord** (demande de l'utilisateur, 2027-01-01) : celles que le joueur a déjà par un autre lanceur passent avant les icônes : à côté du jeu (`covers`, `Boxshelf Art`), puis ES-DE, puis les vignettes de RetroArch, par le nom du fichier du jeu. Aucun lien suivi ; 8 Mio, 4096 pixels de côté et 12 mégapixels au plus avant de décoder ; rendue en PNG de 512 pixels au plus. Une jaquette remplacée est relue, une jaquette retirée rend la place à l'icône. `image_kind` dit laquelle des deux l'écran reçoit.
+  - **Fichier du jeu.** Trouvé par les réglages et les listes de l'émulateur, reconnu par ce que le fichier dit de lui-même, ou par l'identifiant de titre que son nom ou la liste de l'émulateur donne. Deux fichiers pour un jeu n'en donnent aucun.
+  - **Recette.** Une par émulateur, dans le code (`internal/client/daemon/opengame.go`) et non au catalogue : les versions 0.3.0 et 0.4.0 refusent un catalogue avec un champ inconnu. Une recette n'existe que si le source de l'émulateur montre que le jeu ouvert ainsi passe par la même fonction que depuis sa liste, avec le même utilisateur. Sans recette, ou si l'exécutable connu n'utilise pas les données que SyncSave suit, `opens_game` est faux et l'émulateur s'ouvre sur sa liste.
+  - **Programme.** Celui que l'appareil a vu tourner, ou l'exécutable du catalogue rangé à côté des données suivies. Arguments en liste, jamais par un shell. L'émulateur a sa propre session et survit à l'arrêt de SyncSave ; les unités systemd ont `KillMode=process` pour cela.
+  - **Sauvegarde.** Aucune règle nouvelle : `POST /v1/games/open` enchaîne le `prepare`, le changement de Partie d'AD-25, puis un second `prepare`, et lit le résultat. Le choix, que tous les appareils suivent, n'est envoyé qu'une fois le contenu local au Service. Le jeu s'ouvre si le dossier contient la Partie demandée, à jour de ce que l'appareil peut savoir ; hors ligne, seulement si le joueur ne change rien. Un Conflit remis à plus tard n'empêche pas de jouer (INV-18).
+  - Un programme ouvert compte comme lancé pendant 15 secondes, même si le système ne le liste pas encore : un second appui n'ouvre rien et rien n'est écrit sous lui. Rien ne s'ouvre quand un installateur va arrêter le Démon.
+- **Why :** le joueur choisit une sauvegarde pour jouer à ce jeu ; arriver sur une liste où tout est mélangé défait son choix.
 
 ### Réponses aux questions techniques du PRD
 
