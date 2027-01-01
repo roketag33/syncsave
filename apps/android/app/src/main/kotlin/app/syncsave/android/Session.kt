@@ -20,13 +20,16 @@ import app.syncsave.core.mobile.Synced
 import app.syncsave.core.mobile.Update
 import java.util.concurrent.Executors
 
-enum class Screen { LOADING, WELCOME, PAIR, HOME, SETTINGS, RENAME, ACCOUNT, UNPAIR, ABOUT, EMULATORS, FOLDER, GAMES, GAME, GATE, CONFLICT, PLAYTHROUGH, PLAYERS, UPDATE }
+enum class Screen { LOADING, WELCOME, PAIR, HOME, SETTINGS, RENAME, ACCOUNT, UNPAIR, ABOUT, EMULATORS, FOLDER, GAMES, GAME, GATE, CONFLICT, NEW_SAVE, PLAYERS, MISSING, UPDATE }
 
 /** What the keyboard names. */
-enum class Naming { DEVICE, PLAYER, PLAYTHROUGH }
+enum class Naming { DEVICE, PLAYER, SAVE, NEW_SAVE }
 
 /** What stands between the player and the save received (ECR-53). */
-enum class Step { FETCH, CLOSE, CONFLICT, FAILED }
+enum class Step { FETCH, CLOSE, CONFLICT, FAILED, HELD }
+
+/** The save the player chose to play: the emulator opens on it only. */
+data class Chosen(val adapter: String, val title: String, val id: String, val name: String, val game: String)
 
 data class Gate(
     val app: String,
@@ -42,6 +45,11 @@ data class Gate(
     val offer: Boolean = false,
     /** The first game to decide, and its emulator. */
     val conflict: Pair<String, Game>? = null,
+    val chosen: Chosen? = null,
+    /** Why the save chosen is not in place (Mobile.Refused...), and the one that
+     *  is, null when this player has none there. */
+    val refused: String = "",
+    val held: Playthrough? = null,
 )
 
 /** What the screen shows. Texts are keys of the message catalogue. */
@@ -88,6 +96,12 @@ data class Model(
     val players: List<Player> = emptyList(),
     val player: String = "",
     val naming: Naming = Naming.DEVICE,
+    /** The player or the save the keyboard names, "" for a new one. */
+    val named: String = "",
+    /** The buttons of the screen name a player or a save, instead. */
+    val renaming: Boolean = false,
+    /** The screen the one of a game was opened from. */
+    val from: Screen = Screen.HOME,
     /** The newer version of SyncSave there is, "" when none; the update the
      *  player asked for, and what stopped it. */
     val update: String = "",
@@ -98,6 +112,19 @@ data class Model(
 ) {
     val emulator: Emulator? get() = emulators.find { it.id == app }
     val linkedApp: Linked? get() = folders.find { it.id == app }
+
+    /** The games of the player, those SyncSave follows, with their emulator. */
+    val titles: List<Pair<String, Game>> get() = folders.filter { it.failure == null && it.profiles.isEmpty() }
+        .flatMap { l -> l.games.filter { it.status == "known" }.map { l.id to it } }
+
+    /** The screens that "Back" leaves SyncSave from: who plays comes first,
+     *  once a folder is linked. */
+    val first: Boolean get() = when (screen) {
+        Screen.LOADING, Screen.WELCOME -> true
+        Screen.HOME -> folders.isEmpty()
+        Screen.PLAYERS -> folders.isNotEmpty() && !renaming && !busy
+        else -> false
+    }
 }
 
 /** The state of the application: it asks the Core, which decides, and tells
@@ -156,6 +183,14 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     private var playing: String?
         get() = prefs.getString("playing", null)
         set(value) = prefs.edit().putString("playing", value).commit().let {}
+
+    /** The game played last, on which the ring comes back. */
+    var lastGame: String?
+        get() = prefs.getString("last_game", null)
+        private set(value) = prefs.edit().putString("last_game", value).apply()
+
+    /** SyncSave was just opened: who plays is to be asked. */
+    private var asks = false
 
     /** The folder chosen while the application was starting again. */
     private var picked: Triple<String, String, Uri>? = null
@@ -422,11 +457,12 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             runCatching { it.firstLaunch() }
             pairUrl = it.pairURL()
             pairPlace = it.pairPlace()
-            it.account() to folders.emulators(it)
-        }) { (it, emulators) ->
-            show(model.copy(emulators = emulators, folders = emulators.filter { e -> folders.linked(e.id) }.map { e -> Linked(e.id) }))
+            Triple(it.account(), folders.emulators(it), it.profiles())
+        }) { (it, emulators, people) ->
+            show(model.copy(emulators = emulators, folders = folders.last(emulators)).with(people))
             plan(it.linked)
-            if (visible && updates.justDone()) Toast.makeText(context, Texts(context)["android.update.done"], Toast.LENGTH_LONG).show()
+            val installed = visible && updates.justDone()
+            if (installed) Toast.makeText(context, Texts(context)["android.update.done"], Toast.LENGTH_LONG).show()
             if (it.problem.isNotEmpty()) {
                 show(model.copy(busy = false, problem = it.problem))
             } else if (it.linked) {
@@ -434,6 +470,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                 lookForUpdate()
                 val chosen = picked
                 picked = null
+                if (installed || chosen != null || updates.waits) asks = false
                 if (chosen != null) {
                     show(model.copy(screen = Screen.FOLDER, app = chosen.first, role = chosen.second))
                     chosen(chosen.third)
@@ -444,6 +481,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                     if (!due) refresh()
                     // Back from the page of Android that gives the permission.
                     if (visible && updates.waits && updates.allowed()) update()
+                    whoPlays()
                 }
             } else {
                 show(blank(Screen.WELCOME))
@@ -460,15 +498,32 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         )
     }
 
+    private fun Model.with(p: Profiles?): Model =
+        if (p == null || p.problem.isNotEmpty()) this else copy(players = players(p.list), player = p.current)
+
+    /** "Who plays?", when SyncSave opens: never before a choice that waits, nor
+     *  while it is being set up, nor when the player comes back from a game. */
+    private fun whoPlays() {
+        if (!asks || !model.linked || model.busy) return
+        asks = false
+        val waits = model.folders.any { l -> l.profiles.isNotEmpty() || l.games.any { it.state == "conflict" } }
+        if (model.screen !in PATH || playing != null || waits || !folders.any() || model.players.isEmpty()) return
+        show(model.copy(screen = Screen.PLAYERS, renaming = false, problem = null, notice = null))
+    }
+
     private fun home(a: Account, notice: String? = null) =
         show(blank(Screen.HOME).copy(notice = notice, capitals = model.capitals).with(a))
 
     /** A screen that keeps what is known of the folders and of the updates only. */
-    private fun blank(screen: Screen) = Model(screen, emulators = model.emulators, folders = model.folders, update = model.update)
+    private fun blank(screen: Screen) =
+        Model(screen, emulators = model.emulators, folders = model.folders, update = model.update, players = model.players, player = model.player)
 
-    /** The activity shows: what waited goes on. */
-    fun started(wasPairing: Boolean) {
+    /** The activity shows: what waited goes on. opened tells that the player
+     *  opens SyncSave, rather than Android showing its screen again. */
+    fun started(wasPairing: Boolean, opened: Boolean) {
         visible = true
+        // Asked once it is known who may play; not after a later return.
+        asks = opened || asks && model.screen == Screen.LOADING
         later.opened()
         connection.watch()
         lookForUpdate()
@@ -478,6 +533,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             Screen.HOME -> if (!model.busy && !folders.any()) refresh()
             else -> {}
         }
+        whoPlays()
     }
 
     fun stopped() {
@@ -561,12 +617,12 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     fun refresh(asked: Boolean = false) {
         retry = { refresh(true) }
         if (asked) show(model.copy(busy = true, problem = null, notice = null))
-        call({ it.refresh() }) {
+        call({ it.refresh() to it.profiles() }) { (it, people) ->
             when {
                 it.removed || !it.linked -> show(blank(Screen.WELCOME).copy(notice = "android.removed"))
                 it.problem.isNotEmpty() -> show(model.with(it).copy(busy = false, problem = it.problem))
                 else -> show(
-                    model.with(it).copy(busy = false, problem = null, notice = if (asked) "android.home.checked" else model.notice),
+                    model.with(it).with(people).copy(busy = false, problem = null, notice = if (asked) "android.home.checked" else model.notice),
                 )
             }
         }
@@ -578,10 +634,11 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         show(model.copy(busy = true, problem = null))
         call({ it.unpair() }) {
             if (it.problem.isEmpty()) {
-                prefs.edit().remove("name").apply()
+                prefs.edit().remove("name").remove("last_game").apply()
+                folders.forgetLast()
                 later.arrange(false)
                 later.arrangeUpdates(false)
-                show(blank(Screen.WELCOME).copy(notice = "android.unpaired"))
+                show(blank(Screen.WELCOME).copy(notice = "android.unpaired", players = emptyList(), player = ""))
             } else {
                 val offline = it.problem == "android.error.offline"
                 show(model.copy(busy = false, problem = if (offline) "console.unpair.offline" else it.problem))
@@ -669,11 +726,11 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     }
 
     private fun read(r: Reading) {
-        if (r.problem != null) return show(model.copy(scanning = false, emulators = r.emulators, problem = r.problem))
+        if (r.problem != null) return show(model.copy(scanning = false, emulators = r.emulators, problem = r.problem).with(r.people))
         // The game on the screen stays there, with what is known of it now.
         val again = model.game?.let { g -> r.linked.find { it.id == model.app }?.games?.find { it.system == g.system && it.ref == g.ref } }
         val screen = if (model.screen in GAME_SCREENS && again == null) Screen.GAMES else model.screen
-        show(model.copy(screen = screen, scanning = false, emulators = r.emulators, folders = r.linked, game = again))
+        show(model.copy(screen = screen, scanning = false, emulators = r.emulators, folders = r.linked, game = again).with(r.people))
     }
 
     // The synchronisation (story 10.2).
@@ -705,10 +762,21 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         if (!model.busy) fetch(Gate(id, play = true))
     }
 
+    /** "Play" on a save: it takes its place, then the emulator opens on it. */
+    fun play(p: Playthrough, name: String) {
+        val g = model.game ?: return
+        if (!model.busy) fetch(Gate(model.app, play = true, chosen = Chosen(g.adapter, g.title, p.id, name, g.name)))
+    }
+
     private fun fetch(gate: Gate) {
         retry = { fetch(gate) }
         show(model.copy(screen = Screen.GATE, gate = gate.copy(step = Step.FETCH), busy = true, problem = null, notice = null))
-        call({ core -> folders.sync(core) { if (gate.play) it.play(gate.app) else it.sync(true) } }) { r ->
+        val c = gate.chosen
+        call({ core ->
+            folders.sync(core) {
+                if (c != null) it.playWith(gate.app, c.adapter, c.title, c.id) else if (gate.play) it.play(gate.app) else it.sync(true)
+            }
+        }) { r ->
             read(r)
             if (r.problem != null) return@call show(atHome().copy(problem = r.problem))
             stale = false
@@ -727,20 +795,35 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         val conflicts = games.filter { it.state == "conflict" }
         val unwritten = games.filter { it.why.startsWith("android.why.write") }
         val step = { g: Gate -> show(model.copy(busy = false, gate = g)) }
+        val chosen = gate.chosen
+        if (chosen != null && r.refused.isNotEmpty()) {
+            // The emulator stays closed: its folder does not hold the save chosen.
+            val game = concerned.flatMap { it.games }.find { it.adapter == chosen.adapter && it.title == chosen.title }
+            val at = gate.copy(
+                games = chosen.game, refused = r.refused, why = game?.why.orEmpty(),
+                held = game?.playthroughs?.find { it.id == game.holds && it.id != chosen.id },
+            )
+            val e = r.emulators.find { it.id == gate.app }
+            return when {
+                r.refused == Mobile.RefusedOpen && e?.installed != null -> step(closing(at, e, gate.asked))
+                r.refused == Mobile.RefusedConflict && game != null -> step(at.copy(step = Step.CONFLICT, conflict = gate.app to game))
+                else -> step(at.copy(step = Step.HELD))
+            }
+        }
         when {
             waiting != null -> {
                 val e = r.emulators.first { it.id == waiting.id }
-                step(gate.copy(
-                    app = e.id, step = Step.CLOSE, games = names(waiting.games.filter { it.pending }), asked = gate.asked && gate.app == e.id,
-                    offer = prefs.getBoolean("closed_once", false) && e.leftScreens.isNotEmpty() && !closure.allowed(),
-                ))
+                step(closing(gate.copy(app = e.id, games = names(waiting.games.filter { it.pending })), e, gate.asked && gate.app == e.id))
             }
             unwritten.isNotEmpty() -> step(gate.copy(step = Step.FAILED, games = names(unwritten), why = unwritten[0].why))
             gate.play && conflicts.isNotEmpty() -> step(gate.copy(
                 step = Step.CONFLICT, games = names(conflicts),
                 conflict = concerned.first { l -> conflicts.any { it in l.games } }.let { l -> l.id to l.games.first { it.state == "conflict" } },
             ))
-            gate.play -> launch(gate.app, names(games.filter { it.arrived }), r.offline)
+            gate.play -> {
+                if (chosen != null) lastGame = key(gate.app, chosen.adapter, chosen.title)
+                launch(gate.app, names(games.filter { it.arrived }), r.offline)
+            }
             else -> {
                 show(atHome().copy(problem = if (r.offline) "android.error.offline" else null))
                 arrived(r.linked)
@@ -748,6 +831,11 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             }
         }
     }
+
+    private fun closing(gate: Gate, e: Emulator, asked: Boolean) = gate.copy(
+        step = Step.CLOSE, asked = asked,
+        offer = prefs.getBoolean("closed_once", false) && e.leftScreens.isNotEmpty() && !closure.allowed(),
+    )
 
     private fun names(games: List<Game>) = games.joinToString(", ") { it.name }
 
@@ -822,6 +910,8 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     internal fun preview(step: UpdateStep, problem: String? = null) = show(model.copy(screen = Screen.UPDATE, updating = step, updateProblem = problem))
     internal fun preview(screen: Screen, gate: Gate? = null) = show(model.copy(screen = screen, gate = gate, busy = gate?.step == Step.FETCH, scanning = false, problem = null))
 
+    internal fun preview(change: (Model) -> Model) = show(change(model))
+
     /** Every emulator of the catalogue. */
     fun others() = show(model.copy(screen = Screen.EMULATORS, others = true, only = false, problem = null, notice = null))
 
@@ -868,7 +958,11 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         }
     }
 
-    fun game(g: Game) = show(model.copy(screen = Screen.GAME, game = g, problem = null, notice = null))
+    /** The saves of a game, or what is to be said of it. */
+    fun game(app: String, g: Game) = show(model.copy(
+        screen = Screen.GAME, app = app, game = g, from = if (model.screen == Screen.GAMES) Screen.GAMES else Screen.HOME,
+        renaming = false, problem = null, notice = null,
+    ))
 
     /** Runs a choice of the player, then reads the folders again. */
     private fun choice(work: (App) -> String) {
@@ -928,43 +1022,49 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         }
     }
 
-    /** A save that waits for its emulator to be closed goes on by the gate. */
-    private fun placed(r: Reading) {
-        if (r.linked.any { l -> l.games.any { it.pending } }) fetch(Gate("", play = false))
-    }
+    // A new save, its name first.
 
-    fun open(p: Playthrough) {
-        val g = model.game ?: return
-        change({ it.usePlaythrough(g.adapter, g.title, p.id) }, ::placed)
-    }
+    fun newSave() = show(model.copy(
+        screen = Screen.RENAME, naming = Naming.NEW_SAVE, named = "", draft = "", capitals = true, problem = null, notice = null,
+    ))
 
-    fun begin(name: String, copied: Boolean) {
+    /** Creates the save named, from nothing or from a copy of the current one. */
+    fun begin(copied: Boolean) {
         val g = model.game ?: return
+        val name = model.draft.trim()
         change({ it.startPlaythrough(g.adapter, g.title, name, copied) }) {
-            if (model.screen == Screen.PLAYTHROUGH) show(model.copy(screen = Screen.GAME))
-            placed(it)
+            if (model.screen == Screen.NEW_SAVE) show(model.copy(screen = Screen.GAME, draft = ""))
         }
     }
 
-    fun namePlaythrough(p: Playthrough) =
-        show(model.copy(screen = Screen.RENAME, naming = Naming.PLAYTHROUGH, draft = p.name, problem = null, notice = null))
+    /** The buttons of the screen then name what they are on, or play again. */
+    fun renaming(on: Boolean) = show(model.copy(renaming = on, problem = null, notice = null))
 
-    private fun shown(p: Profiles) = model.copy(players = players(p.list), player = p.current.ifEmpty { model.player }, busy = false, problem = p.problem.ifEmpty { null })
+    fun name(p: Playthrough) = name(Naming.SAVE, p.id, p.name)
+    fun name(p: Player) = name(Naming.PLAYER, p.id, p.name)
+    fun newPlayer() = name(Naming.PLAYER, "", "")
 
+    private fun name(what: Naming, id: String, now: String) = show(model.copy(
+        screen = Screen.RENAME, naming = what, named = id, draft = now, capitals = now.isEmpty(), renaming = false, problem = null, notice = null,
+    ))
+
+    /** Who plays: the players are those of the last synchronisation. */
     fun players() {
-        if (model.busy) return
-        retry = ::players
-        show(model.copy(screen = Screen.PLAYERS, busy = true, problem = null, notice = null))
-        call({ it.profiles() }) { show(shown(it)) }
+        if (!model.busy) show(model.copy(screen = Screen.PLAYERS, renaming = false, problem = null, notice = null))
     }
 
-    fun newPlayer() = show(model.copy(screen = Screen.RENAME, naming = Naming.PLAYER, draft = "", problem = null, notice = null))
-
+    /** The games of a player. The one who plays already finds them at once, with
+     *  or without a connection. */
     fun play(p: Player) {
-        if (p.id == model.player) return
-        change({ it.useProfile(p.id) }) {
-            show(model.copy(player = p.id))
-            placed(it)
+        if (model.busy) return
+        if (p.id == model.player) {
+            show(atHome())
+            return next()
+        }
+        change({ it.useProfile(p.id) }) { r ->
+            lastGame = null
+            show(atHome().copy(problem = if (r.offline) Mobile.ProblemOffline else null))
+            if (r.offline) retry = ::syncNow
         }
     }
 
@@ -989,7 +1089,9 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     fun type(text: String) {
         if (!model.busy && model.draft.codePointCount(0, model.draft.length) < MAX_NAME) {
-            show(model.copy(draft = model.draft + text, problem = null))
+            // The first letter of a name is a capital, the others are not.
+            val capitals = model.capitals && (model.draft.isNotEmpty() || model.naming == Naming.DEVICE || text.isBlank())
+            show(model.copy(draft = model.draft + text, capitals = capitals, problem = null, notice = null))
         }
     }
 
@@ -1000,22 +1102,26 @@ class Session(private val context: Context, private val config: () -> AppConfig)
 
     fun capitals() = show(model.copy(capitals = !model.capitals))
 
+    /** The name typed is the right one. */
     fun rename() {
         if (model.busy) return
+        val name = model.draft.trim()
+        if (name.isEmpty()) return show(model.copy(problem = null, notice = "android.name.first"))
+        // Nothing is created yet: how it begins is asked next.
+        if (model.naming == Naming.NEW_SAVE) return show(model.copy(screen = Screen.NEW_SAVE, problem = null, notice = null))
         retry = ::rename
-        show(model.copy(busy = true, problem = null))
-        val name = model.draft
-        when (model.naming) {
-            Naming.DEVICE -> {}
-            Naming.PLAYER -> return call({ it.nameProfile("", name) }) {
-                show(if (it.problem.isEmpty()) shown(it).copy(screen = Screen.PLAYERS) else model.copy(busy = false, problem = it.problem))
-            }
-            Naming.PLAYTHROUGH -> {
-                val g = model.game
-                val p = g?.playthroughs?.find { it.active } ?: return show(model.copy(busy = false))
-                show(model.copy(busy = false))
-                return change({ it.renamePlaythrough(g.adapter, g.title, p.id, name) }) { show(model.copy(screen = Screen.GAME)) }
-            }
+        val named = model.named
+        if (model.naming == Naming.SAVE) {
+            val g = model.game ?: return
+            return change({ it.renamePlaythrough(g.adapter, g.title, named, name) }) { show(model.copy(screen = Screen.GAME)) }
+        }
+        show(model.copy(busy = true, problem = null, notice = null))
+        if (model.naming == Naming.PLAYER) return call({ it.nameProfile(named, name) }) {
+            if (it.problem.isNotEmpty()) return@call show(model.copy(busy = false, problem = it.problem))
+            val before = model.players
+            show(model.copy(screen = Screen.PLAYERS, busy = false, draft = "").with(it))
+            // The new player is the one who plays.
+            if (named.isEmpty()) model.players.find { p -> before.none { it.id == p.id } }?.let(::play)
         }
         call({ it.rename(name) }) {
             if (it.problem.isEmpty()) {
@@ -1030,7 +1136,19 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     fun back(): Boolean {
         val left = model
         when (left.screen) {
-            Screen.LOADING, Screen.WELCOME, Screen.HOME -> return false
+            Screen.LOADING, Screen.WELCOME -> return false
+            Screen.HOME -> if (left.first) return false else if (left.busy) return true else players()
+            Screen.PLAYERS -> when {
+                left.renaming -> renaming(false)
+                left.busy -> {
+                    show(left.copy(busy = false, problem = null, notice = null))
+                    stale = folders.any()
+                    due = due || stale
+                    settle()
+                }
+                left.first -> return false
+                else -> show(atHome())
+            }
             Screen.PAIR -> {
                 show(blank(Screen.WELCOME))
                 settle { it.cancelJoin() }
@@ -1041,21 +1159,32 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                 updates.waits = false
                 leaveUpdate()
             }
-            Screen.SETTINGS, Screen.EMULATORS, Screen.GAMES, Screen.GATE -> {
-                show(left.copy(screen = Screen.HOME, busy = false, problem = null, notice = null, gate = null))
+            Screen.SETTINGS, Screen.EMULATORS, Screen.MISSING, Screen.GAMES, Screen.GATE -> {
+                // The saves of the game show again.
+                val again = left.gate?.chosen != null && left.screen == Screen.GATE && left.game != null
+                show(left.copy(screen = if (again) Screen.GAME else Screen.HOME, busy = false, problem = null, notice = null, gate = null))
                 if (left.screen == Screen.GATE && left.busy) due = true
                 // What goes on is given up: the synchronisation starts again.
                 if (due && top && (left.busy || !left.scanning || stale)) sync()
             }
             Screen.FOLDER, Screen.GAME -> {
-                val to = if (left.linkedApp != null) Screen.GAMES else if (left.only) Screen.HOME else Screen.EMULATORS
+                if (left.screen == Screen.GAME && left.renaming) return true.also { renaming(false) }
+                val to = if (left.screen == Screen.GAME && left.from == Screen.HOME) Screen.HOME else if (left.linkedApp != null) Screen.GAMES else if (left.only) Screen.HOME else Screen.EMULATORS
                 show(left.copy(screen = to, busy = false, problem = null, notice = null, game = null))
                 if (left.busy) {
                     stale = folders.any()
                     settle()
                 } else if (to == Screen.HOME) next()
             }
-            Screen.CONFLICT, Screen.PLAYTHROUGH -> {
+            // Its name, to change it: nothing is created.
+            Screen.NEW_SAVE -> {
+                show(left.copy(screen = Screen.RENAME, busy = false, problem = null, notice = null))
+                if (left.busy) {
+                    stale = folders.any()
+                    settle()
+                }
+            }
+            Screen.CONFLICT -> {
                 // A choice left aside opens nothing: both versions stay.
                 val to = if (left.then?.play == true || left.linkedApp == null) Screen.HOME else Screen.GAME
                 show(left.copy(screen = to, busy = false, problem = null, notice = null, then = null, gate = null))
@@ -1068,7 +1197,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
                 val to = when (left.naming) {
                     Naming.DEVICE -> Screen.SETTINGS
                     Naming.PLAYER -> Screen.PLAYERS
-                    Naming.PLAYTHROUGH -> Screen.GAME
+                    Naming.SAVE, Naming.NEW_SAVE -> Screen.GAME
                 }
                 show(left.copy(screen = to, busy = false, problem = null, notice = null))
                 if (left.busy) settle()
@@ -1092,6 +1221,11 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         val UNSENT = setOf("local_changes", "upload_pending")
 
         /** The screens of one game. */
-        val GAME_SCREENS = setOf(Screen.GAME, Screen.PLAYTHROUGH)
+        val GAME_SCREENS = setOf(Screen.GAME, Screen.NEW_SAVE)
+
+        /** The screens that who plays may come before, when SyncSave opens. */
+        val PATH = setOf(Screen.HOME, Screen.GAMES, Screen.GAME, Screen.MISSING, Screen.SETTINGS, Screen.EMULATORS)
+
+        fun key(app: String, adapter: String, title: String) = "$app/$adapter/$title"
     }
 }
