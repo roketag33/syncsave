@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import type { LocalApi } from '../api/client';
 import type { Translate } from '../i18n';
 import { pillOf } from '../model/games';
-import { consolesOf, inOrder, keepLook, lastOne, looks, matches, pictureOf, readLook, searchFrom, tallest, type Look, type ShelfGame } from '../model/shelf';
+import { consolesOf, inOrder, lastOne, looks, matches, pictureOf, searchFrom, tallest, type Look, type ShelfGame } from '../model/shelf';
 import { Cart } from './Cart';
 import { StatusPill } from './StatusPill';
 
@@ -48,6 +48,8 @@ export function Shelf({
   chosen,
   onChoose,
   onLeave,
+  look,
+  onLook,
   panel,
   missing,
 }: {
@@ -66,6 +68,9 @@ export function Shelf({
   onChoose: (id: string) => void;
   /** Back from the shelf: who plays. */
   onLeave?: () => void;
+  /** Cartridges, or covers. */
+  look: Look;
+  onLook: (look: Look) => void;
   /** What shows under the shelf for a game. */
   panel: (game: ShelfGame) => ReactNode;
   /** What to do when a game is not there. */
@@ -73,7 +78,6 @@ export function Shelf({
 }) {
   const [onlyConsole, setOnlyConsole] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [look, setLook] = useState<Look>(readLook);
   // Told once, when the shelf opens: a sync never moves the games under the hand.
   const [first, setFirst] = useState<{ id?: string } | null>(null);
   if (first === null && known && !loading) setFirst({ id: lastOne(games) });
@@ -163,8 +167,7 @@ export function Shelf({
   const turnTo = (next: Look) => {
     if (next === look) return;
     stood.current = middleOfChosen();
-    keepLook(next);
-    setLook(next);
+    onLook(next);
   };
   const choose = (id: string, focus = false) => {
     moved.current = true;
@@ -185,7 +188,7 @@ export function Shelf({
     see(names[(names.indexOf(filter) + step + names.length) % names.length] ?? null);
   };
   const toPanel = () => {
-    const target = below.current?.querySelector<HTMLElement>('[data-play], [aria-pressed="true"], button, select');
+    const target = below.current?.querySelector<HTMLElement>('[data-play]') ?? below.current?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? below.current?.querySelector<HTMLElement>('button, select');
     target?.focus();
     return target != null;
   };

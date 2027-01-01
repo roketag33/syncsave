@@ -196,12 +196,12 @@ export type Look = 'carts' | 'covers';
 export const looks: readonly Look[] = ['carts', 'covers'];
 const lookStorageKey = 'syncsave.shelf_look';
 
-/** The choice of the player on this device; the cartridges until then. */
-export function readLook(): Look {
+/** The choice of the player in this window; null until there is one. */
+export function readLook(): Look | null {
   try {
-    return localStorage.getItem(lookStorageKey) === 'covers' ? 'covers' : 'carts';
+    return looks.find((look) => look === localStorage.getItem(lookStorageKey)) ?? null;
   } catch {
-    return 'carts';
+    return null;
   }
 }
 
@@ -215,8 +215,10 @@ export function keepLook(look: Look): void {
 
 /** The picture a game shows: a cover makes a box, an icon is for the label of a cartridge, which shows no cover. */
 export function pictureOf(game: LibraryGame | undefined, look: Look): { image?: string; cover: boolean } {
-  const cover = game?.image_kind === 'cover';
-  return cover && look === 'carts' ? { cover: false } : { image: game?.image_id, cover };
+  // An older Daemon gives one picture, and says which.
+  const cover = game?.cover_id ?? (game?.image_kind === 'cover' ? game.image_id : undefined);
+  const icon = game?.icon_id ?? (game?.image_kind === 'cover' ? undefined : game?.image_id);
+  return look === 'covers' && cover !== undefined ? { image: cover, cover: true } : { image: icon, cover: false };
 }
 
 /** The room the shelf keeps above the plank, in pixels of the drawing: the tallest of its games. */

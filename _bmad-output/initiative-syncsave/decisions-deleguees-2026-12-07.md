@@ -302,6 +302,8 @@ Demande de l'utilisateur : « quand tu lances, tu devrais d'abord choisir ton pr
 | Prendre une sauvegarde | Ne change rien avant « Jouer » ou « Choisir sans jouer ». | Regarder ne doit rien déplacer. |
 | « Un jeu manque ? » `[HYPOTHÈSE]` | Une silhouette au bout de la planche, comme « Nouveau joueur » autour du feu. | La place où l'on cherche le jeu absent. |
 | Recherche `[HYPOTHÈSE]` | À partir de 13 jeux. | En dessous, tout se voit en un ou deux gestes. |
+| Place de la question des jaquettes `[HYPOTHÈSE]` | Sous « Jouer », jamais dans une fenêtre. | Ni l'étagère ni « Jouer » ne bougent ; rien n'attend la réponse. |
+| Jaquette qui arrive `[HYPOTHÈSE]` | La boîte se loge dans la place de la cartouche ; sa vraie largeur vient au prochain passage. | Rien ne glisse sous la main. |
 | « Synchroniser maintenant » | Touche secondaire ; un dessin seul sous 1 200 px. | L'action de l'écran est « Jouer ». |
 | Couleurs des supports | Propres à l'application, sans signe ni teinte d'une marque. | Aucun logo ni jaquette : demande de l'utilisateur. |
 

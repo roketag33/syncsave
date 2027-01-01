@@ -2,14 +2,14 @@
 // slots of an old game, the one it opens in yellow, and "Play". Taking a slot
 // changes nothing by itself: "Play" puts that save in place, then opens the
 // game. Where this device cannot open it, the save can still be chosen.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { LibraryPlaythrough, LibraryResult, OpenGameRequest, OpenGameResult } from '../api/client';
 import type { LibraryChange } from '../hooks/useLibrary';
 import type { Outcome } from '../hooks/useDaemon';
 import type { Translate } from '../i18n';
 import { pillOf, programName } from '../model/games';
 import { currentSave, maxSaves, playthroughName, savedText } from '../model/library';
-import { playOf, type ShelfGame } from '../model/shelf';
+import { playOf, type Look, type ShelfGame } from '../model/shelf';
 import { ErrorLine } from './Playthroughs';
 import { PillGlyph, StatusPill } from './StatusPill';
 
@@ -29,6 +29,8 @@ export function GamePanel({
   onHistory,
   onDecide,
   onSync,
+  look,
+  question = null,
 }: {
   shelf: ShelfGame;
   /** A change runs already. */
@@ -45,6 +47,10 @@ export function GamePanel({
   onHistory: () => void;
   onDecide: () => void;
   onSync: () => void;
+  /** What the shelf shows: a cover can be removed where it is seen. */
+  look: Look;
+  /** Asked once, under "Play", which stays where it is. */
+  question?: ReactNode;
 }) {
   const { row, game } = shelf;
   /** The slot taken; the save the game opens until another one is. */
@@ -53,6 +59,7 @@ export function GamePanel({
   const [newName, setNewName] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [told, setTold] = useState<{ outcome: PlayOutcome; emulator: string } | null>(null);
   const play = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
@@ -63,7 +70,7 @@ export function GamePanel({
   useEffect(() => {
     if (!acted.current || (document.activeElement !== null && document.activeElement !== document.body)) return;
     panel.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
-  }, [told, renaming, game]);
+  }, [told, renaming, removing, game]);
 
   const saves = game?.playthroughs ?? [];
   const current = currentSave(game);
@@ -216,6 +223,7 @@ export function GamePanel({
         </p>
       )}
 
+      {question}
       {game ? (
         <ol className="saves" aria-label={t('desktop.playthroughs.title')} data-testid="playthroughs">
           {saves.map((p) => (
@@ -256,7 +264,28 @@ export function GamePanel({
       </p>
       <ErrorLine code={error} t={t} />
 
-      {renaming && picked ? (
+      {removing && game?.cover_source !== undefined && look === 'covers' ? (
+        <div className="played__told played__told--plain" data-testid="remove-cover">
+          <p>{t('desktop.covers.remove_body')}</p>
+          <button
+            type="button"
+            className="button button--secondary"
+            aria-disabled={busy || undefined}
+            onClick={() => {
+              if (ref === null || busy) return;
+              setError(null);
+              void onChange((api) => api.removeCover(ref)).then((outcome) => {
+                if (done(outcome)) setRemoving(false);
+              });
+            }}
+          >
+            {t('desktop.covers.remove_yes')}
+          </button>
+          <button type="button" className="link-button" onClick={() => setRemoving(false)}>
+            {t('desktop.action.cancel')}
+          </button>
+        </div>
+      ) : renaming && picked ? (
         <form
           className="played__rename"
           onSubmit={(e) => {
@@ -309,6 +338,12 @@ export function GamePanel({
           {other && way !== null && !lost ? (
             <button type="button" className="link-button" aria-disabled={busy || undefined} onClick={() => void use()}>
               {t('desktop.play.use_only')}
+            </button>
+          ) : null}
+          {/* Only a cover that was downloaded: the others are files of the player. */}
+          {game?.cover_source !== undefined && look === 'covers' ? (
+            <button type="button" className="link-button" onClick={() => setRemoving(true)}>
+              {t('desktop.covers.remove')}
             </button>
           ) : null}
         </div>

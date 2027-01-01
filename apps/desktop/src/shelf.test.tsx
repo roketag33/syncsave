@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryGame, LibraryPlaythrough, OpenGameResult } from './api/client';
 import { LocalApiError } from './api/transport';
 import { App } from './App';
+import { coversEveryMs, coversPatience } from './hooks/useCovers';
 import { playPress } from './hooks/useGamepad';
 import { createTranslator } from './i18n';
 import { binding, conflictEntry, deferred, FakeTransport, game as named, keylessSave, save, statusOf } from './test/fixtures';
@@ -307,6 +308,153 @@ describe('cartridges or covers', () => {
     const user = await start(fakeOf(many(40)));
     await user.type(screen.getByRole('textbox', { name: t('desktop.shelf.search') }), 'v');
     expect(look('Cartouches')).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('the covers that are missing', () => {
+  const source = { name: 'Synthetic Covers', url: 'https://covers.example/' };
+  const withCovers = (extra = {}) => {
+    const fake = fakeOf(few);
+    fake.covers = { available: true, allowed: false, answered: false, shown: false, sources: [source], ...extra };
+    return fake;
+  };
+  const sent = (fake: FakeTransport) => fake.callsTo('POST', '/v1/covers').map((c) => c.options.body);
+  const question = () => screen.queryByTestId('covers-question');
+
+  it('are asked for once, when the player turns to the covers, with the name of the site', async () => {
+    const fake = withCovers();
+    const user = await start(fake);
+    expect(question()).toBeNull();
+    await user.click(look('Jaquettes'));
+    await waitFor(() => expect(sent(fake)).toEqual([{ shown: true }]));
+    expect(question()).toHaveTextContent('est envoyé à Synthetic Covers, qui les fournit');
+    const answers = within(question() as HTMLElement).getAllByRole('button');
+    // Same weight: the same key for both.
+    expect(new Set(answers.map((b) => b.className)).size).toBe(1);
+    // Nothing waits for the answer.
+    expect(play()).toBeEnabled();
+    await user.click(answers[1] as HTMLElement);
+    await waitFor(() => expect(question()).toBeNull());
+    expect(sent(fake)).toEqual([{ shown: true }, { allowed: false }]);
+    await user.click(look('Cartouches'));
+    await user.click(look('Jaquettes'));
+    expect(question()).toBeNull();
+    expect(look('Jaquettes')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('are downloaded after a yes, which is kept', async () => {
+    const fake = withCovers();
+    const user = await start(fake);
+    await user.click(look('Jaquettes'));
+    await user.click(await screen.findByRole('button', { name: t('desktop.covers.yes') }));
+    expect(await screen.findByText(t('desktop.covers.coming'))).toBeInTheDocument();
+    expect(sent(fake).at(-1)).toEqual({ allowed: true });
+    expect(question()).toBeNull();
+  });
+
+  it('keep the question when the answer could not be kept', async () => {
+    const fake = withCovers();
+    const user = await start(fake);
+    await user.click(look('Jaquettes'));
+    const yes = await screen.findByRole('button', { name: t('desktop.covers.yes') });
+    fake.onCovers = async () => {
+      throw new LocalApiError(500, 'internal_error');
+    };
+    await user.click(yes);
+    expect(await screen.findByText(t('desktop.covers.failed'))).toBeInTheDocument();
+    expect(question()).not.toBeNull();
+  });
+
+  it('are not asked for when every game has one, when no site gives any, nor with an older Daemon', async () => {
+    for (const fake of [withCovers({ available: false }), fakeOf(few), withCovers()]) {
+      if (fake.covers?.available) for (const g of fake.library?.games ?? []) Object.assign(g, { image_id: image, image_kind: 'cover', cover_id: image });
+      const user = await start(fake);
+      await user.click(look('Jaquettes'));
+      expect(question()).toBeNull();
+      cleanup();
+      localStorage.clear();
+    }
+  });
+
+  it('follow the choice made earlier, and tell the Daemon', async () => {
+    const fake = withCovers({ shown: true, answered: true });
+    await start(fake);
+    await waitFor(() => expect(look('Jaquettes')).toHaveAttribute('aria-pressed', 'true'));
+    expect(sent(fake)).toEqual([]);
+    cleanup();
+    localStorage.setItem('syncsave.shelf_look', 'carts');
+    await start(fake);
+    await waitFor(() => expect(sent(fake)).toEqual([{ shown: false }]));
+  });
+
+  it('are changed in the Settings, where the site has its link', async () => {
+    const fake = withCovers({ answered: true });
+    const user = await start(fake);
+    await user.click(screen.getByTestId('tab-settings'));
+    const box = await screen.findByTestId('settings-covers-on');
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    await waitFor(() => expect(box).toBeChecked());
+    expect(sent(fake)).toEqual([{ allowed: true }]);
+    await user.click(screen.getByRole('button', { name: source.name }));
+    expect(fake.opened).toEqual([source.url]);
+  });
+
+  it('can be removed from a game when downloaded, after a word, and only then', async () => {
+    const fake = withCovers({ answered: true, allowed: true, shown: true });
+    const ids = { image_id: image, image_kind: 'cover' as const, cover_id: image };
+    Object.assign(fake.library?.games[1] ?? {}, { ...ids, cover_source: source.name });
+    Object.assign(fake.library?.games[0] ?? {}, ids);
+    fake.onGameImage = async () => ({ png: 'AAAA' });
+    const user = await start(fake);
+    await waitFor(() => expect(shapes()).toEqual(['box', 'box', 'switch']));
+    await user.click(panel().getByRole('button', { name: t('desktop.covers.remove') }));
+    expect(fake.callsTo('POST', '/v1/covers/remove')).toEqual([]);
+    await user.click(panel().getByRole('button', { name: t('desktop.covers.remove_yes') }));
+    await waitFor(() => expect(shapes()).toEqual(['nds', 'box', 'switch']));
+    expect(fake.callsTo('POST', '/v1/covers/remove').map((c) => c.options.body)).toEqual([{ adapter: 'eden', title_id: idOf(1) }]);
+    // A cover that is a file of the player is not ours to remove.
+    await user.click(cart('Alpha'));
+    expect(panel().queryByRole('button', { name: t('desktop.covers.remove') })).toBeNull();
+  });
+
+  it('leave the icon of a game to its cartridge', async () => {
+    const fake = withCovers({ answered: true });
+    Object.assign(fake.library?.games[1] ?? {}, { image_id: image, image_kind: 'cover', cover_id: image, icon_id: 'f'.repeat(64) });
+    fake.onGameImage = async () => ({ png: 'AAAA' });
+    await start(fake);
+    await waitFor(() => expect(fake.callsTo('GET', '/v1/game-images').map((c) => c.options.query)).toEqual([{ image_id: 'f'.repeat(64) }]));
+  });
+});
+
+describe('the covers on their way', () => {
+  it('take their place as they arrive, and nothing is asked again once nothing comes', async () => {
+    const fake = fakeOf(few);
+    fake.covers = { available: true, allowed: true, answered: true, shown: true, sources: [] };
+    fake.onGameImage = async () => ({ png: 'AAAA' });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      render(<App transport={fake} lang="fr" />);
+      await screen.findByTestId('who');
+      act(() => playPress('choose'));
+      await waitFor(() => expect(look('Jaquettes')).toHaveAttribute('aria-pressed', 'true'));
+      const reads = () => fake.callsTo('GET', '/v1/library').length;
+      const before = reads();
+      Object.assign(fake.library?.games[1] ?? {}, { image_id: image, image_kind: 'cover', cover_id: image, cover_source: 'Synthetic' });
+      await act(async () => void vi.advanceTimersByTime(coversEveryMs));
+      expect(reads()).toBe(before + 1);
+      await waitFor(() => expect(document.querySelectorAll('.cart img')).toHaveLength(1));
+      // The cartridge stays until the cover is there, then gives it its place.
+      expect(shapes()).toEqual(['nds', 'nds', 'switch']);
+      const cover = document.querySelector('.cart img') as HTMLImageElement;
+      Object.defineProperties(cover, { naturalWidth: { value: 448 }, naturalHeight: { value: 400 } });
+      fireEvent.load(cover);
+      expect(shapes()).toEqual(['box', 'nds', 'switch']);
+      await act(async () => void vi.advanceTimersByTime(coversEveryMs * coversPatience * 3));
+      expect(reads()).toBeLessThanOrEqual(before + 1 + coversPatience);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

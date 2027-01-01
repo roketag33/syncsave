@@ -8,11 +8,12 @@
 // while the licence suspends the upload, and the system notifications
 // (ECR-23, through useDaemon).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createClient, type ConflictEntry, type HistoryEntry, type LocalApi, type SaveKey } from './api/client';
+import { createClient, type ConflictEntry, type HistoryEntry, type LocalApi, type SaveKey, type StatusResult } from './api/client';
 import { DaemonUnreachableError, LocalApiError, type Transport } from './api/transport';
 import { Banners } from './components/Banners';
 import { ConflictDialog } from './components/ConflictDialog';
 import { ConflictList } from './components/ConflictList';
+import { CoversQuestion, CoversSection } from './components/Covers';
 import { DaemonStopped } from './components/DaemonStopped';
 import { DevicesView } from './components/DevicesView';
 import { GameDetail } from './components/GameDetail';
@@ -34,6 +35,7 @@ import { Traveller } from './components/Traveller';
 import { UpdateBanner } from './components/UpdateBanner';
 import { WhoPlays, WhoWaits } from './components/WhoPlays';
 import { useAppUpdate } from './hooks/useAppUpdate';
+import { useArrivingCovers, useCovers } from './hooks/useCovers';
 import { useGamepad } from './hooks/useGamepad';
 import { pollHiddenMs, useDaemon, type RestartState, type ToastArg } from './hooks/useDaemon';
 import { useLibrary, type LibraryChange } from './hooks/useLibrary';
@@ -45,7 +47,7 @@ import { inGameModel, readInGame } from './model/ingame';
 import { forgetNotTaken, restoreToast, waitingUpload } from './model/history';
 import { currentSave, gamesOf, libraryErrorKey, libraryGame, playerHere, playthroughName, profileName } from './model/library';
 import { allProblems, withActiveProblem } from './model/problems';
-import { shelfGames } from './model/shelf';
+import { pictureOf, shelfGames } from './model/shelf';
 import { trayModel } from './model/tray';
 
 type Screen = 'games' | 'problems' | 'conflicts' | 'game' | 'new_save' | 'devices' | 'settings';
@@ -109,7 +111,15 @@ function MainWindow({
   platform?: string;
 }) {
   const t = useMemo(() => createTranslator(lang), [lang]);
-  const { library, answered, busy: libraryBusy, change, open, follow } = useLibrary(api);
+  const { library, answered, busy: libraryBusy, change, open, reload, follow: followLibrary } = useLibrary(api);
+  const coversView = useCovers(api);
+  const { covers, look, turn, answer, follow: followCovers } = coversView;
+  const follow = useCallback<(status: StatusResult) => Promise<void>>(
+    async (status) => {
+      if (await followLibrary(status)) await followCovers();
+    },
+    [followLibrary, followCovers],
+  );
   // A window nobody looks at goes once nothing is left to do or to tell; the
   // shell refuses while it shows. A dialog or a change in progress keeps it.
   const occupied = useRef(false);
@@ -176,6 +186,9 @@ function MainWindow({
     () => (view.status ? buildRows(view.status, t, lang, view.names) : []),
     [view.status, t, lang, view.names],
   );
+  const shelf = useMemo(() => shelfGames(rows, library, t), [rows, library, t]);
+  const coverless = shelf.filter((g) => g.game !== undefined && !pictureOf(g.game, 'covers').cover).length;
+  useArrivingCovers(coversView, coverless, reload);
   const names = useMemo(() => emulatorNames(view.status), [view.status]);
   const requestError = view.requestError ?? view.statusError;
   // The last refused update, until one succeeds (story 4.1, INV-9).
@@ -387,9 +400,14 @@ function MainWindow({
         onUnreachable={actions.refresh}
         onRefresh={actions.refresh}
         profiles={
-          library ? (
-            <ProfilesSection library={library} busy={libraryBusy} t={t} onChange={changeLibrary} onUse={(id) => void chooseProfile(id)} />
-          ) : null
+          <>
+            {library ? (
+              <ProfilesSection library={library} busy={libraryBusy} t={t} onChange={changeLibrary} onUse={(id) => void chooseProfile(id)} />
+            ) : null}
+            {covers && (covers.available || covers.answered) ? (
+              <CoversSection covers={covers} t={t} onAnswer={answer} onOpen={(url) => void transport.openUrl(url).catch(() => undefined)} />
+            ) : null}
+          </>
         }
       />
     );
@@ -470,7 +488,7 @@ function MainWindow({
       <Shelf
         // Each player has a shelf of their own.
         key={library?.profile}
-        games={shelfGames(rows, library, t)}
+        games={shelf}
         loading={view.status === null}
         known={library !== null || answered}
         api={api}
@@ -479,6 +497,8 @@ function MainWindow({
         title={player ? gamesOf(profileName(player, t), t) : t('desktop.tab.games')}
         chosen={gameId}
         onChoose={setGameId}
+        look={look}
+        onLook={turn}
         onLeave={player ? changePlayer : undefined}
         panel={(shelf) => (
           <GamePanel
@@ -502,6 +522,12 @@ function MainWindow({
             }}
             onDecide={openConflicts}
             onSync={() => void syncNow()}
+            look={look}
+            question={
+              look === 'covers' && covers?.available && !covers.answered && coverless > 0 ? (
+                <CoversQuestion covers={covers} t={t} lang={lang} onAnswer={answer} onYes={() => notify('desktop.covers.coming')} />
+              ) : null
+            }
           />
         )}
         // An emulator that was not found (ECR-25): what it holds leaves at once.

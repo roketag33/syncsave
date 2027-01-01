@@ -451,5 +451,18 @@
   "desktop.history.of": "Versiones guardadas de «{name}»",
   "desktop.shelf.look": "Aspecto de los juegos",
   "desktop.shelf.look_carts": "Cartuchos",
-  "desktop.shelf.look_covers": "Carátulas"
+  "desktop.shelf.look_covers": "Carátulas",
+  "desktop.covers.ask": "¿Descargar las carátulas que faltan?",
+  "desktop.covers.ask_body": "El nombre o el código de tus juegos se envía a {source}, que las proporciona. No se envía nada más.",
+  "desktop.covers.yes": "Sí",
+  "desktop.covers.no": "No",
+  "desktop.covers.coming": "Las carátulas llegan una a una.",
+  "desktop.covers.remove": "Quitar esta carátula",
+  "desktop.covers.remove_body": "{product} no volverá a descargar ninguna para este juego en este dispositivo.",
+  "desktop.covers.remove_yes": "Quitar",
+  "desktop.covers.section": "Carátulas",
+  "desktop.covers.setting": "Descargar las carátulas que faltan",
+  "desktop.covers.setting_body": "Al desmarcarla se borran las carátulas descargadas, nunca las que tienes junto a tus juegos.",
+  "desktop.covers.source": "Proporcionadas por",
+  "desktop.covers.failed": "No ha funcionado. Inténtalo de nuevo en un momento."
 }

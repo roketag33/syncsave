@@ -2,6 +2,8 @@
 // unit and component tests. No real save, device or token.
 import type {
   ConflictEntry,
+  Covers,
+  CoversRequest,
   ConflictsResult,
   ConflictVersions,
   HistoryEntry,
@@ -198,6 +200,18 @@ export class FakeTransport implements Transport {
   onGameImage: (id: string) => Promise<{ png: string }> = async () => {
     throw new LocalApiError(404, 'unknown_image');
   };
+  /** What GET /v1/covers answers; null is a Daemon that downloads none. */
+  covers: Covers | null = null;
+  onCovers: (body: CoversRequest) => Promise<Covers> = async (body) => {
+    this.covers = { ...(this.covers as Covers), ...body, ...(body.allowed === undefined ? {} : { answered: true }) };
+    return this.covers;
+  };
+  onRemoveCover: (body: { adapter: string; title_id: string }) => Promise<LibraryResult> = async (body) => {
+    const game = this.library?.games.find((g) => g.adapter === body.adapter && g.title_id === body.title_id);
+    if (!game) throw new LocalApiError(404, 'unknown_game');
+    for (const key of ['cover_id', 'cover_source', 'image_id', 'image_kind'] as const) delete game[key];
+    return this.library as LibraryResult;
+  };
   /** What POST /v1/games/open answers; by default the save asked is in place and the game opens. */
   onOpenGame: (body: OpenGameRequest) => Promise<OpenGameResult> = async (body) => {
     const game = this.library?.games.find((g) => g.adapter === body.adapter && g.title_id === body.title_id);
@@ -383,6 +397,13 @@ export class FakeTransport implements Transport {
         return structuredClone(this.library) as T;
       case 'GET /v1/game-images':
         return (await this.onGameImage(options.query?.image_id ?? '')) as T;
+      case 'GET /v1/covers':
+        if (this.covers === null) throw new LocalApiError(404, 'not_found');
+        return structuredClone(this.covers) as T;
+      case 'POST /v1/covers':
+        return structuredClone(await this.onCovers(options.body as CoversRequest)) as T;
+      case 'POST /v1/covers/remove':
+        return structuredClone(await this.onRemoveCover(options.body as { adapter: string; title_id: string })) as T;
       case 'POST /v1/games/open':
         return (await this.onOpenGame(options.body as OpenGameRequest)) as T;
       case 'GET /v1/games':
