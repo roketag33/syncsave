@@ -631,6 +631,11 @@ Règle d'une recette : le jeu ouvert ainsi lit et écrit **la même sauvegarde**
 | Snes9x EX+, GBA.emu | non | Ouverts par l'adresse d'un seul fichier, ils ne connaissent pas son dossier et rangent la sauvegarde dans leur dossier privé (`EmuSystem.cc`, `updateContentSaveDirectory`, `fallbackSaveDirectory` ; `FS.cc`, `dirnameUri`). |
 | Dolphin, PPSSPP, Azahar, Citra MMJ, Cemu, Eden, Citron, Eglantine | non | Leurs sauvegardes portent le numéro du jeu : SyncSave ne lit pas leurs jeux, et ne sait pas quel fichier ouvrir. |
 
+Pistes lues dans le code, pas encore éprouvées, à reprendre quand SyncSave connaîtra les fichiers de ces jeux :
+
+- **Dolphin** : `MainActivity` ouvre le jeu donné en `data` ou par l'extra `AutoStartFile` (`StartupHandler.kt`). Ses sauvegardes sont dans son dossier à lui, par numéro de jeu ; rester sur sa liste ne tient qu'au fichier manquant.
+- **Eden** : l'action `dev.eden.eden_emulator.LAUNCH_WITH_CUSTOM_CONFIG`, extra `title_id`, cherche le jeu dans sa bibliothèque par son numéro, que SyncSave connaît déjà (`EmulationFragment.kt`, `CustomSettingsHandler.kt`, branche master). Mais Eden demande alors une confirmation à chaque lancement. Ni les versions publiées ni ses forks n'ont été vérifiés.
+
 Le chemin d'un jeu ne se déduit pas de son adresse Android : SyncSave ouvre le fichier et demande son nom au noyau, comme melonDS le fait pour sa liste. Cela vaut aussi sur une carte SD. Le chemin n'est ni gardé, ni envoyé, ni journalisé (INV-1, INV-2).
 
 ## Parcours clés
