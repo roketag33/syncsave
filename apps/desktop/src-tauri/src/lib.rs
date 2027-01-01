@@ -222,10 +222,16 @@ fn started(rest: State<'_, Rest>) -> Start {
 /// window goes.
 #[tauri::command]
 async fn rest(app: AppHandle, mark: String) -> bool {
+    close_hidden(&app, mark)
+}
+
+/// Closes the window that has been hidden long enough, `mark` being the last
+/// one it saw; whether it did.
+fn close_hidden(app: &AppHandle, mark: String) -> bool {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         return false;
     };
-    if !hides(&app) || window.is_visible().unwrap_or(true) {
+    if !hides(app) || window.is_visible().unwrap_or(true) {
         return false;
     }
     if !app.state::<Rest>().may(Instant::now(), mark) {
@@ -587,10 +593,40 @@ fn give_place(app: &AppHandle, game: Option<String>) -> bool {
     let game = game.filter(|_| running.is_some());
     play.leaves(turn, id, game, program::slept());
     leave(app, app.state::<ModeState>().0);
+    rest_in_game(app.clone(), turn);
     if let Some(running) = running.filter(|_| play.waits(turn)) {
         await_end(app.clone(), turn, id, running);
     }
     true
+}
+
+/// Closes the hidden window of a game that goes on, when the web view did not ask
+/// for it: nothing of it stays while the player plays.
+fn rest_in_game(app: AppHandle, turn: u64) {
+    let spawned = std::thread::Builder::new()
+        .name("game-rest".to_owned())
+        .spawn(move || {
+            let supervisor = Arc::clone(app.state::<Arc<Supervisor>>().inner());
+            let launches = || {
+                let answer = supervisor.relay("GET", "/v1/launches", None).ok()?;
+                (answer.status == 200).then_some(answer.body)
+            };
+            // What the web view has just seen: a change since is told later.
+            let Some(mark) = launches().and_then(|body| rest::attention(&body)) else {
+                return;
+            };
+            std::thread::sleep(play::RESTS_WITHIN);
+            let there = app.get_webview_window(MAIN_WINDOW).is_some();
+            if there
+                && app.state::<Play>().is_turn(turn)
+                && launches().is_some_and(|body| !rest::is_over(&body))
+            {
+                close_hidden(&app, mark);
+            }
+        });
+    if spawned.is_err() {
+        log_line("could not start the rest of the window", "");
+    }
 }
 
 /// Brings the window back once the game ended. The thread sleeps all along: the

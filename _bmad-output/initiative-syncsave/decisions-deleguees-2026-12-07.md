@@ -314,6 +314,7 @@ Demande de l'utilisateur : « quand tu lances, tu devrais d'abord choisir ton pr
 | Quand la fenêtre s'efface | Quand l'émulateur montre sa fenêtre (Windows, Mac) ou tourne depuis 2 s (Linux), pas avant. | Un échec ne cache rien ; sous Windows, seule l'application au premier plan peut le céder. |
 | Attente `[HYPOTHÈSE]` | 15 s pour démarrer, 60 s pour montrer une fenêtre ; ensuite un message, et la fenêtre reste. | Un gros émulateur est lent au premier lancement. |
 | Retour à l'étagère `[HYPOTHÈSE]` | Oui par défaut, réglable, gardé par la fenêtre comme la langue. | L'utilisateur voit l'étagère comme un « Netflix du jeu ». |
+| Repos pendant le jeu | La vue web se ferme seule dans la minute ; à défaut, la coque la ferme après 75 s. | macOS fige la page d'une fenêtre cachée : elle ne demande jamais à partir. Vu en CI le 2027-01-01, aussi après un démarrage avec la session, où ce n'est pas corrigé. |
 | Fin du jeu | Le système réveille la coque ; aucun regard de plus pendant le jeu. | Jouer dans de bonnes conditions. |
 | Autre émulateur ouvert | Windows : la liste des processus, tout de suite. Mac et Linux : le Démon, à son prochain tour (5 s), une fois la sauvegarde traitée, 20 s au plus. | Seul le Démon connaît les noms des émulateurs, et il ne les donne que sous Windows. |
 | Veille `[HYPOTHÈSE]` | Pas de retour après deux heures de veille cumulées pendant le jeu, comptées sur des horloges monotones. | Une fenêtre qui surgit le lendemain surprend (INV-16). |

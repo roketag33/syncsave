@@ -23,6 +23,9 @@ pub const SHOWS_WITHIN: Duration = Duration::from_secs(60);
 pub const SETTLES: Duration = Duration::from_secs(2);
 /// Between two looks for the emulator, while it opens only.
 pub const LOOK_EVERY: Duration = Duration::from_millis(250);
+/// The web view asks to rest by itself within a minute. macOS holds the page of
+/// a hidden window still: after this, the shell closes it in its place.
+pub const RESTS_WITHIN: Duration = Duration::from_secs(75);
 /// A device that slept longer during the game does not get the window back.
 pub const SLEPT_AT_MOST: Duration = Duration::from_secs(2 * 60 * 60);
 /// Between two looks for another emulator, once the game ended.

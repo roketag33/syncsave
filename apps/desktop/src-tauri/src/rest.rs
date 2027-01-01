@@ -76,6 +76,12 @@ pub fn wakes(body: &str, mark: &str) -> Wake {
     }
 }
 
+/// The mark of an answer of `GET /v1/launches`; `None` when it is not understood.
+pub fn attention(body: &str) -> Option<String> {
+    let now = serde_json::from_str::<Launches>(body).ok()?;
+    Some(now.attention)
+}
+
 /// Whether an answer of `GET /v1/launches` says that no emulator runs, and that
 /// the save of the last one is dealt with.
 pub fn is_over(body: &str) -> bool {
@@ -255,6 +261,9 @@ mod tests {
         assert!(is_over(r#"{"launches":[],"playing":false}"#));
         assert!(!is_over(r#"{"launches":[],"playing":true}"#));
         assert!(!is_over("not json"));
+        let mark = attention(r#"{"launches":[],"attention":"ab12"}"#);
+        assert_eq!(mark.as_deref(), Some("ab12"));
+        assert_eq!(attention("not json"), None);
     }
 
     #[test]
