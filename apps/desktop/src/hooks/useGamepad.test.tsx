@@ -62,6 +62,7 @@ describe('a gamepad', () => {
     expect(read(pad([], [0, 0, 0.1, -0.8]))).toEqual([]);
     expect(read(pad([4]))).toEqual(['PageUp']);
     expect(read(pad([7]))).toEqual(['PageDown']);
+    expect(read(pad([3]))).toEqual(['v']);
     expect(read(pad([], [0.2, 0.2, 0, 0]))).toEqual([]);
     expect(read(pad([0, 1]))).toEqual(['choose', 'Escape']);
   });

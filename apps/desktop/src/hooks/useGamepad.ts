@@ -1,6 +1,7 @@
 // A gamepad, with the habits of a launcher: the cross and the left stick are
 // the arrows, the triggers change the console, the bottom button plays the game
-// chosen and presses anything else, the right one goes back. Without a pad,
+// chosen and presses anything else, the right one goes back, the top one turns
+// the shelf from cartridges to covers. Without a pad,
 // or in a web view without navigator.getGamepads, nothing runs. Nothing is read
 // either while another window has the focus: a game may be using the pad.
 import { useEffect } from 'react';
@@ -11,7 +12,7 @@ const holdMs = 380;
 const repeatMs = 110;
 const push = 0.5;
 
-type Press = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'PageUp' | 'PageDown' | 'choose' | 'Escape';
+type Press = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight' | 'PageUp' | 'PageDown' | 'v' | 'choose' | 'Escape';
 const arrows: readonly Press[] = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
 /** What is held on a pad of the standard layout. */
@@ -31,6 +32,7 @@ export function pressesOf(pad: Pick<Gamepad, 'buttons' | 'axes'>): Set<Press> {
   if (button(15)) held.add('ArrowRight');
   if (button(4) || button(6)) held.add('PageUp');
   if (button(5) || button(7)) held.add('PageDown');
+  if (button(3)) held.add('v');
   if (button(0)) held.add('choose');
   if (button(1)) held.add('Escape');
   return held;

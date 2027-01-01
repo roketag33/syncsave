@@ -191,9 +191,32 @@ export function letterOf(name: string, shape: Shape): number {
   return Math.round(Math.min(most, Math.max(least, width / (longest * 0.54))) * 10) / 10;
 }
 
-/** The picture of a game is a cover, which makes a box; else an icon, for the label of a cartridge. */
-export function hasCover(game: LibraryGame | undefined): boolean {
-  return game?.image_id !== undefined && game.image_kind === 'cover';
+/** How the games look: what their consoles read, or the boxes of those that have a cover. */
+export type Look = 'carts' | 'covers';
+export const looks: readonly Look[] = ['carts', 'covers'];
+const lookStorageKey = 'syncsave.shelf_look';
+
+/** The choice of the player on this device; the cartridges until then. */
+export function readLook(): Look {
+  try {
+    return localStorage.getItem(lookStorageKey) === 'covers' ? 'covers' : 'carts';
+  } catch {
+    return 'carts';
+  }
+}
+
+export function keepLook(look: Look): void {
+  try {
+    localStorage.setItem(lookStorageKey, look);
+  } catch {
+    // Not kept: the cartridges are back at the next start.
+  }
+}
+
+/** The picture a game shows: a cover makes a box, an icon is for the label of a cartridge, which shows no cover. */
+export function pictureOf(game: LibraryGame | undefined, look: Look): { image?: string; cover: boolean } {
+  const cover = game?.image_kind === 'cover';
+  return cover && look === 'carts' ? { cover: false } : { image: game?.image_id, cover };
 }
 
 /** The room the shelf keeps above the plank, in pixels of the drawing: the tallest of its games. */

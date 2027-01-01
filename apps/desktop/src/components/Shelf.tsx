@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import type { LocalApi } from '../api/client';
 import type { Translate } from '../i18n';
 import { pillOf } from '../model/games';
-import { consolesOf, hasCover, inOrder, lastOne, matches, searchFrom, tallest, type ShelfGame } from '../model/shelf';
+import { consolesOf, inOrder, keepLook, lastOne, looks, matches, pictureOf, readLook, searchFrom, tallest, type Look, type ShelfGame } from '../model/shelf';
 import { Cart } from './Cart';
 import { StatusPill } from './StatusPill';
 
@@ -73,6 +73,7 @@ export function Shelf({
 }) {
   const [onlyConsole, setOnlyConsole] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [look, setLook] = useState<Look>(readLook);
   // Told once, when the shelf opens: a sync never moves the games under the hand.
   const [first, setFirst] = useState<{ id?: string } | null>(null);
   if (first === null && known && !loading) setFirst({ id: lastOne(games) });
@@ -105,6 +106,18 @@ export function Shelf({
     glided.current = now;
     row.scrollTo({ left: el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2, behavior: calm ? 'instant' : 'smooth' });
   }, [currentId, filter, query, loading]);
+
+  /** The middle of the game chosen on the screen, before its look changes. */
+  const stood = useRef<number | null>(null);
+  const middleOfChosen = () => {
+    const at = scroller.current?.querySelector('[aria-current="true"]')?.getBoundingClientRect();
+    return at ? at.left + at.width / 2 : null;
+  };
+  useLayoutEffect(() => {
+    const now = middleOfChosen();
+    if (stood.current !== null && now !== null && scroller.current) scroller.current.scrollLeft += now - stood.current;
+    stood.current = null;
+  }, [look]);
 
   // Another console was asked from the shelf: its game takes the focus, and its
   // name shows among the others.
@@ -143,8 +156,15 @@ export function Shelf({
   }
 
   /** Another part of the shelf: a game of it is chosen again, not its end. */
-  const look = () => {
+  const back = () => {
     if (chosen === missingId) onChoose('');
+  };
+  /** The same shelf, with the other look: the game chosen stays where it is on the screen. */
+  const turnTo = (next: Look) => {
+    if (next === look) return;
+    stood.current = middleOfChosen();
+    keepLook(next);
+    setLook(next);
   };
   const choose = (id: string, focus = false) => {
     moved.current = true;
@@ -155,7 +175,7 @@ export function Shelf({
   const see = (name: string | null) => {
     setOnlyConsole(name);
     setQuery('');
-    look();
+    back();
   };
   /** The console after or before, around; the focus stays on the shelf. */
   const turn = (step: number) => {
@@ -205,6 +225,11 @@ export function Shelf({
           turn(e.key === 'PageDown' ? 1 : -1);
           return;
         }
+        if (e.key.toLowerCase() === 'v' && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLSelectElement)) {
+          e.preventDefault();
+          turnTo(look === 'carts' ? 'covers' : 'carts');
+          return;
+        }
         if (e.key !== 'Escape') return;
         e.preventDefault();
         if (scroller.current?.contains(document.activeElement)) onLeave?.();
@@ -212,60 +237,73 @@ export function Shelf({
       }}
     >
       <h2 className="visually-hidden">{title}</h2>
-      {severalConsoles || games.length >= searchFrom ? (
-        <div
-          className="shelf__bar"
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              toShelf();
-              return;
-            }
-            if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.target instanceof HTMLInputElement) return;
+      <div
+        className="shelf__bar"
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
             e.preventDefault();
-            towards(e.currentTarget, e.target as HTMLElement, e.key)?.focus();
-          }}
-        >
-          {severalConsoles ? (
-            <div className="consoles" ref={bar} role="group" aria-label={t('desktop.shelf.consoles')}>
-              {[null, ...consoles].map((c) => (
-                <button
-                  key={c?.name ?? ''}
-                  type="button"
-                  className="consoles__one"
-                  aria-pressed={filter === (c?.name ?? null)}
-                  aria-label={c?.name}
-                  onClick={() => see(c?.name ?? null)}
-                >
-                  {c?.short ?? t('desktop.shelf.all')}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          {games.length >= searchFrom ? (
-            <input
-              type="text"
-              className="shelf__search"
-              aria-label={t('desktop.shelf.search')}
-              placeholder={t('desktop.shelf.search')}
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                look();
-              }}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          ) : null}
+            toShelf();
+            return;
+          }
+          if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.target instanceof HTMLInputElement) return;
+          e.preventDefault();
+          towards(e.currentTarget, e.target as HTMLElement, e.key)?.focus();
+        }}
+      >
+        {severalConsoles ? (
+          <div className="consoles" ref={bar} role="group" aria-label={t('desktop.shelf.consoles')}>
+            {[null, ...consoles].map((c) => (
+              <button
+                key={c?.name ?? ''}
+                type="button"
+                className="consoles__one"
+                aria-pressed={filter === (c?.name ?? null)}
+                aria-label={c?.name}
+                onClick={() => see(c?.name ?? null)}
+              >
+                {c?.short ?? t('desktop.shelf.all')}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className="looks" role="group" aria-label={t('desktop.shelf.look')}>
+          {looks.map((l) => (
+            <button
+              key={l}
+              type="button"
+              className="looks__one"
+              aria-pressed={look === l}
+              aria-keyshortcuts="V"
+              title={`${t(l === 'carts' ? 'desktop.shelf.look_carts' : 'desktop.shelf.look_covers')} (V)`}
+              onClick={() => turnTo(l)}
+            >
+              {t(l === 'carts' ? 'desktop.shelf.look_carts' : 'desktop.shelf.look_covers')}
+            </button>
+          ))}
         </div>
-      ) : null}
+        {games.length >= searchFrom ? (
+          <input
+            type="text"
+            className="shelf__search"
+            aria-label={t('desktop.shelf.search')}
+            placeholder={t('desktop.shelf.search')}
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              back();
+            }}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        ) : null}
+      </div>
       <ul className="shelf__row" ref={scroller} aria-label={title} onKeyDown={onShelfKey}>
         {shown.map((g, i) => {
           const pill = pillOf(g.row);
           const on = g.id === currentId;
           const body = (
             <>
-              <Cart id={g.id} name={g.row.name} shape={g.shape} box={g.box} image={g.game?.image_id} cover={hasCover(g.game)} api={api} />
+              <Cart key={look} id={g.id} name={g.row.name} shape={g.shape} box={g.box} {...pictureOf(g.game, look)} api={api} />
               {g.row.state === 'up_to_date' ? null : <StatusPill icon={pill.icon} tone={pill.tone} label={t(pill.labelKey)} />}
             </>
           );

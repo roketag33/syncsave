@@ -1,6 +1,6 @@
 // The shelf: the games of the player as what their consoles read, then the
 // saves of the game chosen and "Play" (asked by the user on 2027-01-01).
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryGame, LibraryPlaythrough, OpenGameResult } from './api/client';
@@ -68,6 +68,8 @@ async function start(fake: FakeTransport, user: UserEvent = userEvent.setup()): 
 }
 
 const row = () => screen.getAllByTestId('game-row').map((r) => r.querySelector('[id^="game-"]')?.textContent);
+const look = (name: string) => within(screen.getByRole('group', { name: t('desktop.shelf.look') })).getByRole('button', { name });
+const shapes = () => screen.getAllByTestId('game-row').map((r) => r.querySelector<HTMLElement>('.cart')?.dataset.shape);
 const chosen = () => document.querySelector('.shelf__cart[aria-current="true"]');
 const cart = (name: string) => screen.getByRole('button', { name });
 const panel = () => within(screen.getByTestId('game-panel'));
@@ -225,9 +227,9 @@ describe('the pictures of the games', () => {
       { ...few[2]!, extra: { image_id: 'b'.repeat(64), image_kind: 'icon' } },
     ]);
     fake.onGameImage = async () => ({ png: 'AAAA' });
-    await start(fake);
+    const user = await start(fake);
+    await user.click(look('Jaquettes'));
     await waitFor(() => expect(document.querySelectorAll('.cart img')).toHaveLength(2));
-    const shapes = () => screen.getAllByTestId('game-row').map((r) => r.querySelector<HTMLElement>('.cart')?.dataset.shape);
     expect(shapes()).toEqual(['switch', 'box']);
     // A cover that cannot be shown: the cartridge, with the name.
     fireEvent.error(document.querySelector('.cart--box img') as Element);
@@ -238,7 +240,8 @@ describe('the pictures of the games', () => {
   it('give the box the proportions of its cover', async () => {
     const fake = fakeOf([{ ...few[0]!, extra: { image_id: 'c'.repeat(64), image_kind: 'cover' } }]);
     fake.onGameImage = async () => ({ png: 'AAAA' });
-    await start(fake);
+    const user = await start(fake);
+    await user.click(look('Jaquettes'));
     await waitFor(() => expect(document.querySelector('.cart img')).not.toBeNull());
     const cover = document.querySelector('.cart img') as HTMLImageElement;
     Object.defineProperties(cover, { naturalWidth: { value: 300 }, naturalHeight: { value: 500 } });
@@ -252,6 +255,58 @@ describe('the pictures of the games', () => {
     await start(fake);
     await waitFor(() => expect(document.querySelector('.cart__name')).toHaveTextContent('Alpha'));
     expect(document.querySelector('.cart img')).toBeNull();
+  });
+});
+
+describe('cartridges or covers', () => {
+  const mixed = () => {
+    const fake = fakeOf([
+      { ...few[0]!, extra: { image_id: 'd'.repeat(64), image_kind: 'cover' } },
+      { ...few[1]!, extra: { image_id: 'e'.repeat(64), image_kind: 'icon' } },
+      few[2]!,
+    ]);
+    fake.onGameImage = async () => ({ png: 'AAAA' });
+    return fake;
+  };
+
+  it('starts with the cartridges, which ask for no cover', async () => {
+    const fake = mixed();
+    await start(fake);
+    expect(look('Cartouches')).toHaveAttribute('aria-pressed', 'true');
+    expect(shapes()).toEqual(['nds', 'nds', 'switch']);
+    await waitFor(() => expect(document.querySelectorAll('.cart img')).toHaveLength(1));
+    expect(fake.callsTo('GET', '/v1/game-images').map((c) => c.options.query)).toEqual([{ image_id: 'e'.repeat(64) }]);
+    // Its name, as for any game whose cartridge has no picture.
+    expect(document.querySelectorAll('.cart__name')).toHaveLength(2);
+  });
+
+  it('turns in place, by a click, a key or the top button; the game chosen and the focus stay', async () => {
+    const user = await start(mixed());
+    await user.click(cart('Alpha'));
+    await user.keyboard('v');
+    expect(shapes()).toEqual(['nds', 'box', 'switch']);
+    expect(cart('Alpha')).toHaveFocus();
+    expect(chosen()).toHaveAttribute('data-game', `nds/${idOf(0)}`);
+    act(() => playPress('v'));
+    expect(shapes()).toEqual(['nds', 'nds', 'switch']);
+    await user.click(look('Jaquettes'));
+    expect(shapes()).toEqual(['nds', 'box', 'switch']);
+    expect(chosen()).toHaveAttribute('data-game', `nds/${idOf(0)}`);
+  });
+
+  it('keeps the choice for the next time', async () => {
+    const user = await start(mixed());
+    await user.click(look('Jaquettes'));
+    cleanup();
+    await start(mixed(), user);
+    expect(look('Jaquettes')).toHaveAttribute('aria-pressed', 'true');
+    expect(shapes()).toContain('box');
+  });
+
+  it('leaves the letter alone in the search', async () => {
+    const user = await start(fakeOf(many(40)));
+    await user.type(screen.getByRole('textbox', { name: t('desktop.shelf.search') }), 'v');
+    expect(look('Cartouches')).toHaveAttribute('aria-pressed', 'true');
   });
 });
 

@@ -873,6 +873,7 @@ input[type='checkbox']:disabled {
 
 .shelf__bar {
   display: flex;
+  min-height: var(--touch-target);
   align-items: center;
   gap: 0 var(--space-5);
   padding: 0 var(--side);
@@ -907,6 +908,40 @@ input[type='checkbox']:disabled {
 
 .consoles__one[aria-pressed='true'] {
   border-bottom-color: var(--rim);
+  color: var(--snow);
+}
+
+/* Cartridges or covers: one key in two halves, the one chosen stands out. */
+.looks {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+  background: var(--key-lip);
+  box-shadow:
+    0 -3px var(--line),
+    0 3px var(--line),
+    -3px 0 var(--line),
+    3px 0 var(--line);
+}
+
+.looks__one {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: transparent;
+  color: var(--mist);
+  font: inherit;
+  font-size: var(--text-meta);
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.looks__one:hover {
+  color: var(--snow);
+}
+
+.looks__one[aria-pressed='true'] {
+  background: var(--key-light);
   color: var(--snow);
 }
 

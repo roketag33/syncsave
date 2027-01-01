@@ -448,5 +448,8 @@
   "desktop.play.take_held": "Prendre « {name} »",
   "desktop.play.use_only": "Choisir sans jouer",
   "desktop.playthroughs.add_short": "Nouvelle",
-  "desktop.history.of": "Versions gardées de « {name} »"
+  "desktop.history.of": "Versions gardées de « {name} »",
+  "desktop.shelf.look": "Présentation des jeux",
+  "desktop.shelf.look_carts": "Cartouches",
+  "desktop.shelf.look_covers": "Jaquettes"
 }
