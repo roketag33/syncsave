@@ -70,6 +70,9 @@ type updateOffer struct {
 	running bool
 	// hold is when an automatic apply may run again after a refusal.
 	hold time.Duration
+	// failed is a version that was installed and did not start (macOS): only
+	// the player asks for it again.
+	failed string
 	// installed is the version installed, and until the time this Daemon is
 	// expected to be stopped by.
 	installed string
@@ -136,7 +139,7 @@ func (o *Ops) updateStateWith(launching bool) UpdateState {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s := UpdateState{AvailableVersion: f.version, Automatic: !f.manual, Waiting: f.waiting}
-	asked := f.waiting || (!f.manual && now-f.since >= updateSettle)
+	asked := f.waiting || (!f.manual && f.version != f.failed && now-f.since >= updateSettle)
 	s.Ready = f.version != "" && free && asked && !f.running && now >= f.hold && (f.installed == "" || now >= f.until)
 	return s
 }
@@ -164,6 +167,19 @@ func (f *updateOffer) run(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.running = on
+}
+
+func (f *updateOffer) setFailed(version string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failed = version
+}
+
+// gaveUp reports whether version was installed and did not start.
+func (f *updateOffer) gaveUp(version string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return version != "" && f.failed == version
 }
 
 func (f *updateOffer) setManual(on bool) {

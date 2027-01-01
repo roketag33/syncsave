@@ -29,11 +29,16 @@ export function emulatorFamilies(found: readonly { adapter: string; display_name
 
 /**
  * The emulators the player may point at by hand, one per program, by name:
- * those of the catalogue embedded that a PC runs, then those it received. The
+ * those of the catalogue embedded that this computer runs, then those it received. The
  * Daemon links every Adapter of the program with the one named here.
  */
-export function emulatorChoices(received: readonly { adapter: string; display_name: string }[]): { adapter: string; name: string }[] {
-  const known = catalogFile.adapters.filter((a) => 'windows' in a.roots || 'linux' in a.roots).map((a) => ({ adapter: a.id, display_name: a.display_name }));
+export function emulatorChoices(
+  received: readonly { adapter: string; display_name: string }[],
+  platform?: string,
+): { adapter: string; name: string }[] {
+  // macOS: only the emulators that exist there, which the Daemon sees running.
+  const runs = (roots: object) => (platform === 'macos' ? 'darwin' in roots : 'windows' in roots || 'linux' in roots);
+  const known = catalogFile.adapters.filter((a) => runs(a.roots)).map((a) => ({ adapter: a.id, display_name: a.display_name }));
   const others = received.filter((e) => !catalogFile.adapters.some((a) => a.id === e.adapter));
   return emulatorFamilies([...known, ...others])
     .map((f) => ({ adapter: f.adapters[0] as string, name: f.name }))
@@ -68,18 +73,19 @@ export function EmulatorPicker({
   const [linking, setLinking] = useState(false);
   useEffect(() => {
     let live = true;
-    void api.catalog().then(
-      (c) => {
-        if (live) setChoices(emulatorChoices(c.new_emulators));
-      },
-      () => {
-        if (live) setChoices(emulatorChoices([]));
-      },
-    );
+    void Promise.all([
+      api.catalog().then(
+        (c) => c.new_emulators,
+        () => [],
+      ),
+      transport.appInfo(),
+    ]).then(([received, info]) => {
+      if (live) setChoices(emulatorChoices(received, info?.platform));
+    });
     return () => {
       live = false;
     };
-  }, [api]);
+  }, [api, transport]);
 
   const pickFolder = async () => {
     if (adapter === '' || linking) return;

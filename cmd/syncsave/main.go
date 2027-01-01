@@ -281,6 +281,8 @@ func run(args []string, d deps) int {
 		return runConsole(args[1:], d)
 	case "shutdown":
 		return runShutdown(args[1:], d)
+	case "install-app":
+		return runInstallApp(args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
 		return 2

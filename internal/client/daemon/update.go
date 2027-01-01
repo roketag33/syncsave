@@ -69,6 +69,10 @@ const (
 	// CodeUpdateGameRunning: a game runs beside the Daemon; the update is
 	// postponed (story 6.4, E06-REQ-71).
 	CodeUpdateGameRunning = "update_game_running"
+	// CodeUpdateAppMisplaced: the application of macOS does not run from an
+	// Applications folder (the disk image, the downloads): it cannot be
+	// replaced there, and nothing is asked.
+	CodeUpdateAppMisplaced = "update_app_misplaced"
 )
 
 // DefaultUpdateEvery is the period of the automatic update check of a
@@ -193,6 +197,8 @@ func targetOf(goos, goarch string) string {
 		return releasesign.TargetLinuxARM64
 	case "linux/arm":
 		return releasesign.TargetLinuxARMv7
+	case "darwin/arm64", "darwin/amd64":
+		return releasesign.TargetDarwinUniversal
 	}
 	return ""
 }
@@ -395,6 +401,10 @@ func (o *Ops) checkUpdate(ctx context.Context) (UpdateResult, *updatePlan, error
 		res.State, res.Code = UpdateDisabled, releasesign.CodeNoTrustedKey
 		return res, nil, nil
 	}
+	if p, ok := o.cfg.Installer.(interface{ Misplaced() bool }); ok && res.Kind == releasesign.KindDesktop && p.Misplaced() {
+		res.State, res.Code = UpdateDisabled, CodeUpdateAppMisplaced
+		return res, nil, nil
+	}
 	client, err := o.releaseClient()
 	if err != nil {
 		return res, nil, err
@@ -588,6 +598,10 @@ func (o *Ops) recordUpdateOf(res UpdateResult, background bool) {
 		o.setUpdateFailure(&UpdateFailure{Code: res.Code, Version: res.AvailableVersion})
 	case UpdateUpToDate, UpdateAvailable, UpdateInstalled:
 		o.setUpdateFailure(nil)
+		if res.State == UpdateAvailable && o.offer.gaveUp(res.AvailableVersion) {
+			// It came back to this version (macOS): that stays told.
+			o.setUpdateFailure(&UpdateFailure{Code: CodeUpdateInstallFailed, Version: res.AvailableVersion})
+		}
 	}
 	// Story 6.4: a postponed update waits for the first UpdateTick without
 	// a game; a postponement is not a refusal and leaves the last one.

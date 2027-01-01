@@ -786,7 +786,13 @@ export function DetectionStep({
           ) : null}
         </>
       ) : null}
-      {noneFound ? <p data-testid="detection-none">{t('desktop.setup.none_found')}</p> : null}
+      {(scan?.denied_emulators ?? []).map((name) => (
+        <div key={name} role="status" data-testid="detection-denied">
+          <p>{t('desktop.problems.access_denied', { name })}</p>
+          <p className="setup__secondary">{t('desktop.problems.access_how')}</p>
+        </div>
+      ))}
+      {noneFound && !scan?.denied_emulators?.length ? <p data-testid="detection-none">{t('desktop.setup.none_found')}</p> : null}
       {toConfirm.length > 0 ? (
         <div className="setup__confirm" data-testid="detection-to-confirm">
           <p>{t('desktop.setup.to_confirm', { n: toConfirm.length })}</p>

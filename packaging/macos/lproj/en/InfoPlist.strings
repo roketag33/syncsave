@@ -1,0 +1,5 @@
+"NSDocumentsFolderUsageDescription" = "Some emulators keep their saves in this folder.";
+"NSDesktopFolderUsageDescription" = "An emulator keeps its saves in this folder.";
+"NSDownloadsFolderUsageDescription" = "An emulator keeps its saves in this folder.";
+"NSRemovableVolumesUsageDescription" = "An emulator keeps its saves on this disk.";
+"NSNetworkVolumesUsageDescription" = "An emulator keeps its saves on this disk.";

@@ -22,6 +22,7 @@ type DeviceItem = components['schemas']['DeviceItem'];
 type LicenceStatus = components['schemas']['LicenceStatus'];
 import type { CallOptions, HttpMethod } from '../api/generated/operations';
 import {
+  type AppMenuLabels,
   DaemonUnreachableError,
   routePath,
   type AppInfo,
@@ -547,7 +548,14 @@ export class FakeTransport implements Transport {
   }
 
   async appInfo(): Promise<AppInfo | null> {
-    return this.appVersion === null ? null : { version: this.appVersion };
+    return this.appVersion === null ? null : { version: this.appVersion, ...this.appPlace };
+  }
+
+  /** The system and the place of the application (macOS). */
+  appPlace: { platform?: string; misplaced?: boolean } = {};
+  menuLabels: AppMenuLabels | null = null;
+  async setAppMenu(labels: AppMenuLabels): Promise<void> {
+    this.menuLabels = labels;
   }
 }
 

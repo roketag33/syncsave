@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"testing"
 )
 
@@ -70,7 +69,7 @@ func TestRunningSeesAnApplication(t *testing.T) {
 	if got := Folder(name); got != dir {
 		t.Errorf("folder = %q, want %q", got, dir)
 	}
-	if pids, err := Under(filepath.Join(dir, "Any name.app")); err != nil || !slices.Equal(pids, []int{cmd.Process.Pid}) {
+	if pids, err := Under(filepath.Join(dir, "Any name.app")); err != nil || len(pids) != 1 || pids[cmd.Process.Pid] != name {
 		t.Errorf("Under = %v, %v, want %d", pids, err, cmd.Process.Pid)
 	}
 	in.Close()

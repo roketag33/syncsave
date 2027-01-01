@@ -118,18 +118,18 @@ func folder(name string) string {
 	return ""
 }
 
-// Under returns the pids of the processes of this user whose executable is in
-// the folder dir, this one left out.
-func Under(dir string) ([]int, error) {
+// Under returns the processes of this user whose executable is in the folder
+// dir, this one left out: their pid and the name of their executable.
+func Under(dir string) (map[int]string, error) {
 	list, err := processes()
 	if err != nil {
 		return nil, err
 	}
 	prefix := strings.TrimSuffix(dir, "/") + "/"
-	var out []int
+	out := map[int]string{}
 	for _, p := range list {
 		if strings.HasPrefix(p.exe, prefix) && p.pid != unix.Getpid() {
-			out = append(out, p.pid)
+			out[p.pid] = path.Base(p.exe)
 		}
 	}
 	return out, nil

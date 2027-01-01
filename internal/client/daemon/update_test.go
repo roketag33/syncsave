@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/client/macapp"
 	"github.com/roketag33/syncsave/internal/client/servicetest"
 	"github.com/roketag33/syncsave/internal/core/releasesign"
 	"github.com/roketag33/syncsave/internal/synthtest"
@@ -736,8 +737,30 @@ func TestSystemInstallerDesktop(t *testing.T) {
 		t.Errorf("launched in the background %v", launched)
 	}
 	req.Background = false
-	if err := (daemon.SystemInstaller{GOOS: "darwin"}).Install(context.Background(), req); err == nil {
+	if err := (daemon.SystemInstaller{GOOS: "plan9"}).Install(context.Background(), req); err == nil {
 		t.Error("a desktop file was installed on an unknown system")
+	}
+}
+
+// On macOS the application is replaced in an Applications folder only.
+func TestSystemInstallerMac(t *testing.T) {
+	exe := "/Applications/SyncSave.app/Contents/MacOS/syncsave"
+	var got macapp.Install
+	mac := daemon.SystemInstaller{
+		GOOS: "darwin", StateDir: "/state", Getenv: func(string) string { return "/Users/a" },
+		Executable: func() (string, error) { return exe, nil },
+		Replace:    func(_ context.Context, _ string, i macapp.Install) error { got = i; return nil },
+	}
+	req := daemon.InstallRequest{Kind: releasesign.KindDesktop, Target: releasesign.TargetDarwinUniversal, Version: "0.4.0", Path: "/state/updates/x.dmg", Background: true}
+	if err := mac.Install(context.Background(), req); err != nil || mac.Misplaced() {
+		t.Fatalf("%v, misplaced %v", err, mac.Misplaced())
+	}
+	if got.App != "/Applications/SyncSave.app" || got.Version != "0.4.0" || got.StateDir != "/state" || !got.Background {
+		t.Errorf("install = %+v", got)
+	}
+	exe = "/Volumes/SyncSave/SyncSave.app/Contents/MacOS/syncsave"
+	if err := mac.Install(context.Background(), req); err == nil || !mac.Misplaced() {
+		t.Error("the application of the disk image is replaced")
 	}
 }
 

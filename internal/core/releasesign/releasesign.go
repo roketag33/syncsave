@@ -70,7 +70,8 @@ const (
 	// KindDaemon is the Daemon alone.
 	KindDaemon = "daemon"
 	// KindDesktop is the installer of the application and of the Daemon:
-	// NSIS on windows-amd64, AppImage on linux-amd64.
+	// NSIS on windows-amd64, AppImage on linux-amd64, disk image on
+	// darwin-universal.
 	KindDesktop = "desktop"
 	// KindMuOS is the .muxzip package of the muOS console (story 6.4): the
 	// application folder with the Daemon, on linux-arm64.
@@ -91,6 +92,8 @@ const (
 	TargetLinuxARM64   = "linux-arm64"
 	TargetLinuxARMv7   = "linux-armv7"
 	TargetAndroidARM64 = "android-arm64"
+	// TargetDarwinUniversal is a Mac, whatever its chip: one file for both.
+	TargetDarwinUniversal = "darwin-universal"
 )
 
 // The kinds and targets this source knows. Only signing is limited to them
@@ -99,7 +102,7 @@ const (
 // a file for a new platform (E04-REQ-122).
 var (
 	kinds   = []string{KindDaemon, KindDesktop, KindMuOS, KindDecky, KindAndroid}
-	targets = []string{TargetWindowsAMD64, TargetLinuxAMD64, TargetLinuxARM64, TargetLinuxARMv7, TargetAndroidARM64}
+	targets = []string{TargetWindowsAMD64, TargetLinuxAMD64, TargetLinuxARM64, TargetLinuxARMv7, TargetAndroidARM64, TargetDarwinUniversal}
 )
 
 // Stable codes of a refusal, exposed as they are by the Daemon.

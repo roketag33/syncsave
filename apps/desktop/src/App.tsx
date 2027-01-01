@@ -18,9 +18,11 @@ import { DevicesView } from './components/DevicesView';
 import { GameDetail } from './components/GameDetail';
 import { GameList } from './components/GameList';
 import { Header } from './components/Header';
+import { appMenuLabels } from './model/appmenu';
 import { EmulatorPicker } from './components/EmulatorPicker';
 import { Playthroughs } from './components/Playthroughs';
 import { ProfilePicker, ProfilesSection } from './components/Profiles';
+import { MisplacedBanner } from './components/MisplacedBanner';
 import { LicencePaused, rememberLicenceCause, seenLicenceCause } from './components/LicencePaused';
 import { Onboarding, type SetupState } from './components/Onboarding';
 import { ProblemsView } from './components/ProblemsView';
@@ -99,6 +101,7 @@ function MainWindow({
   setup = null,
   onSetup = () => undefined,
   background = false,
+  misplaced = false,
 }: {
   transport: Transport;
   api: LocalApi;
@@ -114,6 +117,8 @@ function MainWindow({
   onSetup?: (setup: SetupState) => void;
   /** This window was opened hidden, to tell what happened. */
   background?: boolean;
+  /** macOS: the application is not in an Applications folder. */
+  misplaced?: boolean;
 }) {
   const t = useMemo(() => createTranslator(lang), [lang]);
   const { library, busy: libraryBusy, change, follow } = useLibrary(api);
@@ -182,7 +187,11 @@ function MainWindow({
   const requestError = view.requestError ?? view.statusError;
   // The last refused update, until one succeeds (story 4.1, INV-9).
   const updateFailure = view.status?.update_failure ?? null;
-  const problems = useMemo(() => allProblems(rows, requestError, updateFailure), [rows, requestError, updateFailure]);
+  const denied = view.status?.denied_emulators;
+  const problems = useMemo(
+    () => allProblems(rows, requestError, updateFailure, denied),
+    [rows, requestError, updateFailure, denied],
+  );
   // A toast of a failure leaves with its entry in Problems (E04-REQ-14); an
   // information toast stays its time.
   const toasts = withActiveProblem(view.toasts, problems);
@@ -527,6 +536,7 @@ function MainWindow({
             onQuit={onQuit}
             profile={<ProfilePicker library={library} busy={libraryBusy} t={t} onUse={(id) => void chooseProfile(id)} />}
           />
+          <MisplacedBanner misplaced={misplaced} t={t} />
           <UpdateBanner update={update} t={t} onApply={applyUpdate} />
           <Banners
             conflicts={conflicts}
@@ -602,6 +612,18 @@ export function App({ transport, lang: initialLang, background = false }: { tran
   // messages as soon as there is one, and again in another language.
   useEffect(() => {
     void transport.setInGame(inGameModel(readInGame(), t));
+  }, [transport, t]);
+  const [misplaced, setMisplaced] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void transport.appInfo().then((info) => {
+      if (!live || info?.platform !== 'macos') return;
+      setMisplaced(info.misplaced === true);
+      void transport.setAppMenu(appMenuLabels(t));
+    });
+    return () => {
+      live = false;
+    };
   }, [transport, t]);
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [setupRead, setSetupRead] = useState(false);
@@ -758,6 +780,7 @@ export function App({ transport, lang: initialLang, background = false }: { tran
   if (inSetup) {
     return (
       <div className="app">
+        <MisplacedBanner misplaced={misplaced} t={t} />
         <Onboarding
           api={api}
           transport={transport}
@@ -785,6 +808,7 @@ export function App({ transport, lang: initialLang, background = false }: { tran
       setup={setup}
       onSetup={setSetup}
       background={background}
+      misplaced={misplaced}
     />
   );
 }

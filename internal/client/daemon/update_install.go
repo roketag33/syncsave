@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/roketag33/syncsave/internal/client/macapp"
 	"github.com/roketag33/syncsave/internal/core/releasesign"
 	"github.com/roketag33/syncsave/packaging/cfw/muos"
 )
@@ -31,6 +32,10 @@ import (
 //     file named by $APPIMAGE the same way as the executable above.
 //     Assumption, to be confirmed by the user: the AppImage the application
 //     runs from is writable by the player;
+//   - a desktop file on macOS is the verified disk image: its application is
+//     copied beside the one in place and checked, then a copy of this Daemon
+//     stops the application, exchanges both and starts the new one, or puts
+//     the one before back when the new one does not start (package macapp);
 //   - a muos file (story 6.4) is the verified package of the console,
 //     whose content muos.Install checks before it replaces the files of
 //     the application folder; the Daemon then runs the new binary.
@@ -50,14 +55,65 @@ type SystemInstaller struct {
 	// muos file is the verified .muxzip, installed there by muos.Install,
 	// a transaction of renames that a power cut leaves old or new, whole.
 	AppDir string
+	// StateDir is the state folder, where the install of macOS works.
+	StateDir string
+	// Replace prepares and launches the install of macOS; nil means the one of
+	// package macapp.
+	Replace func(ctx context.Context, image string, i macapp.Install) error
+}
+
+func (s SystemInstaller) goos() string {
+	if s.GOOS == "" {
+		return runtime.GOOS
+	}
+	return s.GOOS
+}
+
+// app is the application of macOS that holds this Daemon, "" for none.
+func (s SystemInstaller) app() string {
+	executable := s.Executable
+	if executable == nil {
+		executable = os.Executable
+	}
+	exe, err := executable()
+	if err != nil {
+		return ""
+	}
+	return macapp.Bundle(exe)
+}
+
+// Misplaced reports whether the application of macOS runs from a place where
+// it is not installed, and is not replaced.
+func (s SystemInstaller) Misplaced() bool {
+	if s.goos() != "darwin" {
+		return false
+	}
+	getenv := s.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	return !macapp.Placed(s.app(), getenv("HOME"))
+}
+
+// replaceApp is the Replace of macOS.
+func replaceApp(ctx context.Context, image string, i macapp.Install) error {
+	next, err := macapp.Stage(ctx, image, i.App, i.Version)
+	if err != nil {
+		return err
+	}
+	i.Next = next
+	if err := macapp.Launch(i); err != nil {
+		_ = os.RemoveAll(next)
+		return err
+	}
+	// The application is out of the image: nothing reads it any more.
+	_ = os.Remove(image)
+	return nil
 }
 
 // Install installs req.
-func (s SystemInstaller) Install(_ context.Context, req InstallRequest) error {
-	goos := s.GOOS
-	if goos == "" {
-		goos = runtime.GOOS
-	}
+func (s SystemInstaller) Install(ctx context.Context, req InstallRequest) error {
+	goos := s.goos()
 	switch req.Kind {
 	case releasesign.KindDaemon:
 		executable := s.Executable
@@ -95,6 +151,15 @@ func (s SystemInstaller) Install(_ context.Context, req InstallRequest) error {
 				return errors.New("the application does not run from an AppImage: nothing to replace")
 			}
 			return ReplaceExecutable(appimage, req.Path)
+		case "darwin":
+			if s.Misplaced() {
+				return errors.New("the application does not run from an Applications folder: nothing to replace")
+			}
+			replace := s.Replace
+			if replace == nil {
+				replace = replaceApp
+			}
+			return replace(ctx, req.Path, macapp.Install{App: s.app(), Version: req.Version, StateDir: s.StateDir, Background: req.Background})
 		}
 	case releasesign.KindMuOS:
 		if s.AppDir == "" {

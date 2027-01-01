@@ -31,6 +31,7 @@ import (
 
 	"github.com/roketag33/syncsave/internal/buildinfo"
 	"github.com/roketag33/syncsave/internal/client/blobtargets/gdrive"
+	"github.com/roketag33/syncsave/internal/client/macapp"
 	"github.com/roketag33/syncsave/internal/client/procs"
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
@@ -744,7 +745,7 @@ func New(cfg Config) (*Ops, error) {
 		cfg.Target = defaultTarget()
 	}
 	if cfg.Installer == nil {
-		cfg.Installer = SystemInstaller{AppDir: cfg.AppDir}
+		cfg.Installer = SystemInstaller{GOOS: cfg.GOOS, AppDir: cfg.AppDir, StateDir: cfg.StateDir}
 	}
 	if cfg.UpdateEvery <= 0 {
 		cfg.UpdateEvery = DefaultUpdateEvery
@@ -792,6 +793,16 @@ func New(cfg Config) (*Ops, error) {
 	if st, err := state.Load(cfg.StateDir); err == nil {
 		o.note(st)
 		o.offer.setManual(st.ManualUpdates)
+	}
+	if cfg.GOOS == "darwin" && o.isDesktop() {
+		if v := macapp.Failed(cfg.StateDir); v != "" {
+			o.offer.setFailed(v)
+			if current, err := releasesign.ParseVersion(cfg.DaemonVersion); err == nil {
+				if failed, err := releasesign.ParseVersion(v); err == nil && releasesign.Compare(failed, current) > 0 {
+					o.setUpdateFailure(&UpdateFailure{Code: CodeUpdateInstallFailed, Version: v})
+				}
+			}
+		}
 	}
 	return o, nil
 }

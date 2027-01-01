@@ -49,7 +49,7 @@ export function ProblemsView({
           {problems.map((p) => (
             <li key={p.id} className="problem" data-testid="problem" data-cause={p.cause} data-problem-id={p.id}>
               {p.game ? <p className="problem__game">{p.game}</p> : null}
-              <p className="problem__cause">{t(p.causeKey)}</p>
+              <p className="problem__cause">{t(p.causeKey, p.emulator ? { name: p.emulator } : undefined)}</p>
               <p className="problem__consequence">{t(p.consequenceKey)}</p>
               {p.action.kind === 'retry' ? (
                 <button

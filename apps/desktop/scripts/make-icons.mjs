@@ -87,6 +87,21 @@ function ico(images) {
   return Buffer.concat([header, ...images.map((im) => im.data)]);
 }
 
+/** Wraps PNG images in an ICNS file, the icon of macOS: [type, PNG] entries. */
+function icns(entries) {
+  const blocks = entries.map(([type, data]) => {
+    const head = Buffer.alloc(8);
+    head.write(type, 0, 'ascii');
+    head.writeUInt32BE(8 + data.length, 4);
+    return Buffer.concat([head, data]);
+  });
+  const body = Buffer.concat(blocks);
+  const head = Buffer.alloc(8);
+  head.write('icns', 0, 'ascii');
+  head.writeUInt32BE(8 + body.length, 4);
+  return Buffer.concat([head, body]);
+}
+
 // --- Drawing ----------------------------------------------------------------
 
 /** Distance from p to the segment ab. */
@@ -188,6 +203,16 @@ function trayIcon(name, size) {
   ]);
 }
 
+/** The icon of macOS: the same drawing in the margins its icons have. */
+function macIcon(size) {
+  const at = (u) => 0.5 + (u - 0.5) * (0.46 / 0.402);
+  return render(size, [
+    [colors.surface, (u, v) => roundedBox(u, v, 0.5, 0.5, 0.402, 0.402, 0.181) <= 0],
+    [colors.sync, (u, v) => Math.abs(Math.hypot(at(u) - 0.5, at(v) - 0.5) - 0.27) <= 0.06],
+    [colors.ok, (u, v) => Math.hypot(at(u) - 0.5, at(v) - 0.5) <= 0.1],
+  ]);
+}
+
 function appIcon(size) {
   return render(size, [
     [colors.surface, (u, v) => roundedBox(u, v, 0.5, 0.5, 0.46, 0.46, 0.12) <= 0],
@@ -210,3 +235,18 @@ await save('icon.png', png(256, appIcon(256)));
 await save('32x32.png', png(32, appIcon(32)));
 await save('128x128.png', png(128, appIcon(128)));
 await save('icon.ico', ico([16, 32, 48, 256].map((size) => ({ size, data: png(size, appIcon(size)) }))));
+await save(
+  'icon.icns',
+  icns(
+    [
+      ['ic11', 32],
+      ['ic12', 64],
+      ['ic07', 128],
+      ['ic13', 256],
+      ['ic08', 256],
+      ['ic14', 512],
+      ['ic09', 512],
+      ['ic10', 1024],
+    ].map(([type, size]) => [type, png(size, macIcon(size))]),
+  ),
+);

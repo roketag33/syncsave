@@ -94,6 +94,8 @@ export interface Transport extends CallTransport {
   setAutostart(enabled: boolean): Promise<AutostartState>;
   /** The version of the application; null when the shell cannot tell. */
   appInfo(): Promise<AppInfo | null>;
+  /** Names the entries of the menu bar of macOS; does nothing elsewhere, never fails. */
+  setAppMenu(labels: AppMenuLabels): Promise<void>;
   /** The mark over a running game: whether this system has it, and whether another program holds the shortcut; never fails. */
   inGame(shortcut: string | null): Promise<InGameState>;
   /** Applies what the player chose for the mark, with the messages in their language; never fails. */
@@ -124,7 +126,17 @@ export interface AutostartState {
 
 export interface AppInfo {
   version: string;
+  /** The system: `macos`, `windows` or `linux`. */
+  platform?: string;
+  /** macOS: the application runs from the disk image or the downloads, not from an Applications folder. */
+  misplaced?: boolean;
 }
+
+/** The entries of the menu bar of macOS, in the language of the player. */
+export type AppMenuLabels = Record<
+  'about' | 'hide' | 'hide_others' | 'show_all' | 'quit' | 'edit' | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'select_all' | 'window' | 'minimize' | 'close',
+  string
+>;
 
 const noAutostart: AutostartState = { supported: false, enabled: false };
 
@@ -287,6 +299,9 @@ export function tauriTransport(): Transport {
       const info = await invoke<AppInfo>('app_info').catch(() => null);
       return info && typeof info.version === 'string' ? info : null;
     },
+    async setAppMenu(labels: AppMenuLabels) {
+      await invoke('set_app_menu', { labels }).catch(() => undefined);
+    },
     inGame: (shortcut) => invoke<InGameState>('ingame_state', { shortcut }).catch(() => noInGame),
     setInGame: (model) => invoke<InGameState>('set_ingame', { model }).catch(() => noInGame),
   };
@@ -374,6 +389,9 @@ export function browserTransport(base = ''): Transport {
     },
     async appInfo() {
       return null;
+    },
+    async setAppMenu() {
+      // A browser tab has no menu of its own.
     },
     async inGame() {
       return noInGame;

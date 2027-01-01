@@ -12,6 +12,7 @@ pub mod daemon;
 pub mod http;
 pub mod ingame;
 pub mod links;
+pub mod macapp;
 pub mod notify;
 pub mod redact;
 pub mod rest;
@@ -21,7 +22,7 @@ pub mod tray;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -264,14 +265,106 @@ fn show_notification(app: AppHandle, title: String, body: String) -> Result<(), 
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 struct AppInfo {
     version: String,
+    /// `macos`, `windows` or `linux`.
+    platform: &'static str,
+    /// The application of macOS is not in an Applications folder.
+    misplaced: bool,
 }
 
-/// The version of the application.
+/// The version of the application, its system and its place.
 #[tauri::command]
 fn app_info(app: AppHandle) -> AppInfo {
     AppInfo {
         version: app.package_info().version.to_string(),
+        platform: std::env::consts::OS,
+        misplaced: macapp::misplaced(),
     }
+}
+
+/// The labels of the menu bar of macOS, given by the web view.
+#[derive(Deserialize, Debug)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+struct AppMenuLabels {
+    about: String,
+    hide: String,
+    hide_others: String,
+    show_all: String,
+    quit: String,
+    edit: String,
+    undo: String,
+    redo: String,
+    cut: String,
+    copy: String,
+    paste: String,
+    select_all: String,
+    window: String,
+    minimize: String,
+    close: String,
+}
+
+/// Builds the menu bar of macOS in the language of the player; a synchronous
+/// command, on the main thread, where menus are built. Elsewhere, nothing.
+#[tauri::command]
+fn set_app_menu(app: AppHandle, labels: AppMenuLabels) -> Result<(), CommandError> {
+    #[cfg(target_os = "macos")]
+    if apply_app_menu(&app, &labels).is_err() {
+        log_line("could not build the menu bar", "");
+        return Err(CommandError::new("internal_error"));
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, labels);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn apply_app_menu<R: Runtime>(app: &AppHandle<R>, l: &AppMenuLabels) -> tauri::Result<()> {
+    use tauri::menu::SubmenuBuilder;
+    let about = PredefinedMenuItem::about(app, Some(&l.about), None)?;
+    // Our own entry, not the one of the system: the Daemon stops as well
+    // (handle_menu_event).
+    let quit = MenuItem::with_id(app, "quit", &l.quit, true, Some("Cmd+Q"))?;
+    let product = SubmenuBuilder::new(app, app.package_info().name.as_str())
+        .item(&about)
+        .separator()
+        .item(&PredefinedMenuItem::hide(app, Some(&l.hide))?)
+        .item(&PredefinedMenuItem::hide_others(app, Some(&l.hide_others))?)
+        .item(&PredefinedMenuItem::show_all(app, Some(&l.show_all))?)
+        .separator()
+        .item(&quit)
+        .build()?;
+    let edit = SubmenuBuilder::new(app, &l.edit)
+        .item(&PredefinedMenuItem::undo(app, Some(&l.undo))?)
+        .item(&PredefinedMenuItem::redo(app, Some(&l.redo))?)
+        .separator()
+        .item(&PredefinedMenuItem::cut(app, Some(&l.cut))?)
+        .item(&PredefinedMenuItem::copy(app, Some(&l.copy))?)
+        .item(&PredefinedMenuItem::paste(app, Some(&l.paste))?)
+        .item(&PredefinedMenuItem::select_all(app, Some(&l.select_all))?)
+        .build()?;
+    let window = SubmenuBuilder::new(app, &l.window)
+        .item(&PredefinedMenuItem::minimize(app, Some(&l.minimize))?)
+        .item(&PredefinedMenuItem::close_window(app, Some(&l.close))?)
+        .build()?;
+    app.set_menu(Menu::with_items(app, &[&product, &edit, &window])?)?;
+    Ok(())
+}
+
+/// macOS: the application is in the Dock and has a menu bar while its window
+/// shows; at rest, only its icon of the menu bar stays. Elsewhere, nothing.
+fn in_dock<R: Runtime>(app: &AppHandle<R>, shown: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        let policy = if shown {
+            tauri::ActivationPolicy::Regular
+        } else {
+            tauri::ActivationPolicy::Accessory
+        };
+        if app.set_activation_policy(policy).is_err() {
+            log_line("could not change the icon of the Dock", "");
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (app, shown);
 }
 
 /// Whether the application starts with the session, where the shell can
@@ -420,7 +513,9 @@ fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
                 if let Some(rest) = window.try_state::<Rest>() {
                     rest.hidden(Instant::now(), false);
                 }
-                window.hide()
+                let hidden = window.hide();
+                in_dock(window.app_handle(), false);
+                hidden
             }
             WindowMode::Minimize => window.minimize(),
         };
@@ -446,6 +541,7 @@ fn show_main<R: Runtime>(app: &AppHandle<R>) {
     if let Some(rest) = app.try_state::<Rest>() {
         rest.shown();
     }
+    in_dock(app, true);
     let steps = [window.show(), window.unminimize(), window.set_focus()];
     if steps.iter().any(Result::is_err) {
         log_line("could not bring the main window forward", "");
@@ -472,6 +568,9 @@ fn open_window<R: Runtime>(app: &AppHandle<R>, visible: bool) {
             let Some(config) = app.config().app.windows.first() else {
                 return;
             };
+            if visible {
+                in_dock(&app, true);
+            }
             let built = WebviewWindowBuilder::from_config(&app, config)
                 .and_then(|builder| builder.visible(visible).build());
             match built {
@@ -531,8 +630,9 @@ fn is_seen<R: Runtime>(app: &AppHandle<R>) -> bool {
         .is_some_and(|w| w.is_visible().unwrap_or(true) && !w.is_minimized().unwrap_or(false))
 }
 
-/// Installs a new version while nobody looks. The installer of Windows stops
-/// the application, then its Daemon, and starts the new one; on Linux the
+/// Installs a new version while nobody looks. The installer of Windows, and the
+/// Daemon of macOS, stop the application, then its Daemon, and start the new
+/// one; on Linux the
 /// Daemon replaces the AppImage and [`watch_appimage`] restarts.
 fn update_alone<R: Runtime>(app: &AppHandle<R>, supervisor: &Supervisor) {
     for step in rest::UPDATE_STEPS {
@@ -682,6 +782,7 @@ pub fn run() {
             open_url,
             show_notification,
             app_info,
+            set_app_menu,
             autostart_state,
             set_autostart,
             ingame_state,
@@ -702,6 +803,7 @@ pub fn run() {
             // window is in the task bar.
             if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
                 let background = rest::starts_hidden(restarted.as_deref(), std::env::args());
+                in_dock(app.handle(), !background || mode == WindowMode::Minimize);
                 let done = match (background, mode) {
                     (false, _) => window.show(),
                     (true, WindowMode::Hide) => {
@@ -737,6 +839,13 @@ pub fn run() {
             } if hides(app) => api.prevent_exit(),
             // A Daemon the app launched stops with it.
             RunEvent::Exit => at_exit.kill_if_launched(),
+            // macOS: opened again from the Dock, the Finder or Spotlight while
+            // it runs.
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => show_main(app),
             _ => {}
         }),
         Err(_) => {

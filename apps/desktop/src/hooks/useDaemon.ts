@@ -555,7 +555,7 @@ export function useDaemon(
     const told = [readTold(trialNotifiedStorageKey), readTold(updateNotifiedStorageKey)] as const;
     const prev = notifyState.current ?? (background ? recall(readNotify(), ...told) : initialNotifyState(...told));
     const rows = buildRows(notifyStatus, keyOnly, 'en');
-    const problems = allProblems(rows, notifyRequestError, notifyStatus.update_failure).length;
+    const problems = allProblems(rows, notifyRequestError, notifyStatus.update_failure, notifyStatus.denied_emulators).length;
     const { state, notifications } = nextNotifications(prev, { status: notifyStatus, problems, playing: playing.current }, notifyAt);
     notifyState.current = state;
     if (state.trialTold !== prev.trialTold) writeTold(trialNotifiedStorageKey, state.trialTold);
