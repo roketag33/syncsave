@@ -6,6 +6,7 @@ import (
 
 	"github.com/roketag33/syncsave/internal/androidpc"
 	"github.com/roketag33/syncsave/internal/client/daemon"
+	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/synthtest"
 )
 
@@ -121,5 +122,153 @@ func TestAPlaythroughOnTheConsole(t *testing.T) {
 	}
 	if g.State != daemon.StateUpToDate || p.onConsole() != theirs {
 		t.Errorf("decided: %+v", g)
+	}
+}
+
+// twoSaves is a console where a game has two playthroughs, both played: the
+// second one is in place.
+func twoSaves(t *testing.T) (p *pair, g gameView, first, second string) {
+	t.Helper()
+	p = newPair(t, "melonds", nil)
+	first = p.onConsole()
+	g = p.game(p.a.Sync(false))
+	p.game(p.a.StartPlaythrough(g.Adapter, g.Title, "100 %", false))
+	second = p.plays("begun again")
+	g = p.game(p.a.Sync(true))
+	if g.State != daemon.StateUpToDate || len(g.Playthroughs) != 2 || g.Holds != g.Playthroughs[1].ID || g.Holds == "" {
+		t.Fatalf("two playthroughs: %+v", g)
+	}
+	// When and where each one was saved last, for the player to recognise it.
+	for i, here := range []bool{false, true} {
+		if l := g.Playthroughs[i]; l.LastSavedAt == nil || l.LastOnThisDevice != here || l.LastDeviceName == "" {
+			t.Errorf("playthrough %d says too little: %+v", i, l)
+		}
+	}
+	return p, g, first, second
+}
+
+func (p *pair) with(g gameView, i int) *Synced {
+	return p.a.PlayWith(p.app, g.Adapter, g.Title, g.Playthroughs[i].ID)
+}
+
+// AD-25: "Play" on another save opens the game on that one only: what the
+// folder holds is the proof.
+func TestPlayWithAnotherSave(t *testing.T) {
+	p, g, first, second := twoSaves(t)
+	for _, want := range []struct {
+		i    int
+		data string
+	}{{1, second}, {0, first}, {0, first}, {1, second}} {
+		s := p.with(g, want.i)
+		if now := p.game(s); s.Refused != "" || s.Problem != "" || p.onConsole() != want.data || now.Holds != g.Playthroughs[want.i].ID || !now.Playthroughs[want.i].Active {
+			t.Fatalf("playthrough %d: refused %q, problem %q, %+v", want.i, s.Refused, s.Problem, now)
+		}
+	}
+	// The PC goes on with the one in place: its last Version comes first.
+	p.pcSync()
+	theirs := p.pcPlays("gone on with on the PC")
+	if s := p.with(g, 1); s.Refused != "" || p.onConsole() != theirs {
+		t.Errorf("the last Version: %q", s.Refused)
+	}
+	// It makes the other one the current one meanwhile: the player chose here.
+	if _, err := p.pc.PutPlaythrough(t.Context(), daemon.PlaythroughRequest{Adapter: g.Adapter, TitleID: g.Title, ID: g.Playthroughs[0].ID, Use: true}); err != nil {
+		t.Fatal(err)
+	}
+	if s := p.with(g, 1); s.Refused != "" || p.onConsole() != theirs || !p.game(s).Playthroughs[1].Active {
+		t.Errorf("after a change on the PC: %q, %+v", s.Refused, p.game(s))
+	}
+}
+
+// Each reason not to open the emulator, which leaves the folder as it is
+// (INV-3); once it is gone, the same press works.
+func TestPlayWithRefuses(t *testing.T) {
+	held := func(t *testing.T, p *pair, s *Synced, want, data string) {
+		t.Helper()
+		if s.Problem != "" || s.Refused != want || p.onConsole() != data {
+			t.Errorf("refused %q, want %q; problem %q, changed %v", s.Refused, want, s.Problem, p.onConsole() != data)
+		}
+	}
+	t.Run("the emulator is open", func(t *testing.T) {
+		p, g, first, second := twoSaves(t)
+		p.a.Watch(&closedAs{state: EmulatorOpen})
+		held(t, p, p.with(g, 0), RefusedOpen, second)
+		p.a.Watch(&closedAs{state: EmulatorStopped})
+		held(t, p, p.with(g, 0), "", first)
+	})
+	t.Run("offline", func(t *testing.T) {
+		p, g, first, second := twoSaves(t)
+		p.svc.Down()
+		held(t, p, p.with(g, 0), RefusedOffline, second)
+		// The one in place still opens (E10-REQ-36).
+		s := p.with(g, 1)
+		held(t, p, s, "", second)
+		if !s.Offline {
+			t.Error("offline is not said")
+		}
+		p.svc.Up()
+		held(t, p, p.with(g, 0), "", first)
+	})
+	t.Run("chosen, then offline", func(t *testing.T) {
+		p, g, first, second := twoSaves(t)
+		p.a.Watch(&closedAs{state: EmulatorOpen})
+		held(t, p, p.with(g, 0), RefusedOpen, second)
+		p.a.Watch(&closedAs{state: EmulatorStopped})
+		p.svc.Down()
+		held(t, p, p.with(g, 0), RefusedOffline, second)
+		p.svc.Up()
+		held(t, p, p.with(g, 0), "", first)
+	})
+	t.Run("a progress not sent yet", func(t *testing.T) {
+		p, g, first, _ := twoSaves(t)
+		mine := p.plays("never sent")
+		p.svc.SetLicence("trial_ended", false, protocol.CodeLicenceTrialEnded)
+		held(t, p, p.with(g, 0), RefusedLicence, mine)
+		p.svc.SetLicence("active", true, "")
+		held(t, p, p.with(g, 0), "", first)
+		// Nothing was lost on the way.
+		held(t, p, p.with(g, 1), "", mine)
+	})
+	t.Run("a Conflict", func(t *testing.T) {
+		p, g, _, _ := twoSaves(t)
+		p.pcSync()
+		p.pcPlays("on the PC")
+		mine := p.plays("on the console")
+		held(t, p, p.with(g, 0), RefusedConflict, mine)
+		held(t, p, p.with(g, 1), RefusedConflict, mine)
+	})
+}
+
+// The reasons by what is known of the game, for those that no Service makes at
+// will.
+func TestRefusal(t *testing.T) {
+	two := []daemon.LibraryPlaythrough{{ID: "main"}, {ID: "b", Active: true}}
+	game := func(holds, state, why string, pending bool) []linkedView {
+		return []linkedView{{ID: "app", Games: []gameView{{Adapter: "ad", Title: "t", Playthroughs: two, Holds: holds, State: state, Why: why, Pending: pending}}}}
+	}
+	for _, c := range []struct {
+		name    string
+		views   []linkedView
+		id      string
+		offline bool
+		want    string
+	}{
+		{"in place", game("b", daemon.StateUpToDate, "", false), "b", false, ""},
+		{"in place, offline", game("b", daemon.StateUnverified, "", false), "b", true, ""},
+		{"in place, not sent", game("b", daemon.StateUploadPending, "", false), "b", false, ""},
+		{"in place, never launched", game("b", daemon.StateBehind, "android.why.first_launch", false), "b", false, ""},
+		{"in place, a newer one did not come", game("b", daemon.StateBehind, "android.why.to_receive", false), "b", false, RefusedFailed},
+		{"in place, a newer one waits", game("b", daemon.StateBehind, "android.why.to_close", true), "b", false, RefusedOpen},
+		{"not the current one", game("main", daemon.StateUpToDate, "", false), "main", false, RefusedFailed},
+		{"not sent", game("main", daemon.StateUploadPending, "android.why.to_send", false), "b", false, RefusedUnsent},
+		{"still written", game("main", daemon.StateLocalChanges, "android.why.to_send", false), "b", false, RefusedUnsent},
+		{"held by the licence", game("main", daemon.StateUploadPending, "android.why.licence", false), "b", false, RefusedLicence},
+		{"not received", game("main", daemon.StateBehind, "android.why.to_receive", false), "b", false, RefusedFailed},
+		{"not written", game("main", daemon.StateFailed, "android.why.write", false), "b", false, RefusedFailed},
+		{"the save of another player", game("", daemon.StateUpToDate, "", false), "b", false, RefusedFailed},
+		{"a game that is gone", nil, "b", false, RefusedFailed},
+	} {
+		if got := refusal(c.views, "app", "ad", "t", c.id, c.offline); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
 	}
 }

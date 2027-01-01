@@ -258,6 +258,9 @@ type gameView struct {
 	// more than one only once the player started another (AD-25).
 	Title        string                      `json:"title,omitempty"`
 	Playthroughs []daemon.LibraryPlaythrough `json:"playthroughs,omitempty"`
+	// Holds is the id of the playthrough that the folder of this emulator holds
+	// now, "" when it is none of Playthroughs: one of another player.
+	Holds string `json:"holds,omitempty"`
 	// Key is the key of the Save, "" while it is held; Paths are its files
 	// in the authorised folders.
 	Key   string   `json:"key,omitempty"`
@@ -281,22 +284,36 @@ func (a *App) Scan() *Scanned {
 	return &Scanned{Linked: linked, Problem: problem}
 }
 
-// linked describes the emulators linked as JSON, after a synchronisation that
-// gave res; or it returns the message key of the failure.
+// linked is views as JSON.
 func (a *App) linked(ctx context.Context, res daemon.SyncResult) (string, string) {
+	views, problem := a.views(ctx, res)
+	if problem != "" {
+		return "", problem
+	}
+	raw, err := json.Marshal(views)
+	if err != nil {
+		return "", ProblemGeneric
+	}
+	return string(raw), ""
+}
+
+// views describes the emulators linked, after a synchronisation that gave res;
+// or it returns the message key of the failure.
+func (a *App) views(ctx context.Context, res daemon.SyncResult) ([]linkedView, string) {
 	found, err := a.ops.ScanFolders(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", ProblemStopped
+			return nil, ProblemStopped
 		}
-		return "", ProblemGeneric
+		return nil, ProblemGeneric
 	}
 	byID := map[string]daemon.FolderEmulator{}
 	for _, f := range found {
 		byID[f.Adapter] = f
 	}
-	played := map[string][]daemon.LibraryPlaythrough{}
+	played, profile := map[string][]daemon.LibraryPlaythrough{}, ""
 	if lib, err := a.ops.Library(ctx); err == nil {
+		profile = lib.Profile
 		for _, g := range lib.Games {
 			// A memory card of several games starts no playthrough.
 			if !g.Shared {
@@ -336,6 +353,13 @@ func (a *App) linked(ctx context.Context, res daemon.SyncResult) (string, string
 					}
 				}
 				ad, _ := a.ops.Adapter(id)
+				if ad != nil && gv.Title != "" {
+					for _, p := range gv.Playthroughs {
+						if protocol.PlaythroughSlot(ad.Slot, profile, p.ID) == g.Key.Slot {
+							gv.Holds = p.ID
+						}
+					}
+				}
 				if gv.Status == gameConfirm && ad != nil && ad.KeyFamily == adapters.KeyFamilyROMHash {
 					v.NeedsGames = true
 				}
@@ -346,11 +370,7 @@ func (a *App) linked(ctx context.Context, res daemon.SyncResult) (string, string
 			out = append(out, v)
 		}
 	}
-	raw, err := json.Marshal(out)
-	if err != nil {
-		return "", ProblemGeneric
-	}
-	return string(raw), ""
+	return out, ""
 }
 
 func viewOf(adapter string, g daemon.FolderGame) gameView {

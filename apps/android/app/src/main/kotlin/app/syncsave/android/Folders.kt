@@ -8,11 +8,13 @@ import android.os.storage.StorageManager
 import android.provider.DocumentsContract
 import app.syncsave.core.mobile.App
 import app.syncsave.core.mobile.Mobile
+import app.syncsave.core.mobile.Profiles
 import app.syncsave.core.mobile.Synced
 import app.syncsave.saf.SafDocuments
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.Instant
 
 private const val SHARED_STORAGE = "com.android.externalstorage.documents"
 
@@ -47,7 +49,12 @@ data class Emulator(
 )
 
 /** A progress of a game (AD-25); its name is "" until the player gives one. */
-data class Playthrough(val id: String, val name: String, val active: Boolean, val started: Boolean)
+data class Playthrough(
+    val id: String, val name: String, val active: Boolean, val started: Boolean,
+    /** When the Service received its last save, in milliseconds since 1970, 0
+     *  when unknown; the device that sent it, and whether it is this one. */
+    val saved: Long = 0, val device: String = "", val here: Boolean = false,
+)
 
 data class Game(
     val system: String, val ref: String, val name: String, val status: String,
@@ -63,6 +70,9 @@ data class Game(
      *  the game is not followed. */
     val adapter: String = "", val title: String = "",
     val playthroughs: List<Playthrough> = emptyList(),
+    /** The id of the one the folder of this emulator holds now, "" when it is
+     *  none of them. */
+    val holds: String = "",
 )
 
 /** A version of a game in conflict: what the player recognises it by. */
@@ -74,13 +84,18 @@ data class Side(
 
 /** Who plays on this console; the name is "" for the main one until the player
  *  gives it one. */
-data class Player(val id: String, val name: String)
+data class Player(
+    val id: String, val name: String,
+    /** Its place in the account, which gives its cape the same colour on every
+     *  device, whatever is renamed or removed. */
+    val rank: Int = 0,
+)
 
 fun sides(json: String) = JSONArray(json).map {
     Side(it.getString("version"), it.getBoolean("here"), it.getString("device"), it.getLong("played"), it.getLong("received"))
 }
 
-fun players(json: String) = JSONArray(json).map { Player(it.getString("id"), it.optString("name")) }
+fun players(json: String) = JSONArray(json).map { Player(it.getString("id"), it.optString("name"), it.optInt("rank")) }
 
 data class Profile(val adapter: String, val id: String, val saves: Int)
 
@@ -98,7 +113,16 @@ data class Linked(
 )
 
 /** What the folders hold after an operation of the Core. */
-class Reading(val emulators: List<Emulator>, val linked: List<Linked>, val problem: String?, val offline: Boolean = false)
+class Reading(
+    val emulators: List<Emulator>, val linked: List<Linked>, val problem: String?, val offline: Boolean = false,
+    /** Why the save chosen is not in place, "" when it is (Mobile.Refused...). */
+    val refused: String = "",
+    /** Who may play, as last read. */
+    val people: Profiles? = null,
+)
+
+/** The raw answer of an operation of the Core. */
+private class Answer(val linked: String, val problem: String, val offline: Boolean = false, val refused: String = "")
 
 /** The folders the player authorised: Android keeps the access, this keeps
  *  which one is whose, and the Core reads them. Nothing here is logged. */
@@ -247,10 +271,10 @@ class Folders(private val context: Context, private val closure: Closure) {
     fun launcher(e: Emulator): Intent? = e.installed?.let { context.packageManager.getLaunchIntentForPackage(it) }
 
     /** Reads the folders linked again, and says what they hold. */
-    fun scan(core: App) = read(core) { val r = it.scan(); Triple(r.linked, r.problem, false) }
+    fun scan(core: App) = read(core) { val r = it.scan(); Answer(r.linked, r.problem) }
 
     /** Runs a synchronisation of the Core. */
-    fun sync(core: App, run: (App) -> Synced) = read(core) { val r = run(it); Triple(r.linked, r.problem, r.offline) }
+    fun sync(core: App, run: (App) -> Synced) = read(core) { val r = run(it); Answer(r.linked, r.problem, r.offline, r.refused) }
 
     /** The emulator was just opened from here: it is to be read, even stopped
      *  since. */
@@ -264,7 +288,7 @@ class Folders(private val context: Context, private val closure: Closure) {
         val aside = emulators(core).filter { sleeps(it) || tree(it.id, Mobile.RoleSaves) !in given }.map { it.id }.toSet()
         closure.background = true
         try {
-            return read(core, aside) { val r = it.background(aside.joinToString(",")); Triple(r.linked, r.problem, r.offline) }
+            return read(core, aside) { val r = it.background(aside.joinToString(",")); Answer(r.linked, r.problem, r.offline) }
         } finally {
             closure.background = false
         }
@@ -290,7 +314,7 @@ class Folders(private val context: Context, private val closure: Closure) {
         edit.commit()
     }
 
-    private fun read(core: App, aside: Set<String> = emptySet(), run: (App) -> Triple<String, String, Boolean>): Reading {
+    private fun read(core: App, aside: Set<String> = emptySet(), run: (App) -> Answer): Reading {
         val emulators = emulators(core)
         // Before any access to a folder, which may wake its emulator.
         closure.read(emulators.filter { linked(it.id) })
@@ -298,44 +322,71 @@ class Folders(private val context: Context, private val closure: Closure) {
         for (e in emulators) for (role in listOf(Mobile.RoleSaves, Mobile.RoleGames)) {
             core.mount(e.id, role, tree(e.id, role)?.takeIf { it in given && e.id !in aside }?.let(::documents))
         }
-        val (json, problem, offline) = try {
+        val answer = try {
             run(core)
         } finally {
             rest()
         }
-        if (problem.isNotEmpty()) return Reading(emulators, emptyList(), problem, offline)
-        val linked = JSONArray(json).map { l ->
-            val id = l.getString("id")
-            val known = prefs.getString("$id.package", null)
-            val gone = known != null && emulators.none { it.id == id && it.installed != null }
-            Linked(
-                id, true,
-                if (gone) "android.linked.gone" else if (l.getBoolean("unread")) "android.linked.lost" else null,
-                l.getBoolean("games_folder"), l.getBoolean("needs_games"),
-                l.getJSONArray("profiles").map { Profile(it.getString("adapter"), it.getString("id"), it.getInt("saves")) },
-                l.getJSONArray("games").map { g ->
-                    val args = g.optJSONObject("args")
-                    Game(
-                        g.getString("system"), g.getString("ref"), g.getString("name"), g.getString("status"), g.optString("message"),
-                        args?.keys()?.asSequence()?.associateWith(args::getString).orEmpty(), g.optString("key"),
-                        g.optJSONArray("paths")?.strings().orEmpty(),
-                        g.optString("state"), g.optString("label"), g.optString("why"), g.optBoolean("pending"), g.optBoolean("arrived"),
-                        g.optString("adapter"), g.optString("title"),
-                        g.optJSONArray("playthroughs")?.map {
-                            Playthrough(it.getString("id"), it.optString("name"), it.getBoolean("active"), it.getBoolean("started"))
-                        }.orEmpty(),
-                    )
-                }.sortedWith(compareBy({ ORDER.indexOf(it.status) }, { it.name.lowercase() })),
-            )
+        val people = runCatching { core.profiles() }.getOrNull()
+        if (answer.problem.isNotEmpty()) return Reading(emulators, emptyList(), answer.problem, answer.offline, people = people)
+        val edit = prefs.edit()
+        val linked = JSONArray(answer.linked).map { l ->
+            if (l.getString("id") !in aside) edit.putString(LAST + l.getString("id"), l.toString())
+            parse(l, emulators)
         }
-        note(linked, aside, offline)
-        return Reading(emulators, linked.filter { it.id !in aside }, null, offline)
+        edit.commit()
+        note(linked, aside, answer.offline)
+        return Reading(emulators, linked.filter { it.id !in aside }, null, answer.offline, answer.refused, people)
+    }
+
+    /** What the last reading found, for the list to show at once when SyncSave
+     *  opens: nothing is decided on it. */
+    fun last(emulators: List<Emulator>): List<Linked> = emulators.filter { linked(it.id) }.map { e ->
+        prefs.getString(LAST + e.id, null)
+            ?.let { runCatching { parse(JSONObject(it), emulators) }.getOrNull() }
+            ?.let { l -> l.copy(read = false, games = l.games.map { it.copy(arrived = false) }) } ?: Linked(e.id)
+    }
+
+    /** Another account may come: the names of these games are not its own. */
+    fun forgetLast() = prefs.edit().apply { prefs.all.keys.filter { it.startsWith(LAST) }.forEach(::remove) }.apply()
+
+    private fun parse(l: JSONObject, emulators: List<Emulator>): Linked {
+        val id = l.getString("id")
+        val known = prefs.getString("$id.package", null)
+        val gone = known != null && emulators.none { it.id == id && it.installed != null }
+        return Linked(
+            id, true,
+            if (gone) "android.linked.gone" else if (l.getBoolean("unread")) "android.linked.lost" else null,
+            l.getBoolean("games_folder"), l.getBoolean("needs_games"),
+            l.getJSONArray("profiles").map { Profile(it.getString("adapter"), it.getString("id"), it.getInt("saves")) },
+            l.getJSONArray("games").map { g ->
+                val args = g.optJSONObject("args")
+                Game(
+                    g.getString("system"), g.getString("ref"), g.getString("name"), g.getString("status"), g.optString("message"),
+                    args?.keys()?.asSequence()?.associateWith(args::getString).orEmpty(), g.optString("key"),
+                    g.optJSONArray("paths")?.strings().orEmpty(),
+                    g.optString("state"), g.optString("label"), g.optString("why"), g.optBoolean("pending"), g.optBoolean("arrived"),
+                    g.optString("adapter"), g.optString("title"),
+                    g.optJSONArray("playthroughs")?.map {
+                        Playthrough(
+                            it.getString("id"), it.optString("name"), it.getBoolean("active"), it.getBoolean("started"),
+                            runCatching { Instant.parse(it.getString("last_saved_at")).toEpochMilli() }.getOrDefault(0),
+                            it.optString("last_device_name"), it.optBoolean("last_on_this_device"),
+                        )
+                    }.orEmpty(),
+                    g.optString("holds"),
+                )
+            }.sortedWith(compareBy({ ORDER.indexOf(it.status) }, { it.name.lowercase() })),
+        )
     }
 
     /** Lets the providers go: holding one keeps its emulator alive. */
     private fun rest() = open.values.forEach { it.close() }
 
     private companion object {
+        /** Where the last reading of an emulator is kept. */
+        const val LAST = "last."
+
         /** What asks for the player comes first. */
         val ORDER = listOf("confirm", "blocked", "known", "ignored")
 

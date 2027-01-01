@@ -196,7 +196,7 @@ class BackgroundTest : WithThePc() {
     @Test
     fun e_afterPlayAndAConflict() {
         melonDS()
-        pad("play-melonds")
+        playGame()
         awaitEmulator(MELON)
         assertNotNull(jobs.getPendingJob(Later.PLAYED))
         saves("melonds", DS_SAVE, progress("melonds", "level 8, on the console"))

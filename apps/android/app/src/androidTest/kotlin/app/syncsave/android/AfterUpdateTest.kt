@@ -12,7 +12,7 @@ class AfterUpdateTest {
     fun everythingIsStillThere() {
         assertTrue("version ${version()}", version() in listOf("0.1.1", "0.1.2"))
         open()
-        awaitScreen(Screen.HOME)
+        samePlayer()
         await("the answer of the Service") { it.licence.startsWith("android.licence.trial") }
         assertEquals("one device, never paired again", 1, host("devices").lines().count { it.endsWith("|true|false") })
         val games = awaitGames("melonds")

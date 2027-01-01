@@ -602,6 +602,18 @@ La lecture des jeux ne bloque aucun écran, se compte et s'arrête. Un accès pe
 - **Tout seul** : console au repos, écran éteint, Wi-Fi. Le joueur ne voit que le message bref à l'ouverture suivante. Réglage « Mises à jour automatiques », oui par défaut.
 - **Échec** : une phrase, « Réessayer » et « Retour ». Une vérification manquée ne se dit pas.
 
+`[DÉCISION DE L'UTILISATEUR 2027-01-01]` **Le joueur, puis le jeu, puis la sauvegarde**, dans cet ordre. Ceci remplace l'accueil et le « sans nom à taper » décrits plus haut.
+
+1. **« Qui joue ? »** s'ouvre toujours à l'ouverture de l'application, même quand le compte n'a qu'un joueur. Les voyageurs se tiennent autour du feu, chacun sa cape, puis la silhouette « Nouveau joueur ». L'anneau est sur le dernier joueur : un appui suffit, sans attente ni connexion. Un joueur sans nom s'appelle « Joueur 1 », et un bouton lui en donne un. Un nouveau joueur rejoint le feu et reçoit l'anneau ; il ne joue qu'une fois choisi, comme sur le bureau. L'écran ne vient jamais devant un choix qui attend (conflit, profil d'un émulateur), pendant la mise en route, au retour d'une autorisation, d'une installation ou de l'émulateur, ni quand Android recrée l'écran.
+2. **« Les jeux de … »** : le joueur en haut à gauche, qui mène à « Qui joue ? ». Pour chaque jeu, le nombre de sauvegardes et celle en cours, avec sa date et son appareil. L'anneau revient sur le dernier jeu lancé `[HYPOTHÈSE]`. La liste de la dernière lecture s'affiche aussitôt, le temps que la synchro finisse. « Un jeu manque ? » mène aux émulateurs et à leurs dossiers ; un émulateur qui demande quelque chose se montre ici même.
+3. **« Quelle sauvegarde ? »** : un emplacement numéroté par sauvegarde, celle en cours en jaune avec le mot « En cours ». « Jouer » choisit et lance d'un seul geste. « Nouvelle sauvegarde » et « Renommer » sont dessous ; « Renommer » change les boutons « Jouer » en « Renommer », pour garder une seule action par ligne `[HYPOTHÈSE]`.
+4. **Nouvelle sauvegarde** : le nom d'abord, obligatoire, clavier déjà ouvert ; puis « Depuis le début » ou « Comme “…” », et cet appui la crée. « Retour » revient au nom, puis au jeu, sans rien écrire. Le clavier a les lettres accentuées de la langue.
+
+- **« Jouer » n'ouvre l'émulateur qu'une fois la sauvegarde choisie en place.** Sinon l'écran dit pourquoi et propose la suite : fermer l'émulateur, choisir entre deux versions, réessayer (hors ligne, progression pas encore envoyée, licence en pause, arrivée impossible). Il propose aussi de jouer à celle qui est en place, par son nom.
+- **Retour** (B) remonte ce chemin : sauvegardes, jeux, « Qui joue ? », puis sort.
+- **Capes** : rouge, bleu, vert, violet, orange, rose, turquoise, gris, selon le rang du joueur dans le compte ; jamais jaune, qui est la sauvegarde.
+- **Mots** : « joueur » et « sauvegarde », jamais « profil » ni « partie » pour eux ; en espagnol, « partida » reste le mot d'une sauvegarde. Le « profil » d'un émulateur garde le sien.
+
 ## Parcours clés
 
 Protagonistes fictifs, sauf le fondateur (UJ-2). Chaque parcours cite les parcours du PRD par leur identifiant.

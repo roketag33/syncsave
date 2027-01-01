@@ -219,6 +219,17 @@ L'utilisateur a demandé ce qui arrive si le courant saute pendant une partie, p
 | Choix du joueur `[HYPOTHÈSE]` | Gardés par la fenêtre, comme la langue, et donnés à la coque avec les textes traduits. | La coque ne porte aucun texte, et la fenêtre n'existe pas pendant le jeu. |
 | Plein écran exclusif | Le repère peut être caché ; rien n'est tenté. | Passer par-dessus demanderait d'entrer dans le jeu. |
 
+## Le 2027-01-01 : le parcours sur Android
+
+Demande de l'utilisateur : choisir d'abord son joueur, puis son jeu, puis sa sauvegarde, et donner un nom à une sauvegarde qu'on crée.
+
+- [DÉCISION DE L'UTILISATEUR 2027-01-01] « Qui joue ? » s'ouvre toujours à l'ouverture de l'application, même avec un seul joueur.
+- [DÉCISION DE L'UTILISATEUR 2027-01-01] Le nom est obligatoire à la création d'une sauvegarde. Le « sans nom à taper » de la 10.6 est levé.
+- [DÉCISION DÉLÉGUÉE 2027-01-01] « Jouer » change de sauvegarde puis ouvre l'émulateur, seulement si le dossier contient bien celle qui est choisie (`PlayWith`, `Synced.Refused`). Le changement suit les règles d'AD-25, sans exception. En cas de refus, jouer à celle en place reste possible, par son nom.
+- [HYPOTHÈSE : hors ligne, on ne change pas de sauvegarde, même si l'autre est déjà venue sur la console : le choix vaut pour tout le compte, et le moteur le demande au Service.]
+- [HYPOTHÈSE : changer de joueur n'impose plus de fermer l'émulateur tout de suite ; « Jouer » le demandera.]
+- [HYPOTHÈSE : « Renommer » change les boutons de la page, plutôt que d'ajouter un bouton par ligne ; l'anneau revient sur le dernier jeu lancé.]
+
 ## Le 2027-01-01 : le Mac
 
 « Fais le Mac aussi. » [DÉCISION DE L'UTILISATEUR 2027-01-01] : la condition du PRD (attendre une demande constatée) est levée. L'utilisateur a un Mac M3 et fera l'essai réel.

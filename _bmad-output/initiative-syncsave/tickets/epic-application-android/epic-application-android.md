@@ -239,6 +239,15 @@ Distribution (story 10.7) :
 - **E10-REQ-77 — Version d'essai à part :** L'application `.debug` ne doit jamais être publiée ni chercher de mise à jour.
 - **E10-REQ-72 — Refus d'Android :** IF Android refuse l'installation, THEN l'application doit expliquer la cause connue.
 
+### Le joueur, le jeu, la sauvegarde `[DÉCISION DE L'UTILISATEUR 2027-01-01]`
+
+- **E10-REQ-78 — Qui joue :** WHEN le joueur ouvre l'application, elle doit demander qui joue, même avec un seul joueur, l'anneau sur le dernier. Choisir le joueur actif ne doit rien changer ni attendre, hors ligne compris.
+- **E10-REQ-79 — Jamais au mauvais moment :** « Qui joue ? » ne doit pas venir devant un choix qui attend, pendant la mise en route, au retour d'une autorisation, d'une installation ou de l'émulateur, ni quand Android recrée l'écran.
+- **E10-REQ-80 — Choisir et jouer :** WHEN le joueur touche « Jouer » sur une sauvegarde, l'application doit la mettre en place, puis ouvrir l'émulateur. (AD-25)
+- **E10-REQ-81 — Pas la mauvaise sauvegarde :** IF le dossier ne contient pas la sauvegarde choisie, THEN l'émulateur ne doit pas s'ouvrir, et l'écran doit dire pourquoi et quoi faire. (INV-3, INV-4, INV-5)
+- **E10-REQ-82 — Un nom d'abord :** WHEN le joueur crée une sauvegarde, l'application doit demander son nom avant tout ; « Retour » ne doit rien écrire.
+- **E10-REQ-83 — La même cape partout :** La couleur d'un joueur doit suivre son rang dans le compte, la même sur chaque appareil, jamais le jaune.
+
 ## Story Coverage Matrix
 
 | Story, dans l'ordre | Résultat | Exigences | OKR | État |

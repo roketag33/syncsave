@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -72,6 +73,9 @@ type Synced struct {
 	// Offline: the Service did not answer; the saves of this console wait.
 	Offline bool
 	Problem string
+	// Refused tells why the playthrough that PlayWith was asked for is not in
+	// place, "" when it is.
+	Refused string
 }
 
 // Sync sends what changed on this console and writes what the other Devices
@@ -124,6 +128,12 @@ func (a *App) adaptersOf(app string) []string {
 }
 
 func (a *App) synced(run func(context.Context) (daemon.SyncResult, error), games bool) *Synced {
+	out, _ := a.syncedViews(run, games)
+	return out
+}
+
+// syncedViews is synced, with what Linked says.
+func (a *App) syncedViews(run func(context.Context) (daemon.SyncResult, error), games bool) (*Synced, []linkedView) {
 	apps := map[string]string{}
 	for _, app := range a.ops.AndroidApps() {
 		for _, id := range app.Adapters {
@@ -139,9 +149,9 @@ func (a *App) synced(run func(context.Context) (daemon.SyncResult, error), games
 	res, err := run(ctx)
 	switch {
 	case ctx.Err() != nil:
-		return &Synced{Problem: ProblemStopped}
+		return &Synced{Problem: ProblemStopped}, nil
 	case err != nil:
-		return &Synced{Problem: problem(err)}
+		return &Synced{Problem: problem(err)}, nil
 	}
 	out := &Synced{Offline: a.ops.Offline()}
 	if games && !out.Offline {
@@ -149,8 +159,18 @@ func (a *App) synced(run func(context.Context) (daemon.SyncResult, error), games
 		// waits for the next time.
 		_ = a.ops.GamesTick(ctx)
 	}
-	out.Linked, out.Problem = a.linked(ctx, res)
-	return out
+	views, failure := a.views(ctx, res)
+	if failure != "" {
+		out.Problem = failure
+		return out, nil
+	}
+	raw, err := json.Marshal(views)
+	if err != nil {
+		out.Problem = ProblemGeneric
+		return out, nil
+	}
+	out.Linked = string(raw)
+	return out, views
 }
 
 // Texts of the states of a game (E10-REQ-45), as message keys.
