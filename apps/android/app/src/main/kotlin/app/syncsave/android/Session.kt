@@ -1121,7 +1121,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             val before = model.players
             show(model.copy(screen = Screen.PLAYERS, busy = false, draft = "").with(it))
             // The new player is the one who plays.
-            if (named.isEmpty()) model.players.find { p -> before.none { it.id == p.id } }?.let(::play)
+            if (named.isEmpty()) model.players.find { p -> before.none { it.id == p.id } }?.let { play(it) }
         }
         call({ it.rename(name) }) {
             if (it.problem.isEmpty()) {

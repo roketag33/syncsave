@@ -2,6 +2,7 @@ package app.syncsave.android
 
 import android.os.SystemClock
 import android.view.KeyEvent
+import app.syncsave.core.mobile.Mobile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -252,7 +253,7 @@ class PathTest : WithThePc() {
         host("mode", "m" to "up")
         host("licence", "state" to "trial_ended")
         pad("retry")
-        await("the refusal", 60) { it.gate?.step == Step.HELD && !it.busy && it.gate?.refused == app.syncsave.core.mobile.Mobile.RefusedLicence }
+        await("the refusal", 60) { it.gate?.step == Step.HELD && !it.busy && it.gate?.refused == Mobile.RefusedLicence }
         awaitText(text("android.held.licence"))
         nothingOpened()
         assertEquals("kids at level 1", saved("melonds", DS_SAVE))

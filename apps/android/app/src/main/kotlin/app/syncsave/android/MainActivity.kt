@@ -545,7 +545,7 @@ class MainActivity : Activity() {
             Step.CLOSE -> {
                 say(
                     t(if (g.asked) "android.gate.still" else "android.gate.close_title", "name" to name),
-                    if (other && chosen != null) t("android.gate.close_save", "name" to name, "save" to chosen.name)
+                    if (other) t("android.gate.close_save", "name" to name, "save" to chosen.name)
                     else t("android.gate.close_body", "name" to name, "games" to g.games),
                 )
                 into.addView(ui.body(t("android.gate.close_how")), ui.full(6))
