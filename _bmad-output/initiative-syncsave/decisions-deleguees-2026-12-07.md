@@ -302,3 +302,13 @@ Demande de l'utilisateur : « quand tu lances, tu devrais d'abord choisir ton pr
 | Nouvel essai automatique `[HYPOTHÈSE]` | Trois heures de fonctionnement après un échec, jamais pendant un jeu ; le bouton reste disponible. | Ne pas fermer l'application en boucle. À 24 heures, un PC éteint chaque soir ne réessaierait jamais. |
 | « Ignorer » dans l'installateur lancé à la main `[HYPOTHÈSE]` | Retiré de la question de NSIS sur un fichier qui ne s'écrit pas. | Il laisserait l'application et le Démon dans deux versions. |
 | Repère : fenêtre de devant | La fenêtre devant au moment où la nouvelle arrive, pas celle que la nouvelle désigne. | Windows annonce parfois une ancienne fenêtre après coup : le raccourci était rendu en plein jeu. |
+
+## Le 2027-01-01 : « Jouer » ouvre le jeu (Android)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Place des recettes `[HYPOTHÈSE]` | Dans l'application, pas dans le catalogue signé. | Les versions 0.3.0 et 0.4.0 refusent tout le catalogue pour un champ inconnu. Une recette nouvelle demande donc une mise à jour. |
+| melonDS | Par chemin seulement, sa liste posée dessous. | Par adresse, un jeu inconnu aurait sa sauvegarde dans le dossier privé. La liste dessous garde la preuve d'un jeu quitté. |
+| RetroArch `[HYPOTHÈSE]` | Le jeu s'ouvre tout seul seulement si Android dit RetroArch arrêté ; sinon sa liste, et l'écran le dit. | Ouvert, il pourrait perdre la progression du jeu en cours. Demander de le fermer à chaque fois serait une gêne de plus. |
+| Deux fichiers possibles pour une sauvegarde `[HYPOTHÈSE]` | Rien ne s'ouvre tout seul : la liste. | Rien ne dit lequel le joueur ouvre. |
+| melonDS déjà dans un jeu `[HYPOTHÈSE]` | melonDS demande lui-même s'il faut arrêter le jeu en cours ; « Non » y revient. | SyncSave ne sait pas à coup sûr si un jeu est en cours. |

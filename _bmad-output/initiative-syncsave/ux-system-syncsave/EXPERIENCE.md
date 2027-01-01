@@ -614,6 +614,25 @@ La lecture des jeux ne bloque aucun écran, se compte et s'arrête. Un accès pe
 - **Capes** : rouge, bleu, vert, violet, orange, rose, turquoise, gris, selon le rang du joueur dans le compte ; jamais jaune, qui est la sauvegarde.
 - **Mots** : « joueur » et « sauvegarde », jamais « profil » ni « partie » pour eux ; en espagnol, « partida » reste le mot d'une sauvegarde. Le « profil » d'un émulateur garde le sien.
 
+`[DEMANDE DE L'UTILISATEUR 2027-01-01]` **« Jouer » ouvre le jeu choisi**, pas la liste de l'émulateur. Les refus d'avant passent toujours en premier.
+
+- **Le jeu s'ouvre tout seul** quand une recette est prouvée pour l'émulateur, et que SyncSave sait quel fichier de jeu va avec la sauvegarde. Le bouton dit « Jouer ».
+- **Sinon, l'écran le dit avant** `[HYPOTHÈSE]` : le bouton devient « Ouvrir {émulateur} », et une phrase au-dessus des sauvegardes dit quel jeu choisir dans sa liste. Un appui suffit, comme avant.
+- **Prévu, mais impossible au dernier moment** (fichier du jeu disparu, émulateur ouvert entre-temps, RetroArch qui se referme aussitôt) : l'écran « Ce jeu ne s'est pas ouvert » dit quoi faire, avec « Ouvrir {émulateur} ». Jamais la liste par surprise.
+- **Retour** : quitter le jeu dans melonDS montre sa liste, puis SyncSave, comme quand on l'y ouvre à la main. C'est aussi ce qui prouve, avec l'accès à l'usage, que le jeu est quitté (E10-REQ-37).
+
+Règle d'une recette : le jeu ouvert ainsi lit et écrit **la même sauvegarde** que depuis la liste de l'émulateur. Sans certitude, pas de recette. Sources lues le 2027-01-01 :
+
+| Émulateur | Le jeu s'ouvre tout seul | Ce que dit le code |
+|---|---|---|
+| melonDS, 1.7.0 ou plus | oui | `EmulatorActivity`, action `{paquet}.LAUNCH_ROM`, extra `PATH` : `getRomAtPath` ne rend qu'un jeu de sa propre liste, donc avec son dossier de sauvegarde ; sinon il affiche « Could not find ROM » (melonDS-android, étiquettes beta-1.7.0 à 2.0.1, `EmulatorActivity.kt`, `FileSystemRomsRepository.kt`, `SharedPreferencesSettingsRepository.kt`). **Jamais par adresse** (`data`, `uri`) : depuis la 2.0, un jeu inconnu s'ouvre alors avec sa sauvegarde dans le dossier privé. |
+| RetroArch du site (`.aarch64`, `.ra32`, et `com.retroarch` du site) | seulement s'il est arrêté | `RetroActivityFuture`, avec les extras de `MainMenuActivity.startRetroActivity`, plus `ROM` et `LIBRETRO` : mêmes réglages, donc même dossier. Le cœur est celui du dossier de la sauvegarde. Déjà ouvert, la 1.22 se termine sans écrire la sauvegarde du jeu en cours (`onNewIntent`, `System.exit`), et les versions d'avant restent sur leur jeu (RetroArch, étiquettes v1.19.1 à v1.22.2, `platform_unix.c`). Jeu dans une archive, sauvegarde hors d'un dossier de cœur, Mupen64Plus-Next et bsnes-mercury : sa liste. |
+| RetroArch de Google Play | non | Il n'a pas accès aux chemins du stockage. |
+| Snes9x EX+, GBA.emu | non | Ouverts par l'adresse d'un seul fichier, ils ne connaissent pas son dossier et rangent la sauvegarde dans leur dossier privé (`EmuSystem.cc`, `updateContentSaveDirectory`, `fallbackSaveDirectory` ; `FS.cc`, `dirnameUri`). |
+| Dolphin, PPSSPP, Azahar, Citra MMJ, Cemu, Eden, Citron, Eglantine | non | Leurs sauvegardes portent le numéro du jeu : SyncSave ne lit pas leurs jeux, et ne sait pas quel fichier ouvrir. |
+
+Le chemin d'un jeu ne se déduit pas de son adresse Android : SyncSave ouvre le fichier et demande son nom au noyau, comme melonDS le fait pour sa liste. Cela vaut aussi sur une carte SD. Le chemin n'est ni gardé, ni envoyé, ni journalisé (INV-1, INV-2).
+
 ## Parcours clés
 
 Protagonistes fictifs, sauf le fondateur (UJ-2). Chaque parcours cite les parcours du PRD par leur identifiant.
