@@ -165,6 +165,12 @@ jobs:
             exit 1
           fi
 
+  # Everything macOS needs: the same tests on Apple silicon and Intel, the disk
+  # image, its install and its update.
+  mac:
+    name: macOS
+    uses: ./.github/workflows/mac.yml
+
   docker:
     name: Compose config and image build
     runs-on: ubuntu-24.04
