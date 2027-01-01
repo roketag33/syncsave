@@ -50,6 +50,15 @@ func (k *macDesk) exe(emulator string) string {
 	return filepath.Join(k.bundle(emulator), "Contents", "MacOS", emulator)
 }
 
+// pid: ps does not write the accents of a path as they are.
+func (k *macDesk) pid(emulator string) (int, error) {
+	out, err := exec.Command("pgrep", "-x", emulator).Output()
+	if err != nil {
+		return 0, fmt.Errorf("no process %s: %w", emulator, err)
+	}
+	return strconv.Atoi(strings.TrimSpace(string(out)))
+}
+
 func (k *macDesk) see(what string) (int, error) {
 	out, err := exec.Command(k.eyes, what).Output()
 	if err != nil {
@@ -70,7 +79,7 @@ func (k *macDesk) views() (int, error) {
 func (k *macDesk) inFront(emulator string) error {
 	want := k.app
 	if emulator != "" {
-		pid, _, err := only(k.exe(emulator))
+		pid, err := k.pid(emulator)
 		if err != nil {
 			return err
 		}
@@ -108,7 +117,7 @@ func (k *macDesk) run(emulator string) { tool(k.t, "open", k.bundle(emulator)) }
 
 func (k *macDesk) close(emulator string) {
 	k.t.Helper()
-	pid, _, err := only(k.exe(emulator))
+	pid, err := k.pid(emulator)
 	if err == nil {
 		err = syscall.Kill(pid, syscall.SIGTERM)
 	}
@@ -123,11 +132,7 @@ func (k *macDesk) picture(name string) { shot(k.t, name) }
 func TestMacPlay(t *testing.T) {
 	current, _ := versions(t)
 	installMac(t, current)
-	real, err := filepath.EvalSymlinks(t.TempDir()) // as ps tells it
-	if err != nil {
-		t.Fatal(err)
-	}
-	k := &macDesk{t: t, dir: filepath.Join(real, "Mes émulateurs")}
+	k := &macDesk{t: t, dir: filepath.Join(t.TempDir(), "Mes émulateurs")}
 	build := func(source, out string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {

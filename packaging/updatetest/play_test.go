@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -154,9 +155,21 @@ func playTest(t *testing.T, d *Device, k desk, inGame func()) {
 		t.Fatalf("after a while: %v", err)
 	}
 
-	// The end of the game.
+	// The player saves in the game, then ends it.
+	sent := d.durable(t).state["bindings"]
+	d.play(t)
+	time.Sleep(3 * time.Second)
 	k.close("eden")
 	comesBack(t, k)
+	start := time.Now()
+	waitFor(t, "the last save sent", 30*time.Second, func() error {
+		now := d.durable(t).state
+		if queue, _ := now["queue"].([]any); len(queue) > 0 || reflect.DeepEqual(now["bindings"], sent) {
+			return errors.New("not yet")
+		}
+		return nil
+	})
+	t.Logf("its save is at the Service %s later", time.Since(start).Round(100*time.Millisecond))
 	time.Sleep(5 * time.Second)
 	k.picture("play-3-back")
 	// The game, "Play": nobody was asked who plays.
