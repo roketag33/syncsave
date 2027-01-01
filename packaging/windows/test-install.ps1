@@ -19,7 +19,8 @@ E04-REQ-27). Meant for a throwaway runner: it installs, then uninstalls.
    must stop it to remove its file.
 5. A silent uninstall exits with code 0, removes the application, the
    Daemon, the uninstaller, the uninstall entry and the Run value, stops
-   the running Daemon, keeps the AutostartDisabled marker, and keeps the state folder, its state.json and the
+   the running Daemon, waits for a program of another user that reads the
+   application and leaves it alone, keeps the AutostartDisabled marker, and keeps the state folder, its state.json and the
    save folder byte for byte (INV-3). When it fails, the test prints why:
    the exit code of the uninstaller and its console output, the state of
    the Daemon, the syncsave.exe processes, the processes that hold the
@@ -467,10 +468,41 @@ $uninstallInfo.Arguments = "/S _?=$installDir"
 $uninstallInfo.UseShellExecute = $false
 $uninstallInfo.RedirectStandardOutput = $true
 $uninstallInfo.RedirectStandardError = $true
+# A program of another user, which the uninstaller may not close, reads the
+# application as an antivirus does, and stops reading it 8 s later: the
+# uninstaller waits. It left at once with code 2 before (run 53141891322).
+$holdDir = Join-Path $env:TEMP ('syncsave-ci-hold-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $holdDir -Force | Out-Null
+$holdScript = Join-Path $holdDir 'hold.ps1'
+Set-Content -LiteralPath $holdScript -Encoding utf8NoBOM -Value @"
+`$file = [System.IO.File]::Open('$appExe', 'Open', 'Read', 'Read')
+Set-Content -LiteralPath '$holdDir\held' -Value `$PID
+while (-not (Test-Path -LiteralPath '$holdDir\release')) { Start-Sleep -Milliseconds 100 }
+`$file.Dispose()
+Start-Sleep -Seconds 600
+"@
+$task = 'SyncSaveCiHold'
+$action = New-ScheduledTaskAction -Execute (Get-Process -Id $PID).Path -Argument "-NoProfile -File `"$holdScript`""
+Register-ScheduledTask -TaskName $task -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask -TaskName $task
+$deadline = [DateTime]::UtcNow + [TimeSpan]::FromSeconds(60)
+while (-not (Test-Path -LiteralPath (Join-Path $holdDir 'held'))) {
+    if ([DateTime]::UtcNow -gt $deadline) {
+        Fail 'the program that holds the application did not start'
+    }
+    Start-Sleep -Milliseconds 200
+}
+Start-Sleep -Milliseconds 300
+$holderId = [int] (Get-Content -LiteralPath (Join-Path $holdDir 'held'))
+Step "the application is read by process $holderId, of the system"
 $uninstallStarted = [DateTime]::UtcNow
 $script:uninstallProcess = [System.Diagnostics.Process]::Start($uninstallInfo)
 $script:uninstallOut = $script:uninstallProcess.StandardOutput.ReadToEndAsync()
 $script:uninstallErr = $script:uninstallProcess.StandardError.ReadToEndAsync()
+if (-not $script:uninstallProcess.WaitForExit(8000)) {
+    Step 'the uninstaller waits for the file'
+}
+New-Item -ItemType File -Path (Join-Path $holdDir 'release') | Out-Null
 if (-not $script:uninstallProcess.WaitForExit([int] $uninstallTimeout.TotalMilliseconds)) {
     Fail-Uninstall "the uninstaller did not finish within $($uninstallTimeout.TotalSeconds) s"
 }
@@ -480,6 +512,12 @@ if ($script:uninstallProcess.ExitCode -ne 0) {
     Fail-Uninstall "the uninstaller exited with code $($script:uninstallProcess.ExitCode) after $uninstallSeconds s"
 }
 Step "the uninstaller finished with code 0 in $uninstallSeconds s"
+
+if ($null -eq (Get-Process -Id $holderId -ErrorAction SilentlyContinue)) {
+    Fail 'the uninstaller closed a program that is not SyncSave'
+}
+Stop-ScheduledTask -TaskName $task
+Unregister-ScheduledTask -TaskName $task -Confirm:$false
 
 # The copy returns once its last step, the hook that removes the Run value,
 # is done: everything is judged at once.
@@ -506,7 +544,7 @@ if (-not $daemon.WaitForExit(5000)) {
 }
 $daemon.WaitForExit()
 Step "the uninstaller stopped the Daemon (exit code $($daemon.ExitCode))"
-foreach ($file in @($appExe, $daemonExe, $uninstaller)) {
+foreach ($file in @($appExe, $daemonExe, $uninstaller, "$appExe.old", "$daemonExe.old")) {
     if (Test-Path -LiteralPath $file) {
         Fail-Uninstall "$file is still there after the uninstall"
     }

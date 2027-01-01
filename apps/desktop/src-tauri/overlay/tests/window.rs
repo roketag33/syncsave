@@ -480,3 +480,27 @@ fn it_costs_next_to_nothing_while_it_waits() {
         picture.height
     );
 }
+
+/// DIAGNOSIS, not kept: why the shortcut is sometimes not taken at the real
+/// pace. Two looks: the game was seen, and the shortcut asked for. One look:
+/// the game was not seen.
+#[test]
+fn zz_diagnosis() {
+    let _turn = desktop();
+    let _game = Game::open();
+    let (mut taken, mut refused, mut unseen) = (0, 0, 0);
+    for _ in 0..400 {
+        let daemon = daemon(Kind::Sent, Duration::ZERO);
+        let overlay = Overlay::new(daemon.clone());
+        overlay.set(Some(settings()));
+        if until(Duration::from_millis(500), || !shortcut_is_free()) {
+            taken += 1;
+        } else if daemon.looks.load(Ordering::SeqCst) > 1 {
+            refused += 1;
+        } else {
+            unseen += 1;
+        }
+        overlay.set(None);
+    }
+    println!("DIAGNOSIS: taken {taken}, game seen but shortcut refused {refused}, game not seen {unseen}");
+}

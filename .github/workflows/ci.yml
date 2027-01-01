@@ -1248,6 +1248,11 @@ jobs:
       - name: update the application nobody looks at
         run: go test -count=1 -v -timeout 12m -tags updatetest -run TestAutomaticNSIS ./packaging/updatetest/
 
+      # Another program reads an installed file, for a moment or for good.
+      - name: update the application while its files are held
+        if: ${{ !cancelled() }}
+        run: go test -count=1 -v -timeout 20m -tags updatetest -run 'TestHeldNSIS|TestInterruptedNSIS' ./packaging/updatetest/
+
   # Story 10.7: the APK of this version, without a signature. release.yml takes
   # it over from the green ci of main and signs it, once the Android key exists.
   # Its trials on emulators are in android.yml.
