@@ -44,7 +44,7 @@ describe('Games window', () => {
     expect(screen.getByTestId('global-status')).toHaveTextContent(t('desktop.status.empty'));
   });
 
-  it('shows one row per game with its emulators, and a pill with an icon and a word for each of the seven states', async () => {
+  it('shows one row per game, and a pill with an icon and a word for each state but "up to date"', async () => {
     const fake = new FakeTransport();
     fake.status = statusOf(
       allStates.map((s, i) =>
@@ -58,13 +58,15 @@ describe('Games window', () => {
     for (const row of list) {
       const state = row.dataset.state as keyof typeof pills;
       const pill = row.querySelector('.pill');
+      // What is up to date says nothing: the list shows what is not.
+      if (state === 'up_to_date') {
+        expect(pill).toBeNull();
+        continue;
+      }
       expect(pill).not.toBeNull();
       expect(pill?.querySelector('svg')).not.toBeNull();
       expect(pill).toHaveTextContent(t(pills[state].labelKey));
     }
-    const first = list.find((r) => r.textContent?.includes('Lichii'));
-    expect(first).toHaveTextContent('Eden, Lichii');
-    expect(first).toHaveTextContent(t('desktop.activity.none'));
   });
 
   it('lists the Bindings of an emulator no longer in the catalogue on a failed row', async () => {
@@ -128,11 +130,9 @@ describe('Sync now', () => {
     fake.status = statusOf([save(titleA, [binding('eden', 'up_to_date')])]);
     await act(async () => answer.resolve({ items: [] }));
     await waitFor(() => expect(screen.getByTestId('game-row')).toHaveAttribute('data-state', 'up_to_date'));
-    expect(screen.getByTestId('game-row')).toHaveTextContent(t('state.ok'));
     expect(screen.getByTestId('global-status')).toHaveTextContent(t('desktop.status.ok'));
     expect(screen.getByTestId('global-status').querySelector('.glyph--spin')).toBeNull();
     expect(fake.callsTo('POST', '/v1/sync')).toHaveLength(1);
-    expect(screen.getByTestId('game-row')).toHaveTextContent(t('desktop.activity.now'));
   });
 
   it('runs from the notification menu', async () => {
@@ -433,7 +433,8 @@ describe('Polling, status failures and Quit', () => {
       }
       return call(method, path, options);
     };
-    start(fake);
+    // A window opened hidden, which asks nobody who plays.
+    render(<App transport={fake} lang="fr" background />);
     await waitFor(() => expect(screen.getByTestId('global-status')).toHaveTextContent(t('desktop.games.loading')));
     expect(screen.getByTestId('global-status')).not.toHaveTextContent(t('desktop.status.ok'));
     expect(screen.getByTestId('global-status').querySelector('[data-icon="clock"]')).not.toBeNull();

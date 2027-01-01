@@ -1,16 +1,18 @@
 // The profiles of the account and the playthroughs of the games (AD-25), as
-// GET /v1/library gives them: read at the end of a status poll when the saves
-// changed, never beside another request, and answered by every change. The
+// GET /v1/library gives them: read after a status when the saves changed, and answered by every change. The
 // Daemon decides everything; a change sends what the folders hold, then
 // writes what is chosen, so it may take a while.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { LibraryResult, LocalApi, StatusResult } from '../api/client';
+import { DaemonUnreachableError } from '../api/transport';
 import { errorCode, type Outcome } from './useDaemon';
 
 export type LibraryChange = (run: (api: LocalApi) => Promise<LibraryResult>) => Promise<Outcome<LibraryResult>>;
 
 export interface LibraryView {
   library: LibraryResult | null;
+  /** The Daemon answered once, even that it has no library (an older one). */
+  answered: boolean;
   /** A change is in progress: one at a time. */
   busy: boolean;
   change: LibraryChange;
@@ -28,6 +30,7 @@ export const libraryRefreshMs = 60_000;
 
 export function useLibrary(api: LocalApi, now: () => number = () => performance.now()): LibraryView {
   const [library, setLibrary] = useState<LibraryResult | null>(null);
+  const [answered, setAnswered] = useState(false);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const read = useRef<{ signature: string; at: number } | null>(null);
@@ -40,6 +43,21 @@ export function useLibrary(api: LocalApi, now: () => number = () => performance.
     };
   }, []);
 
+  /** Reads the library; only a Daemon that does not answer leaves the question open. */
+  const load = useCallback(async () => {
+    let value: LibraryResult | null = null;
+    try {
+      value = await api.library();
+    } catch (err) {
+      if (err instanceof DaemonUnreachableError) return;
+      // An older Daemon has none: the games show without their saves.
+    }
+    if (!mounted.current) return;
+    setAnswered(true);
+    // A change made meanwhile knows more than this read.
+    if (value !== null && !running.current) setLibrary(value);
+  }, [api]);
+
   const follow = useCallback(
     async (status: StatusResult) => {
       if (running.current) return;
@@ -47,15 +65,9 @@ export function useLibrary(api: LocalApi, now: () => number = () => performance.
       const at = clock.current();
       if (read.current?.signature === signature && at - read.current.at < libraryRefreshMs) return;
       read.current = { signature, at };
-      try {
-        const value = await api.library();
-        // A change made meanwhile knows more than this read.
-        if (mounted.current && !running.current) setLibrary(value);
-      } catch {
-        // An older Daemon has none: the games show without playthroughs.
-      }
+      await load();
     },
-    [api],
+    [load],
   );
 
   const change = useCallback<LibraryChange>(
@@ -78,5 +90,5 @@ export function useLibrary(api: LocalApi, now: () => number = () => performance.
     [api],
   );
 
-  return { library, busy, change, follow };
+  return { library, answered, busy, change, follow };
 }

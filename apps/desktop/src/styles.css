@@ -141,7 +141,6 @@ b {
 .setup__card,
 .setup__games,
 .setup__confirm-row,
-.games,
 .banner,
 .problem,
 .stopped,
@@ -150,8 +149,9 @@ b {
 .version-card,
 .conflict-entry,
 .settings__section,
-.playthrough,
-.playthroughs__new,
+.slot,
+.header__player,
+.who__name,
 .devices__row {
   --face: var(--board);
   --light: var(--line);
@@ -198,7 +198,9 @@ b {
 }
 
 /* Cards inside a board, one tone up. */
-.playthrough,
+.slot,
+.header__player,
+.who__name,
 .setup__card,
 .setup__games,
 .setup__confirm-row,
@@ -330,21 +332,24 @@ input[type='checkbox']:disabled {
   padding: var(--space-5);
 }
 
-/* The state of all the saves, and the traveller who has it: at the camp when
-   they are safe, lost in the wood when something is wrong. */
+/* Who plays, the state of all the saves, and the action. */
 .header {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto auto 1fr;
-  justify-items: start;
-  align-content: center;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-3) var(--space-4);
-  min-height: 134px;
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-4) var(--space-5) var(--space-3);
+}
+
+.header__lead {
+  display: flex;
+  flex: 1 1 260px;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
 }
 
 .header__status {
-  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -352,60 +357,382 @@ input[type='checkbox']:disabled {
 }
 
 .header__status .pill {
-  gap: var(--space-3);
-  font-family: var(--font-pixel);
-  font-size: var(--text-title);
-  font-weight: 400;
-  line-height: 0.85;
   white-space: normal;
 }
 
-.header__status .pill:not(.pill--attention) .pill__label {
-  color: var(--snow);
-}
-
-.header__status .glyph {
-  width: 27px;
-  height: 27px;
-}
-
-.header__profile {
+.header__player {
+  --c: 3px;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  color: var(--mist);
+  gap: var(--space-3);
+  min-width: 0;
+  max-width: 100%;
+  min-height: 69px;
+  padding: 6px 18px 6px 12px;
+  color: var(--snow);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
 
-.header__hint {
-  grid-column: 1 / -1;
+.header__name {
+  overflow: hidden;
+  font-family: var(--font-pixel);
+  font-size: var(--text-heading);
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.header__change {
+  flex: none;
   color: var(--mist);
   font-size: var(--text-meta);
 }
 
-.header__scene {
-  position: absolute;
-  right: var(--space-5);
-  bottom: 0;
-  width: 320px;
-  height: 122px;
-  background: url('../../../web/landing/static/img/rest.png') 0 0 / 100% 100%;
-  pointer-events: none;
+.header__player:hover,
+.slot--open:hover {
+  --face: var(--key);
+  --side: var(--key);
 }
 
-.header__scene--lost {
-  background-image: url('../../../web/landing/static/img/lost.png');
+.header__trail {
+  overflow: hidden;
+  color: var(--mist);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-@media (max-width: 819px) {
-  .header__scene {
-    display: none;
+.header__trail strong {
+  color: var(--snow);
+}
+
+.header__hint {
+  flex-basis: 100%;
+  color: var(--mist);
+  font-size: var(--text-meta);
+}
+
+/* A player: one of the capes of players.png, the last one is the outline of a
+   new player. --c is one pixel of the drawing. */
+.traveller {
+  display: block;
+  flex: none;
+  width: calc(16 * var(--c));
+  height: calc(18 * var(--c));
+  background: url('../../../web/landing/static/img/players.png') calc(-16 * var(--c) * var(--cape, 0)) 0 / calc(144 * var(--c)) calc(18 * var(--c)) no-repeat;
+}
+
+.traveller[data-cape='1'] {
+  --cape: 1;
+}
+
+.traveller[data-cape='2'] {
+  --cape: 2;
+}
+
+.traveller[data-cape='3'] {
+  --cape: 3;
+}
+
+.traveller[data-cape='4'] {
+  --cape: 4;
+}
+
+.traveller[data-cape='5'] {
+  --cape: 5;
+}
+
+.traveller[data-cape='6'] {
+  --cape: 6;
+}
+
+.traveller[data-cape='7'] {
+  --cape: 7;
+}
+
+.traveller[data-cape='8'] {
+  --cape: 8;
+}
+
+/* Who plays: the camp at night. The ground is --under above the bottom; names
+   stand below it, so the whole picture follows the size of the travellers. */
+.who {
+  --c: 6px;
+  --under: 132px;
+  --place: 190px;
+  --fire: calc(18 * var(--c));
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  padding: 0 var(--space-4);
+  background:
+    url('../../../web/landing/static/img/fireside.png') left 50% bottom calc(var(--under) - 40 * var(--c)) / calc(640 * var(--c)) auto no-repeat,
+    linear-gradient(#07131d 0 0) 0 100% / 100% var(--under) no-repeat,
+    #0a1826;
+}
+
+.who--some {
+  --c: 4px;
+  --place: 150px;
+}
+
+.who--many {
+  --c: 3px;
+  --under: 120px;
+  --place: 112px;
+}
+
+.who__head {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  flex: 1;
+  gap: var(--space-3);
+  padding: var(--space-5) 0;
+  text-align: center;
+}
+
+.who__head h2 {
+  font-size: 54px;
+}
+
+.who__body {
+  color: var(--mist);
+}
+
+/* Said only when the wait is long enough to be one. */
+.who__wait {
+  margin: auto;
+  color: var(--mist);
+  animation: appear 1ms 700ms both;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
   }
 }
 
-@media (min-width: 820px) {
-  .header {
-    padding-right: 356px;
+.who__error {
+  max-width: 44ch;
+  padding: var(--space-1) var(--space-3);
+  background: var(--deep);
+  color: var(--status-error);
+  font-weight: 800;
+}
+
+.who__form {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  width: min(460px, 100%);
+}
+
+.who__form h2 {
+  font-size: var(--text-title);
+}
+
+.who__form input {
+  width: 100%;
+}
+
+.who__actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.who__camp {
+  display: grid;
+  width: 100%;
+  min-height: calc(18 * var(--c) + var(--under));
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+
+.who__camp li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.who__player {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  max-width: 100%;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--snow);
+  font: inherit;
+  cursor: pointer;
+}
+
+.who__player:focus-visible {
+  outline: none;
+}
+
+.who__player:focus-visible .who__name {
+  outline: 3px solid var(--snow);
+  outline-offset: 3px;
+}
+
+.who__name {
+  max-width: 100%;
+  min-height: 48px;
+  padding: 11px 15px;
+  font-family: var(--font-pixel);
+  font-size: var(--text-heading);
+  line-height: 0.95;
+}
+
+/* A name of 64 characters keeps to three lines; the title gives it whole. */
+.who__name > span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.who--many .who__name {
+  min-width: 48px;
+  min-height: 0;
+  padding: 7px 6px 8px;
+  font-family: var(--font-text);
+  font-size: var(--text-meta);
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+/* Ember: the one that Enter takes; the last player while nobody has the focus. */
+.who__player:focus .who__name,
+.who__camp:not(:has(.who__player:focus)) .who__player[aria-current] .who__name {
+  --face: var(--ember);
+  --light: var(--ember-light);
+  --side: var(--ember);
+  --edge: var(--ember-rim);
+  color: var(--ink);
+}
+
+.who__rename {
+  min-height: 36px;
+  margin-top: var(--space-1);
+  line-height: 1.1;
+  font-size: var(--text-meta);
+  font-weight: 500;
+  text-align: center;
+}
+
+.who__player[aria-disabled='true'] {
+  cursor: default;
+}
+
+/* The one chosen jumps to his feet, once. */
+@media (prefers-reduced-motion: no-preference) {
+  .who__player[aria-busy='true'] .traveller {
+    animation: stand-up 320ms steps(1);
+  }
+}
+
+@keyframes stand-up {
+  0%,
+  50% {
+    transform: translateY(calc(-2 * var(--c)));
+  }
+  25%,
+  75% {
+    transform: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .who {
+    --c: 5px;
+  }
+
+  .who--some {
+    --c: 4px;
+  }
+
+  .who--many {
+    --c: 3px;
+  }
+
+  .who--many .who__name {
+    padding: 7px 3px 8px;
+    font-size: 15px;
+  }
+}
+
+@media (min-width: 1300px) and (min-height: 800px) {
+  .who {
+    --c: 8px;
+    --under: 150px;
+    --place: 220px;
+  }
+
+  .who--some {
+    --c: 6px;
+    --place: 190px;
+  }
+
+  .who--many {
+    --c: 5px;
+    --place: 150px;
+  }
+
+  .who--many .who__name {
+    padding: 11px 15px;
+    font-family: var(--font-pixel);
+    font-size: var(--text-heading);
+    font-weight: 400;
+    line-height: 0.95;
+  }
+}
+
+@media (min-width: 1900px) and (min-height: 1000px) {
+  .who {
+    --c: 10px;
+    --under: 180px;
+    --place: 260px;
+  }
+
+  .who--some {
+    --c: 8px;
+    --place: 210px;
+  }
+
+  .who__head h2 {
+    font-size: 81px;
+  }
+
+  .who__body {
+    font-size: 24px;
+  }
+
+  .who:not(.who--many) .who__name {
+    padding: 15px 21px 18px;
+    font-size: var(--text-title);
+  }
+
+  .who__rename {
+    font-size: var(--text-body);
+  }
+
+  .who--many {
+    --c: 6px;
+    --place: 190px;
+  }
+}
+
+@media (min-width: 2500px) {
+  .who--many {
+    --c: 8px;
   }
 }
 
@@ -498,45 +825,244 @@ input[type='checkbox']:disabled {
   color: var(--snow);
 }
 
-/* The games, as the slots of a save screen. */
-.games {
+/* The games, then the saves of a game: the slots of a save screen. */
+.games__title,
+.game-detail h2,
+.new-save h2 {
+  margin-bottom: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.slots,
+.new-save {
+  max-width: 1080px;
+}
+
+.slots {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slot {
+  --edge: var(--line);
+  --light: var(--slot);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
   width: 100%;
-  padding: var(--space-2) var(--space-4);
-  border-spacing: 0;
+  min-height: 84px;
+  padding: 12px 21px;
+  color: var(--snow);
+  font: inherit;
+  text-align: start;
 }
 
-.games th,
-.games td {
-  padding: var(--space-2) var(--space-3) var(--space-2) 0;
-  text-align: left;
-  vertical-align: middle;
+.slot--open {
+  cursor: pointer;
 }
 
-.games tbody tr {
-  height: 58px;
-  background: linear-gradient(var(--line) 0 0) 0 0 / 100% 3px no-repeat;
+.slot__name {
+  font-family: var(--font-pixel);
+  font-size: var(--text-heading);
+  line-height: 1;
+  overflow-wrap: anywhere;
 }
 
-.games thead th {
-  color: var(--mist);
-  font-size: var(--text-meta);
-  font-weight: 500;
-}
-
-.games__name {
-  font-weight: 800;
-}
-
-.games__secondary {
+.slot__meta,
+.slot__note {
   display: block;
   color: var(--mist);
   font-size: var(--text-meta);
+}
+
+/* A game: its name on the left, the save it opens on the right. */
+.slot--game {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(50%, 310px) auto;
+  gap: 0 var(--space-4);
+}
+
+.slot--game .slot__name {
+  align-self: end;
+}
+
+.slot__details {
+  display: contents;
+}
+
+.slot__side {
+  grid-column: 1;
+  grid-row: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: start;
+  gap: 2px var(--space-4);
+}
+
+.slot__note {
+  flex-basis: 100%;
+}
+
+.slot__current {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.slot__save {
+  display: block;
+  color: var(--save);
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.slot__chevron {
+  grid-column: 3;
+  grid-row: 1 / 3;
+  display: flex;
+  color: var(--rim);
+}
+
+/* The save, as on every picture of the site. */
+.gem {
+  display: block;
+  flex: none;
+  width: 27px;
+  height: 27px;
+  background: url('../../../web/landing/static/img/save.png') 0 0 / 100% 100%;
+}
+
+/* A save: its number, its name, and whether the game opens it. */
+.slot__number {
+  flex: none;
+  min-width: 27px;
+  color: var(--rim);
+  font-family: var(--font-pixel);
+  font-size: 54px;
+  line-height: 0.8;
+  text-align: center;
+}
+
+.slot__what,
+.slot__rename {
+  display: grid;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.slot__rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.slot__rename input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.slot__link {
+  min-height: 27px;
+  color: var(--mist);
   font-weight: 500;
 }
 
-.games__emulators,
-.games__activity {
+span + .slot__link {
+  margin-left: var(--space-3);
+}
+
+.slot__state {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 50%;
+  color: var(--save);
+  font-weight: 800;
+}
+
+.slot--save > .button {
+  flex: none;
+}
+
+.slot--active {
+  --edge: var(--save);
+}
+
+.slot--active .slot__number {
+  color: var(--save);
+}
+
+.slot--new {
+  --face: var(--deep);
+  --light: var(--deep);
+  --side: var(--deep);
+}
+
+.slot--new .slot__name {
   color: var(--mist);
+}
+
+.slots__note {
+  margin-top: var(--space-3);
+  color: var(--mist);
+}
+
+.slots__note:empty {
+  margin: 0;
+}
+
+.new-save form {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-5);
+}
+
+.new-save__name {
+  display: grid;
+  gap: var(--space-2);
+  width: min(430px, 100%);
+}
+
+.new-save__how {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-3);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.new-save__how legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.slot--start {
+  position: relative;
+  cursor: pointer;
+}
+
+/* The gem is on the start chosen; its place stays empty on the other one. */
+.slot--start:has(:checked) {
+  --edge: var(--save);
+}
+
+.slot--start:not(:has(:checked)) .gem {
+  visibility: hidden;
+}
+
+.slot--start:has(:focus-visible) {
+  outline: 3px solid var(--snow);
+  outline-offset: 3px;
 }
 
 .games__message {
@@ -908,6 +1434,16 @@ input[type='checkbox']:disabled {
   gap: var(--space-4);
 }
 
+.game-detail__back {
+  margin-top: var(--space-3);
+  color: var(--mist);
+  font-weight: 500;
+}
+
+.game-detail__history {
+  margin-top: var(--space-3);
+}
+
 .game-detail h3 {
   margin-bottom: var(--space-3);
 }
@@ -916,7 +1452,7 @@ input[type='checkbox']:disabled {
   margin-top: var(--space-3);
 }
 
-.games ~ .setup__picker,
+.slots ~ .setup__picker,
 .games__message ~ .setup__picker {
   margin-top: var(--space-5);
 }
@@ -925,68 +1461,24 @@ input[type='checkbox']:disabled {
   align-items: center;
 }
 
-/* The playthroughs of a game, and the profiles of the account (AD-25): the
-   current one is the save the player has, in yellow. */
-.playthroughs {
-  margin-bottom: var(--space-5);
-}
-
-.playthroughs__list,
+/* The players of the account, in the Settings. */
 .profiles {
   display: grid;
   gap: var(--space-2);
-  margin: 0 0 var(--space-3);
+  margin: 0;
   padding: 0;
   list-style: none;
   width: 100%;
 }
 
-.playthrough {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-4);
-  min-height: 63px;
-  padding: 6px 18px;
-}
-
-.playthrough--active {
-  --edge: var(--save);
-}
-
-.playthrough__name {
+.profile__name {
   flex: 1 1 200px;
   font-weight: 800;
   overflow-wrap: anywhere;
 }
 
-.playthrough__name .link-button {
-  margin-left: var(--space-3);
-  font-weight: 400;
-}
-
-.playthrough__rename {
-  display: flex;
-  flex: 1 1 200px;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-}
-
-.playthrough__state {
+.profile__here {
   color: var(--mist);
-}
-
-.playthrough--active .playthrough__state {
-  color: var(--save);
-  font-weight: 800;
-}
-
-.playthroughs__new {
-  display: grid;
-  gap: var(--space-3);
-  max-width: 640px;
-  padding: var(--space-4) 20px;
 }
 
 .profile {
@@ -1434,7 +1926,6 @@ input[type='checkbox']:disabled {
   .setup__card,
   .setup__games,
   .setup__confirm-row,
-  .games,
   .banner,
   .problem,
   .stopped,
@@ -1443,8 +1934,9 @@ input[type='checkbox']:disabled {
   .version-card,
   .conflict-entry,
   .settings__section,
-  .playthrough,
-  .playthroughs__new,
+  .slot,
+  .header__player,
+  .who__name,
   .devices__row {
     border: 2px solid;
     background-image: none;

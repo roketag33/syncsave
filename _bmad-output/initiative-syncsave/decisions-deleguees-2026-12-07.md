@@ -277,3 +277,17 @@ Lues le 2027-01-01 dans le code de chaque projet, au commit de tête. `AS` est `
 | Zelda64Recomp | `AS/Zelda64Recompiled` | `Zelda64Recompiled` | Zelda64Recomp@b65c482e, `src/game/config.cpp` |
 
 Laissés de côté, faute de source sûre : yuzu, Sudachi, Suyu, Citron et Citra (dépôts supprimés ou bloqués) ; RetroArch de l'App Store (bac à sable, chemin non vérifié) ; OpenEmu (il faudrait une fiche par cœur). Limites connues : un dossier choisi dans PPSSPP ou Snes9x est gardé dans les préférences de macOS, que SyncSave ne lit pas ; la prochaine version de VisualBoyAdvance-M passera dans un bac à sable, et sa fiche sera à revoir ; DuckStation portable, qui range ses données dans l'application, n'est pas trouvé.
+
+## Le 2027-01-01 : le joueur, le jeu, la sauvegarde (bureau)
+
+Demande de l'utilisateur : « quand tu lances, tu devrais d'abord choisir ton profil, ensuite choisir ton jeu et après choisir ta sauvegarde, dans cet ordre-là », et donner un nom à une sauvegarde dès sa création. Sa décision du même jour : « Qui joue ? » s'ouvre toujours, même avec un seul joueur.
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Date et appareil d'une sauvegarde | Le Service les donne avec la Tête (`head_info`). | Le Démon ne les connaissait pas ; une requête par sauvegarde aurait été trop. Tant que le Service n'est pas à jour, l'écran ne montre pas de date. |
+| Une sauvegarde reprise de l'historique | Elle garde la date où elle a été faite, pas celle de la reprise. | C'est la progression que le joueur reconnaît. |
+| Couleur des joueurs | Le rang du Service, les archivés comptés. | Un nom ou un archivage ne change pas la couleur des autres. |
+| Créer un joueur `[HYPOTHÈSE]` | Il rejoint le feu et reçoit le focus ; il ne joue qu'une fois choisi. | On peut ajouter toute la famille sans changer les sauvegardes en place. |
+| Fin de l'installation guidée `[HYPOTHÈSE]` | « Voir mes jeux » ouvre « Qui joue ? » ; « Ajouter un appareil » ouvre les appareils. | Sur un second appareil, il faut dire qui y joue. |
+| Nom des appareils `[HYPOTHÈSE]` | « sur Retroid », sans article ; « sur ce PC » ou « sur ce Mac » pour celui-ci. | L'application ne connaît pas le genre d'un nom choisi par le joueur. |
+| En-tête | Le joueur prend la place du dessin du campement ; les émulateurs et la dernière activité quittent la liste. | La maquette du 2027-01-01. Les émulateurs restent avec l'historique. |

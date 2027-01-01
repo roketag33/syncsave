@@ -1,30 +1,35 @@
-// The list of games (ECR-16): one row per game, its emulators, its status
-// pill and its last activity (E04-REQ-09, E04-REQ-10); the waiting message
-// before the first save (E04-REQ-15). The name of a game opens its detail
-// and history (ECR-17); the row of Bindings without a key has none.
+// The games of the player (ECR-16): one row per game (E04-REQ-09), how many
+// saves it has, the one the game opens with its date and its device, and its
+// state when something is not up to date (E04-REQ-10). A row opens the saves of
+// its game (ECR-17); the row of Bindings without a key opens nothing.
 import type { ReactNode } from 'react';
+import type { LibraryGame } from '../api/client';
 import type { Translate } from '../i18n';
-import { formatActivity, pillOf, type GameRow } from '../model/games';
-import { StatusPill } from './StatusPill';
+import { pillOf, type GameRow } from '../model/games';
+import { currentSave, playthroughName, savedText } from '../model/library';
+import { PillGlyph, StatusPill } from './StatusPill';
 
 export function GameList({
   rows,
   loading,
   t,
-  activity,
-  now,
+  lang,
+  platform,
+  title,
   onOpen,
-  openName = () => undefined,
+  gameOf,
   missing = null,
 }: {
   rows: readonly GameRow[];
   loading: boolean;
   t: Translate;
-  activity: ReadonlyMap<string, number>;
-  now: number;
+  lang: string;
+  platform?: string;
+  /** Whose games they are; absent while nobody knows. */
+  title?: string;
   onOpen: (rowId: string) => void;
-  /** The name of the current playthrough of a game that has several. */
-  openName?: (row: GameRow) => string | undefined;
+  /** The saves of a game; undefined while the library is not known. */
+  gameOf: (row: GameRow) => LibraryGame | undefined;
   /** What to do when a game is not there, under the list. */
   missing?: ReactNode;
 }) {
@@ -35,9 +40,11 @@ export function GameList({
       </p>
     );
   }
+  const heading = title ? <h2 className="games__title">{title}</h2> : null;
   if (rows.length === 0) {
     return (
       <>
+        {heading}
         <p className="games__message" data-testid="games-empty">
           {t('desktop.games.empty')}
         </p>
@@ -47,45 +54,66 @@ export function GameList({
   }
   return (
     <>
-      <table className="games">
-        <thead>
-          <tr>
-            <th scope="col">{t('desktop.games.col_game')}</th>
-            <th scope="col">{t('desktop.games.col_emulators')}</th>
-            <th scope="col">{t('desktop.games.col_state')}</th>
-            <th scope="col">{t('desktop.games.col_activity')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => {
-            const pill = pillOf(row);
-            return (
-              <tr key={row.id} data-testid="game-row" data-state={row.state}>
-                <th scope="row" className="games__name">
-                  {row.keyless ? (
-                    row.name
-                  ) : (
-                    <button type="button" className="link-button" onClick={() => onOpen(row.id)}>
-                      {row.name}
-                    </button>
-                  )}
-                  {openName(row) ? <span className="games__secondary">{openName(row)}</span> : null}
-                  {row.notLaunched ? <span className="games__secondary">{t('desktop.games.not_launched_body')}</span> : null}
-                  {row.removed ? <span className="games__secondary">{t('desktop.games.removed_body')}</span> : null}
-                  {row.emulatorRunning ? (
-                    <span className="games__secondary">{t('desktop.games.emulator_running', { emulator: row.emulatorRunning })}</span>
-                  ) : null}
-                </th>
-                <td className="games__emulators">{row.emulators.join(', ')}</td>
-                <td>
-                  <StatusPill icon={pill.icon} tone={pill.tone} label={t(pill.labelKey)} />
-                </td>
-                <td className="games__activity">{formatActivity(activity.get(row.id), now, t)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      {heading}
+      <ul className="slots">
+        {rows.map((row) => {
+          const pill = pillOf(row);
+          const game = gameOf(row);
+          const save = currentSave(game);
+          const notes = [
+            row.notLaunched ? t('desktop.games.not_launched_body') : null,
+            row.removed ? t('desktop.games.removed_body') : null,
+            row.emulatorRunning ? t('desktop.games.emulator_running', { emulator: row.emulatorRunning }) : null,
+          ].filter((note) => note !== null);
+          const body = (
+            <>
+              <span className="slot__name" id={`game-${row.id}`}>
+                {row.name}
+              </span>
+              <span className="slot__details" id={`game-${row.id}-details`}>
+                <span className="slot__side">
+                  {game ? <span className="slot__meta">{t('desktop.games.saves', { n: game.playthroughs.length })}</span> : null}
+                  {row.state === 'up_to_date' ? null : <StatusPill icon={pill.icon} tone={pill.tone} label={t(pill.labelKey)} />}
+                  {notes.map((note) => (
+                    <span key={note} className="slot__note">
+                      {note}
+                    </span>
+                  ))}
+                </span>
+                {save ? (
+                  <span className="slot__current" data-testid="current-save">
+                    <span className="gem" aria-hidden="true" />
+                    <span>
+                      <span className="slot__save">{playthroughName(save, t)}</span>
+                      <span className="slot__meta">{savedText(save, t, lang, platform)}</span>
+                    </span>
+                  </span>
+                ) : null}
+              </span>
+            </>
+          );
+          return (
+            <li key={row.id} data-testid="game-row" data-state={row.state}>
+              {row.keyless ? (
+                <div className="slot slot--game">{body}</div>
+              ) : (
+                <button
+                  type="button"
+                  className="slot slot--game slot--open"
+                  aria-labelledby={`game-${row.id}`}
+                  aria-describedby={`game-${row.id}-details`}
+                  onClick={() => onOpen(row.id)}
+                >
+                  {body}
+                  <span className="slot__chevron">
+                    <PillGlyph icon="chevron" />
+                  </span>
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
       {missing}
     </>
   );

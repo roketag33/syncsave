@@ -52,7 +52,7 @@ flowchart LR
     ECR16 --> ECR21[ECR-21 Appareils]
     ECR16 --> ECR24[ECR-24 Problèmes]
     ECR16 --> ECR26[ECR-26 Réglages]
-    ECR22[ECR-22 Zone de notification] --> ECR16
+    ECR22[ECR-22 Zone de notification] --> ECR29[ECR-29 Qui joue ?] --> ECR16
   end
   subgraph DECK[Decky]
     ECR30[ECR-30 Panneau] --> ECR33[ECR-33 Conflit]
@@ -84,7 +84,7 @@ Microcopie de l'interface. Le discours persuasif de la page vit dans [Page de pr
 
 - **Calme et factuel.** On dit ce qui se passe et ce que le joueur peut faire. Pas d'alarme, pas d'enthousiasme forcé.
 - **Rassurer par des faits.** « Les deux versions sont à l'abri », pas « Ne vous inquiétez pas ».
-- **Mots de joueur.** Sauvegarde, partie, progression, appareil, jeu. Jamais : fichier, empreinte, hash, 409, conflit de synchronisation, serveur, upload, ROM.
+- **Mots de joueur.** Joueur, sauvegarde, progression, appareil, jeu. Une progression se dit « sauvegarde », pas « partie » ; une personne se dit « joueur », pas « profil » (bureau, 2027-01-01). Jamais : fichier, empreinte, hash, 409, conflit de synchronisation, serveur, upload, ROM.
 - **Jamais de reproche.** Le joueur n'a rien « mal fait » en jouant hors ligne.
 - **Court.** Une idée par phrase ; 2 phrases au plus dans un toast ; 3 dans une modale.
 - **Registre.** Français au vouvoiement ; espagnol neutre au tutoiement, sans « vosotros » (UXQ-1) `[DÉCISION DÉLÉGUÉE 2026-12-07]` ; anglais direct à la deuxième personne. Vaut pour toutes les surfaces, page comprise.
@@ -219,7 +219,7 @@ Comportements partagés. L'aspect vit dans [DESIGN.md](DESIGN.md#components).
 | Composant | Où | Règles de comportement |
 |---|---|---|
 | Pastille d'état | partout | toujours icône plus mot ; libellé tiré du [vocabulaire des états](#vocabulaire-des-états) ; pas d'animation sauf « Synchro en cours » (rotation lente, coupée si mouvement réduit) |
-| Ligne de jeu | ECR-16, ECR-30, ECR-41 | nom du jeu, émulateurs, pastille, dernière activité relative ; clic ou A ouvre le détail ; un jeu = une ligne quel que soit le nombre d'emplacements |
+| Ligne de jeu | ECR-30, ECR-41 ; au bureau, voir ECR-16 | nom du jeu, émulateurs, pastille, dernière activité relative ; clic ou A ouvre le détail ; un jeu = une ligne quel que soit le nombre d'emplacements |
 | Carte de version | conflits, historique | voir [Ce que la carte montre](#ce-que-la-carte-de-version-montre) ; jamais présélectionnée dans un conflit |
 | Porte de lancement | ECR-32, ECR-42 | invisible si la récupération prend moins d'1 s ; au-delà, message `gate.fetching` ; après 10 s, « Jouer sans attendre » (traite la sauvegarde comme non vérifiée) `[HYPOTHÈSE : seuils 1 s et 10 s]` |
 | Maintien pour confirmer | conflits et restaurations à la manette | jauge 800 ms ; relâcher annule ; remplaçable par un appui simple dans les réglages d'accessibilité |
@@ -252,7 +252,7 @@ Les sept états du diagramme d'états de la sauvegarde du PRD v1.6 (quatre état
 | Premier lancement, aucun compte | bureau, Decky, console | bureau : ECR-10 ; Decky : ECR-31 ; console : ECR-40. Deux voies partout : « Commencer sur cet appareil » (nouveau compte, sans saisie) ou « J'utilise déjà {produit} sur un autre appareil » (code d'appairage) ; le bureau ajoute « J'ai une clé de licence ». Aucune autre fonction avant que l'appareil ait un compte (INV-20). |
 | Aucun émulateur trouvé | ECR-13 | « Aucun émulateur du catalogue trouvé à son emplacement habituel. » Actions : « Choisir un dossier » (ECR-25) et liste des émulateurs pris en charge. Jamais un écran vide. |
 | Sauvegarde supprimée de l'appareil | bureau, Decky | Ni échec, ni attente, ni notification : la ligne passe en fin de liste, pastille « Supprimée » (trait, `status-neutral`), et « Supprimée de cet appareil. Elle reste dans votre compte. » Elle ne compte dans aucun état global. Si un autre émulateur de l'appareil a encore la sauvegarde, la ligne ne parle que de lui. La console et Android ne montrent plus le jeu. Une sauvegarde dont le disque ou la carte n'est plus là reste un échec `[HYPOTHÈSE]`. |
-| Aucune sauvegarde encore | ECR-16 | « Jouez à un jeu : sa sauvegarde apparaîtra ici après la partie. » |
+| Aucune sauvegarde encore | ECR-16 | « Jouez à un jeu : sa sauvegarde apparaîtra ici ensuite. » |
 | Chargement | toutes | squelette de liste sur le bureau ; texte « Chargement… » sur console ; jamais de spinner seul plus de 1 s sans texte |
 | Hors ligne | toutes | pastille globale « Hors ligne » ; les jeux restent jouables ; aucun message bloquant (sauf ECR-42 qui annonce 3 s le lancement non vérifié) |
 | Stockage en erreur | bureau, Decky, console | bandeau Problèmes ; `failure.storage` ; action « Reconnecter » sur le bureau, renvoi vers le bureau ou ECR-06 sur les surfaces manette |
@@ -437,8 +437,11 @@ Mise en route visée : moins de 5 minutes d'effort du joueur, soit le palier Bon
 - **ECR-13 — Résultat de la détection.** `detection.found`. Par émulateur : nom, nombre de jeux, emplacement en texte secondaire repliable. Regroupement sur le même PC : « Eden et Lichii ont 2 jeux en commun : ils garderont la même sauvegarde » (activé par défaut, réglable par jeu dans ECR-17) (UJ-2). Jeux non identifiés : « 1 jeu à confirmer » (ECR-25). Action principale : « Continuer ». Lien : « Un émulateur manque ? » (ECR-25). `[2026-12-31]` L'écran liste les jeux par leur nom, avec leurs émulateurs ; un même programme n'apparaît qu'une fois. Aucune question pour un jeu dont seul le nom manque : sa sauvegarde part, et « Donner un nom » reste facultatif.
 - **ECR-14 — Premier rapprochement.** Seulement si des jeux existent déjà sur le compte avec un contenu différent. « Ce PC a déjà des sauvegardes de 2 jeux que vous avez ailleurs. » Une carte de conflit par jeu ([CONF-1 à CONF-10](#règles)).
 - **ECR-15 — Premier envoi et réussite.** Barre de progression par jeu, puis `first_sync.done` avec le nombre de sauvegardes. Action suivante proposée : « Ajouter un autre appareil » (ECR-21), accompagnée de `account.trial_hint` pendant l'essai (R-10). Le temps depuis le premier lancement est mesuré ici, en horloge monotone (OKR-5, INV-16).
-- **ECR-16 — Jeux (fenêtre principale).** Ligne d'état global plus « Synchroniser maintenant » ; bandeaux À trancher et Problèmes ; liste des jeux avec pastilles ; recherche et filtre par état. Nom des jeux Switch : donné par un catalogue embarqué à partir du TitleID ; un TitleID absent du catalogue est montré au joueur, et le jeu reste « à confirmer » jusqu'à ce qu'il confirme de quel jeu il s'agit (ECR-25, `catalog.unknown_title`) (UXQ-7) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
-- **ECR-17 — Détail d'une sauvegarde et historique.** Emplacements (émulateur et appareil), état, réglage « Garder ensemble » pour deux émulateurs du même PC, liste des versions (les 10 dernières et toutes celles de moins de 30 jours, au-delà du plancher d'INV-8 ; OQ-14 `[DÉCISION DÉLÉGUÉE 2026-12-07]`) en cartes compactes : origine, session, état d'envoi, taille. Action par version : « Reprendre cette version » (ECR-20).
+- **ECR-29 — « Qui joue ? » (premier écran).** `[2027-01-01, demande de l'utilisateur : « d'abord choisir ton profil, ensuite choisir ton jeu et après choisir ta sauvegarde »]` Les joueurs autour du feu, puis « Nouveau joueur » (huit joueurs au plus). S'ouvre **toujours** quand le joueur ouvre la fenêtre, même avec un seul joueur (sa décision du 2027-01-01). Le dernier joueur a le focus : un appui ou Entrée suffit, sans attente ni changement, hors ligne compris ; les flèches vont de l'un à l'autre, Échap garde le joueur actuel. Jamais devant un Conflit ou un jeu en pause, pendant l'installation guidée, ni dans une fenêtre ouverte cachée, où il attend que quelqu'un la regarde. « Joueur 1 » a un lien « Donner un nom ». Créer un joueur ne le fait pas jouer : il rejoint le feu et reçoit le focus `[HYPOTHÈSE]`. Un échec se dit sur place.
+- **ECR-16 — Jeux (fenêtre principale).** `[2027-01-01]` Titre « Les jeux de {joueur} » ; en haut à gauche, le joueur et « Changer de joueur », même quand il est seul. Une ligne par jeu, qui s'ouvre tout entière : nom, nombre de sauvegardes, la sauvegarde que le jeu ouvre avec sa date et son appareil, l'état quand il n'est pas « À jour ». Les émulateurs et la dernière activité n'y sont plus. Onglets Jeux, Appareils, Réglages. Avant : ligne d'état global plus « Synchroniser maintenant » ; bandeaux À trancher et Problèmes ; liste des jeux avec pastilles ; recherche et filtre par état. Nom des jeux Switch : donné par un catalogue embarqué à partir du TitleID ; un TitleID absent du catalogue est montré au joueur, et le jeu reste « à confirmer » jusqu'à ce qu'il confirme de quel jeu il s'agit (ECR-25, `catalog.unknown_title`) (UXQ-7) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
+- **ECR-17 — « Quelle sauvegarde ? ».** `[2027-01-01]` Un emplacement numéroté par sauvegarde : nom, date et appareil, ou « Pas encore commencée » ; « Le jeu ouvre celle-ci » en jaune sur une seule ; « Choisir » sur les autres ; « Renommer » ; « Nouvelle sauvegarde » (20 au plus). Émulateur ouvert : « Fermez {émulateur} : le jeu ouvrira celle-ci ensuite. » Une carte mémoire de plusieurs jeux n'a qu'un emplacement, et le dit. L'historique est sous le lien « Revenir en arrière dans « {sauvegarde} » », lu seulement quand il s'ouvre.
+  - **Nouvelle sauvegarde.** Le nom d'abord, obligatoire : « Créer » est inactif tant qu'il est vide. Puis « Depuis le début » (choisi d'avance) ou « Comme « {sauvegarde en cours} » ». Le jeu ouvre ensuite la nouvelle. Rien n'est créé avant « Créer », et deux appuis rapides n'en créent qu'une.
+  - **Historique.** Emplacements (émulateur et appareil), état, réglage « Garder ensemble » pour deux émulateurs du même PC, liste des versions (les 10 dernières et toutes celles de moins de 30 jours, au-delà du plancher d'INV-8 ; OQ-14 `[DÉCISION DÉLÉGUÉE 2026-12-07]`) en cartes compactes : origine, session, état d'envoi, taille. Action par version : « Reprendre cette version » (ECR-20).
 - **ECR-18 — Conflit (bureau).** Voir [Résolution des conflits](#résolution-des-conflits).
 - **ECR-19 — Sauvegardes à trancher.** Liste des conflits ouverts, un clic ouvre ECR-18. Pas d'action groupée au MVP : chaque conflit se tranche seul (UXQ-9) `[DÉCISION DÉLÉGUÉE 2026-12-07]`.
 - **ECR-20 — Restauration.** Modale `restore.confirm` avec la carte de la version visée ; boutons « Reprendre cette version » et « Annuler », sans bouton par défaut. Si le jeu est ouvert : restauration à la fermeture.
@@ -449,7 +452,7 @@ Mise en route visée : moins de 5 minutes d'effort du joueur, soit le palier Bon
 - **ECR-25 — Liaison manuelle et jeu à confirmer.** `[2026-12-31, demande de l'utilisateur : un joueur ne comprend pas un identifiant]` La question ne se pose que pour une sauvegarde retenue (INV-1) : « Cette sauvegarde vient-elle de {jeu} ? » Oui / Non, d'un autre jeu / Ne pas synchroniser ; sans nom à proposer, le champ est là d'emblée. Le texte qui suit décrit la version d'avant. Émulateur hors emplacement par défaut (installation portable) : sélecteur de dossier natif, puis vérification de la disposition attendue. Jeu à confirmer : « Cette sauvegarde semble être {jeu}. C'est bien ça ? » Oui / Choisir un autre jeu / Ignorer. Jeu Switch absent du catalogue embarqué : `catalog.unknown_title` montre le TitleID ; le joueur choisit le jeu dans une liste ou lui donne un nom, ou ignore (UXQ-7) `[DÉCISION DÉLÉGUÉE 2026-12-07]`. Signaler une mauvaise liaison depuis ECR-17 (CM-4).
 - **ECR-26 — Réglages.** Langue, démarrage avec la session, rapports anonymes (INV-19 ; désactivés par défaut, OQ-11 `[DÉCISION DÉLÉGUÉE 2026-12-07]`), accessibilité (appui simple au lieu du maintien), compte (ouvrir l'espace compte web, relier cet appareil à un autre compte), licence (état, jours d'essai restants, « Saisir une clé de licence »), stockage, à propos (version, recherche d'une mise à jour, « Installer les mises à jour toutes seules », coché par défaut).
 - **ECR-28 : repère pendant le jeu.** Windows seulement, demandé par l'utilisateur le 2027-01-01. Un petit message en haut à gauche du jeu, trois secondes, sans prendre ni le focus ni les clics ; rien n'est ouvert entre deux messages.
-  - Après le raccourci : « Envoi en cours » si la réponse tarde, puis « Partie envoyée », « Hors ligne », « Pas encore partie », « Rien de nouveau à envoyer » ou « À voir après le jeu ». Au premier envoi automatique d'une partie : « Partie envoyée », une seule fois. Après 45 minutes jouées sans sauvegarde : « Pensez à sauvegarder dans le jeu », une fois, puis seulement après une sauvegarde suivie d'un autre long silence `[HYPOTHÈSE : 45 minutes]`.
+  - Après le raccourci : « Envoi en cours » si la réponse tarde, puis « Sauvegarde envoyée », « Hors ligne », « Pas encore envoyée », « Rien de nouveau à envoyer » ou « À voir après le jeu ». Au premier envoi automatique d'une partie : « Sauvegarde envoyée », une seule fois. Après 45 minutes jouées sans sauvegarde : « Pensez à sauvegarder dans le jeu », une fois, puis seulement après une sauvegarde suivie d'un autre long silence `[HYPOTHÈSE : 45 minutes]`.
   - Raccourci Ctrl + Maj + S, tenu seulement quand un émulateur du catalogue est au premier plan. {produit} ne fait jamais sauvegarder le jeu : le raccourci envoie la dernière sauvegarde faite dans le jeu, et aucun texte ne promet plus.
   - ECR-26, « Pendant le jeu », trois lignes : le message, le raccourci (trois choix ou aucun, et un mot s'il est déjà pris), le rappel. Sur Linux, Steam Deck et Android, rien n'apparaît.
   - Limite acceptée : un jeu en plein écran exclusif peut cacher le message.
@@ -458,16 +461,15 @@ Mise en route visée : moins de 5 minutes d'effort du joueur, soit le palier Bon
 ```
 ECR-16 Jeux
 ┌ {produit} ──────────────────────────────────────── _ □ × ┐
-│ ✓ Tout est à jour · il y a 2 min      [Synchroniser maintenant] │
-│ ⧉ 1 sauvegarde à trancher                          [Voir]     │
-├──────────────────────────────────────────────────────────┤
-│ Jeux · Appareils · Historique · Réglages                 │
-│ [Rechercher…]                          État : Tous ▾     │
+│ [☺ Léo  Changer de joueur]   ✓ Tout est à jour  [Synchroniser maintenant] │
+│ Jeux · Appareils · Réglages                              │
 │ ──────────────────────────────────────────────────────── │
-│ Jeu A           Eden, Lichii      ✓ À jour      il y a 2 min │
-│ Jeu B           Eden              ⧉ À trancher                │
-│ Pokémon …       RetroArch · mGBA  ↑ À envoyer                 │
-│ Jeu C           Dolphin           ☁ Envoi en attente          │
+│ Les jeux de Léo                                          │
+│ [ Jeu A                     ◆ Sans mourir              ›] │
+│ [ 3 sauvegardes               hier, 21 h 14, sur Retroid ] │
+│ [ Jeu B                     ◆ Sauvegarde 1             ›] │
+│ [ 1 sauvegarde · ↑ À envoyer  mardi, 18 h 02, sur ce PC  ] │
+│ Un jeu manque ?                                          │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -644,7 +646,7 @@ Le fondateur joue sur Eden, puis ouvre le même jeu dans Lichii. (UJ-2 ; E02, E0
 1. À la mise en route, ECR-13 annonce : « Eden et Lichii ont 2 jeux en commun : ils garderont la même sauvegarde. »
 2. Il joue dans Eden et quitte le jeu ; la version part.
 3. Le client recopie aussitôt la nouvelle version dans le dossier de Lichii, puisque Lichii est fermé et n'a rien de non envoyé `[HYPOTHÈSE : propagation locale immédiate ; ne dépend pas de l'accroche au lancement, OQ-17 ; à confirmer par l'architecte]`.
-4. **Point culminant :** il ouvre Lichii, lance le jeu et retrouve sa progression, sans avoir rien fait. ECR-16 montre une seule ligne « Eden, Lichii · À jour ».
+4. **Point culminant :** il ouvre Lichii, lance le jeu et retrouve sa progression, sans avoir rien fait. ECR-16 montre une seule ligne pour le jeu.
 - Échec : Lichii est ouvert pendant la sortie d'Eden → le client attend sa fermeture et l'écrit ensuite ; si Lichii a aussi écrit, conflit « Eden sur ce PC » / « Lichii sur ce PC ».
 
 ### PARC-04 — Second PC : rapprochement et reprise
@@ -730,7 +732,7 @@ Malik utilise une version portable de Dolphin dans un dossier à lui. (INV-14 et
 | ECR-12, ECR-13, ECR-25, PARC-11 | E03, E04 | INV-1, INV-2, INV-14 | UJ-1, UJ-2 | OKR-6 ; CM-4 |
 | ECR-14, PARC-04 | E02, E03, E04, E07 | INV-3, INV-4, INV-5, INV-6, INV-7, INV-8, INV-17, INV-20 | UJ-1, UJ-8 | OKR-5 |
 | PARC-03 | E02, E04 | INV-3, INV-14 | UJ-2 | OKR-3 |
-| ECR-16, ECR-22, ECR-23 | E04 | INV-9 | UJ-1, UJ-2 | OKR-3, OKR-4 |
+| ECR-16, ECR-22, ECR-23, ECR-29 | E04 | INV-9 | UJ-1, UJ-2 | OKR-3, OKR-4 |
 | ECR-17, ECR-20, ECR-34, ECR-44, PARC-08 | E02, E04, E05, E06 | INV-7, INV-8, INV-16 | UJ-4 | CM-1 |
 | ECR-18, ECR-19, ECR-33, ECR-43, PARC-07, CONF-1 à CONF-10 | E02, E04, E05, E06 | INV-3, INV-4, INV-5, INV-6, INV-7, INV-8, INV-16, INV-17, INV-18 | UJ-4, UJ-8 | CM-1, CM-2 |
 | ECR-21, ECR-31, ECR-40, PARC-05 | E04, E05, E06, E07 | INV-13, INV-20 | UJ-3, UJ-8 | OKR-5 |

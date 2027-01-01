@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -326,7 +327,7 @@ func TestAPIPushAndCommit(t *testing.T) {
 	}
 	// Same Version again: 200, no Conflict.
 	res2 := decode[protocol.CommitResponse](t, e.commit(e.token, protocol.CommitRequest{Key: testKey, VersionID: id}), http.StatusOK)
-	if res2 != res {
+	if !reflect.DeepEqual(res2, res) || res.HeadInfo == nil || res.HeadInfo.DeviceID == "" {
 		t.Errorf("repeated commit = %+v, want %+v", res2, res)
 	}
 

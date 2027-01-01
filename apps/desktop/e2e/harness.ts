@@ -13,6 +13,7 @@ import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { expect, type Page } from '@playwright/test';
 import { createServer as createViteServer, type ViteDevServer } from 'vite';
 
 const appDir = fileURLToPath(new URL('..', import.meta.url));
@@ -62,6 +63,14 @@ export function frenchSetupMessages(): Record<string, string> {
       ),
     );
   return { ...frenchMessages(), ...keep(read('console.json')), ...keep(read('account.json')), ...keep(read('catalog.json')) };
+}
+
+/** "Who's playing?", the first screen: the last player has the focus, Enter is enough. */
+export async function enterAsLastPlayer(page: Page): Promise<void> {
+  await expect(page.getByTestId('who')).toBeVisible();
+  await expect(page.locator('[data-testid=player][aria-current=true]')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('change-player')).toBeVisible();
 }
 
 function sleep(ms: number): Promise<void> {

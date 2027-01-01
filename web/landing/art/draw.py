@@ -830,7 +830,7 @@ def fireside():
     a = Canvas(0, GROUND - 176, 640, 216, mood=1, seed=11)
     mid = 320
     sky(a, (Sun(NIGHT, mid, 176, 300, 118),), 0.2)
-    stars(a, 250, (), a.y + 2, 140)
+    stars(a, 250, (), a.y + 2, 140, lambda x: abs(x - mid) < 62)
     lit = lambda x: x < mid
     mountains(a, [(px, py, wl, wr) for px, py, wl, wr in (
         (20, 128, 40, 44), (98, 138, 34, 34), (172, 124, 40, 44), (263, 140, 26, 26), (297, 154, 18, 20), (373, 136, 26, 30), (446, 142, 30, 34), (520, 122, 44, 40), (604, 134, 38, 40))], lit)

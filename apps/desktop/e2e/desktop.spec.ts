@@ -2,8 +2,9 @@
 // a real Daemon, a real Service behind a test gateway, Chromium.
 // E04-REQ-05, E04-REQ-11 to E04-REQ-14, INV-9, OKR-3.
 
+import { existsSync, readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
-import { frenchMessages, Harness, prerequisites, titleId } from './harness';
+import { enterAsLastPlayer, frenchMessages, Harness, prerequisites, titleId } from './harness';
 
 const fr = frenchMessages();
 const prereq = prerequisites();
@@ -48,12 +49,13 @@ test.describe.serial('desktop interface', () => {
 
   async function expectUpToDate(page: Page) {
     await expect(row(page)).toHaveAttribute('data-state', 'up_to_date', settle);
-    await expect(row(page)).toContainText(fr['state.ok'] ?? 'state.ok');
+    await expect(page.getByTestId('global-status')).toContainText(fr['desktop.status.ok'] ?? 'desktop.status.ok', settle);
   }
 
   test('Sync now sends a changed save (E04-REQ-11)', async ({ page }) => {
     const h = harness!;
     await page.goto(h.appUrl);
+    await enterAsLastPlayer(page);
     await expect(page).toHaveTitle(fr['product.name'] ?? '');
     // The catch-up sync of the Daemon sends the first content.
     await expectUpToDate(page);
@@ -74,6 +76,7 @@ test.describe.serial('desktop interface', () => {
   test('a failure stays in Problems until it passes (E04-REQ-12 to 14, INV-9)', async ({ page }) => {
     const h = harness!;
     await page.goto(h.appUrl);
+    await enterAsLastPlayer(page);
     await expectUpToDate(page);
 
     // The Service stops; its gateway answers 502, as Traefik would.
@@ -109,9 +112,48 @@ test.describe.serial('desktop interface', () => {
     await expectUpToDate(page);
   });
 
+  // AD-25: the player, then the game, then the save, which is named first.
+  test('a player is added, then a save with a name, and the first one comes back', async ({ page }) => {
+    const h = harness!;
+    const first = readFileSync(h.saveFile);
+    const slot = (name: string) => page.getByTestId('playthrough').filter({ hasText: name });
+    const active = fr['desktop.playthroughs.active'] ?? '';
+    await page.goto(h.appUrl);
+
+    // A second player: added, not chosen.
+    await expect(page.getByTestId('who')).toBeVisible();
+    await page.getByRole('button', { name: fr['desktop.profiles.add'] }).click();
+    await page.keyboard.type('Zoé');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('player').filter({ hasText: 'Zoé' })).toBeFocused(settle);
+    await page.getByTestId('player').first().click();
+    await expect(page.getByTestId('change-player')).toContainText(fr['desktop.profiles.main'] ?? '');
+
+    // Its game says when and where the save was made; a click opens its saves.
+    await expectUpToDate(page);
+    await expect(row(page).getByTestId('current-save')).toContainText(fr['desktop.playthroughs.here'] ?? '', settle);
+    await row(page).getByRole('button').click();
+    await expect(slot(fr['desktop.playthroughs.main'] ?? '')).toContainText(active);
+
+    // A new one, from the beginning: no name, no save.
+    await page.getByRole('button', { name: fr['desktop.playthroughs.add'] }).click();
+    const create = page.getByRole('button', { name: fr['desktop.playthroughs.create'] });
+    await expect(create).toBeDisabled();
+    await page.keyboard.type('Sans mourir');
+    await create.click();
+    await expect(slot('Sans mourir')).toContainText(active, settle);
+    expect(existsSync(h.saveFile)).toBe(false);
+
+    // The first one is back, byte for byte.
+    await slot(fr['desktop.playthroughs.main'] ?? '').getByRole('button', { name: fr['desktop.playthroughs.use'] }).click();
+    await expect(slot(fr['desktop.playthroughs.main'] ?? '')).toContainText(active, settle);
+    expect(readFileSync(h.saveFile).equals(first)).toBe(true);
+  });
+
   test('the player restarts a stopped Daemon (E04-REQ-05)', async ({ page }) => {
     const h = harness!;
     await page.goto(h.appUrl);
+    await enterAsLastPlayer(page);
     await expectUpToDate(page);
 
     await h.stopDaemon();

@@ -1,36 +1,10 @@
-// The profiles of the account (AD-25): a section of the Settings, and who is
-// playing in the header once there are two.
+// The players of the account (AD-25, where they are Profiles): a section of the
+// Settings, to name them and to add one.
 import { useState } from 'react';
 import type { LibraryResult } from '../api/client';
 import type { LibraryChange } from '../hooks/useLibrary';
 import type { Translate } from '../i18n';
 import { libraryErrorKey, profileName } from '../model/library';
-
-export function ProfilePicker({
-  library,
-  busy,
-  t,
-  onUse,
-}: {
-  library: LibraryResult | null;
-  busy: boolean;
-  t: Translate;
-  onUse: (id: string) => void;
-}) {
-  if (library === null || library.profiles.length < 2) return null;
-  return (
-    <label className="header__profile" data-testid="profile-picker">
-      <span>{busy ? t('desktop.profiles.busy') : t('desktop.profiles.who')}</span>
-      <select value={library.profile} disabled={busy} onChange={(e) => onUse(e.target.value)}>
-        {library.profiles.map((p) => (
-          <option key={p.id} value={p.id}>
-            {profileName(p, t)}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
 
 export function ProfilesSection({
   library,
@@ -70,9 +44,9 @@ export function ProfilesSection({
         <ul className="profiles">
           {library.profiles.map((p) => (
             <li key={p.id} className="profile" data-testid="profile" data-id={p.id}>
-              <span className="playthrough__name">{profileName(p, t)}</span>
+              <span className="profile__name">{profileName(p, t)}</span>
               {p.id === library.profile ? (
-                <span className="playthrough__state">{t('desktop.profiles.here')}</span>
+                <span className="profile__here">{t('desktop.profiles.here')}</span>
               ) : (
                 <button type="button" className="link-button" onClick={() => onUse(p.id)} aria-disabled={busy || undefined}>
                   {t('desktop.profiles.use')}

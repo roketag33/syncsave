@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -436,7 +437,7 @@ func TestAPIPlayerStorageTakesNoArchive(t *testing.T) {
 	if res.Head != newID || res.SaveID != first.SaveID {
 		t.Fatalf("commit with a declared archive = %+v, want head %s in save %s", res, newID, first.SaveID)
 	}
-	if again := decode[protocol.CommitResponse](t, e.commit(e.token, commitNew), http.StatusOK); again != res {
+	if again := decode[protocol.CommitResponse](t, e.commit(e.token, commitNew), http.StatusOK); !reflect.DeepEqual(again, res) {
 		t.Errorf("repeated commit = %+v, want %+v", again, res)
 	}
 	rec, err := e.st.Blob(ctx, e.player, newID)
