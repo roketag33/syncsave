@@ -581,6 +581,7 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 		}
 	}
 	o.gc(st)
+	o.refreshShelf(st, found, md)
 	switch md {
 	case modePrepare:
 		if len(only) > 0 {
@@ -1224,6 +1225,9 @@ func (o *Ops) isRunning(a *adapters.Adapter) func() (bool, error) {
 		return nil
 	}
 	return func() (bool, error) {
+		if o.justOpened(a.Program()) {
+			return true, nil // the system may not list it yet
+		}
 		set, err := o.cfg.Processes()
 		if err != nil {
 			return false, err

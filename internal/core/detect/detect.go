@@ -194,6 +194,16 @@ type Save struct {
 	// Name is the name this device keeps of the game (names.go); "" when it
 	// keeps none. It never identifies the game.
 	Name string
+	// ROM is, for a save of one file, the file of its ROM, or of the archive
+	// that holds it when ROMArchived: the one the emulator opens to read this
+	// save. "" when it is not found, or when several files may be it. Nothing
+	// of it leaves the device.
+	ROM         string
+	ROMArchived bool
+	// Core is, for a Save of RetroArch on a computer, the file of the only core
+	// installed that writes it, when the one it writes for ROM is this file;
+	// "" when that is not certain.
+	Core string
 }
 
 // SavesOf returns the saves of one profile.
