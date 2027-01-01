@@ -15,7 +15,8 @@ import (
 )
 
 // macEmulator is an application with a window, and macEyes says what is on the
-// screen: how many windows of a process, and which process is in front.
+// screen: how many windows of a process show, how many it keeps, hidden or not,
+// and which process is in front.
 const (
 	macEmulator = `import AppKit
 let app = NSApplication.shared
@@ -31,8 +32,13 @@ let args = CommandLine.arguments
 if args[1] == "front" {
   print(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0)
 } else {
-  let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-  print(all.filter { ($0[kCGWindowOwnerPID as String] as? Int) == Int(args[1]) && ($0[kCGWindowLayer as String] as? Int) == 0 }.count)
+  let which: CGWindowListOption = args[1] == "shown" ? .optionOnScreenOnly : .optionAll
+  let all = CGWindowListCopyWindowInfo(which, kCGNullWindowID) as? [[String: Any]] ?? []
+  print(all.filter {
+    let size = $0[kCGWindowBounds as String] as? [String: Double] ?? [:]
+    return ($0[kCGWindowOwnerPID as String] as? Int) == Int(args[2]) && ($0[kCGWindowLayer as String] as? Int) == 0
+      && size["Width"] ?? 0 > 300 && size["Height"] ?? 0 > 300
+  }.count)
 }
 `
 )
@@ -59,21 +65,29 @@ func (k *macDesk) pid(emulator string) (int, error) {
 	return strconv.Atoi(strings.TrimSpace(string(out)))
 }
 
-func (k *macDesk) see(what string) (int, error) {
-	out, err := exec.Command(k.eyes, what).Output()
+func (k *macDesk) see(what ...string) (int, error) {
+	out, err := exec.Command(k.eyes, what...).Output()
 	if err != nil {
 		return 0, err
 	}
 	return strconv.Atoi(strings.TrimSpace(string(out)))
 }
 
-func (k *macDesk) windows() (int, error) { return k.see(strconv.Itoa(k.app)) }
+func (k *macDesk) windows() (int, error) { return k.see("shown", strconv.Itoa(k.app)) }
 
-// views: macOS starts the web views itself, and does not say for whom. No
-// other program of this machine has one.
+// views: a web view lives in its window. Its process is macOS's, which may keep
+// an empty one for the next: what is left of them is told only.
 func (k *macDesk) views() (int, error) {
-	out, err := exec.Command("ps", "-axww", "-o", "command=").Output()
-	return strings.Count(string(out), "com.apple.WebKit.WebContent.xpc/"), err
+	n, err := k.see("kept", strconv.Itoa(k.app))
+	if err == nil && n == 0 {
+		out, _ := exec.Command("ps", "-axww", "-o", "pid=,etime=,time=,rss=,command=").Output()
+		for line := range strings.Lines(string(out)) {
+			if strings.Contains(line, "com.apple.WebKit.WebContent.xpc/") {
+				k.t.Logf("a web process of macOS (pid, age, processor, KiB): %.60s", strings.TrimSpace(line))
+			}
+		}
+	}
+	return n, err
 }
 
 func (k *macDesk) inFront(emulator string) error {
