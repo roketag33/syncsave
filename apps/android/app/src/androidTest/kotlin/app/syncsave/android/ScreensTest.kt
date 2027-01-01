@@ -38,14 +38,15 @@ class ScreensTest(private val size: String, private val density: Int, private va
         awaitScreen(Screen.HOME)
         await("the licence") { it.licence.startsWith("android.licence.trial") }
         picture("$shots-4-home")
+        pad("who")
+        await("who plays") { it.screen == Screen.PLAYERS && !it.busy && it.players.isNotEmpty() }
+        picture("$shots-4b-players")
+        press(KeyEvent.KEYCODE_BUTTON_B)
+        awaitScreen(Screen.HOME)
         pad("settings")
         picture("$shots-5-settings")
         pad("name")
         picture("$shots-6-name")
-        press(KeyEvent.KEYCODE_BUTTON_B)
-        pad("players")
-        await("who plays") { it.screen == Screen.PLAYERS && !it.busy && it.players.isNotEmpty() }
-        picture("$shots-6b-players")
         press(KeyEvent.KEYCODE_BUTTON_B)
         pad("account")
         val link = await("the link") { it.link != null }.link

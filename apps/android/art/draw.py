@@ -2,11 +2,14 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy==2.5.5", "pillow==13.0.0"]
 # ///
-"""Draws the camp of "Who plays?" and its travellers, from the hand of the site.
+"""Draws the camp of "Who plays?", in the world and the palettes of the site.
 
-    uv run apps/android/art/draw.py apps/android/app/src/main/assets/players
+    uv run apps/android/art/draw.py apps/android/app/src/main/assets/camp
 
-The world, its palettes and the traveller are those of web/landing/art/draw.py.
+fireside.png of web/landing/art/draw.py has its fire in the middle and is wide,
+for a window. A console is almost square and a telephone tall: here the sky goes
+higher, the soil deeper for a second row of players, and the fire is apart. The
+travellers are players.png of the site.
 The same input always gives the same files.
 """
 import importlib.util
@@ -22,35 +25,7 @@ art = importlib.util.module_from_spec(spec)
 sys.modules['draw'] = art
 spec.loader.exec_module(art)
 
-# The capes, in the order of the players of the account (Players.CAPES): cloth,
-# shade, light. Never yellow, which is the save.
-CAPES = {
-    'red': ('#d8402c', '#96271f', '#f4714f'), 'blue': ('#2f6fb0', '#1d4677', '#62a5dc'),
-    'green': ('#3f8f58', '#27603b', '#74c285'), 'violet': ('#8253a8', '#553374', '#b288d4'),
-    'orange': ('#c8651b', '#8a3f12', '#ee9347'), 'pink': ('#d0608f', '#95395f', '#f095b8'),
-    'turquoise': ('#2a9c98', '#1a6567', '#62d0c5'), 'grey': ('#7b8790', '#4f5961', '#aebac0'),
-}
 W, H, FEET = 320, 420, 290  # the scene, and the line the travellers stand on
-
-
-def traveller(cape):
-    cloth, shade, light = CAPES[cape]
-    a = art.Canvas(0, 0, 16, 18)
-    rows = (art.HERO + art.LEGS[0])[-18:]
-    a.sprite(0, 18 - len(rows), rows, dict(art.HERO_PAL, R=cloth, r=shade, O=light))
-    return a.px
-
-
-def nobody():
-    """The one who is not there yet: an outline."""
-    px = traveller('blue')
-    full = px[..., 3] > 0
-    h, w = full.shape
-    edge = np.array([[full[y, x] and any(
-        not (0 <= y + dy < h and 0 <= x + dx < w and full[y + dy, x + dx]) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
-        for x in range(w)] for y in range(h)])
-    px[full], px[edge] = (20, 44, 60, 255), (127, 176, 171, 255)
-    return px
 
 
 def scene():
@@ -90,11 +65,10 @@ def fire():
 
 def main():
     out = Path(sys.argv[1])
-    pictures = {f'who-{c}': traveller(c) for c in CAPES}
-    pictures |= {'who-none': nobody(), 'camp': scene(), 'glow': glow(), 'fire': fire()}
-    for name, px in pictures.items():
+    out.mkdir(parents=True, exist_ok=True)
+    for name, px in {'scene': scene(), 'glow': glow(), 'fire': fire()}.items():
         image = Image.fromarray(px, 'RGBA')
-        if name == 'camp':
+        if name == 'scene':
             image = image.convert('RGB').convert('P', palette=Image.Palette.ADAPTIVE, colors=64)
         image.save(out / f'{name}.png', optimize=True)
 

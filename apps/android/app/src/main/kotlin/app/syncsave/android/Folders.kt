@@ -84,13 +84,18 @@ data class Side(
 
 /** Who plays on this console; the name is "" for the main one until the player
  *  gives it one. */
-data class Player(val id: String, val name: String)
+data class Player(
+    val id: String, val name: String,
+    /** Its place in the account, which gives its cape the same colour on every
+     *  device, whatever is renamed or removed. */
+    val rank: Int = 0,
+)
 
 fun sides(json: String) = JSONArray(json).map {
     Side(it.getString("version"), it.getBoolean("here"), it.getString("device"), it.getLong("played"), it.getLong("received"))
 }
 
-fun players(json: String) = JSONArray(json).map { Player(it.getString("id"), it.optString("name")) }
+fun players(json: String) = JSONArray(json).map { Player(it.getString("id"), it.optString("name"), it.optInt("rank")) }
 
 data class Profile(val adapter: String, val id: String, val saves: Int)
 

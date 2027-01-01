@@ -801,7 +801,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
             val game = concerned.flatMap { it.games }.find { it.adapter == chosen.adapter && it.title == chosen.title }
             val at = gate.copy(
                 games = chosen.game, refused = r.refused, why = game?.why.orEmpty(),
-                held = game?.playthroughs?.find { it.id == game.holds && it.id != chosen.id },
+                held = game?.playthroughs?.find { it.id == game.holds },
             )
             val e = r.emulators.find { it.id == gate.app }
             return when {

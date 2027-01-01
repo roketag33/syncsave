@@ -68,7 +68,7 @@ done
 adb push trees /data/local/tmp/ >/dev/null
 
 # FoldersTest leaves the console linked, for what follows.
-all="ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest"
+all="ClosureTest PathTest PathScreensTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest"
 control=http://127.0.0.1:8090
 # Android 11 ends SyncSave when it gives this one (UpdateTest).
 if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ]; then
@@ -150,6 +150,7 @@ updates_itself() {
   adb shell am force-stop $package
   adb shell appops set $package REQUEST_INSTALL_PACKAGES default
   adb shell am start -W -n $package/app.syncsave.android.MainActivity
+  tap "Player 1" || return 0
   tap "Update" || return 0
   tap "Continue" || return 0
   sleep 3
@@ -220,6 +221,7 @@ play AfterKillTest
 # Android, before and after another start of the system, never opened.
 curl -sf "$control/play?case=melonds&words=$(encoded "comet at level 3")"
 adb shell am start -W -n $package/app.syncsave.android.MainActivity
+tap "Player 1" || true
 sleep 8
 adb shell input keyevent KEYCODE_HOME
 sleep 5

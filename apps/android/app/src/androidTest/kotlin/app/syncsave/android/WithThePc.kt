@@ -65,6 +65,28 @@ abstract class WithThePc {
 
     protected fun game(m: Model, id: String, name: String) = m.folders.first { it.id == id }.games.first { it.name == name }
 
+    /** From the home screen to the saves of a game. */
+    protected fun openGame(name: String) {
+        pad("title-" + onMain { app.session.model.titles.indexOfFirst { it.second.name == name } })
+        await("the saves of $name") { it.screen == Screen.GAME && it.game?.name == name }
+    }
+
+    protected fun currentSave() = "save-" + onMain { app.session.model.game?.playthroughs?.find { it.active }?.id.orEmpty() }
+
+    /** "Play" on the save the game opens already. */
+    protected fun playGame(name: String = "Comet Quest") {
+        openGame(name)
+        pad(currentSave())
+    }
+
+    /** SyncSave is closed, then opened by the player. */
+    protected fun openedAgain() {
+        val old = activity()
+        onMain { old.finishAndRemoveTask() }
+        eventually("the end of the activity", 30) { true.takeIf { onMain { old.isDestroyed } } }
+        open()
+    }
+
     // The emulator that writes its own save.
 
     protected fun document(id: String, path: String): Uri {

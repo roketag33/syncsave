@@ -28,7 +28,7 @@ on:
         default: '["30/google_apis", "34/google_apis", "36/google_apis"]'
       app_tests:
         description: Tests of the application, to work on some of them
-        default: ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest
+        default: ClosureTest PathTest PathScreensTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest
 
 permissions:
   contents: read
@@ -251,6 +251,15 @@ jobs:
           path: |
             screens/
             harness.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # Who plays, the games, the saves: the pictures to look at.
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.image.outputs.api == '34'
+        with:
+          name: parcours-android
+          path: screens/parcours-*
           if-no-files-found: ignore
           retention-days: 30
 

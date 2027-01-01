@@ -9,7 +9,10 @@ class AfterKillTest {
     @Test
     fun theConsoleIsStillLinked() {
         open()
-        awaitScreen(Screen.HOME)
+        // SyncSave opens on who plays; one press is enough.
+        awaitScreen(Screen.PLAYERS)
+        assertEquals("player-main", focused())
+        samePlayer()
         await("the answer of the Service") { it.licence.startsWith("android.licence.trial") }
         assertEquals(1, host("devices").lines().count { it.endsWith("|true|false") })
         // E10-REQ-23: the folder too, without a new choice.

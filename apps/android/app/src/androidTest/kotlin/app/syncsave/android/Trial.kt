@@ -143,7 +143,7 @@ fun press(key: Int) {
 fun focused(): Any = onMain {
     val view = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first().currentFocus
     assertNotNull("no focus on ${app.session.model.screen}", view)
-    assertTrue("the focus does not show", view!!.isFocused && view is PixelButton)
+    assertTrue("the focus does not show", view!!.isFocused && view is Choice)
     view.tag
 }
 
@@ -195,6 +195,26 @@ private fun walkGames(button: String) {
     }
 }
 
+/** Whether the screen has this button. */
+fun shows(button: String) = onMain {
+    ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull()?.window?.decorView?.findViewWithTag<View>(button) != null
+}
+
+/** "Who plays?" comes first when SyncSave opens: the same player goes on. */
+fun samePlayer() {
+    if (await("who plays, or the games") { (it.screen == Screen.PLAYERS || it.screen == Screen.HOME) && !it.busy }.screen == Screen.PLAYERS) {
+        press(KeyEvent.KEYCODE_BUTTON_A)
+        awaitScreen(Screen.HOME)
+    }
+}
+
+/** From the home screen to the page of an emulator. */
+fun emulatorPage(id: String) {
+    if (!shows("app-$id")) pad("missing")
+    pad("app-$id")
+    awaitScreen(Screen.GAMES)
+}
+
 /** Touches a button with the finger. */
 fun touch(button: String) {
     val spot = eventually("the button $button") {
@@ -232,13 +252,13 @@ fun checkTexts(where: String) = onMain {
             val room = v.height - v.paddingTop - v.paddingBottom
             val parent = v.parent as? ViewGroup
             if (parent != null && v.bottom > parent.height - parent.paddingBottom) bad += "\"${v.text}\" leaves its frame"
-            if (layout.height > room) bad += "\"${v.text}\" needs ${layout.height} px of height, has $room"
+            if (layout.height > room && v.contentDescription == null) bad += "\"${v.text}\" needs ${layout.height} px of height, has $room"
             for (line in 0 until layout.lineCount) {
-                if (layout.getEllipsisCount(line) > 0) bad += "\"${v.text}\" is shortened"
+                if (layout.getEllipsisCount(line) > 0 && v.contentDescription == null) bad += "\"${v.text}\" is shortened"
                 val end = layout.getLineEnd(line)
                 val cut = end in 1 until v.text.length && v.text[end - 1].isLetterOrDigit() && v.text[end].isLetterOrDigit()
-                // An address or a name of 64 signs has no other place to break.
-                if (cut && !v.text.contains("/") && !v.text.contains("_")) bad += "\"${v.text}\" breaks inside a word"
+                // A name cut on purpose is whole in its description. An address or a name of 64 signs has no other place to break.
+                if (cut && v.contentDescription == null && !v.text.contains("/") && !v.text.contains("_")) bad += "\"${v.text}\" breaks inside a word"
             }
             if (v.text.startsWith("android.") || v.text.startsWith("console.") || v.text.contains("{")) bad += "raw message ${v.text}"
         }

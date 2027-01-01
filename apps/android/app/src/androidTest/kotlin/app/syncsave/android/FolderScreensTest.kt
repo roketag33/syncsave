@@ -69,7 +69,7 @@ class FolderScreensTest(private val size: String, private val density: Int, priv
         picture("$shots-2-emulators")
         press(KeyEvent.KEYCODE_BUTTON_B)
         withdraw("melonds", "saves")
-        pad("app-melonds")
+        emulatorPage("melonds")
         pad("again")
         await("the failure", 30) { m -> !m.scanning && m.linkedApp?.failure != null }
         picture("$shots-8-lost")

@@ -135,6 +135,7 @@ fun openRoot(title: String) {
 /** From the home screen to the folder of an emulator: the only one there is
  *  to link comes without a question. */
 fun openFolder(emulator: String) {
+    if (!shows("find")) pad("missing")
     pad("find")
     val m = await("the emulators") { (it.screen == Screen.EMULATORS || it.screen == Screen.FOLDER) && !it.busy }
     if (m.screen == Screen.EMULATORS) pad("emulator-$emulator")

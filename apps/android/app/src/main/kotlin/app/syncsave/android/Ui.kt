@@ -13,6 +13,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -42,6 +43,8 @@ object Colors {
     val EMBER_RIM = Color.parseColor("#3d0f0b")
     val SAVE = Color.parseColor("#ffcf4d")
     val ERROR = Color.parseColor("#ffa695")
+    val LINE = Color.parseColor("#274552")
+    val OK = Color.parseColor("#8fdba0")
 }
 
 /** Sizes, faces and small views of the screens. */
@@ -81,6 +84,14 @@ class Ui(val context: Context) {
         setTextColor(color)
     }
 
+    /** A name as long as the player made it: cut on the screen, whole for a
+     *  screen reader. */
+    fun <T : TextView> short(view: T, lines: Int = 1): T = view.apply {
+        maxLines = lines
+        ellipsize = TextUtils.TruncateAt.END
+        contentDescription = text
+    }
+
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
     /** Never aligned on the baselines: a text pushed down would be cut. */
@@ -92,8 +103,8 @@ class Ui(val context: Context) {
     fun full(top: Int = 0) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(top) }
     fun wrap(top: Int = 0) = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(top) }
 
-    fun panel(border: Int = Colors.SLOT, content: LinearLayout = column()) = content.apply {
-        background = Frame(this@Ui, Colors.BOARD, border)
+    fun panel(border: Int = Colors.SLOT, content: LinearLayout = column(), fill: Int = Colors.BOARD) = content.apply {
+        background = Frame(this@Ui, fill, border)
         val p = dp(12)
         setPadding(p, p, p, p)
     }
@@ -129,14 +140,14 @@ class Ui(val context: Context) {
 private val solid = Paint().apply { isAntiAlias = false }
 
 /** Fills a rectangle whose corners go in two steps. */
-private fun Canvas.stepped(r: Rect, u: Int, color: Int) {
+internal fun Canvas.stepped(r: Rect, u: Int, color: Int) {
     solid.color = color
     drawRect(r.left + 2f * u, r.top.toFloat(), r.right - 2f * u, r.bottom.toFloat(), solid)
     drawRect(r.left + 1f * u, r.top + 1f * u, r.right - 1f * u, r.bottom - 1f * u, solid)
     drawRect(r.left.toFloat(), r.top + 2f * u, r.right.toFloat(), r.bottom - 2f * u, solid)
 }
 
-private fun Rect.inside(by: Int) = Rect(left + by, top + by, right - by, bottom - by)
+internal fun Rect.inside(by: Int) = Rect(left + by, top + by, right - by, bottom - by)
 
 /** A frame of the site. */
 open class Frame(protected val ui: Ui, protected val fill: Int, protected val rim: Int) : Drawable() {
@@ -190,10 +201,26 @@ private class ButtonFrame(private val ui: Ui, private val main: Boolean) : Drawa
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
+/** What the ring of the focus goes to. */
+interface Choice
+
+/** Focused first, a view takes the click of the same touch. */
+internal fun View.focusOnTouch(event: MotionEvent) {
+    if (event.actionMasked == MotionEvent.ACTION_DOWN && !isFocused) requestFocusFromTouch()
+}
+
+internal fun View.choosable() {
+    isClickable = true
+    isFocusable = true
+    isFocusableInTouchMode = true
+    defaultFocusHighlightEnabled = false
+    isSoundEffectsEnabled = true
+}
+
 /** A button for the finger and the gamepad: it keeps the focus in touch
  *  mode, so that the ring always shows where a press of A goes. */
 @SuppressLint("ViewConstructor")
-class PixelButton(ui: Ui, main: Boolean) : TextView(ui.context) {
+class PixelButton(ui: Ui, main: Boolean) : TextView(ui.context), Choice {
     init {
         typeface = Ui.face(context, "jersey-15")
         includeFontPadding = false
@@ -204,19 +231,14 @@ class PixelButton(ui: Ui, main: Boolean) : TextView(ui.context) {
         val side = ui.dp(16)
         setPadding(side, ui.dp(12), side, ui.dp(14))
         minHeight = ui.dp(52)
-        isClickable = true
-        isFocusable = true
-        isFocusableInTouchMode = true
-        defaultFocusHighlightEnabled = false
-        isSoundEffectsEnabled = true
+        choosable()
     }
 
     override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // Focused first, the button takes the click of the same touch.
-        if (event.actionMasked == MotionEvent.ACTION_DOWN && !isFocused) requestFocusFromTouch()
+        focusOnTouch(event)
         return super.onTouchEvent(event)
     }
 }

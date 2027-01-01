@@ -108,7 +108,7 @@ class FoldersTest {
         awaitText("Comet Quest")
         pad("done")
         awaitScreen(Screen.HOME)
-        assertEquals("play-melonds", focused())
+        assertEquals("title-0", focused())
         assertEquals("the folder changed", before, state("Roms"))
         report("melonDS, réglage d'usine : ${games.games.size} jeux reliés aux mêmes Sauvegardes que le Démon Linux ; dossier intact")
     }
