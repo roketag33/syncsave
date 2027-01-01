@@ -114,8 +114,8 @@ const (
 	// maxImages and maxImagesBytes bound the pictures kept, maxImageBytes one of
 	// them, and maxImageIndex their list.
 	maxImages      = 2000
-	maxImagesBytes = 64 << 20
-	maxImageBytes  = 512 << 10
+	maxImagesBytes = 128 << 20
+	maxImageBytes  = 1 << 20
 	maxImageIndex  = 2 << 20
 	// imagesTime bounds the pictures read in one pass: the next one goes on.
 	imagesTime = 2 * time.Second
@@ -150,20 +150,27 @@ type keptPicture struct {
 	System string `json:"system"`
 	Title  string `json:"title"`
 	ID     string `json:"id"`
+	Kind   string `json:"kind"`
 	Source string `json:"source"`
 	Size   int64  `json:"size"`
 }
 
-// imageOf is the id of the picture of a game, "" for none.
-func (o *Ops) imageOf(system, title string) string {
+// Kinds of a picture.
+const (
+	ImageCover = "cover"
+	ImageIcon  = "icon"
+)
+
+// imageOf is the id and the kind of the picture of a game, "" for none.
+func (o *Ops) imageOf(system, title string) (id, kind string) {
 	s := &o.shelf
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o.loadPictures()
 	if i := s.find(system, title); i >= 0 {
-		return s.pictures[i].ID
+		return s.pictures[i].ID, s.pictures[i].Kind
 	}
-	return ""
+	return "", ""
 }
 
 func (s *shelf) find(system, title string) int {
@@ -219,14 +226,39 @@ func (o *Ops) refreshPictures(st *state.State, found detect.Result, env detect.E
 	for _, p := range s.pictures {
 		total += p.Size
 	}
+	var retro []string
+	for id, root := range s.roots {
+		if a, ok := o.cat.Lookup(id); ok && a.InRetroArch() {
+			retro = append(retro, root)
+		}
+	}
+	slices.Sort(retro)
+	roots := detect.FindCoverRoots(env, slices.Compact(retro))
+	// A cover of any emulator of the game comes before the icon of another.
+	type look struct {
+		emu detect.Emulator
+		of  func(detect.Emulator, detect.Save) []detect.Picture
+	}
+	var looks []look
 	for _, emu := range found.Emulators {
-		a := emu.Adapter
-		for _, sv := range emu.Saves {
+		looks = append(looks, look{emu, func(e detect.Emulator, sv detect.Save) []detect.Picture {
+			return roots.Covers(e.Adapter, sv, s.games[gameOf{e.Adapter.ID, sv.TitleID}])
+		}})
+	}
+	for _, emu := range found.Emulators {
+		looks = append(looks, look{emu, func(e detect.Emulator, sv detect.Save) []detect.Picture {
+			return s.finds.Pictures(e, sv, s.games[gameOf{e.Adapter.ID, sv.TitleID}], env)
+		}})
+	}
+pass:
+	for _, l := range looks {
+		a := l.emu.Adapter
+		for _, sv := range l.emu.Saves {
 			game := gameOf{a.System, sv.TitleID}
 			if done[game] {
 				continue
 			}
-			for _, place := range s.finds.Pictures(emu, sv, s.games[gameOf{a.ID, sv.TitleID}], env) {
+			for _, place := range l.of(l.emu, sv) {
 				source := sourceOf(env.FS, place)
 				if source == "" || s.none[source] {
 					continue
@@ -237,7 +269,7 @@ func (o *Ops) refreshPictures(st *state.State, found detect.Result, env detect.E
 					break
 				}
 				if time.Now().After(until) {
-					break
+					break pass // an icon must not pass before a cover not read yet
 				}
 				data, err := place.Load(env.FS)
 				if errors.Is(err, gameicon.ErrNone) || err == nil && len(data) > maxImageBytes {
@@ -252,7 +284,10 @@ func (o *Ops) refreshPictures(st *state.State, found detect.Result, env detect.E
 					continue
 				}
 				sum := sha256.Sum256(data)
-				p := keptPicture{System: a.System, Title: sv.TitleID, ID: hex.EncodeToString(sum[:]), Source: source, Size: size}
+				p := keptPicture{System: a.System, Title: sv.TitleID, ID: hex.EncodeToString(sum[:]), Kind: ImageIcon, Source: source, Size: size}
+				if place.Cover {
+					p.Kind = ImageCover
+				}
 				if !o.keepPicture(p.ID, data) {
 					continue
 				}
@@ -316,7 +351,7 @@ func (o *Ops) loadPictures() {
 		return
 	}
 	s.pictures = slices.DeleteFunc(list, func(p keptPicture) bool {
-		return !imageName.MatchString(p.ID) || p.Size < 0 || p.Size > maxImageBytes
+		return !imageName.MatchString(p.ID) || p.Kind != ImageCover && p.Kind != ImageIcon || p.Size < 0 || p.Size > maxImageBytes
 	})
 }
 

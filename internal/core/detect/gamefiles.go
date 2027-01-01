@@ -580,8 +580,10 @@ func exists(fsys savefs.FS, p string) bool {
 type Picture struct {
 	Path     string
 	Off, Len int64
-	read     func(io.ReaderAt, []byte) (pic, error)
-	whole    bool
+	// Cover: the front of a box, and not an icon.
+	Cover bool
+	read  func(io.ReaderAt, []byte) (pic, error)
+	whole bool
 }
 
 // Pictures are the places of the picture of a game on this device, the best
@@ -642,6 +644,15 @@ func (c *GameFiles) Pictures(emu Emulator, s Save, g GameFile, env Env) []Pictur
 func (p Picture) Load(fsys savefs.FS) ([]byte, error) {
 	fsys = savefs.Or(fsys)
 	info, err := fsys.Stat(p.Path)
+	open, most, side := fsys.Open, int64(gameicon.MaxFile), gameicon.MaxSide
+	if p.Cover {
+		if !plain(fsys, p.Path) {
+			return nil, gameicon.ErrNone
+		}
+		info, err = fsys.Lstat(p.Path)
+		open = func(name string) (io.ReadCloser, error) { return fsys.OpenSame(name, info) }
+		most, side = gameicon.MaxCoverFile, gameicon.MaxCoverSide
+	}
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil, gameicon.ErrNone
@@ -651,7 +662,7 @@ func (p Picture) Load(fsys savefs.FS) ([]byte, error) {
 	if !info.Mode().IsRegular() {
 		return nil, gameicon.ErrNone
 	}
-	r, err := fsys.Open(p.Path)
+	r, err := open(p.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -666,7 +677,7 @@ func (p Picture) Load(fsys savefs.FS) ([]byte, error) {
 		if size == 0 {
 			size = info.Size()
 		}
-		if size > gameicon.MaxFile || p.Off < 0 || size < 0 {
+		if size > most || p.Off < 0 || size < 0 {
 			return nil, gameicon.ErrNone
 		}
 		if data, err = io.ReadAll(io.NewSectionReader(at, p.Off, size)); err != nil {
@@ -677,7 +688,7 @@ func (p Picture) Load(fsys savefs.FS) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return gameicon.Encode(img)
+	return gameicon.Encode(img, side)
 }
 
 // RootBeside returns the root that an emulator started from the folder dir

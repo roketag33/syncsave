@@ -771,8 +771,9 @@ export interface paths {
         };
         /**
          * Give the picture of a game of this device
-         * @description The picture that `image_id` of a game of the library names: what an
-         *     emulator, a save or a game file of this device already holds, as a
+         * @description The picture that `image_id` of a game of the library names: a cover the
+         *     player already has on this device, else what an emulator, a save or a
+         *     game file holds, as a
          *     PNG. It is read on the device, never downloaded and never sent
          *     (INV-1, INV-2). The id is the one of its content: the same id always
          *     gives the same picture, and a change of picture changes the id.
@@ -1662,6 +1663,15 @@ export interface components {
             system_name?: string;
             image_id?: components["schemas"]["ImageId"];
             /**
+             * @description What the picture of `image_id` is; present whenever `image_id` is.
+             *     `cover`: the front of the box, of any proportions, that the player
+             *     already has beside their games or in another launcher. `icon`: the
+             *     small picture that the game, its save or its emulator holds, 16 to
+             *     256 pixels a side.
+             * @enum {string}
+             */
+            image_kind?: "cover" | "icon";
+            /**
              * @description `POST /v1/games/open` opens this very game. False: it opens the
              *     emulator only, on its list of games. Absent: an older Daemon,
              *     which opens nothing.
@@ -1676,7 +1686,10 @@ export interface components {
          */
         ImageId: string;
         GameImage: {
-            /** @description The picture, a PNG of 256 pixels a side at most, often 32 or 48. */
+            /**
+             * @description The picture, a PNG: a cover of 512 pixels a side at most, or an
+             *     icon of 256 at most, often 32 or 48.
+             */
             png: string;
         };
         OpenGameRequest: {

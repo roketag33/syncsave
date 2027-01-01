@@ -121,7 +121,7 @@ func (d *shelfDevice) second() string {
 func TestPlayOpensTheVeryGame(t *testing.T) {
 	d := onShelf(t)
 	g := gameOf(t, d.library(), shelfHash)
-	if !g.OpensGame || g.SystemName != "Nintendo DS" || g.ImageID == "" {
+	if !g.OpensGame || g.SystemName != "Nintendo DS" || g.ImageID == "" || g.ImageKind != daemon.ImageIcon {
 		t.Fatalf("%+v", g)
 	}
 	img, err := d.ops.GameImage(context.Background(), g.ImageID)
@@ -410,7 +410,7 @@ func TestHostilePictures(t *testing.T) {
 	if _, err := d.ops.GameImage(context.Background(), id); codeOf(err) != daemon.CodeUnknownImage {
 		t.Errorf("%v", err)
 	}
-	retroWrite(t, filepath.Join(dir, "index.json"), []byte(`[{"system":"nds","title":"`+shelfHash+`","id":"../../state","size":1}]`))
+	retroWrite(t, filepath.Join(dir, "index.json"), []byte(`[{"system":"nds","title":"`+shelfHash+`","id":"../../state","kind":"icon","size":1}]`))
 	d.reopen()
 	if g := gameOf(t, d.library(), shelfHash); g.ImageID != "" {
 		t.Errorf("%q", g.ImageID)
@@ -430,7 +430,7 @@ func TestRecipes(t *testing.T) {
 	file, _ := filepath.Abs(oddName + ".bin")
 	core, _ := filepath.Abs("mgba_libretro.dll")
 	want := map[string][]string{
-		"melonds": {file}, "mgba": {file}, "ppsspp": {file}, "ryujinx": {file}, "azahar": {file}, "rpcs3": {file},
+		"melonds": {file}, "mgba": {file}, "ppsspp": {file}, "ryujinx": {file}, "azahar": {file}, "rpcs3": {file}, "vba-m": {file},
 		"duckstation": {"--", file}, "dolphin-gc": {"-e", file}, "dolphin-wii": {"-e", file},
 		"eden": {"-g", file}, "lichii": {"-g", file}, "cemu": {"-g", file}, "retroarch-mgba": {"-L", core, file},
 	}
@@ -450,5 +450,41 @@ func TestRecipes(t *testing.T) {
 		if got := daemon.OpenArgs(&a, oddName, given); got != nil {
 			t.Errorf("%s: a path that is not absolute: %q", a.ID, got)
 		}
+	}
+}
+
+// The cover the player has comes before the icon of the game; one they replace
+// is read again, and the icon comes back without it.
+func TestTheCoverOfThePlayerComesFirst(t *testing.T) {
+	d := onShelf(t)
+	icon := gameOf(t, d.library(), shelfHash).ImageID
+	cover := filepath.Join(filepath.Dir(d.rom), "covers", oddName+".png")
+	seen := map[string]bool{icon: true}
+	for _, side := range []int{600, 300} {
+		retroWrite(t, cover, synthtest.PNG(side, side))
+		d.sync()
+		g := gameOf(t, d.library(), shelfHash)
+		if g.ImageKind != daemon.ImageCover || seen[g.ImageID] {
+			t.Fatalf("%d: %+v", side, g)
+		}
+		seen[g.ImageID] = true
+		img, err := d.ops.GameImage(context.Background(), g.ImageID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c, err := png.DecodeConfig(bytes.NewReader(img.PNG)); err != nil || c.Width != min(side, 512) {
+			t.Errorf("%+v, %v", c, err)
+		}
+	}
+	if err := os.Remove(cover); err != nil {
+		t.Fatal(err)
+	}
+	d.sync()
+	if g := gameOf(t, d.library(), shelfHash); g.ImageKind != daemon.ImageIcon || g.ImageID != icon {
+		t.Errorf("%+v", g)
+	}
+	// Only the picture in use is kept.
+	if files, _ := filepath.Glob(filepath.Join(d.stateDir, "images", "*.png")); len(files) != 1 {
+		t.Errorf("%q", files)
 	}
 }

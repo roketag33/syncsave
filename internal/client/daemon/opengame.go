@@ -43,6 +43,8 @@ type openedGame struct {
 //   - melonDS: main.cpp, CLI.cpp and MainWindow::preloadROMs; the save is named
 //     by EmuInstance::loadROM for both.
 //   - mGBA: Window::argumentsPassed calls CoreManager::loadGame, as its menu.
+//   - VisualBoyAdvance-M: wxvbam.cpp and panel.cpp give the file to the loading
+//     that its menu uses (pending_load).
 //   - DuckStation: QtHost::ParseCommandLineParametersAndInitializeConfig.
 //   - Dolphin: UICommon/CommandLineParse.cpp, then BootParameters, as its list.
 //   - PPSSPP: NativeInit boots the file in EmuScreen, as its list.
@@ -66,6 +68,7 @@ var recipes = map[string]func(detect.GameFile) []string{
 	"ppsspp":      fileAlone,
 	"ryujinx":     fileAlone,
 	"azahar":      fileAlone,
+	"vba-m":       fileAlone,
 	"rpcs3":       fileAlone,
 	"duckstation": func(g detect.GameFile) []string { return []string{"--", g.File} },
 	"dolphin-gc":  func(g detect.GameFile) []string { return []string{"-e", g.File} },
