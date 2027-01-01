@@ -237,6 +237,7 @@ fun touch(button: String) {
 /** Keeps a picture of the screen for the artifact of the job, and checks
  *  that no text is cut. */
 fun picture(name: String) {
+    instrumentation.waitForIdleSync()
     checkTexts(name)
     SystemClock.sleep(300)
     shell("screencap -p /sdcard/SyncSaveScreens/$name.png")

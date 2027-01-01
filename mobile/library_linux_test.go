@@ -138,6 +138,12 @@ func twoSaves(t *testing.T) (p *pair, g gameView, first, second string) {
 	if g.State != daemon.StateUpToDate || len(g.Playthroughs) != 2 || g.Holds != g.Playthroughs[1].ID || g.Holds == "" {
 		t.Fatalf("two playthroughs: %+v", g)
 	}
+	// When and where each one was saved last, for the player to recognise it.
+	for i, here := range []bool{false, true} {
+		if l := g.Playthroughs[i]; l.LastSavedAt == nil || l.LastOnThisDevice != here || l.LastDeviceName == "" {
+			t.Errorf("playthrough %d says too little: %+v", i, l)
+		}
+	}
 	return p, g, first, second
 }
 

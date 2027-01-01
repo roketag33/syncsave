@@ -17,6 +17,7 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -105,7 +106,7 @@ private class Sprite(context: Context, val bitmap: Bitmap) : View(context) {
 
 /** A player of the camp: the traveller, and the name under it. */
 @SuppressLint("ViewConstructor")
-class PersonButton(ui: Ui, rank: Int?, name: String) : LinearLayout(ui.context), Choice {
+class PersonButton(private val ui: Ui, rank: Int?, name: String) : LinearLayout(ui.context), Choice {
     private val sprite = Sprite(ui.context, Travellers.of(ui.context, rank))
     private val label: TextView = ui.short(ui.title(name, 27), 2)
     private val under = ui.dp(4)
@@ -129,9 +130,32 @@ class PersonButton(ui: Ui, rank: Int?, name: String) : LinearLayout(ui.context),
         label.setTextColor(if (gained) Colors.INK else Colors.SNOW)
     }
 
+    private fun measureLabel(width: Int) =
+        label.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+
+    /** A word of the name is cut in two. */
+    private fun broken(): Boolean {
+        val l = label.layout
+        return (0 until l.lineCount - 1).map(l::getLineEnd).any { label.text[it - 1].isLetterOrDigit() && label.text[it].isLetterOrDigit() }
+    }
+
     /** What stands under the feet in a place of this width. */
     fun below(width: Int): Int {
-        label.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        label.maxWidth = width
+        measureLabel(width)
+        if (broken()) {
+            // A long word: narrower letters, then a single line.
+            ui.narrow(label)
+            measureLabel(width)
+            if (broken()) label.maxLines = 1
+            measureLabel(width)
+        }
+        // A name on two lines is no wider than its longest one.
+        val l = label.layout
+        if (l.lineCount > 1) {
+            label.maxWidth = (0 until l.lineCount).maxOf { ceil(l.getLineWidth(it)).toInt() } + label.paddingLeft + label.paddingRight + 1
+            measureLabel(width)
+        }
         return label.measuredHeight + under
     }
 
@@ -192,7 +216,7 @@ class Camp(private val ui: Ui, people: List<PersonButton>, private val placed: (
         val width = MeasureSpec.getSize(widthSpec)
         arrange(width)
         val least = max(3, ui.dp(58) / Travellers.HEIGHT)
-        val most = max(least, min(ui.dp(122) / Travellers.HEIGHT, place * 9 / 10 / Travellers.WIDTH))
+        val most = max(least, min(ui.dp(96) / Travellers.HEIGHT, place * 9 / 10 / Travellers.WIDTH))
         val room = if (MeasureSpec.getMode(heightSpec) == MeasureSpec.EXACTLY) MeasureSpec.getSize(heightSpec) else tall(least)
         scale = (most downTo least).firstOrNull { tall(it) <= room } ?: least
         for (row in rows) for (v in row) {

@@ -84,6 +84,12 @@ class Ui(val context: Context) {
         setTextColor(color)
     }
 
+    /** The face of what is read, for a name too long in pixels. */
+    fun narrow(view: TextView) {
+        view.typeface = face(context, "alegreya-sans-800")
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19 * metrics.density * min(context.resources.configuration.fontScale, MAX_SCALE))
+    }
+
     /** A name as long as the player made it: cut on the screen, whole for a
      *  screen reader. */
     fun <T : TextView> short(view: T, lines: Int = 1): T = view.apply {

@@ -23,6 +23,7 @@ import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Space
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -228,6 +229,7 @@ class MainActivity : Activity() {
             val last = m.titles.indexOfFirst { (app, g) -> Session.key(app, g.adapter, g.title) == session.lastGame }
             listOf(waits, last, 0).filter { it >= 0 }.map { "title-$it" } + m.folders.map { "app-${it.id}" } + "find"
         }
+        Screen.MISSING -> m.folders.map { "app-${it.id}" } + "find"
         Screen.GAME -> listOf("choose", "save-${m.game?.playthroughs?.find { it.active }?.id}", "save-", "done", "show", "unignore")
         else -> FIRST[m.screen].orEmpty()
     }
@@ -377,7 +379,7 @@ class MainActivity : Activity() {
         who.addView(name, ui.wrap().apply { marginStart = ui.dp(10) })
         if (wide) who.addView(ui.body(t("android.players.change"), 17, Colors.MIST), ui.wrap().apply { marginStart = ui.dp(12) })
         row.addView(who, ui.wrap())
-        val middle = if (about == null) View(this) else ui.short(ui.body(about, 20, strong = true), 2)
+        val middle = if (about == null) Space(this) else ui.short(ui.body(about, 20, strong = true), 2)
         row.addView(middle, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = ui.dp(12) })
         row.addView(action, ui.wrap().apply { marginStart = ui.dp(12) })
         into.addView(row, ui.full())
@@ -485,7 +487,7 @@ class MainActivity : Activity() {
             0L -> t("android.when.today", "time" to time)
             1L -> t("android.when.yesterday", "time" to time)
             in 2L..6L -> "${write("EEEE")}, $time"
-            else -> write(if (at.year == today.year) day else if (texts.language == "en") "$day, yyyy" else "$day yyyy")
+            else -> write(if (ChronoUnit.DAYS.between(at.toLocalDate(), today) in 0..300) day else if (texts.language == "en") "$day, yyyy" else "$day yyyy")
         }
         return when {
             p.here -> t("android.when.here", "when" to said)
@@ -964,7 +966,7 @@ class MainActivity : Activity() {
             into.addView(v, ui.full(top))
         }
         centered(ui.title(t(if (m.renaming) "android.players.which" else "android.players.title"), if (low) 36 else 54), if (low) 0 else 10)
-        if (!m.renaming) centered(ui.body(t("android.players.body"), 19, Colors.MIST), 4)
+        if (!m.renaming && !low) centered(ui.body(t("android.players.body"), 19, Colors.MIST), 4)
         val said = ui.column().apply { setPadding(side, 0, side, 0) }
         messages(said, m)
         if (said.childCount > 0) into.addView(said, ui.full())
@@ -1066,8 +1068,8 @@ class MainActivity : Activity() {
                 row.addView(
                     ui.button("key-${c.code}", key) { session.type(key) }.apply {
                         gravity = Gravity.CENTER
-                        minHeight = ui.dp(48)
-                        setPadding(0, ui.dp(8), 0, ui.dp(8))
+                        minHeight = ui.dp(if (low) 42 else 48)
+                        setPadding(0, ui.dp(if (low) 5 else 8), 0, ui.dp(if (low) 5 else 8))
                     },
                     LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f),
                 )
