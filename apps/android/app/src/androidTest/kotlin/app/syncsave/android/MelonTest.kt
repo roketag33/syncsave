@@ -79,18 +79,24 @@ class MelonTest : WithThePc() {
         shell("su 0 cp ${file.path} /data/data/$MELON/files/rom_data.json")
     }
 
-    private fun died() = "ConcurrentModificationException" in shell("logcat -b crash -d")
+    /** Where melonDS died, "" while it lives: its first own frames. */
+    private fun died(): String {
+        val lines = shell("logcat -b crash -d -v raw").lines()
+        val at = lines.indexOfFirst { "Exception" in it && "shell-induced" !in it }
+        return if (at < 0) "" else lines.drop(at).take(9).joinToString(" | ") { it.trim() }
+    }
 
     /** Opens Comet Quest from a closed melonDS; what came of it. */
     private fun fromCold(games: List<JSONObject>, start: () -> Unit): String {
         am("force-stop $MELON")
+        SystemClock.sleep(1_500)
         rewrite(games)
         shell("logcat -b crash -c")
         open()
         start()
         for (i in 1..40) {
             SystemClock.sleep(500)
-            if (died()) return "died"
+            died().let { if (it.isNotEmpty()) return "died: $it" }
             val ran = list().filter { it.optLong("totalPlayTime") > 60_000 }.map { it.getString("fileName") }
             if (ran.isNotEmpty()) return if (ran == listOf("Comet Quest.nds")) "opened" else "opened $ran"
         }
@@ -176,10 +182,20 @@ class MelonTest : WithThePc() {
                 )
             }
         }
-        report("vrai melonDS 2.0.1, ${games.size} jeux déjà joués, à froid, par PATH : $byPath")
-        val byName = (1..8).map { fromCold(games) { openDirectly() } }
-        report("vrai melonDS 2.0.1, ${games.size} jeux déjà joués, à froid, par l'adresse de SyncSave : $byName")
-        assertEquals(List(8) { "opened" }, byName)
+        report("vrai melonDS 2.0.1, ${games.size} jeux déjà joués, à froid, par PATH : ${byPath.groupingBy { it }.eachCount()}")
+        // What melonDS does by itself, opened on its list.
+        val alone = (1..15).map {
+            am("force-stop $MELON")
+            rewrite(games)
+            shell("logcat -b crash -c")
+            am("start -W -n $LIST")
+            SystemClock.sleep(4_000)
+            died().ifEmpty { "alive" }
+        }
+        report("vrai melonDS 2.0.1, ${games.size} jeux déjà joués, à froid, ouvert sur sa liste : ${alone.groupingBy { it }.eachCount()}")
+        val byName = (1..25).map { fromCold(games) { openDirectly() } }
+        report("vrai melonDS 2.0.1, ${games.size} jeux déjà joués, à froid, par l'adresse de SyncSave : ${byName.groupingBy { it }.eachCount()}, dans l'ordre ${byName.map { it.take(6) }}")
+        assertEquals(List(25) { "opened" }, byName)
         assertFalse("a save in the private folder", privateSaves())
 
         // In its folder, but not in its list yet: a game just copied there.
@@ -193,7 +209,7 @@ class MelonTest : WithThePc() {
         assertEquals("the folder", 1, shell("ls /sdcard/Roms/nds").lines().count { it.startsWith("Comet Quest.sav") })
         am("force-stop $MELON")
         report("vrai melonDS 2.0.1 : un jeu de son dossier qu'il n'a pas encore vu n'ouvre rien, et rien dans son dossier privé")
-        assertTrue("PATH did not show the defect: $byPath", "died" in byPath)
+        assertTrue("PATH did not show the defect: $byPath", byPath.any { it.startsWith("died") && "ConcurrentModification" in it })
     }
 
     /** The trap: a game out of the list of melonDS. Given ours, melonDS
