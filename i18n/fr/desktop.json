@@ -453,7 +453,7 @@
   "desktop.shelf.look_carts": "Cartouches",
   "desktop.shelf.look_covers": "Jaquettes",
   "desktop.covers.ask": "Télécharger les jaquettes ?",
-  "desktop.covers.ask_body": "Le nom ou le code de vos jeux est envoyé à {source}, qui les fournit. Rien d'autre ne part.",
+  "desktop.covers.ask_body": "Le nom ou le code de vos jeux est envoyé à {source}, qui les fournit. Ni votre compte, ni vos sauvegardes.",
   "desktop.covers.yes": "Oui",
   "desktop.covers.no": "Non",
   "desktop.covers.coming": "Les jaquettes arrivent une par une.",

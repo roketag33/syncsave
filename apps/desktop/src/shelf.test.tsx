@@ -326,7 +326,7 @@ describe('the covers that are missing', () => {
     const user = await start(fake);
     expect(question()).toBeNull();
     await user.click(look('Jaquettes'));
-    await waitFor(() => expect(sent(fake)).toEqual([{ shown: true }]));
+    await waitFor(() => expect(sent(fake)).toEqual([{ shown: true, language: 'fr' }]));
     expect(question()).toHaveTextContent('est envoyé à Synthetic Covers, qui les fournit');
     const answers = within(question() as HTMLElement).getAllByRole('button');
     // Same weight: the same key for both.
@@ -335,7 +335,7 @@ describe('the covers that are missing', () => {
     expect(play()).toBeEnabled();
     await user.click(answers[1] as HTMLElement);
     await waitFor(() => expect(question()).toBeNull());
-    expect(sent(fake)).toEqual([{ shown: true }, { allowed: false }]);
+    expect(sent(fake)).toEqual([{ shown: true, language: 'fr' }, { allowed: false }]);
     await user.click(look('Cartouches'));
     await user.click(look('Jaquettes'));
     expect(question()).toBeNull();
@@ -348,7 +348,7 @@ describe('the covers that are missing', () => {
     await user.click(look('Jaquettes'));
     await user.click(await screen.findByRole('button', { name: t('desktop.covers.yes') }));
     expect(await screen.findByText(t('desktop.covers.coming'))).toBeInTheDocument();
-    expect(sent(fake).at(-1)).toEqual({ allowed: true });
+    expect(sent(fake).at(-1)).toEqual({ allowed: true, language: 'fr' });
     expect(question()).toBeNull();
   });
 
@@ -395,7 +395,7 @@ describe('the covers that are missing', () => {
     expect(box).not.toBeChecked();
     await user.click(box);
     await waitFor(() => expect(box).toBeChecked());
-    expect(sent(fake)).toEqual([{ allowed: true }]);
+    expect(sent(fake)).toEqual([{ allowed: true, language: 'fr' }]);
     await user.click(screen.getByRole('button', { name: source.name }));
     expect(fake.opened).toEqual([source.url]);
   });

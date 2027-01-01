@@ -112,7 +112,7 @@ function MainWindow({
 }) {
   const t = useMemo(() => createTranslator(lang), [lang]);
   const { library, answered, busy: libraryBusy, change, open, reload, follow: followLibrary } = useLibrary(api);
-  const coversView = useCovers(api);
+  const coversView = useCovers(api, lang);
   const { covers, look, turn, answer, follow: followCovers } = coversView;
   const follow = useCallback<(status: StatusResult) => Promise<void>>(
     async (status) => {
