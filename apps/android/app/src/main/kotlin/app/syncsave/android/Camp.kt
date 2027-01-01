@@ -33,6 +33,8 @@ class RowButton(ui: Ui, rim: Int = Colors.LINE, fill: Int = Colors.BOARD) : Line
         choosable()
     }
 
+    override fun focusSearch(direction: Int): View? = level(super.focusSearch(direction), direction)
+
     override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
 
     @SuppressLint("ClickableViewAccessibility")
@@ -146,6 +148,7 @@ class PersonButton(private val ui: Ui, rank: Int?, name: String) : LinearLayout(
         if (broken()) {
             // A long word: narrower letters, then a single line.
             ui.narrow(label)
+            label.setPadding(ui.dp(9), label.paddingTop, ui.dp(9), label.paddingBottom)
             measureLabel(width)
             if (broken()) label.maxLines = 1
             measureLabel(width)
@@ -166,6 +169,8 @@ class PersonButton(private val ui: Ui, rank: Int?, name: String) : LinearLayout(
         forceLayout()
         measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
     }
+
+    override fun focusSearch(direction: Int): View? = level(super.focusSearch(direction), direction)
 
     override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
 

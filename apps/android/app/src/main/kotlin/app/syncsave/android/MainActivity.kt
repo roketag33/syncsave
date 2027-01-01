@@ -287,7 +287,7 @@ class MainActivity : Activity() {
         build(left, right)
         if (ui.landscape) {
             // In the middle of what the title leaves, on a screen almost square.
-            val row = ui.row().apply { gravity = if (top || ui.height * 10 < ui.width * 7) Gravity.TOP else Gravity.CENTER_VERTICAL }
+            val row = Columns(this).apply { gravity = if (top || ui.height * 10 < ui.width * 7) Gravity.TOP else Gravity.CENTER_VERTICAL }
             row.addView(left, LinearLayout.LayoutParams(0, WRAP_CONTENT, leftShare).apply { marginEnd = ui.dp(20) })
             row.addView(right, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1 - leftShare))
             into.addView(row, ui.full(8).apply { weight = 1f })
@@ -375,7 +375,7 @@ class MainActivity : Activity() {
         }
         who.addView(Art(this, Travellers.of(this, playing(m).rank), ui.dp(40), ui.dp(40)), ui.wrap())
         val wide = about == null && ui.width >= ui.dp(560)
-        val name = ui.short(ui.title(nameOfPlayer(m), 27)).apply { maxWidth = if (about == null) ui.width * 2 / 5 else ui.width / 4 }
+        val name = ui.short(ui.title(nameOfPlayer(m), 27)).apply { maxWidth = if (about == null && !wide) ui.width / 3 else ui.width / 4 }
         who.addView(name, ui.wrap().apply { marginStart = ui.dp(10) })
         if (wide) who.addView(ui.body(t("android.players.change"), 17, Colors.MIST), ui.wrap().apply { marginStart = ui.dp(12) })
         row.addView(who, ui.wrap())

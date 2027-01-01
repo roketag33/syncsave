@@ -215,6 +215,23 @@ internal fun View.focusOnTouch(event: MotionEvent) {
     if (event.actionMasked == MotionEvent.ACTION_DOWN && !isFocused) requestFocusFromTouch()
 }
 
+/** Left and right stay on the line: Android would go up to the bar of the
+ *  screen from a row that has nothing beside it. Two columns are one line. */
+internal fun View.level(to: View?, direction: Int): View? {
+    if (to == null || direction != View.FOCUS_LEFT && direction != View.FOCUS_RIGHT) return to
+    val top = { v: View -> IntArray(2).also(v::getLocationInWindow)[1] }
+    if (top(to) < top(this) + height && top(this) < top(to) + to.height) return to
+    val columns = generateSequence(parent) { it.parent }.firstOrNull { it is Columns } ?: return this
+    return if (generateSequence(to.parent) { it.parent }.any { it === columns }) to else this
+}
+
+/** Two columns side by side, from one to the other whatever the height. */
+class Columns(context: Context) : LinearLayout(context) {
+    init {
+        isBaselineAligned = false
+    }
+}
+
 internal fun View.choosable() {
     isClickable = true
     isFocusable = true
@@ -239,6 +256,8 @@ class PixelButton(ui: Ui, main: Boolean) : TextView(ui.context), Choice {
         minHeight = ui.dp(52)
         choosable()
     }
+
+    override fun focusSearch(direction: Int): View? = level(super.focusSearch(direction), direction)
 
     override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
 

@@ -60,6 +60,9 @@ class PathScreensTest(private val size: String, private val density: Int) {
             game("The Very Long Adventure of the Little Comet and its Friends", listOf(save(0, long, hour))),
         )
         val linked = { games: List<Game> -> listOf(Linked("melonds", true, games = games)) }
+        // The first picture after a change of size may still be the old screen.
+        show("1-players-1", "fr") { it.copy(screen = Screen.LOADING) }
+        SystemClock.sleep(3_000)
         for (language in listOf("fr", "en", "es")) {
             onMain { Texts(app).language = language }
             for (n in listOf(1, 2, 8)) show("1-players-$n", language) { m ->
