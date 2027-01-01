@@ -32,7 +32,8 @@ class ShelfSizes(ui: Ui) {
     /** The game chosen takes what the rest leaves, down to its first saves. */
     val big = pixel(when {
         low -> ((tall - 238) / TALLEST).coerceIn(2.5f, 3f)
-        !ui.landscape -> if (tall >= 700) 5f else 4f
+        // Held upright: more than one game in sight.
+        !ui.landscape -> if (wide >= 600) 6f else 4f
         else -> ((tall - 322) / TALLEST).coerceIn(3f, if (wide >= 800) 6f else 4.5f)
     })
     val small = min(pixel(if (low) 2f else 3f), max(1, big * 3 / 4))
