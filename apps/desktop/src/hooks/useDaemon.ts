@@ -28,13 +28,10 @@ import { DaemonUnreachableError, LocalApiError, type Transport } from '../api/tr
 import { laterRef, newConflictKeys, saveKeyId, statusConflictKeys } from '../model/conflicts';
 import {
   buildRows,
-  emptyActivity,
   gameNames,
   gameRowId,
   gamesSignature,
   noNames,
-  updateActivity,
-  type Activity,
   type GameNames,
 } from '../model/games';
 import type { Translate } from '../i18n';
@@ -166,8 +163,6 @@ export interface DaemonView {
   restart: RestartState;
   /** performance.now() of the last status received. */
   statusAt: number;
-  /** Last activity of each row, on the monotonic clock (INV-16). */
-  activity: Activity;
   /** Names of the games the Daemon knows (GET /v1/games), by row id. */
   names: GameNames;
   /** The last answer of GET /v1/conflicts; null before it, or when the last one failed. */
@@ -213,8 +208,9 @@ export function errorCode(err: unknown): string {
 /**
  * translate, when given, turns the system notifications of each status
  * (ECR-23, model/notifications.ts) into texts of the window's language;
- * without it no notification is shown. follow, when given, ends each poll
- * with a read of its own (it never rejects). background: this window was opened
+ * without it no notification is shown. follow, when given, adds to each
+ * poll a read of its own, of this Device only, before those that may wait for
+ * the Service (it never rejects). background: this window was opened
  * hidden, to tell what happened since the last one went. onQuiet is called after
  * a status with nothing left to tell, with the last mark of GET /v1/launches.
  */
@@ -236,7 +232,6 @@ export function useDaemon(
     toasts: [],
     restart: 'idle',
     statusAt: 0,
-    activity: emptyActivity,
     names: noNames,
     conflicts: null,
     conflictsError: null,
@@ -489,14 +484,13 @@ export function useDaemon(
           requestError: clearRequest ? null : v.requestError,
           restart: 'idle',
           statusAt: at,
-          activity: updateActivity(v.activity, buildRows(status, keyOnly, 'en'), at),
         }));
         // After the status, never beside it: one request at a time, the
         // names first so that a new Conflict is told by the name of its game.
         await refreshNames(status);
+        if (mounted.current) await follow?.(status);
         if (mounted.current) await followConflicts(status);
         if (mounted.current) await readLaunches();
-        if (mounted.current) await follow?.(status);
       }
     } catch (err) {
       if (err instanceof DaemonUnreachableError) {

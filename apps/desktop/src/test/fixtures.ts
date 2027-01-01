@@ -24,6 +24,7 @@ import type { CallOptions, HttpMethod } from '../api/generated/operations';
 import {
   type AppMenuLabels,
   DaemonUnreachableError,
+  LocalApiError,
   routePath,
   type AppInfo,
   type InGameModel,
@@ -118,6 +119,9 @@ export function statusOf(saves: StatusSave[], extra: Partial<StatusResult> = {})
   return { enrolled: true, saves, queue_length: 0, upload_delays: [], sessions: null, ...extra };
 }
 
+/** The library of an account with one player and no game. */
+export const soloLibrary: LibraryResult = { profile: 'main', profiles: [{ id: 'main', rank: 0 }], games: [] };
+
 /** A Game of GET /v1/games for a Switch title id, named or not. */
 export function game(titleId: string, name?: string, extra: Partial<GameInfo> = {}): GameInfo {
   return {
@@ -181,9 +185,13 @@ export class FakeTransport implements Transport {
   /** Whether a sync reaches the Service: then GET /v1/setup says first_sync_done, as the Daemon would. */
   syncReaches = true;
   onConfirm: (body: unknown) => Promise<unknown> = async (body) => body;
-  /** What GET /v1/library answers, and what a change of it gives (AD-25). */
-  library: LibraryResult = { profile: 'main', profiles: [{ id: 'main', rank: 0 }], games: [] };
-  onLibrary: (path: string, body: unknown) => Promise<LibraryResult> = async () => this.library;
+  /**
+   * What GET /v1/library answers, and what a change of it gives (AD-25). By
+   * default none, as an older Daemon: the window opens on the games. With one,
+   * it asks who plays first.
+   */
+  library: LibraryResult | null = null;
+  onLibrary: (path: string, body: unknown) => Promise<LibraryResult> = async () => this.library ?? soloLibrary;
   /**
    * What GET /v1/conflicts answers; when null, one entry without Versions
    * for each Save the status says is in conflict.
@@ -354,6 +362,7 @@ export class FakeTransport implements Transport {
         if (this.statusFailure) throw this.statusFailure;
         return structuredClone(this.status) as T;
       case 'GET /v1/library':
+        if (this.library === null) throw new LocalApiError(404, 'not_found');
         return structuredClone(this.library) as T;
       case 'POST /v1/library/profiles':
       case 'POST /v1/library/profile':
