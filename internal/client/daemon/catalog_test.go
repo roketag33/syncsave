@@ -382,7 +382,7 @@ func TestCatalogNeedingANewerDaemonIsRefused(t *testing.T) {
 	f.wantCheck(state.CatalogRefused, catalogsign.CodeDaemonTooOld, 2)
 	f.wantInUse(1, daemon.OriginEmbedded)
 	// A development build reads a catalogue that needs its release.
-	f.daemonVersion = "0.2.0-dev"
+	f.daemonVersion = "0.5.0-dev"
 	f.reopen()
 	f.serve(2, catalogtest.AddSampleFork)
 	f.check()

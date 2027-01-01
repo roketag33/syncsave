@@ -25,7 +25,7 @@ sources:
 - [Contexte et invariants hérités](#contexte-et-invariants-hérités) : sources, OKR et invariants à tenir, contraintes fixées par l'utilisateur.
 - [Radar de couplage](#radar-de-couplage) : les signaux des notes « Saved for this epic » qui touchent plusieurs epics.
 - [Paradigme et frontières](#paradigme-et-frontières) : composants, propriété des données, sens des dépendances.
-- [Invariants et décisions](#invariants-et-décisions) : AD-01 à AD-26, réponses retenues à OQ-16…OQ-23, vérification contre les OKR et les INV.
+- [Invariants et décisions](#invariants-et-décisions) : AD-01 à AD-27, réponses retenues à OQ-16…OQ-23, vérification contre les OKR et les INV.
 - [Conventions de cohérence](#conventions-de-cohérence) : noms, formats, erreurs, chemins locaux ; les sept états d'une Sauvegarde et leurs transitions.
 - [Pile technique](#pile-technique) : langages, bibliothèques et versions à épingler ; pilote fichiers à la place de MinIO.
 - [Socle structurel et exploitation](#socle-structurel-et-exploitation) : déploiement sur roketlab, limites (0,80 cœur attribué), copie hors machine, recette entre Appareils, monorepo, modèle de données.
@@ -493,6 +493,20 @@ sequenceDiagram
   - **Sauvegarde.** Aucune règle nouvelle : `POST /v1/games/open` enchaîne le `prepare`, le changement de Partie d'AD-25, puis un second `prepare`, et lit le résultat. Le choix, que tous les appareils suivent, n'est envoyé qu'une fois le contenu local au Service. Le jeu s'ouvre si le dossier contient la Partie demandée, à jour de ce que l'appareil peut savoir ; hors ligne, seulement si le joueur ne change rien. Un Conflit remis à plus tard n'empêche pas de jouer (INV-18).
   - Un programme ouvert compte comme lancé pendant 15 secondes, même si le système ne le liste pas encore : un second appui n'ouvre rien et rien n'est écrit sous lui. Rien ne s'ouvre quand un installateur va arrêter le Démon.
 - **Why :** le joueur choisit une sauvegarde pour jouer à ce jeu ; arriver sur une liste où tout est mélangé défait son choix.
+
+### AD-27 — Les jaquettes téléchargées
+- **Binds :** E04 et le catalogue signé (AD-09). Décidé par l'utilisateur le 2027-01-01, qui connaît le risque : ces images appartiennent aux éditeurs des jeux.
+- **Prevents :** une liste de jeux qui part sans accord, ou qui passe par notre Service ; la jaquette d'un autre jeu ; un site qui fait écrire ou décoder ce qu'il veut.
+- **Rule :**
+  - **Accord.** Rien ne part tant que le joueur n'a pas dit oui (`allowed`) et que l'étagère ne montre pas de jaquettes (`shown`), que l'écran envoie. Les deux sont faux au départ et gardés sur l'appareil. Un non arrête la demande en cours et efface les jaquettes téléchargées ; repasser aux cartouches n'efface rien.
+  - **Chemin.** De l'appareil à la source, par un client HTTP à part, sans cookie ni jeton. Le Service n'en relaie, n'en garde et n'en journalise aucune ; les journaux du Démon n'en disent rien. Les jaquettes ne sont ni synchronisées, ni dans le dépôt.
+  - **Ce qui part.** Une adresse avec le code d'un jeu, ou son nom nettoyé, et la langue ou la région de la boîte ; `User-Agent: SyncSave`, le même partout. Ni compte, ni appareil, ni chemin, ni empreinte de ROM. Une marque inconnue dans le nom d'un fichier (un patch, une note du joueur) : rien n'est demandé.
+  - **Sources.** `cover_sources` du catalogue signé liste celles qui peuvent être appelées ; leurs adresses sont dans le code (`internal/client/covers`) : un catalogue ne peut envoyer une demande ailleurs. Une source absente n'est pas appelée, et rien ne part avant que le processus ait demandé le catalogue. Les 0.3.0 et 0.4.0 refusent ce champ : un catalogue qui le porte demande `min_daemon_version` 0.5.0 ; un catalogue sans lui va à toutes les versions et coupe tout.
+  - **Rapprochement.** Par le code que le fabricant a donné au jeu, lu sur l'appareil ; sinon, pour une source par nom, le nom exact du dump et les régions qui partagent la boîte. Jamais d'approximation. Une jaquette retirée par le joueur ne revient pas.
+  - **Rythme.** Une demande à la fois, une seconde entre deux pour un jeu, un jeu toutes les cinq secondes au plus ; aucune ne part pendant un jeu. Jeu sans jaquette : retenu, pas redemandé. Erreur : de 5 minutes à 6 heures d'attente. 429 et 503 : le délai de `Retry-After`, une heure sans lui, sept jours au plus.
+  - **Réponse non sûre.** HTTPS ; redirection hors de l'hôte de la source refusée ; 4 Mio au plus ; PNG ou JPEG annoncé et vérifié ; 64 à 4096 pixels de côté avant de décoder ; redessinée en PNG de 512 pixels au plus. Sur le disque, le nom est l'empreinte de ce PNG. Cache `covers/` : 2000 images, 256 Mio.
+  - **Ordre.** La jaquette du joueur (AD-26), puis la téléchargée, puis l'icône. `cover_id` et `icon_id` donnent les deux images ; `cover_source` nomme le site d'une jaquette téléchargée.
+- **Why :** un joueur reconnaît ses jeux à leur boîte ; son choix de les demander à un site reste le sien, et se défait.
 
 ### Réponses aux questions techniques du PRD
 

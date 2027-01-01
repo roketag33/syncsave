@@ -133,6 +133,10 @@ type Catalog struct {
 	Firmwares []Firmware `json:"firmwares,omitempty"`
 	// AndroidApps are the emulators of Android devices (story 10.4).
 	AndroidApps []AndroidApp `json:"android_apps,omitempty"`
+	// CoverSources are the sites a Daemon may ask for the covers of the games
+	// (AD-27), by the ids of package covers, which holds their addresses. One
+	// that is not here is not called; a Daemon leaves out an id it does not know.
+	CoverSources []string `json:"cover_sources,omitempty"`
 }
 
 // Firmware is an alternative firmware of a handheld (muOS...).
@@ -320,6 +324,11 @@ func (c *Catalog) validate() error {
 	}
 	if err := validateGameNames(c.GameNames); err != nil {
 		return err
+	}
+	for i, id := range c.CoverSources {
+		if !idPattern.MatchString(id) || len(id) > 32 || slices.Contains(c.CoverSources[:i], id) {
+			return fmt.Errorf("cover_sources: %q is not an id, or is there twice", id)
+		}
 	}
 	seen := map[string]bool{}
 	for i := range c.Adapters {

@@ -52,6 +52,11 @@ var featuresMinDaemon = []feature{
 // features above.
 const firmwaresMinDaemon = "0.1.0"
 
+// coverSourcesMinDaemon is the version from which a Daemon reads cover_sources:
+// the published 0.3.0 and 0.4.0 refuse a catalogue with a field they do not
+// know. A catalogue without it is for all of them, and cuts every source.
+const coverSourcesMinDaemon = "0.5.0"
+
 func strategyIs(s string) func(*Adapter) bool {
 	return func(a *Adapter) bool { return a.TranslationStrategy == s }
 }
@@ -85,6 +90,10 @@ func (c *Catalog) CheckFeaturesDaemon() error {
 	if len(c.AndroidApps) > 0 && !SupportsDaemon(androidAppsMinDaemon, c.MinDaemonVersion) {
 		return fmt.Errorf("android_apps needs min_daemon_version %s or newer, this catalogue asks %s: an older Daemon refuses the whole catalogue as invalid",
 			androidAppsMinDaemon, c.MinDaemonVersion)
+	}
+	if len(c.CoverSources) > 0 && !SupportsDaemon(coverSourcesMinDaemon, c.MinDaemonVersion) {
+		return fmt.Errorf("cover_sources needs min_daemon_version %s or newer, this catalogue asks %s: an older Daemon refuses the whole catalogue as invalid",
+			coverSourcesMinDaemon, c.MinDaemonVersion)
 	}
 	return nil
 }

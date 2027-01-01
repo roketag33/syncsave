@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/roketag33/syncsave/internal/client/covers"
 	"github.com/roketag33/syncsave/internal/client/daemon"
 )
 
@@ -36,8 +37,8 @@ func (s *server) setCovers(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if req.Allowed == nil && req.Shown == nil {
-		writeProblem(w, http.StatusBadRequest, daemon.CodeInvalidRequest, "give allowed or shown")
+	if req == (daemon.CoversRequest{}) || req.Language != "" && !covers.ValidLanguage(req.Language) {
+		writeProblem(w, http.StatusBadRequest, daemon.CodeInvalidRequest, "give allowed, shown, or a language of two letters")
 		return
 	}
 	res, err := ce.SetCovers(r.Context(), req)

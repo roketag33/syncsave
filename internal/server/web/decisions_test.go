@@ -1050,7 +1050,7 @@ func TestConfirmationSaysNoEmailToWaitFor(t *testing.T) {
 // E01-REQ-58: the privacy topics, in order, with a link to the contact page.
 func TestPrivacyPage(t *testing.T) {
 	ts := newTestServer(t)
-	topics := []string{"kept", "purpose", "basis", "where", "duration", "rights", "hosted", "reports", "drive", "payment", "cookie"}
+	topics := []string{"kept", "purpose", "basis", "where", "duration", "rights", "hosted", "reports", "covers", "drive", "payment", "cookie"}
 	for _, lang := range i18n.Languages {
 		rec := ts.get("/" + lang + "/privacy?c=test")
 		sections := infoSectionPattern.FindAllStringSubmatch(rec.Body.String(), -1)
@@ -1066,7 +1066,7 @@ func TestPrivacyPage(t *testing.T) {
 			t.Errorf("%s: the rights section must link to the contact page", lang)
 		}
 		page := text(rec)
-		for _, key := range []string{"privacy.intro", "privacy.kept_ip", "privacy.where_body", "privacy.reports_body", "privacy.payment_body"} {
+		for _, key := range []string{"privacy.intro", "privacy.kept_ip", "privacy.where_body", "privacy.reports_body", "privacy.covers_body", "privacy.payment_body"} {
 			if !strings.Contains(page, ts.cat.T(lang, key)) {
 				t.Errorf("%s: privacy page lacks %s", lang, key)
 			}

@@ -375,6 +375,7 @@ Contenu exigé des deux textes du pied de page, en trois langues ; le run `ux-ep
 - Vos droits : suppression sur simple demande au contact.
 - Option hébergée : les sauvegardes hébergées sont supprimées 90 jours après la fin de l'option.
 - Rapports anonymes des applications : désactivés par défaut, envoyés seulement avec votre accord explicite (INV-19).
+- Jaquettes des jeux : désactivées par défaut ; ce que reçoit GameTDB, directement de l'appareil, et comment tout arrêter (AD-27).
 - Paiement des précommandes : chez le marchand, sous sa propre politique ; nous ne voyons aucun moyen de paiement `[HYPOTHÈSE : précision ajoutée ; « aucun tiers » vaut pour les données des inscrits, le marchand de référence (Paddle) traite celles des acheteurs]`.
 - Ce texte n'est pas un avis juridique : il doit être relu avant l'ouverture publique.
 
