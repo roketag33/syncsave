@@ -2273,6 +2273,64 @@ paths:
           $ref: '#/components/responses/RequestTooLarge'
         '500':
           $ref: '#/components/responses/InternalError'
+  /v1/play:
+    get:
+      operationId: play
+      summary: Give what the mark over a running game shows
+      description: |
+        For the shell of the desktop application on Windows, which reads it
+        every few seconds while an emulator is in front: neither the disk nor a
+        synchronisation in progress is waited for. Elsewhere the list is empty
+        and there is never a notice.
+      responses:
+        '200':
+          description: The programs that are emulators, and what to say now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlayResult'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`not_found`: this Daemon knows nothing of the mark over a game.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /v1/play/send:
+    post:
+      operationId: sendPlayed
+      summary: Send at once what the player saved in the games that run
+      description: |
+        The shortcut of the player. SyncSave does not save in place of the
+        game: it sends the last save made there, without waiting for it to
+        stand still for a minute, and writes nothing under a running emulator
+        (INV-3).
+      responses:
+        '200':
+          description: What became of it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaySentResult'
+        '401':
+          $ref: '#/components/responses/InvalidLocalToken'
+        '403':
+          $ref: '#/components/responses/ForbiddenHost'
+        '404':
+          description: '`not_found`: this Daemon knows nothing of the mark over a game.'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '../openapi/syncsave-v1.yaml#/components/schemas/Problem'
+        '409':
+          $ref: '#/components/responses/NotEnrolled'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /v1/setup:
     get:
       operationId: setup
@@ -4291,6 +4349,43 @@ components:
         launch_id:
           type: string
           minLength: 1
+    PlayResult:
+      type: object
+      required: [processes]
+      properties:
+        processes:
+          type: array
+          description: Executables of the emulators of the catalogue on this system, in lower case.
+          items:
+            type: string
+        notice:
+          $ref: '#/components/schemas/PlayNotice'
+    PlayNotice:
+      type: object
+      description: Said once; another one has another `id`. Absent most of the time.
+      required: [id, kind]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [sent, silence]
+          description: |
+            `sent`: the first save of this game sent by itself, for a minute.
+            `silence`: 45 minutes played without a save in the game, until the
+            next save; measured on the monotonic clock of the Daemon (INV-16).
+    PlaySentResult:
+      type: object
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+          enum: [sent, nothing, offline, later, attention]
+          description: |
+            `sent`: what the player saved is at the Service. `nothing`: nothing
+            was saved in the game since the last sending. `offline`: it leaves
+            when the network is back. `later`: it leaves by itself in a while.
+            `attention`: it waits for the player, in the application.
     ShortcutRequest:
       type: object
       additionalProperties: false

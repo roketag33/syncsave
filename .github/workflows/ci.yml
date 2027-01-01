@@ -482,6 +482,39 @@ jobs:
             apps/desktop/test-results
           if-no-files-found: ignore
 
+  # The mark over a running game: its drawing and its rules, then its window on
+  # a real Windows desktop (styles, focus, clicks, shortcut, cost). The
+  # pictures, in each language and at each display scale, are published to be
+  # looked at.
+  overlay:
+    name: Mark over the game (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop/src-tauri/overlay
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: format
+        run: cargo fmt --check
+
+      - name: lints
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: tests
+        env:
+          SYNCSAVE_OVERLAY_PICTURES: ${{ runner.temp }}/overlay-pictures
+        run: cargo test -- --nocapture
+
+      - name: upload the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: overlay-pictures
+          path: ${{ runner.temp }}/overlay-pictures
+          if-no-files-found: warn
+
   # E08-REQ-24: the WebDAV client of the storage of the player passes the
   # conformance suite of blob.Store against a real Nextcloud (SQLite),
   # pinned by digest. The administrator password is drawn in the job and

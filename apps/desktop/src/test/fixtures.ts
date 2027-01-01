@@ -25,6 +25,8 @@ import {
   DaemonUnreachableError,
   routePath,
   type AppInfo,
+  type InGameModel,
+  type InGameState,
   type AutostartState,
   type DaemonStatus,
   type Transport,
@@ -324,6 +326,9 @@ export class FakeTransport implements Transport {
   autostartFailure: unknown = null;
   autostartSets: boolean[] = [];
   appVersion: string | null = '0.1.0';
+  /** The mark over a game as the shell reports it, and what it was given, in order. */
+  inGameState: InGameState = { supported: false, shortcut_taken: false };
+  inGameModels: InGameModel[] = [];
 
   private joinIndex = 0;
   private nextJoin(): JoinStatus {
@@ -530,6 +535,15 @@ export class FakeTransport implements Transport {
     if (this.autostartFailure) throw this.autostartFailure;
     this.autostartState = { ...this.autostartState, enabled };
     return { ...this.autostartState };
+  }
+
+  async inGame(): Promise<InGameState> {
+    return { ...this.inGameState };
+  }
+
+  async setInGame(model: InGameModel): Promise<InGameState> {
+    this.inGameModels.push(model);
+    return { ...this.inGameState };
   }
 
   async appInfo(): Promise<AppInfo | null> {

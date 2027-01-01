@@ -211,3 +211,8 @@ L'utilisateur a demandé ce qui arrive si le courant saute pendant une partie, p
 |---|---|---|
 | Envoi pendant le jeu `[HYPOTHÈSE]` | Une minute sans changement, au plus un envoi toutes les dix minutes par émulateur ; la fermeture envoie toujours le dernier état. | Une longue partie ne restait que sur le PC jusqu'à la fermeture. Le Service garde chaque version 30 jours : sans limite, une sauvegarde automatique de jeu remplirait le disque. |
 | Console muOS `[HYPOTHÈSE]` | Pas concernée pour l'instant. | Peu de mémoire et de batterie ; elle envoie déjà à la fermeture. |
+| Repère en jeu `[HYPOTHÈSE]` | Windows seulement, trois secondes, en haut à gauche de la fenêtre du jeu ; « Envoi en cours » quand la réponse tarde. | Linux, Steam Deck et Android attendent. L'envoi prend quelques secondes : sans ce mot, le joueur appuierait de nouveau. |
+| Raccourci `[HYPOTHÈSE]` | Ctrl + Maj + S, E ou F9, ou aucun ; tenu seulement quand un émulateur est au premier plan. | Une courte liste évite une saisie de touches. D'autres logiciels se servent de Ctrl + Maj + S. |
+| Rappel `[HYPOTHÈSE]` | Oui par défaut, après 45 minutes jouées sans sauvegarde, une fois par silence. | La veille du PC ne compte pas. Avant de parler, le Démon relit une fois les dossiers, pour voir la première sauvegarde d'un jeu encore inconnu. |
+| Choix du joueur `[HYPOTHÈSE]` | Gardés par la fenêtre, comme la langue, et donnés à la coque avec les textes traduits. | La coque ne porte aucun texte, et la fenêtre n'existe pas pendant le jeu. |
+| Plein écran exclusif | Le repère peut être caché ; rien n'est tenté. | Passer par-dessus demanderait d'entrer dans le jeu. |

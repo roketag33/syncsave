@@ -48,6 +48,7 @@ func (o *Ops) savedInGame(st *state.State, now time.Duration) []string {
 	o.playLooked = now
 	var ids []string
 	seen := map[bindingKey]bool{}
+	saved := false
 	for i := range st.Bindings {
 		b := &st.Bindings[i]
 		if !o.running[b.Adapter] || b.At == nil {
@@ -62,9 +63,11 @@ func (o *Ops) savedInGame(st *state.State, now time.Duration) []string {
 			if o.played == nil {
 				o.played = map[bindingKey]*playedSave{}
 			}
+			// The first save of a game this device did not know.
+			saved = saved || !b.Awaited && o.play != nil && o.play.looked[b.Adapter]
 			o.played[key] = &playedSave{sum: sum, since: now, told: sum}
 		case sum != p.sum:
-			p.sum, p.since = sum, now
+			p.sum, p.since, saved = sum, now, true
 		case sum != p.told && now-p.since >= playStill:
 			if last, ok := o.playSent[b.Adapter]; ok && now-last < playSpacing {
 				continue
@@ -80,6 +83,7 @@ func (o *Ops) savedInGame(st *state.State, now time.Duration) []string {
 			delete(o.played, key)
 		}
 	}
+	o.playLookedAt(now, saved, len(seen) > 0)
 	for _, id := range ids {
 		if o.playSent == nil {
 			o.playSent = map[string]time.Duration{}

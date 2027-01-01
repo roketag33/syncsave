@@ -2103,14 +2103,7 @@ func (o *Ops) Tick(ctx context.Context) error {
 	now := o.cfg.Clock.Now()
 	set, perr := o.cfg.Processes()
 	if perr == nil {
-		running := map[string]bool{}
-		for _, a := range o.cat.Adapters {
-			for _, n := range a.Processes[o.cfg.GOOS] {
-				if set[strings.ToLower(n)] {
-					running[a.ID] = true
-				}
-			}
-		}
+		running := runningAdapters(o.cat, o.cfg.GOOS, set)
 		if o.learnPrograms(st, running) {
 			if err := o.save(st); err != nil {
 				return err
@@ -2196,7 +2189,14 @@ func (o *Ops) Tick(ctx context.Context) error {
 			}
 		}
 		if ids := o.savedInGame(st, now); len(ids) > 0 {
-			_, err := o.run(ctx, ids, modePlaying, now)
+			res, err := o.run(ctx, ids, modePlaying, now)
+			if err == nil {
+				o.playTold(res, ids)
+			}
+			return err
+		}
+		if o.playUnsure() {
+			_, err := o.run(ctx, nil, modePoll, now)
 			return err
 		}
 		for _, b := range st.Bindings {

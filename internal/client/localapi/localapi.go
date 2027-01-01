@@ -109,6 +109,8 @@ var routes = []Route{
 	{http.MethodGet, "/v1/launches"},
 	{http.MethodGet, "/v1/launches/state"},
 	{http.MethodPost, "/v1/launches/release"},
+	{http.MethodGet, "/v1/play"},
+	{http.MethodPost, "/v1/play/send"},
 	{http.MethodPost, "/v1/shortcuts/resolve"},
 	{http.MethodGet, "/v1/setup"},
 	{http.MethodPost, "/v1/setup/consent"},
@@ -295,6 +297,8 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	}))
 	mux.HandleFunc("/v1/launches/state", s.method(http.MethodGet, s.launchState))
 	mux.HandleFunc("/v1/launches/release", s.method(http.MethodPost, s.releaseLaunch))
+	mux.HandleFunc("/v1/play", s.method(http.MethodGet, s.play))
+	mux.HandleFunc("/v1/play/send", s.method(http.MethodPost, s.sendPlayed))
 	mux.HandleFunc("/v1/shortcuts/resolve", s.method(http.MethodPost, s.resolveShortcut))
 	mux.HandleFunc("/v1/setup", s.method(http.MethodGet, s.setup))
 	mux.HandleFunc("/v1/setup/consent", s.method(http.MethodPost, s.setupConsent))

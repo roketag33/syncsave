@@ -485,6 +485,10 @@ type Ops struct {
 	played     map[bindingKey]*playedSave
 	playLooked time.Duration
 	playSent   map[string]time.Duration
+	// play is the game in progress, and playNews what the mark over it says
+	// (play.go).
+	play     *playing
+	playNews playNews
 	// lastPeek is when the changes feed was last asked for news only.
 	lastPeek time.Duration
 	ran      bool
