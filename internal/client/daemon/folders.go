@@ -151,10 +151,12 @@ func (o *Ops) ScanFolders(ctx context.Context) ([]FolderEmulator, error) {
 		return nil, err
 	}
 	unread := o.unread
-	o.bind(st, o.identify(st, raw))
+	known := o.identify(st, raw)
+	o.bind(st, known)
 	if err := o.save(st); err != nil {
 		return nil, err
 	}
+	o.shelf.found = &known
 	var out []FolderEmulator
 	for i := range o.cat.Adapters {
 		id := o.cat.Adapters[i].ID

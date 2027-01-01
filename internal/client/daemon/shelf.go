@@ -136,6 +136,8 @@ type shelf struct {
 	games map[gameOf]detect.GameFile
 	roots map[string]string
 	opens map[gameOf]bool
+	// found is what ScanFolders found last, for ReadPictures.
+	found *detect.Result
 	// wanted are the games that have no cover of the player (covers.go).
 	wanted []wantedCover
 
@@ -230,18 +232,52 @@ func (o *Ops) refreshShelf(st *state.State, found detect.Result, md mode) {
 		}
 	}
 	if !starts {
-		o.refreshPictures(st, found, env)
+		o.refreshPictures(context.Background(), st, found, env, imagesTime)
 	}
 }
 
+// ReadPictures reads, for at most about span, the pictures of the games that the
+// last ScanFolders found, and reports whether some are still to be read. It is
+// refreshShelf for a device whose folders are reached through a driver: reading
+// them is slow there, so that it never goes with a synchronisation. Once ctx
+// ends, it stops and forgets nothing.
+func (o *Ops) ReadPictures(ctx context.Context, span time.Duration) (more bool, err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if !o.driven() || o.shelf.found == nil || o.mayPlay() {
+		return false, nil
+	}
+	st, err := state.Load(o.cfg.StateDir)
+	if err != nil {
+		return false, err
+	}
+	s, found := &o.shelf, *o.shelf.found
+	s.games, s.roots = map[gameOf]detect.GameFile{}, map[string]string{}
+	for _, emu := range found.Emulators {
+		id := emu.Adapter.ID
+		s.roots[id] = emu.Root
+		twice := map[string]bool{}
+		for _, sv := range emu.Saves {
+			if g := (gameOf{id, sv.TitleID}); twice[sv.TitleID] {
+				delete(s.games, g)
+			} else if sv.ROM != "" && !sv.ROMArchived {
+				s.games[g] = detect.GameFile{File: sv.ROM}
+			}
+			twice[sv.TitleID] = true
+		}
+	}
+	return !o.refreshPictures(ctx, st, found, o.detectEnv(st), span) && ctx.Err() == nil, nil
+}
+
 // refreshPictures reads the pictures of the games this device follows, when what
-// holds them changed.
-func (o *Ops) refreshPictures(st *state.State, found detect.Result, env detect.Env) {
+// holds them changed, for at most about span, and reports whether all were looked
+// for.
+func (o *Ops) refreshPictures(ctx context.Context, st *state.State, found detect.Result, env detect.Env, span time.Duration) bool {
 	s := &o.shelf
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	o.loadPictures()
-	until := time.Now().Add(imagesTime)
+	until, all := time.Now().Add(span), true
 	type one struct {
 		game gameOf
 		kind string
@@ -295,10 +331,14 @@ pass:
 					break
 				}
 				if time.Now().After(until) {
+					all = false
 					whole = whole && l.kind != ImageCover // all the covers were looked for
 					break pass
 				}
 				data, err := place.Load(env.FS)
+				if ctx.Err() != nil {
+					break pass // what was not read is no answer
+				}
 				if errors.Is(err, gameicon.ErrNone) || err == nil && len(data) > maxImageBytes {
 					if s.none == nil || len(s.none) > maxImages {
 						s.none = map[string]bool{}
@@ -326,6 +366,9 @@ pass:
 			}
 		}
 	}
+	if ctx.Err() != nil {
+		all, whole = false, false
+	}
 	// there are the games whose file is on the device now.
 	there := map[gameOf]bool{}
 	for _, emu := range found.Emulators {
@@ -351,6 +394,7 @@ pass:
 		o.savePictures()
 	}
 	o.wantCovers(st, found, whole, func(r covers.Ref) bool { return s.find(r.System, r.Title, ImageCover) >= 0 })
+	return all
 }
 
 // sourceOf sums up what a picture is read from: a changed source is read again.
@@ -360,7 +404,11 @@ func sourceOf(fsys savefs.FS, p detect.Picture) string {
 	if err != nil {
 		return ""
 	}
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%d\x00%d\x00%d", p.Path, p.Off, p.Len, info.Size(), info.ModTime().UnixNano()))
+	date := info.ModTime().UnixNano()
+	if given, ok := info.Sys().(int64); ok {
+		date = given // a driver shows its date there, and nowhere else
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x00%d\x00%d\x00%d\x00%d", p.Path, p.Off, p.Len, info.Size(), date))
 	return hex.EncodeToString(sum[:16])
 }
 
