@@ -43,7 +43,7 @@ import { createTranslator, storageKey, type Lang } from './i18n';
 import { concernsHere, emulatorNames, findEntry, formatDate, sameKey, saveKeyId } from './model/conflicts';
 import { buildRows, type RowSave } from './model/games';
 import { conflictCount, globalState } from './model/global';
-import { inGameModel, readInGame } from './model/ingame';
+import { inGameModel, readBack, readInGame } from './model/ingame';
 import { forgetNotTaken, restoreToast, waitingUpload } from './model/history';
 import { currentSave, gamesOf, libraryErrorKey, libraryGame, playerHere, playthroughName, profileName } from './model/library';
 import { allProblems, withActiveProblem } from './model/problems';
@@ -86,6 +86,7 @@ function MainWindow({
   onSetup = () => undefined,
   background = false,
   unseen = false,
+  after = null,
   misplaced = false,
   platform,
 }: {
@@ -105,6 +106,8 @@ function MainWindow({
   background?: boolean;
   /** Nobody looked at it yet. */
   unseen?: boolean;
+  /** The game that has just ended, on which the shelf opens. */
+  after?: string | null;
   /** macOS: the application is not in an Applications folder. */
   misplaced?: boolean;
   /** The system, for a save to say "on this PC". */
@@ -133,12 +136,18 @@ function MainWindow({
   const { refresh } = actions;
   // What a change wrote shows with the next status.
   const changeLibrary = useCallback<LibraryChange>((run) => change(run).finally(refresh), [change, refresh]);
-  const openGame = useCallback<typeof open>((request) => open(request).finally(refresh), [open, refresh]);
+  const openGame = useCallback<typeof open>(
+    async (request) => {
+      await transport.gameComing();
+      return open(request).finally(refresh);
+    },
+    [transport, open, refresh],
+  );
   const [screen, setScreen] = useState<Screen>(initialTab ?? 'games');
   // "Who's playing?" comes first, whatever the number of players (decided by the
   // user on 2027-01-01), when somebody opens the window; then when the player
-  // asks for it.
-  const [asking, setAsking] = useState<'first' | 'asked' | null>(screen === 'games' ? 'first' : null);
+  // asks for it. Never after a game: the same one plays.
+  const [asking, setAsking] = useState<'first' | 'asked' | null>(screen === 'games' && after === null ? 'first' : null);
   // Settings opened from ECR-27 "Enter a licence key": the key field takes the focus.
   const [focusLicence, setFocusLicence] = useState(false);
   // Once the local API answers a status (again), the setup is read again
@@ -154,7 +163,22 @@ function MainWindow({
       onConnected?.();
     }
   }, [view.unreachable, view.status, onConnected]);
-  const [gameId, setGameId] = useState<string | null>(null);
+  const [gameId, setGameId] = useState<string | null>(after);
+  /** Counts the games the window came back from: what "Play" said of the last one goes. */
+  const [backs, setBacks] = useState(0);
+  const toShelf = useRef(after !== null);
+  useEffect(
+    () =>
+      transport.onGameOver((game) => {
+        toShelf.current = true;
+        setScreen('games');
+        setAsking(null);
+        setGameId(game);
+        setBacks((n) => n + 1);
+        refresh();
+      }),
+    [transport, refresh],
+  );
   const [modal, setModal] = useState<ModalState>(null);
   const { update, busy: updating, apply: applyUpdate } = useAppUpdate(api, view.status, refresh);
   const working =
@@ -227,6 +251,14 @@ function MainWindow({
     }
     previous.current = shown;
   }, [shown]);
+  // Back from a game, the keyboard and the gamepad are on that game.
+  useEffect(() => {
+    if (!toShelf.current || shown !== 'games' || library === null) return;
+    const cart = document.querySelector<HTMLElement>('.shelf__cart[aria-current="true"]');
+    if (!cart) return;
+    toShelf.current = false;
+    cart.focus();
+  }, [shown, library, shelf, backs]);
   const global = globalState({
     unreachable: view.unreachable,
     status: view.status,
@@ -502,7 +534,7 @@ function MainWindow({
         onLeave={player ? changePlayer : undefined}
         panel={(shelf) => (
           <GamePanel
-            key={shelf.id}
+            key={`${shelf.id} ${backs}`}
             shelf={shelf}
             busy={libraryBusy}
             offline={global.offline}
@@ -511,6 +543,7 @@ function MainWindow({
             platform={platform}
             onChange={changeLibrary}
             onOpen={openGame}
+            onOpened={() => transport.gameOpened(shelf.id, readBack())}
             onChosen={onChosen}
             onNew={() => {
               setGameId(shelf.id);
@@ -752,7 +785,18 @@ function setupReadFailed(err: unknown): boolean {
  * during the setup shows the stopped screen at once, then the setup again.
  * Any other failed read shows an error with Retry, and nothing else.
  */
-export function App({ transport, lang: initialLang, background = false }: { transport: Transport; lang: Lang; background?: boolean }) {
+export function App({
+  transport,
+  lang: initialLang,
+  background = false,
+  after = null,
+}: {
+  transport: Transport;
+  lang: Lang;
+  background?: boolean;
+  /** The game that has just ended, on which this window opens. */
+  after?: string | null;
+}) {
   const api = useMemo(() => createClient(transport), [transport]);
   useGamepad();
   const [lang, setLang] = useState<Lang>(initialLang);
@@ -962,6 +1006,7 @@ export function App({ transport, lang: initialLang, background = false }: { tran
       onSetup={setSetup}
       background={background}
       unseen={unseen}
+      after={after}
       misplaced={misplaced}
       platform={platform}
     />

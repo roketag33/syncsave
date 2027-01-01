@@ -112,6 +112,12 @@ fn play_of(body: &str) -> Option<Play> {
     })
 }
 
+/// The programs of `GET /v1/play` that are emulators, in lower case; none where
+/// the Daemon does not tell them.
+pub fn emulators_of(body: &str) -> Vec<String> {
+    play_of(body).unwrap_or_default().processes
+}
+
 /// An answer of `POST /v1/play/send`. What is not understood never says that
 /// the save is safe.
 fn outcome_of(body: &str) -> Kind {

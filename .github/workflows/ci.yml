@@ -1248,6 +1248,22 @@ jobs:
       - name: update the application nobody looks at
         run: go test -count=1 -v -timeout 12m -tags updatetest -run TestAutomaticNSIS ./packaging/updatetest/
 
+      # "Play": the emulator in front, no window of SyncSave, then its return.
+      - name: play a game from the shelf
+        if: ${{ !cancelled() }}
+        run: |
+          export UPDATE_SCREENSHOTS="$(cygpath -m "$RUNNER_TEMP")/screenshots"
+          mkdir -p "$UPDATE_SCREENSHOTS"
+          go test -count=1 -v -timeout 20m -tags updatetest -run TestPlayNSIS ./packaging/updatetest/
+
+      - name: upload the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: warn
+
       # Another program reads an installed file, for a moment or for good.
       - name: update the application while its files are held
         if: ${{ !cancelled() }}

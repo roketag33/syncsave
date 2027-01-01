@@ -43,12 +43,14 @@ describe('the mark over a game', () => {
     await waitFor(() => expect(fake.inGameModels.at(-1)?.texts.sent?.title).toBe(catalog.es['desktop.ingame.sent_title']));
   });
 
-  it('shows nothing in the settings where the system has no mark', async () => {
+  it('shows nothing of it in the settings where the system has no mark', async () => {
     const fake = windows();
     fake.inGameState = { supported: false, shortcut_taken: false };
     await openSettings(fake);
-    await screen.findByTestId('settings-version');
-    expect(screen.queryByTestId('settings-ingame')).toBeNull();
+    await screen.findByTestId('settings-back');
+    expect(screen.queryByTestId('settings-ingame-on')).toBeNull();
+    expect(screen.queryByTestId('settings-ingame-shortcut')).toBeNull();
+    expect(screen.queryByTestId('settings-ingame-reminder')).toBeNull();
   });
 
   it('changes the shortcut, the reminder and the mark, and keeps them', async () => {
