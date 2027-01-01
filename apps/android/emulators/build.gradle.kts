@@ -26,6 +26,8 @@ android {
         )) create(flavor) {
             dimension = "emulator"
             applicationId = id
+            // melonDS 2.0.1: the versions before 1.7.0 open no game by its path.
+            if (flavor == "melonds") versionCode = 40
         }
     }
     sourceSets.getByName("main").kotlin.srcDir("../providers/src/main/kotlin")

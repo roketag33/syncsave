@@ -632,14 +632,52 @@ La lecture des jeux ne bloque aucun écran, se compte et s'arrête. Un accès pe
 `[DÉCISION DE L'UTILISATEUR 2027-01-01]` **Le joueur, puis le jeu, puis la sauvegarde**, dans cet ordre. Ceci remplace l'accueil et le « sans nom à taper » décrits plus haut.
 
 1. **« Qui joue ? »** s'ouvre toujours à l'ouverture de l'application, même quand le compte n'a qu'un joueur. Les voyageurs se tiennent autour du feu, chacun sa cape, puis la silhouette « Nouveau joueur ». L'anneau est sur le dernier joueur : un appui suffit, sans attente ni connexion. Un joueur sans nom s'appelle « Joueur 1 », et un bouton lui en donne un. Un nouveau joueur rejoint le feu et reçoit l'anneau ; il ne joue qu'une fois choisi, comme sur le bureau. L'écran ne vient jamais devant un choix qui attend (conflit, profil d'un émulateur), pendant la mise en route, au retour d'une autorisation, d'une installation ou de l'émulateur, ni quand Android recrée l'écran.
-2. **« Les jeux de … »** : le joueur en haut à gauche, qui mène à « Qui joue ? ». Pour chaque jeu, le nombre de sauvegardes et celle en cours, avec sa date et son appareil. L'anneau revient sur le dernier jeu lancé `[HYPOTHÈSE]`. La liste de la dernière lecture s'affiche aussitôt, le temps que la synchro finisse. « Un jeu manque ? » mène aux émulateurs et à leurs dossiers ; un émulateur qui demande quelque chose se montre ici même.
-3. **« Quelle sauvegarde ? »** : un emplacement numéroté par sauvegarde, celle en cours en jaune avec le mot « En cours ». « Jouer » choisit et lance d'un seul geste. « Nouvelle sauvegarde » et « Renommer » sont dessous ; « Renommer » change les boutons « Jouer » en « Renommer », pour garder une seule action par ligne `[HYPOTHÈSE]`.
+2. **L'étagère** remplace « Les jeux de … » et « Quelle sauvegarde ? » (détail plus bas).
+3. **Sous la planche**, le jeu choisi : son nom, sa console, ses sauvegardes et « Jouer ».
 4. **Nouvelle sauvegarde** : le nom d'abord, obligatoire, clavier déjà ouvert ; puis « Depuis le début » ou « Comme “…” », et cet appui la crée. « Retour » revient au nom, puis au jeu, sans rien écrire. Le clavier a les lettres accentuées de la langue.
 
 - **« Jouer » n'ouvre l'émulateur qu'une fois la sauvegarde choisie en place.** Sinon l'écran dit pourquoi et propose la suite : fermer l'émulateur, choisir entre deux versions, réessayer (hors ligne, progression pas encore envoyée, licence en pause, arrivée impossible). Il propose aussi de jouer à celle qui est en place, par son nom.
-- **Retour** (B) remonte ce chemin : sauvegardes, jeux, « Qui joue ? », puis sort.
+- **Retour** (B) remonte ce chemin : sauvegardes, étagère, « Qui joue ? », puis sort. Le geste de retour d'Android va droit à « Qui joue ? ».
 - **Capes** : rouge, bleu, vert, violet, orange, rose, turquoise, gris, selon le rang du joueur dans le compte ; jamais jaune, qui est la sauvegarde.
 - **Mots** : « joueur » et « sauvegarde », jamais « profil » ni « partie » pour eux ; en espagnol, « partida » reste le mot d'une sauvegarde. Le « profil » d'un émulateur garde le sien.
+
+`[DEMANDE DE L'UTILISATEUR 2027-01-01]` **L'étagère**, la même que sur le PC (ECR-16, ECR-17) : mêmes dessins, mêmes tailles, même étiquette pour un même jeu. Les valeurs communes sont dans `contracts/shelf/shelf-values.tsv`, que les essais des deux côtés relisent.
+
+- **En haut** : le joueur, l'état de l'ensemble, « Réglages » ; puis les consoles du joueur, dès qu'il en a deux, et l'interrupteur « Cartouches / Jaquettes », toujours visible. Sur un écran bas (moins de 440 dp), tout tient sur une ligne, et l'état passe en bas.
+- **La planche** : le dernier jeu joué d'abord, avec les jeux de sa console, puis console par console. L'ordre se fixe à l'ouverture. Le jeu choisi est en grand. Un jeu qui n'est pas « À jour » a une marque au coin. Au bout, la silhouette « Un jeu manque ? » mène aux émulateurs et à leurs dossiers.
+- **Dessous** : le nom, la console, l'état s'il n'est pas « À jour », et « Jouer » ; puis une carte par sauvegarde, celle que le jeu ouvre en jaune, et « Nouvelle ». Prendre une carte ne change rien : l'anneau va sur « Jouer », et une phrase dit quelle sauvegarde s'ouvrira et laquelle est gardée. Plus bas : « Renommer », « Synchroniser maintenant », l'essai restant.
+- **Sans défiler, sur un écran de 1240 × 1080** : « Jouer » et la première rangée de sauvegardes, nom et date ; les deux réponses de la question des jaquettes ; « Choisir la sauvegarde à reprendre », juste sous le nom du jeu. Le jeu choisi grandit ou rétrécit selon la hauteur libre ; les textes ne changent pas de taille. Un écran plus bas défile.
+- **Manette** : croix et stick pour parcourir (le jeu sous l'anneau est le jeu choisi), L et R pour changer de console, A pour aller à « Jouer » puis pour lancer, B pour remonter, Y (ou X) pour passer des cartouches aux jaquettes. Les aides sont en bas de l'écran.
+- **Doigt** : toucher un jeu le choisit, toucher une sauvegarde la prend, la planche glisse.
+- **Images** : l'étagère s'affiche d'abord, les images ensuite, par petites lectures de 0,4 s, seulement quand rien d'autre n'est en cours. Aucune lecture quand SyncSave n'est pas à l'écran, donc jamais pendant un jeu. Elles viennent du jeu, de la sauvegarde, ou d'un dossier `covers` ou `Boxshelf Art` à côté du jeu, dans les dossiers déjà autorisés.
+- **Jaquettes à télécharger** (AD-27) : la même question que sur le PC, la première fois en mode « Jaquettes ». En Wi-Fi seulement ; les données mobiles demandent un second accord, dans les réglages `[HYPOTHÈSE]`. Les réglages donnent aussi le lien du site et permettent de changer d'avis.
+- **Pas de recherche par nom** sur Android `[HYPOTHÈSE]` : elle demanderait un clavier ; L et R mènent à une console.
+- **Mouvement** : le jeu pris grandit en trois pas et la planche glisse pour le centrer. Rien au repos.
+
+`[DEMANDE DE L'UTILISATEUR 2027-01-01]` **« Jouer » ouvre le jeu choisi**, pas la liste de l'émulateur. Les refus d'avant passent toujours en premier.
+
+- **Le jeu s'ouvre tout seul** quand une recette est prouvée pour l'émulateur, et que SyncSave sait quel fichier de jeu va avec la sauvegarde. Le bouton dit « Jouer ».
+- **Sinon, l'écran le dit avant** `[HYPOTHÈSE]` : le bouton devient « Ouvrir {émulateur} », et une phrase au-dessus des sauvegardes dit quel jeu choisir dans sa liste. Un appui suffit, comme avant.
+- **Prévu, mais impossible au dernier moment** (fichier du jeu disparu, émulateur ouvert entre-temps) : l'écran « Ce jeu ne s'est pas ouvert » dit quoi faire, avec « Ouvrir {émulateur} ». Jamais la liste par surprise.
+- **RetroArch sans le cœur du jeu** `[HYPOTHÈSE]` : il reste sur un écran noir et ne dit rien, et Android ne laisse pas voir si le cœur est là. Au retour dans la minute, SyncSave demande « Ce jeu ne s'est pas ouvert ? », aide à fermer RetroArch, puis l'ouvre sur sa liste. Ce cœur n'est plus essayé ensuite. « Retour » continue comme si de rien n'était.
+- **Retour** : quitter le jeu dans melonDS montre sa liste, puis SyncSave, comme quand on l'y ouvre à la main. Sous Android 11, sans l'accès à l'usage, le jeu mène droit à SyncSave : une liste jamais affichée y ferait redémarrer melonDS après « Forcer l'arrêt ». C'est aussi ce qui prouve, avec l'accès à l'usage, que le jeu est quitté (E10-REQ-37).
+
+Règle d'une recette : le jeu ouvert ainsi lit et écrit **la même sauvegarde** que depuis la liste de l'émulateur. Sans certitude, pas de recette. Sources lues le 2027-01-01 :
+
+| Émulateur | Le jeu s'ouvre tout seul | Ce que dit le code |
+|---|---|---|
+| melonDS, 1.7.0 ou plus | oui | `EmulatorActivity`, action `{paquet}.LAUNCH_ROM`, extra `PATH` : `getRomAtPath` ne rend qu'un jeu de sa propre liste, donc avec son dossier de sauvegarde ; sinon il affiche « Could not find ROM » (melonDS-android, étiquettes beta-1.7.0 à 2.0.1, `EmulatorActivity.kt`, `FileSystemRomsRepository.kt`, `SharedPreferencesSettingsRepository.kt`). **Jamais par adresse** (`data`, `uri`) : depuis la 2.0, un jeu inconnu s'ouvre alors avec sa sauvegarde dans le dossier privé. |
+| RetroArch du site (`.aarch64`, `.ra32`, et `com.retroarch` du site) | seulement s'il est arrêté | `RetroActivityFuture`, avec les extras de `MainMenuActivity.startRetroActivity`, plus `ROM` et `LIBRETRO` : mêmes réglages, donc même dossier. Le cœur est celui du dossier de la sauvegarde. Déjà ouvert, la 1.22 se termine sans écrire la sauvegarde du jeu en cours (`onNewIntent`, `System.exit`), et les versions d'avant restent sur leur jeu (RetroArch, étiquettes v1.19.1 à v1.22.2, `platform_unix.c`). Jeu dans une archive, sauvegarde hors d'un dossier de cœur, Mupen64Plus-Next et bsnes-mercury : sa liste. |
+| RetroArch de Google Play | non | Il n'a pas accès aux chemins du stockage. |
+| Snes9x EX+, GBA.emu | non | Ouverts par l'adresse d'un seul fichier, ils ne connaissent pas son dossier et rangent la sauvegarde dans leur dossier privé (`EmuSystem.cc`, `updateContentSaveDirectory`, `fallbackSaveDirectory` ; `FS.cc`, `dirnameUri`). |
+| Dolphin, PPSSPP, Azahar, Citra MMJ, Cemu, Eden, Citron, Eglantine | non | Leurs sauvegardes portent le numéro du jeu : SyncSave ne lit pas leurs jeux, et ne sait pas quel fichier ouvrir. |
+
+Pistes lues dans le code, pas encore éprouvées, à reprendre quand SyncSave connaîtra les fichiers de ces jeux :
+
+- **Dolphin** : `MainActivity` ouvre le jeu donné en `data` ou par l'extra `AutoStartFile` (`StartupHandler.kt`). Ses sauvegardes sont dans son dossier à lui, par numéro de jeu ; rester sur sa liste ne tient qu'au fichier manquant.
+- **Eden** : l'action `dev.eden.eden_emulator.LAUNCH_WITH_CUSTOM_CONFIG`, extra `title_id`, cherche le jeu dans sa bibliothèque par son numéro, que SyncSave connaît déjà (`EmulationFragment.kt`, `CustomSettingsHandler.kt`, branche master). Mais Eden demande alors une confirmation à chaque lancement. Ni les versions publiées ni ses forks n'ont été vérifiés.
+
+Le chemin d'un jeu ne se déduit pas de son adresse Android : SyncSave ouvre le fichier et demande son nom au noyau, comme melonDS le fait pour sa liste. Cela vaut aussi sur une carte SD. Le chemin n'est ni gardé, ni envoyé, ni journalisé (INV-1, INV-2).
 
 ## Parcours clés
 

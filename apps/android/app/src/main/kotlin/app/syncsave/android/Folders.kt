@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.storage.StorageManager
 import android.provider.DocumentsContract
+import android.system.Os
 import app.syncsave.core.mobile.App
 import app.syncsave.core.mobile.Mobile
 import app.syncsave.core.mobile.Profiles
@@ -73,6 +75,9 @@ data class Game(
     /** The id of the one the folder of this emulator holds now, "" when it is
      *  none of them. */
     val holds: String = "",
+    /** SyncSave knows the file of this game, for an emulator that can be told
+     *  to open it. */
+    val opens: Boolean = false,
 )
 
 /** A version of a game in conflict: what the player recognises it by. */
@@ -96,6 +101,11 @@ fun sides(json: String) = JSONArray(json).map {
 }
 
 fun players(json: String) = JSONArray(json).map { Player(it.getString("id"), it.optString("name"), it.optInt("rank")) }
+
+/** The pictures of the games, by system and title. */
+fun imagesOf(json: String): Map<String, Images> = JSONArray(json).map { it }.associate {
+    "${it.getString("system")}/${it.getString("title")}" to Images(it.optString("cover"), it.optString("icon"), it.optString("source"))
+}
 
 data class Profile(val adapter: String, val id: String, val saves: Int)
 
@@ -270,6 +280,22 @@ class Folders(private val context: Context, private val closure: Closure) {
     /** Opens the emulator, on its own list of games; null when it is gone. */
     fun launcher(e: Emulator): Intent? = e.installed?.let { context.packageManager.getLaunchIntentForPackage(it) }
 
+    /** The file of a game, for its emulator to open it; null when it is not
+     *  known for sure. Its path is not deduced from its address, which an SD
+     *  card or another provider writes their own way: the file is opened, and
+     *  the kernel names it, as melonDS does for its own list. */
+    fun ready(core: App, app: String, adapter: String, title: String): Ready? = runCatching {
+        val game = core.opening(app, adapter, title)
+        val tree = game.role.takeIf { game.file.isNotEmpty() }?.let { tree(app, it) } ?: return null
+        val path = try {
+            ParcelFileDescriptor.adoptFd(documents(tree).openRead(game.file)).use { Os.readlink("/proc/self/fd/${it.fd}") }
+        } finally {
+            rest()
+        }
+        // A pipe of the provider, or a file deleted meanwhile, has another name.
+        Ready(path, game.core).takeIf { path.startsWith("/") && File(path).name == File(game.file).name }
+    }.getOrNull()
+
     /** Reads the folders linked again, and says what they hold. */
     fun scan(core: App) = read(core) { val r = it.scan(); Answer(r.linked, r.problem) }
 
@@ -374,14 +400,14 @@ class Folders(private val context: Context, private val closure: Closure) {
                             it.optString("last_device_name"), it.optBoolean("last_on_this_device"),
                         )
                     }.orEmpty(),
-                    g.optString("holds"),
+                    g.optString("holds"), g.optBoolean("opens"),
                 )
             }.sortedWith(compareBy({ ORDER.indexOf(it.status) }, { it.name.lowercase() })),
         )
     }
 
     /** Lets the providers go: holding one keeps its emulator alive. */
-    private fun rest() = open.values.forEach { it.close() }
+    fun rest() = open.values.forEach { it.close() }
 
     private companion object {
         /** Where the last reading of an emulator is kept. */

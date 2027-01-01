@@ -65,9 +65,14 @@ class Closure(private val context: Context) : Emulators {
         return state
     }
 
-    private fun isStopped(name: String) = runCatching {
-        context.packageManager.getApplicationInfo(name, 0).flags and ApplicationInfo.FLAG_STOPPED != 0
-    }.getOrDefault(false)
+    private fun isStopped(name: String) = isStopped(context, name)
+
+    companion object {
+        /** Android says that nothing of this application runs. */
+        fun isStopped(context: Context, name: String) = runCatching {
+            context.packageManager.getApplicationInfo(name, 0).flags and ApplicationInfo.FLAG_STOPPED != 0
+        }.getOrDefault(false)
+    }
 
     /** The player gave the usage access; it is offered, never required. */
     fun allowed(): Boolean = context.getSystemService(AppOpsManager::class.java)

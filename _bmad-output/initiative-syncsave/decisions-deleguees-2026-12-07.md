@@ -373,6 +373,17 @@ Décision de l'utilisateur : « un peu comme un Netflix du jeu » : on choisit s
 
 Ces preuves viennent de la lecture du source. Aucun de ces émulateurs n'a été lancé par SyncSave pour de vrai : les essais utilisent un faux émulateur.
 
+## Le 2027-01-01 : « Jouer » ouvre le jeu (Android)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Place des recettes `[HYPOTHÈSE]` | Dans l'application, pas dans le catalogue signé. | Les versions 0.3.0 et 0.4.0 refusent tout le catalogue pour un champ inconnu. Une recette nouvelle demande donc une mise à jour. |
+| melonDS | Par chemin seulement, sa liste posée dessous. | Par adresse, un jeu inconnu aurait sa sauvegarde dans le dossier privé. La liste dessous garde la preuve d'un jeu quitté. Sous Android 11, elle n'est posée qu'avec l'accès à l'usage : sinon « Forcer l'arrêt » relancerait melonDS (`RootWindowContainer`, corrigé dans Android 12). |
+| RetroArch `[HYPOTHÈSE]` | Le jeu s'ouvre tout seul seulement si Android dit RetroArch arrêté ; sinon sa liste, et l'écran le dit. | Ouvert, il pourrait perdre la progression du jeu en cours. Demander de le fermer à chaque fois serait une gêne de plus. |
+| Retour de RetroArch en moins d'une minute `[HYPOTHÈSE]` | SyncSave demande si le jeu s'est ouvert. | Sans le cœur du jeu, RetroArch reste noir sans rien dire ; un joueur ne saurait pas quoi faire. |
+| Deux fichiers possibles pour une sauvegarde `[HYPOTHÈSE]` | Rien ne s'ouvre tout seul : la liste. | Rien ne dit lequel le joueur ouvre. |
+| melonDS déjà dans un jeu `[HYPOTHÈSE]` | melonDS demande lui-même s'il faut arrêter le jeu en cours ; « Non » y revient. | SyncSave ne sait pas à coup sûr si un jeu est en cours. |
+
 ## Le 2027-01-01 : les jaquettes téléchargées
 
 **Décision de l'utilisateur**, mot pour mot : « tu peux faire comme Boxshelf et reprendre les boîtes des jeux ou les photos des cartouches depuis les bases de données ». Puis : un interrupteur sur l'étagère entre les cartouches dessinées et les jaquettes. Règles : AD-27.
@@ -398,3 +409,14 @@ Ces preuves viennent de la lecture du source. Aucun de ces émulateurs n'a été
 | ROM modifiée `[HYPOTHÈSE]` | Elle garde le code du jeu d'origine, donc sa jaquette. | Rien de sûr ne la distingue ; le joueur peut retirer la jaquette. |
 
 Mesure du 2027-01-01, sur des jeux pris au hasard dans des listes publiques (15 par console, adresses demandées sans garder d'image) : DS 14, 3DS 14, GameCube 14, Wii 14, PS3 10. Les codes GameCube et Wii viennent des réglages de Dolphin, donc de jeux plutôt connus. Wii U : deux adresses vérifiées, pas de mesure.
+
+## Le 2027-01-01 : l'étagère sur Android
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Une sauvegarde prise `[HYPOTHÈSE]` | A sur une sauvegarde la prend et met l'anneau sur « Jouer » ; un second A lance. | Le même geste partout : A mène à « Jouer », puis lance. Avant, chaque sauvegarde avait son bouton. |
+| Données mobiles `[HYPOTHÈSE]` | Jaquettes en Wi-Fi seulement ; un second réglage les permet en données mobiles, éteint au départ. | Demande de l'utilisateur : jamais sans accord. |
+| Recherche par nom `[HYPOTHÈSE]` | Absente sur Android. | Elle demande un clavier ; L et R mènent à une console. |
+| Le même jeu dans deux émulateurs `[HYPOTHÈSE]` | Deux cartouches, avec le nom de l'émulateur dessous. | Chaque émulateur a son dossier et son « Jouer ». Le PC n'en montre qu'une. |
+| Un conflit à l'ouverture | Ce jeu est choisi d'abord, mais ne change pas de place. | Il attend le joueur ; l'ordre de la planche reste celui du PC. |
+| Bouton X | Comme Y. | Les manettes n'ont pas toutes les mêmes lettres en haut. |

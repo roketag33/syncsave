@@ -320,6 +320,10 @@ type Config struct {
 	// save folders are reached through a driver: Processes then says nothing.
 	// nil, or an error, counts as open: nothing is written (E10-REQ-37).
 	Emulator func(adapter string) (EmulatorState, error)
+	// Playing reports whether a game may be on the screen, where Processes says
+	// nothing (driven.go): the pictures are then neither read nor asked for. nil
+	// means that such a device has no shelf.
+	Playing func() bool
 	// HashROM and FileID are those of detect.Env; nil means the cache of
 	// ROM hashes of the process, and no FileID.
 	HashROM func(rule, path string) (string, error)

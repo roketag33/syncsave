@@ -4,9 +4,11 @@ import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.view.KeyEvent
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import java.util.regex.Pattern
 
@@ -65,18 +67,25 @@ abstract class WithThePc {
 
     protected fun game(m: Model, id: String, name: String) = m.folders.first { it.id == id }.games.first { it.name == name }
 
-    /** From the home screen to the saves of a game. */
+    /** Takes a game on the shelf; the ring is then on "Play". */
     protected fun openGame(name: String) {
         pad("title-" + onMain { app.session.model.titles.indexOfFirst { it.second.name == name } })
-        await("the saves of $name") { it.screen == Screen.GAME && it.game?.name == name }
+        await("the saves of $name") { it.screen == Screen.HOME && it.game?.name == name }
+        assertEquals("play", focused())
     }
-
-    protected fun currentSave() = "save-" + onMain { app.session.model.game?.playthroughs?.find { it.active }?.id.orEmpty() }
 
     /** "Play" on the save the game opens already. */
     protected fun playGame(name: String = "Comet Quest") {
         openGame(name)
-        pad(currentSave())
+        press(KeyEvent.KEYCODE_BUTTON_A)
+    }
+
+    /** Takes another save, which changes nothing, then plays. */
+    protected fun playSave(id: String) {
+        pad("save-$id")
+        assertEquals("play", focused())
+        assertEquals(id, onMain { app.session.model.taken })
+        press(KeyEvent.KEYCODE_BUTTON_A)
     }
 
     /** SyncSave is closed, then opened by the player. */

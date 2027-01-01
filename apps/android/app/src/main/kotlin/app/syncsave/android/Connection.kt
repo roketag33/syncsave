@@ -14,6 +14,9 @@ class Connection(context: Context, private val back: () -> Unit) {
     /** False when Android knows of no network at all. */
     val there: Boolean get() = runCatching { manager.activeNetwork != null }.getOrDefault(true)
 
+    /** The player may pay for what comes through it, or Android does not tell. */
+    val metered: Boolean get() = runCatching { manager.isActiveNetworkMetered }.getOrDefault(true)
+
     fun watch() {
         if (callback != null) return
         val c = object : ConnectivityManager.NetworkCallback() {

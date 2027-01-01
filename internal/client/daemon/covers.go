@@ -79,7 +79,7 @@ var _ CoversExecutor = (*Ops)(nil)
 // a shelf. It does not wait for a synchronisation.
 func (o *Ops) coverSources() []covers.Source {
 	cat := o.catView.Load()
-	if cat == nil || o.driven() || o.updateKind() == releasesign.KindMuOS {
+	if cat == nil || o.driven() && o.cfg.Playing == nil || o.updateKind() == releasesign.KindMuOS {
 		return nil
 	}
 	return covers.Sources(cat.CoverSources)
@@ -123,17 +123,22 @@ func (o *Ops) RemoveCover(ctx context.Context, req CoverRef) (LibraryResult, err
 // the shelf shows covers, the signed catalogue was asked for by this process and
 // allows a source, and no game runs. The games that no source can name for sure
 // are passed over. The requests leave without mu held, and never through the
-// client of the Service.
-func (o *Ops) CoversTick(ctx context.Context) {
+// client of the Service. It reports whether one left.
+func (o *Ops) CoversTick(ctx context.Context) bool {
 	for range coversPass {
 		if s := o.covers.Settings(); !s.Allowed || !s.Shown || ctx.Err() != nil {
-			return
+			return false
 		}
 		w, code, ok := o.nextCover()
-		if !ok || o.fetchCover(ctx, w, code) {
-			return
+		// A reading given up tells no code: the game is looked for another time.
+		if !ok || ctx.Err() != nil {
+			return false
+		}
+		if o.fetchCover(ctx, w, code) {
+			return true
 		}
 	}
+	return false
 }
 
 // coversPass bounds the games passed over in one tick.
@@ -150,8 +155,22 @@ func (o *Ops) fetchCover(ctx context.Context, w wantedCover, code string) bool {
 	}
 	src := o.coverSources()
 	return o.covers.Fetch(ctx, w.ref, w.stamp(), g, src, func() bool {
-		return !o.gameRunningNow() && slices.EqualFunc(src, o.coverSources(), func(a, b covers.Source) bool { return a.ID == b.ID })
+		return !o.mayPlayNow() && slices.EqualFunc(src, o.coverSources(), func(a, b covers.Source) bool { return a.ID == b.ID })
 	})
+}
+
+// mayPlay reports, with mu held, whether a game may run now; mayPlayNow takes mu.
+func (o *Ops) mayPlay() bool {
+	if o.driven() {
+		return o.cfg.Playing == nil || o.cfg.Playing()
+	}
+	return o.gameRunning()
+}
+
+func (o *Ops) mayPlayNow() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.mayPlay()
 }
 
 // nextCover is the next game whose cover is to be looked for, with its code.
@@ -163,7 +182,7 @@ func (o *Ops) nextCover() (w wantedCover, code string, ok bool) {
 		return w, "", false
 	}
 	i := slices.IndexFunc(o.shelf.wanted, func(w wantedCover) bool { return o.covers.Wants(w.ref, src, w.stamp()) })
-	if i < 0 || o.gameRunning() {
+	if i < 0 || o.mayPlay() {
 		return w, "", false
 	}
 	w = o.shelf.wanted[i]

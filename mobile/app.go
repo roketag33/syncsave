@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"net/url"
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"rsc.io/qr"
@@ -53,6 +55,10 @@ type AppConfig struct {
 	BootID string
 	// clock replaces the monotonic clock of the process, for tests.
 	clock daemon.Clock
+	// covers replaces the network for the covers of the games, for tests.
+	covers http.RoundTripper
+	// NoCovers keeps the test build from asking any site for a cover.
+	NoCovers bool
 	// LicenceKeys replaces the trusted licence keys, for the test build
 	// only; "" means the embedded ones.
 	LicenceKeys string
@@ -69,7 +75,7 @@ type AppConfig struct {
 
 // App runs the operations of the Daemon in the process of the application
 // (E10-REQ-01): no local API listens. Its operations run one at a time;
-// only Interrupt and those of updates.go may be called meanwhile. Nothing is logged: neither the
+// only Interrupt, Shown, Turn and those of updates.go may be called meanwhile. Nothing is logged: neither the
 // device token nor a pairing code leaves this package but on the screen.
 type App struct {
 	ops     *daemon.Ops
@@ -85,6 +91,13 @@ type App struct {
 	mu           sync.Mutex
 	cancel       context.CancelFunc
 	cancelUpdate context.CancelFunc
+	// openings are the games the emulators can open, as last read.
+	openings map[string]Opening
+	// turn counts what ended the work of the shelf, and idle ends it (shelf.go).
+	turn int64
+	idle context.CancelFunc
+
+	shown atomic.Bool
 }
 
 // NewApp returns the operations of c.
@@ -96,6 +109,7 @@ func NewApp(c *AppConfig) (*App, error) {
 		return nil, err
 	}
 	inst := &installer{}
+	a := &App{folders: fsys, roms: roms, watch: closed, installer: inst, service: strings.TrimRight(strings.TrimSpace(c.ServiceURL), "/")}
 	cfg := daemon.Config{
 		StateDir: c.StateDir, GOOS: runtime.GOOS, DefaultServerURL: c.ServiceURL,
 		ServiceTimeout: callLimit,
@@ -106,7 +120,11 @@ func NewApp(c *AppConfig) (*App, error) {
 		ReleaseKeys: keys, Packaging: daemon.PackagingAndroid, Installer: inst,
 		// The application is published for this processor alone; the test
 		// build, on the x86_64 emulators, reads the same file.
-		Target: releasesign.TargetAndroidARM64,
+		Target:  releasesign.TargetAndroidARM64,
+		Playing: func() bool { return !a.shown.Load() }, CoversTransport: c.covers,
+	}
+	if c.NoCovers {
+		cfg.CoversTransport = noSite{}
 	}
 	if c.Updates {
 		cfg.DaemonVersion = c.Version
@@ -122,11 +140,10 @@ func NewApp(c *AppConfig) (*App, error) {
 		return nil, err
 	}
 	forgetUpdate(c.StateDir)
-	ops, err := daemon.New(cfg)
-	if err != nil {
+	if a.ops, err = daemon.New(cfg); err != nil {
 		return nil, err
 	}
-	return &App{ops: ops, folders: fsys, roms: roms, watch: closed, installer: inst, service: strings.TrimRight(strings.TrimSpace(c.ServiceURL), "/")}, nil
+	return a, nil
 }
 
 // call returns the context of one operation.
@@ -139,10 +156,11 @@ func (a *App) call() (context.Context, context.CancelFunc) {
 }
 
 // Interrupt gives up the operation in progress, if any: a call to the
-// Service, or the reading of the folders.
+// Service, or the reading of the folders and of the pictures.
 func (a *App) Interrupt() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.endIdle()
 	if a.cancel != nil {
 		a.cancel()
 	}

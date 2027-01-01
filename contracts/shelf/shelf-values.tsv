@@ -1,0 +1,290 @@
+shape	nds	44	46	6	7	32	32	flat
+shape	n3ds	46	46	6	8	32	31	flat
+shape	switch	32	46	4	7	24	29	flat
+shape	gba	56	34	8	7	40	20	flat
+shape	gb	44	50	6	13	32	30	flat
+shape	nes	50	50	17	5	28	36	flat
+shape	snes	56	42	12	8	32	23	flat
+shape	n64	54	42	10	9	34	25	flat
+shape	md	54	42	9	8	36	24	flat
+shape	gc	40	40	1	1	38	38	round
+shape	wii	46	46	1	1	44	44	round
+shape	wiiu	46	46	1	1	44	44	round
+shape	ps	46	46	1	1	44	44	round
+shape	umd	46	46	6	5	34	34	round
+shape	card	38	46	4	5	30	34	flat
+shape	none	38	46	4	5	30	34	flat
+console	nds	nds	Nintendo DS	DS	1.12
+console	n3ds	n3ds	Nintendo 3DS	3DS	1.12
+console	switch	switch	Nintendo Switch	Switch	0.62
+console	gba	gba	Game Boy Advance	GBA	1
+console	gb	gb	Game Boy	Game Boy	1
+console	gbc	gb	Game Boy Color	Game Boy Color	1
+console	nes	nes	NES	NES	0.71
+console	snes	snes	Super Nintendo	SNES	1.37
+console	n64	n64	Nintendo 64	N64	1.37
+console	md	md	Mega Drive	Mega Drive	0.71
+console	gc	gc	GameCube	GameCube	0.71
+console	wii	wii	Wii	Wii	0.71
+console	wiiu	wiiu	Wii U	Wii U	0.71
+console	psx	ps	PlayStation	PS1	1
+console	ps2	ps	PlayStation 2	PS2	0.71
+console	ps3	ps	PlayStation 3	PS3	0.71
+console	ps4	ps	PlayStation 4	PS4	0.71
+console	psp	umd	PSP	PSP	0.58
+console	psvita	card	PlayStation Vita	PS Vita	0.71
+console	saturn	ps	Saturn	Saturn	0.71
+console	pce	card	PC Engine	PC Engine	0.71
+console	vb	card	Virtual Boy	Virtual Boy	0.71
+console	ws	card	WonderSwan	WonderSwan	0.71
+console	zx	card	other	other	0.71
+label	nds/A	0	3
+label	switch/0100000000010000	2	1
+label	snes/0F3A9C5E77B1D2468ACE0123456789ABCDEF0123	5	1
+label	gc/GZZP01	4	0
+label	psp/ULUS00000DATA00	4	1
+label	n3ds/00FF3FF0	7	3
+label	gba/ÉTÉ	4	3
+label	zx/	0	3
+label	nds/0	3	1
+label	nds/1	0	3
+label	nds/2	1	0
+label	nds/3	6	2
+label	nds/4	7	3
+label	nds/5	4	2
+label	nds/6	5	2
+label	nds/7	2	1
+label	nds/8	3	1
+label	nds/9	0	0
+label	nds/10	0	1
+label	nds/11	3	3
+label	nds/12	6	0
+label	nds/13	1	2
+label	nds/14	4	3
+label	nds/15	7	1
+label	nds/16	2	3
+label	nds/17	5	0
+label	nds/18	0	2
+label	nds/19	3	3
+label	nds/20	3	3
+label	nds/21	0	1
+label	nds/22	1	2
+label	nds/23	6	0
+label	nds/24	7	1
+label	nds/25	4	3
+label	nds/26	5	0
+label	nds/27	2	3
+label	nds/28	3	2
+label	nds/29	0	1
+label	nds/30	2	1
+label	nds/31	5	3
+label	nds/32	4	2
+label	nds/33	7	0
+label	nds/34	6	3
+label	nds/35	1	0
+label	nds/36	0	0
+label	nds/37	3	1
+label	nds/38	2	2
+label	nds/39	5	3
+label	nds/40	5	3
+label	nds/41	2	1
+label	nds/42	7	0
+label	nds/43	4	2
+label	nds/44	1	1
+label	nds/45	6	3
+label	nds/46	3	1
+label	nds/47	0	0
+label	nds/48	5	2
+label	nds/49	2	1
+label	nds/50	4	3
+label	nds/51	7	0
+label	nds/52	2	2
+label	nds/53	5	3
+label	nds/54	0	0
+label	nds/55	3	2
+label	nds/56	6	0
+label	nds/57	1	1
+label	nds/58	4	2
+label	nds/59	7	0
+label	nds/60	7	2
+label	nds/61	4	0
+label	nds/62	5	1
+label	nds/63	2	0
+name	nds	La montagne de lune	5.4	big
+name	nds	Contrebandiers	4.2	small
+name	nds	Les extraordinaires aventures du capitaine	4.2	small
+name	nds	Île perdue	5.4	big
+name	nds	Go	5.4	big
+name	nds	Star Runner	5.4	big
+name	nds	Un deux trois quatre cinq six sept	5.4	big
+name	nds	Anticonstitutionnellement	4.2	small
+name	nds	The Very Long Adventure of the Little Comet and its Friends	5.4	small
+name	n3ds	La montagne de lune	5.4	big
+name	n3ds	Contrebandiers	4.2	small
+name	n3ds	Les extraordinaires aventures du capitaine	4.2	small
+name	n3ds	Île perdue	5.4	big
+name	n3ds	Go	5.4	big
+name	n3ds	Star Runner	5.4	big
+name	n3ds	Un deux trois quatre cinq six sept	5.4	small
+name	n3ds	Anticonstitutionnellement	4.2	small
+name	n3ds	The Very Long Adventure of the Little Comet and its Friends	5.4	small
+name	switch	La montagne de lune	5.1	small
+name	switch	Contrebandiers	4.2	small
+name	switch	Les extraordinaires aventures du capitaine	4.2	small
+name	switch	Île perdue	5.4	big
+name	switch	Go	5.4	big
+name	switch	Star Runner	5.4	big
+name	switch	Un deux trois quatre cinq six sept	5.4	small
+name	switch	Anticonstitutionnellement	4.2	small
+name	switch	The Very Long Adventure of the Little Comet and its Friends	4.5	small
+name	gba	La montagne de lune	5.4	big
+name	gba	Contrebandiers	5	small
+name	gba	Les extraordinaires aventures du capitaine	4.7	small
+name	gba	Île perdue	5.4	big
+name	gba	Go	5.4	big
+name	gba	Star Runner	5.4	big
+name	gba	Un deux trois quatre cinq six sept	5.4	small
+name	gba	Anticonstitutionnellement	4.2	small
+name	gba	The Very Long Adventure of the Little Comet and its Friends	5.4	small
+name	gb	La montagne de lune	5.4	big
+name	gb	Contrebandiers	4.2	small
+name	gb	Les extraordinaires aventures du capitaine	4.2	small
+name	gb	Île perdue	5.4	big
+name	gb	Go	5.4	big
+name	gb	Star Runner	5.4	big
+name	gb	Un deux trois quatre cinq six sept	5.4	small
+name	gb	Anticonstitutionnellement	4.2	small
+name	gb	The Very Long Adventure of the Little Comet and its Friends	5.4	small
+name	nes	La montagne de lune	5.4	big
+name	nes	Contrebandiers	4.2	small
+name	nes	Les extraordinaires aventures du capitaine	4.2	small
+name	nes	Île perdue	5.4	big
+name	nes	Go	5.4	big
+name	nes	Star Runner	5.4	big
+name	nes	Un deux trois quatre cinq six sept	5.4	big
+name	nes	Anticonstitutionnellement	4.2	small
+name	nes	The Very Long Adventure of the Little Comet and its Friends	5.3	small
+name	snes	La montagne de lune	5.4	big
+name	snes	Contrebandiers	4.2	small
+name	snes	Les extraordinaires aventures du capitaine	4.2	small
+name	snes	Île perdue	5.4	big
+name	snes	Go	5.4	big
+name	snes	Star Runner	5.4	big
+name	snes	Un deux trois quatre cinq six sept	5.4	small
+name	snes	Anticonstitutionnellement	4.2	small
+name	snes	The Very Long Adventure of the Little Comet and its Friends	5.4	small
+name	n64	La montagne de lune	5.4	big
+name	n64	Contrebandiers	4.2	small
+name	n64	Les extraordinaires aventures du capitaine	4.2	small
+name	n64	Île perdue	5.4	big
+name	n64	Go	5.4	big
+name	n64	Star Runner	5.4	big
+name	n64	Un deux trois quatre cinq six sept	5.4	small
+name	n64	Anticonstitutionnellement	4.2	small
+name	n64	The Very Long Adventure of the Little Comet and its Friends	5.4	small
+name	md	La montagne de lune	5.4	big
+name	md	Contrebandiers	4.5	small
+name	md	Les extraordinaires aventures du capitaine	4.2	small
+name	md	Île perdue	5.4	big
+name	md	Go	5.4	big
+name	md	Star Runner	5.4	big
+name	md	Un deux trois quatre cinq six sept	5.4	small
+name	md	Anticonstitutionnellement	4.2	small
+name	md	The Very Long Adventure of the Little Comet and its Friends	5.4	small
+name	gc	La montagne de lune	4.6	big
+name	gc	Contrebandiers	4.6	small
+name	gc	Les extraordinaires aventures du capitaine	4.4	small
+name	gc	Île perdue	4.6	big
+name	gc	Go	4.6	big
+name	gc	Star Runner	4.6	big
+name	gc	Un deux trois quatre cinq six sept	4.6	small
+name	gc	Anticonstitutionnellement	3.8	small
+name	gc	The Very Long Adventure of the Little Comet and its Friends	4.6	small
+name	wii	La montagne de lune	4.6	big
+name	wii	Contrebandiers	4.6	big
+name	wii	Les extraordinaires aventures du capitaine	4.6	small
+name	wii	Île perdue	4.6	big
+name	wii	Go	4.6	big
+name	wii	Star Runner	4.6	big
+name	wii	Un deux trois quatre cinq six sept	4.6	small
+name	wii	Anticonstitutionnellement	3.8	small
+name	wii	The Very Long Adventure of the Little Comet and its Friends	4.6	small
+name	wiiu	La montagne de lune	4.6	big
+name	wiiu	Contrebandiers	4.6	big
+name	wiiu	Les extraordinaires aventures du capitaine	4.6	small
+name	wiiu	Île perdue	4.6	big
+name	wiiu	Go	4.6	big
+name	wiiu	Star Runner	4.6	big
+name	wiiu	Un deux trois quatre cinq six sept	4.6	small
+name	wiiu	Anticonstitutionnellement	3.8	small
+name	wiiu	The Very Long Adventure of the Little Comet and its Friends	4.6	small
+name	ps	La montagne de lune	4.6	big
+name	ps	Contrebandiers	4.6	big
+name	ps	Les extraordinaires aventures du capitaine	4.6	small
+name	ps	Île perdue	4.6	big
+name	ps	Go	4.6	big
+name	ps	Star Runner	4.6	big
+name	ps	Un deux trois quatre cinq six sept	4.6	small
+name	ps	Anticonstitutionnellement	3.8	small
+name	ps	The Very Long Adventure of the Little Comet and its Friends	4.6	small
+name	umd	La montagne de lune	4.6	big
+name	umd	Contrebandiers	4.6	big
+name	umd	Les extraordinaires aventures du capitaine	4.6	small
+name	umd	Île perdue	4.6	big
+name	umd	Go	4.6	big
+name	umd	Star Runner	4.6	big
+name	umd	Un deux trois quatre cinq six sept	4.6	small
+name	umd	Anticonstitutionnellement	3.8	small
+name	umd	The Very Long Adventure of the Little Comet and its Friends	4.6	small
+name	card	La montagne de lune	5.4	big
+name	card	Contrebandiers	4.2	small
+name	card	Les extraordinaires aventures du capitaine	4.2	small
+name	card	Île perdue	5.4	big
+name	card	Go	5.4	big
+name	card	Star Runner	5.4	big
+name	card	Un deux trois quatre cinq six sept	5.4	big
+name	card	Anticonstitutionnellement	4.2	small
+name	card	The Very Long Adventure of the Little Comet and its Friends	5.4	small
+name	none	La montagne de lune	5.4	big
+name	none	Contrebandiers	4.2	small
+name	none	Les extraordinaires aventures du capitaine	4.2	small
+name	none	Île perdue	5.4	big
+name	none	Go	5.4	big
+name	none	Star Runner	5.4	big
+name	none	Un deux trois quatre cinq six sept	5.4	big
+name	none	Anticonstitutionnellement	4.2	small
+name	none	The Very Long Adventure of the Little Comet and its Friends	5.4	small
+box	0.3	56	27	47	3	1	23	45
+box	0.3	44	27	47	3	1	23	45
+box	0.3	32	27	47	3	1	23	45
+box	0.58	56	30	47	3	1	26	45
+box	0.58	44	30	47	3	1	26	45
+box	0.58	32	30	47	3	1	26	45
+box	0.62	56	32	47	3	1	28	45
+box	0.62	44	32	47	3	1	28	45
+box	0.62	32	32	47	3	1	28	45
+box	0.71	56	36	47	3	1	32	45
+box	0.71	44	36	47	3	1	32	45
+box	0.71	32	32	41	3	1	28	39
+box	0.9	56	43	45	3	1	39	43
+box	0.9	44	43	45	3	1	39	43
+box	0.9	32	32	33	3	1	28	31
+box	1	56	45	43	3	1	41	41
+box	1	44	44	42	3	1	40	40
+box	1	32	32	30	3	1	28	28
+box	1.12	56	48	41	3	1	44	39
+box	1.12	44	44	38	3	1	40	36
+box	1.12	32	32	27	3	1	28	25
+box	1.37	56	52	37	3	1	48	35
+box	1.37	44	44	31	3	1	40	29
+box	1.37	32	31	22	3	1	27	20
+box	1.6	56	57	35	3	1	53	33
+box	1.6	44	44	27	3	1	40	25
+box	1.6	32	33	20	3	1	29	18
+box	2.4	56	57	35	3	1	53	33
+box	2.4	44	44	27	3	1	40	25
+box	2.4	32	33	20	3	1	29	18
+order		nds/A Alpha,switch/B Bravo,gba/C Charlie,nds/D Delta,switch/E Echo,psx/F Foxtrot	gba/C,nds/A,nds/D,switch/B,switch/E,psx/F
+order	switch/E	nds/A Alpha,switch/B Bravo,gba/C Charlie,nds/D Delta,switch/E Echo,psx/F Foxtrot	switch/E,switch/B,gba/C,nds/A,nds/D,psx/F
+order	nds/D	nds/A Alpha,switch/B Bravo,gba/C Charlie,nds/D Delta,switch/E Echo,psx/F Foxtrot	nds/D,nds/A,gba/C,switch/B,switch/E,psx/F
+order	psx/F	nds/A Alpha,switch/B Bravo,gba/C Charlie,nds/D Delta,switch/E Echo,psx/F Foxtrot	psx/F,gba/C,nds/A,nds/D,switch/B,switch/E

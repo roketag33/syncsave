@@ -45,7 +45,7 @@ class PathTest : WithThePc() {
         type(name)
         pad("save")
         pad("zero")
-        await("the new save", 60) { m -> m.screen == Screen.GAME && !m.busy && m.game!!.playthroughs.any { it.active && it.name == name } }
+        await("the new save", 60) { m -> m.screen == Screen.HOME && !m.busy && m.game!!.playthroughs.any { it.active && it.name == name } }
     }
 
     private fun nothingOpened() {
@@ -144,7 +144,7 @@ class PathTest : WithThePc() {
         assertEquals("player-${two.players[1].id}", focused())
         press(KeyEvent.KEYCODE_BUTTON_A)
         val m = await("the games of the new player", 60) { it.screen == Screen.HOME && !it.busy && it.players.size == 2 && it.player != "main" }
-        awaitText(text("android.games.of", "name" to "Zoe"))
+        awaitText("Zoe")
         assertEquals(listOf("Leo" to 0, "Zoe" to 1), m.players.map { it.name to it.rank })
         assertFalse("the save of Leo is left to Zoe", shell("ls /sdcard/Roms/nds").lines().any { it == DS_SAVE.removePrefix("nds/") })
         synced()
@@ -155,7 +155,7 @@ class PathTest : WithThePc() {
         assertEquals("player-${m.player}", focused())
         pad("player-main")
         await("the games of Leo", 60) { it.screen == Screen.HOME && !it.busy && it.player == "main" }
-        awaitText(text("android.games.of", "name" to "Leo"))
+        awaitText("Leo")
         assertEquals(theirs, saved("melonds", DS_SAVE))
         report("deux joueurs : un nom à la manette, chacun sa sauvegarde, l'anneau sur le dernier")
     }
@@ -178,7 +178,7 @@ class PathTest : WithThePc() {
         press(KeyEvent.KEYCODE_BUTTON_B)
         assertEquals("Kids", await("the name again") { it.screen == Screen.RENAME }.draft)
         press(KeyEvent.KEYCODE_BUTTON_B)
-        awaitScreen(Screen.GAME)
+        awaitScreen(Screen.HOME)
         assertEquals(1, names().size)
         assertEquals(theirs, saved("melonds", DS_SAVE))
 
@@ -188,9 +188,9 @@ class PathTest : WithThePc() {
         pad("save")
         awaitText(text("android.begin.copy", "name" to text("android.saves.first")))
         pad("copy")
-        await("the copy", 60) { m -> m.screen == Screen.GAME && !m.busy && m.game!!.playthroughs.size == 2 }
+        await("the copy", 60) { m -> m.screen == Screen.HOME && !m.busy && m.game!!.playthroughs.size == 2 }
         assertEquals(listOf("", "Copy"), names())
-        assertEquals(currentSave(), focused())
+        assertEquals("play", focused())
         assertEquals(theirs, saved("melonds", DS_SAVE))
 
         // From the beginning: the game finds nothing.
@@ -204,7 +204,7 @@ class PathTest : WithThePc() {
         pad("save-main")
         type("mine")
         pad("save")
-        await("the name", 60) { it.screen == Screen.GAME && !it.busy && it.game!!.playthroughs[0].name == "Mine" }
+        await("the name", 60) { it.screen == Screen.HOME && !it.busy && it.game!!.playthroughs[0].name == "Mine" }
         report("nouvelle sauvegarde : le nom d'abord, puis du début ou en copie ; « Retour » n'écrit rien")
     }
 
@@ -214,7 +214,7 @@ class PathTest : WithThePc() {
         melonDS()
         openGame("Comet Quest")
         begin("Kids")
-        pad("save-main")
+        playSave("main")
         awaitEmulator(MELON, 60)
         assertEquals("the emulator opened before the save", theirs, saved("melonds", DS_SAVE))
         assertEquals("main", onMain { app.session.model }.folders[0].games.first { it.name == "Comet Quest" }.holds)
@@ -231,8 +231,8 @@ class PathTest : WithThePc() {
         am("start -W -n $LIST")
         assertFalse("melonDS did not run", stopped(MELON))
         open()
-        await("the saves", 60) { it.screen == Screen.GAME && !it.scanning && !it.busy }
-        pad("save-main")
+        await("the saves", 60) { it.screen == Screen.HOME && !it.scanning && !it.busy }
+        playSave("main")
         await("the emulator to close", 60) { it.gate?.step == Step.CLOSE && !it.busy }
         awaitText(text("android.gate.close_save", "name" to "melonDS", "save" to text("android.saves.first")))
         awaitText(text("android.gate.play_held", "save" to "Kids"))
@@ -255,7 +255,7 @@ class PathTest : WithThePc() {
         begin("Kids")
         firstSave("kids at level 1")
         host("mode", "m" to "down")
-        pad("save-main")
+        playSave("main")
         await("the refusal", 60) { it.gate?.step == Step.HELD && !it.busy }
         awaitText(text("android.held.offline"))
         assertEquals("retry", focused())
@@ -286,7 +286,7 @@ class PathTest : WithThePc() {
         press(KeyEvent.KEYCODE_BUTTON_B)
         synced()
         openGame("Comet Quest")
-        pad("save-main")
+        playSave("main")
         awaitEmulator(MELON, 60)
         am("force-stop $MELON")
         open()
@@ -295,7 +295,7 @@ class PathTest : WithThePc() {
         host("play", "case" to "melonds", "words" to "level 6, on the PC")
         openGame("Comet Quest")
         val kids = onMain { app.session.model.game!!.playthroughs.first { it.name == "Kids" }.id }
-        pad("save-$kids")
+        playSave(kids)
         await("the two versions", 60) { it.gate?.step == Step.CONFLICT && !it.busy }
         assertEquals("choose", focused())
         nothingOpened()
@@ -306,7 +306,7 @@ class PathTest : WithThePc() {
         press(KeyEvent.KEYCODE_BUTTON_B)
         openedAgain()
         SystemClock.sleep(1_500)
-        assertTrue("${onMain { app.session.model.screen }}", onMain { app.session.model.screen } in listOf(Screen.HOME, Screen.GAME))
+        assertTrue("${onMain { app.session.model.screen }}", onMain { app.session.model.screen } in listOf(Screen.HOME, Screen.GATE))
         report("conflit : l'émulateur reste fermé, le choix passe avant, et « Qui joue ? » ne le cache pas")
     }
 }

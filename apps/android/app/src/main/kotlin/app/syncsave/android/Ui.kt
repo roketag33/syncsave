@@ -20,6 +20,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.syncsave.core.mobile.QR
@@ -60,6 +62,12 @@ class Ui(val context: Context) {
 
     val width: Int get() = metrics.widthPixels
     val height: Int get() = metrics.heightPixels
+
+    /** The height that the bars of Android and the camera leave. */
+    val free: Int = context.getSystemService(WindowManager::class.java).currentWindowMetrics.let { m ->
+        val bars = m.windowInsets.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
+        m.bounds.height() - bars.top - bars.bottom
+    }
 
     /** Pixel face: its grid counts 27 pixels to the em, so a size is a
      *  multiple of 13.5 px. */
