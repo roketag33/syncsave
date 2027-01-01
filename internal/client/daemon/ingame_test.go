@@ -21,6 +21,17 @@ func (f *fixture) plays(d time.Duration) {
 	}
 }
 
+// savesInGame writes the save as the emulator does, at the time of the simulated
+// clock: two writes of a test are closer than the clock of some file systems.
+func (f *fixture) savesInGame(content []byte) {
+	f.t.Helper()
+	retroWrite(f.t, f.melonFile(), content)
+	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC).Add(f.clock.Now())
+	if err := os.Chtimes(f.melonFile(), at, at); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 func inGame(t *testing.T) (*fixture, *servicetest.Service) {
 	t.Helper()
 	f, svc := melonAlone(t)
@@ -37,7 +48,7 @@ func TestASaveLeavesDuringTheGame(t *testing.T) {
 		t.Fatalf("%d versions before any save in the game", n)
 	}
 	one, two, three := synthtest.NDSSave("hour one"), synthtest.NDSSave("hour two"), synthtest.NDSSave("the last minute")
-	retroWrite(t, f.melonFile(), one)
+	f.savesInGame(one)
 	f.plays(45 * time.Second)
 	wantHead(t, svc, ndsKey, progress1) // it may still be written
 	f.plays(time.Minute)
@@ -50,10 +61,10 @@ func TestASaveLeavesDuringTheGame(t *testing.T) {
 		t.Errorf("%d versions, want 2", n)
 	}
 	// Two saves close to one another: the second one waits its turn.
-	retroWrite(t, f.melonFile(), two)
+	f.savesInGame(two)
 	f.plays(90 * time.Second)
 	wantHead(t, svc, ndsKey, two)
-	retroWrite(t, f.melonFile(), three)
+	f.savesInGame(three)
 	f.plays(5 * time.Minute)
 	wantHead(t, svc, ndsKey, two)
 	// The end of the game never waits.
@@ -68,7 +79,7 @@ func TestASaveLeavesDuringTheGame(t *testing.T) {
 func TestASaveThatMovesDoesNotLeave(t *testing.T) {
 	f, svc := inGame(t)
 	for i := range 12 {
-		retroWrite(t, f.melonFile(), synthtest.NDSSave("writing "+string(rune('a'+i))))
+		f.savesInGame(synthtest.NDSSave("writing "+string(rune('a'+i))))
 		f.plays(30 * time.Second)
 	}
 	wantHead(t, svc, ndsKey, progress1)
@@ -77,7 +88,7 @@ func TestASaveThatMovesDoesNotLeave(t *testing.T) {
 // The power goes during the game: what was saved a while ago is at the Service.
 func TestThePowerGoesDuringTheGame(t *testing.T) {
 	f, svc := inGame(t)
-	retroWrite(t, f.melonFile(), progress2)
+	f.savesInGame(progress2)
 	f.plays(2 * time.Minute)
 	if err := os.Remove(f.melonFile()); err != nil { // the disk with it
 		t.Fatal(err)
@@ -102,7 +113,7 @@ func TestAnotherDevicePlaysDuringTheGame(t *testing.T) {
 	f.plays(3 * time.Minute)
 	wantFile(t, f.melonFile(), progress1)
 	mine := synthtest.NDSSave("on the PC, in the game")
-	retroWrite(t, f.melonFile(), mine)
+	f.savesInGame(mine)
 	f.plays(2 * time.Minute)
 	wantFile(t, f.melonFile(), mine)
 	wantHead(t, svc, ndsKey, theirs)
@@ -117,7 +128,7 @@ func TestASaveInTheGameKeepsItsPlaythrough(t *testing.T) {
 	f, svc := inGame(t)
 	id := activeID(t, f.playthrough(newOne), ndsHash)
 	mine := synthtest.NDSSave("the first one goes on")
-	retroWrite(t, f.melonFile(), mine)
+	f.savesInGame(mine)
 	f.plays(2 * time.Minute)
 	wantHead(t, svc, ndsKey, mine)
 	wantFile(t, f.melonFile(), mine)
@@ -135,7 +146,7 @@ func TestASaveInTheGameKeepsItsPlaythrough(t *testing.T) {
 func TestASaveInTheGameWithoutTheNetwork(t *testing.T) {
 	f, svc := inGame(t)
 	svc.Down()
-	retroWrite(t, f.melonFile(), progress2)
+	f.savesInGame(progress2)
 	f.plays(2 * time.Minute)
 	svc.Up()
 	f.plays(2 * time.Minute)
