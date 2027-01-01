@@ -512,9 +512,9 @@ func TestKnownHeads(t *testing.T) {
 	if _, ok := s.KnownHeadOf(keyA); ok {
 		t.Fatal("an empty state knows a Head")
 	}
-	s.SetKnownHead(keyA, &h1)
-	s.SetKnownHead(keyB, &h2)
-	s.SetKnownHead(keyA, &h3)
+	s.SetKnownHead(keyA, &h1, nil)
+	s.SetKnownHead(keyB, &h2, nil)
+	s.SetKnownHead(keyA, &h3, nil)
 	if got, ok := s.KnownHeadOf(keyA); !ok || got != h3 {
 		t.Errorf("Head of A = %q, %v; want %q", got, ok, h3)
 	}
@@ -535,8 +535,8 @@ func TestKnownHeads(t *testing.T) {
 	if got, ok := again.KnownHeadOf(keyB); !ok || got != h2 {
 		t.Errorf("after a round trip, Head of B = %q, %v; want %q", got, ok, h2)
 	}
-	again.SetKnownHead(keyB, nil)
-	again.SetKnownHead(keyB, nil)
+	again.SetKnownHead(keyB, nil, nil)
+	again.SetKnownHead(keyB, nil, nil)
 	if _, ok := again.KnownHeadOf(keyB); ok || len(again.KnownHeads) != 1 {
 		t.Errorf("after forgetting B: %+v", again.KnownHeads)
 	}
@@ -551,5 +551,23 @@ func TestKnownHeads(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "known_heads") {
 		t.Errorf("a state without known Heads writes the field:\n%s", raw)
+	}
+}
+
+// AD-25: the origin of a Head goes with that Head only, and an answer without
+// it does not erase the one of the same Head.
+func TestKnownHeadOrigin(t *testing.T) {
+	key := protocol.SaveKey{System: "nds", TitleID: "x", FormatFamily: "nds-save", Slot: "main"}
+	h1, h2 := "sha256:"+strings.Repeat("1", 64), "sha256:"+strings.Repeat("2", 64)
+	info := &protocol.HeadInfo{DeviceID: "d", DeviceName: "PC"}
+	var s State
+	s.SetKnownHead(key, &h1, info)
+	s.SetKnownHead(key, &h1, nil)
+	if got := s.HeadInfoOf(key); got == nil || *got != *info {
+		t.Errorf("the same Head lost its origin: %+v", got)
+	}
+	s.SetKnownHead(key, &h2, nil)
+	if got := s.HeadInfoOf(key); got != nil {
+		t.Errorf("another Head took the origin of the first: %+v", got)
 	}
 }

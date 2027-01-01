@@ -507,6 +507,9 @@ type Ops struct {
 	// fresh is true during a run once the Heads of the Service were read
 	// in that run (see knownHead).
 	fresh bool
+	// askedDates is true once this process asked for the full list of Saves:
+	// what it does not know of the Heads, the Service did not tell.
+	askedDates bool
 	// offline is true when the last run of this process could not reach
 	// the Service; Status reports it (E04-REQ-16).
 	offline bool

@@ -135,6 +135,24 @@ func TestCommitMovesHead(t *testing.T) {
 	if n := count(t, pool, `SELECT count(*) FROM versions WHERE version_id = $1 AND session_duration_ms = 90000 AND parent_version_id = $2`, v2, v1); n != 1 {
 		t.Error("second version metadata not recorded")
 	}
+
+	// AD-25: the Head says when the Service received it and from which Device,
+	// in the answer to the commit as in the lists.
+	want := protocol.HeadInfo{DeviceID: dev.ID, DeviceName: "PC", ReceivedAt: fixed}
+	if next.HeadInfo == nil || *next.HeadInfo != want || again.HeadInfo == nil || *again.HeadInfo != want {
+		t.Errorf("origin of the Head after a commit = %+v, then %+v, want %+v", again.HeadInfo, next.HeadInfo, want)
+	}
+	// Restored from another Device a day later: the progress keeps its date.
+	deck := enroll(t, st, dev.PlayerID, "Deck")
+	store.SetClock(st, func() time.Time { return fixed.Add(24 * time.Hour) })
+	back, err := st.Commit(ctx, store.CommitInput{PlayerID: dev.PlayerID, DeviceID: deck.ID, Key: testKey, VersionID: v1, BaseVersionID: ptr(v2)})
+	if err != nil || back.HeadInfo == nil || *back.HeadInfo != want {
+		t.Errorf("origin of a restored Head = %+v, %v, want %+v", back.HeadInfo, err, want)
+	}
+	saves, err := st.Saves(ctx, dev.PlayerID)
+	if err != nil || len(saves) != 1 || saves[0].HeadInfo == nil || *saves[0].HeadInfo != want {
+		t.Errorf("saves = %+v, %v, want the origin %+v", saves, err, want)
+	}
 }
 
 // E02-REQ-11, E02-REQ-12, INV-4: a stale base keeps the Version, opens one

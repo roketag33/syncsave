@@ -871,7 +871,7 @@ func (s *Service) applyCommit(w http.ResponseWriter, r *http.Request, d device) 
 		headChanged(w, sv, c.id)
 		return
 	}
-	writeJSON(w, http.StatusOK, protocol.CommitResponse{SaveID: sv.id, Head: *sv.head})
+	writeJSON(w, http.StatusOK, protocol.CommitResponse{SaveID: sv.id, Head: *sv.head, HeadInfo: sv.headInfo(s.nameOf)})
 }
 
 // now is the next reception time of the Service clock.
@@ -934,10 +934,22 @@ func (sv *save) versionInfo(id string, nameOf func(string) string) protocol.Vers
 	return protocol.VersionInfo{VersionID: id}
 }
 
+// headInfo is the origin of the Head of sv; nil for one set by SetHead.
+func (sv *save) headInfo(nameOf func(string) string) *protocol.HeadInfo {
+	if sv.head == nil {
+		return nil
+	}
+	v := sv.versionInfo(*sv.head, nameOf)
+	if v.DeviceID == "" {
+		return nil
+	}
+	return &protocol.HeadInfo{DeviceID: v.DeviceID, DeviceName: v.DeviceName, ReceivedAt: v.ReceivedAt}
+}
+
 // info is the Save as GET /v1/saves and GET /v1/changes give it: the
 // Versions of a Conflict ordered by reception at the Service.
 func (sv *save) info(nameOf func(string) string) protocol.SaveInfo {
-	out := protocol.SaveInfo{SaveID: sv.id, Key: sv.key, Head: copyStr(sv.head), OpenConflicts: []protocol.ConflictInfo{}}
+	out := protocol.SaveInfo{SaveID: sv.id, Key: sv.key, Head: copyStr(sv.head), HeadInfo: sv.headInfo(nameOf), OpenConflicts: []protocol.ConflictInfo{}}
 	for _, c := range sv.conflicts {
 		vs := []protocol.VersionInfo{sv.versionInfo(c.head, nameOf), sv.versionInfo(c.incoming, nameOf)}
 		sort.SliceStable(vs, func(i, j int) bool {

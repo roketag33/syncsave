@@ -21,7 +21,7 @@ func TestAdoptForgetsKnownHeadsOfFormerPlayer(t *testing.T) {
 	head := "sha256:" + strings.Repeat("ab", 32)
 	st := &state.State{}
 	adopt(st, "http://127.0.0.1:1", "token-a", "device-1", "player-a")
-	st.SetKnownHead(key, &head)
+	st.SetKnownHead(key, &head, nil)
 	st.KnownHeadsComplete = true
 
 	adopt(st, "http://127.0.0.1:1", "token-a2", "device-1", "player-a")

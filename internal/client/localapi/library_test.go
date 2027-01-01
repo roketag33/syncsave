@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/client/daemon"
 	"github.com/roketag33/syncsave/internal/protocol"
@@ -18,8 +19,11 @@ type libraryExec struct {
 }
 
 var aLibrary = daemon.LibraryResult{
-	Profile: "main", Profiles: []daemon.LibraryProfile{{ID: "main"}, {ID: "abcd2345", Name: "Zoé"}},
-	Games: []daemon.LibraryGame{{System: "nds", TitleID: "x", Adapter: "melonds", Playthroughs: []daemon.LibraryPlaythrough{{ID: "main", Active: true, Here: true, Started: true}}}},
+	Profile: "main", Profiles: []daemon.LibraryProfile{{ID: "main"}, {ID: "abcd2345", Name: "Zoé", Rank: 1}},
+	Games: []daemon.LibraryGame{{System: "nds", TitleID: "x", Adapter: "melonds", Playthroughs: []daemon.LibraryPlaythrough{{
+		ID: "main", Active: true, Here: true, Started: true,
+		LastSavedAt: ptr(time.Date(2026, 12, 31, 21, 14, 0, 0, time.UTC)), LastDeviceName: "PC", LastOnThisDevice: true,
+	}}}},
 }
 
 func (e *libraryExec) answer(v any) (daemon.LibraryResult, error) {

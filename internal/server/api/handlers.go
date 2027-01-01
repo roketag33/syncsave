@@ -123,7 +123,7 @@ func (s *server) handleCommit(w http.ResponseWriter, r *http.Request, dev store.
 		s.internalError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, protocol.CommitResponse{SaveID: res.SaveID, Head: res.Head})
+	writeJSON(w, http.StatusOK, protocol.CommitResponse{SaveID: res.SaveID, Head: res.Head, HeadInfo: res.HeadInfo})
 }
 
 // decodeJSON reads one JSON object of at most maxJSONBytes into v. Unknown

@@ -1,8 +1,8 @@
 # /// script
-# requires-python = ">=3.11"
+# requires-python = ">=3.12"
 # dependencies = ["numpy==2.5.5", "pillow==13.0.0"]
 # ///
-"""Draws the pictures of the site, pixel by pixel.
+"""Draws the pictures of the site and of the applications, pixel by pixel.
 
     uv run web/landing/art/draw.py web/landing/static/img [--look DIR]
 
@@ -796,6 +796,66 @@ def rest():
     return a
 
 
+# The players of the applications, around the fire.
+
+# The cape of each player, in the order of the Service, the main one first:
+# red, blue, green, violet, orange, pink, turquoise, grey. Never yellow, which
+# is the save. Each one: cape, shade, light.
+CAPES = [
+    ('#d8402c', '#96271f', '#f4714f'), ('#2f6fb0', '#1d4677', '#62a5dc'), ('#3f8f58', '#27603b', '#74c285'), ('#8253a8', '#553374', '#b288d4'),
+    ('#e07a1f', '#944c12', '#ffab5c'), ('#cf5f93', '#8a3560', '#f092bb'), ('#2f9c9a', '#1b6264', '#6bd0c8'), ('#7f8a96', '#525b68', '#b3bdc6'),
+]
+
+
+def players():
+    """One traveller of 16 x 18 by cape, then the outline of a new one."""
+    a = Canvas(0, 0, 16 * (len(CAPES) + 1), 18)
+    rows = (HERO + LEGS[0])[-18:]
+    for i, (cape, shade, light) in enumerate(CAPES):
+        a.sprite(i * 16, 0, rows, dict(HERO_PAL, R=cape, r=shade, O=light))
+    x0 = len(CAPES) * 16
+    solid = {(i, j) for j, row in enumerate(rows) for i, ch in enumerate(row) if ch in HERO_PAL}
+    for i, j in solid:
+        rim = any((i + dx, j + dy) not in solid for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+        a.put(x0 + i, j, '#7fb0ab' if rim else '#142c3c')
+    return a.px
+
+
+def fireside():
+    """Who plays: a camp at night, the fire in the middle, room on both sides.
+
+    The ground is 24 pixels above the bottom, and the top row is the night of
+    the page above.
+    """
+    a = Canvas(0, GROUND - 176, 640, 200, mood=1, seed=11)
+    mid = 320
+    for y in a.ys:
+        for x in a.xs:
+            a.put(x, y, NIGHT[0])
+    top = Canvas(a.x, a.y, a.w, a.h, mood=1)
+    sky(top, (Sun(NIGHT, mid, 176, 300, 118),), 0.2)
+    a.px = top.px
+    stars(a, 250, (), a.y + 2, 140)
+    lit = lambda x: x < mid
+    mountains(a, [(px, py, wl, wr) for px, py, wl, wr in (
+        (20, 128, 40, 44), (98, 138, 34, 34), (172, 124, 40, 44), (263, 140, 26, 26), (297, 154, 18, 20), (373, 136, 26, 30), (446, 142, 30, 34), (520, 122, 44, 40), (604, 134, 38, 40))], lit)
+    near = [(0, 160), (90, 167), (200, 165), (279, 174), (320, 179), (361, 174), (440, 165), (550, 168), (640, 161)]
+    side = lambda x: 1 if x < mid else -1
+    firs(a, near, NEAR, 0, 268, 8, (16, 32), side)
+    firs(a, near, NEAR, 374, 640, 8, (16, 32), side)
+    ridge(a, near, NEAR, side)
+    soil(a)
+    for y in a.ys:
+        for x in a.xs:
+            d = np.hypot((x - mid) / 58, (y - 177) / 24)
+            if d < 1 and BAYER[y % 4, x % 4] < (1 - d) * 0.6:
+                r, g, b = a.get(x, y)
+                a.put(x, y, (min(255, r + 64), min(255, g + 30), min(255, b + 4)))
+    fire = [''.join(ch * 2 for ch in row) for row in FIRE for _ in (0, 1)]
+    a.sprite(mid - 7, GROUND - 13, fire, FIRE_PAL)
+    return a
+
+
 # What the page never syncs, in cold greys: nothing here is a save.
 
 COLD = ('#7f979d', '#b7c6c4', '#3f5963')
@@ -924,7 +984,8 @@ def main():
         save(slots.crop(x, 146, 52, 40), f'slot-{name}')
     save(moon(), 'moon')
     save(traveller(), 'walk')
-    for name, draw in (('step-1', step_install), ('step-2', step_find), ('step-3', step_play), ('dawn', dawn), ('lost', lost), ('rest', rest)):
+    save(players(), 'players')
+    for name, draw in (('step-1', step_install), ('step-2', step_find), ('step-3', step_play), ('dawn', dawn), ('lost', lost), ('rest', rest), ('fireside', fireside)):
         save(draw().px, name)
     for kind in ('pc', 'deck', 'hand', 'phone'):
         save(small(kind), f'small-{kind}')
@@ -954,7 +1015,7 @@ def main():
             full.alpha_composite(Image.fromarray(view.px, 'RGBA'), (x - X0, y - Y0))
         full.alpha_composite(Image.fromarray(device, 'RGBA'), (BODIES[0] - X0, BODIES[1] - Y0))
         full.resize((W * 3, H * 3), Image.NEAREST).convert('RGB').save(look / 'look-world.png')
-        names = ['step-1', 'step-2', 'step-3', 'slot-pc', 'slot-deck', 'slot-hand', 'lost', 'rest', 'small-pc', 'small-deck', 'small-hand', 'small-phone', 'never', 'save', 'tick', 'mark', 'icon', 'moon', 'walk']
+        names = ['step-1', 'step-2', 'step-3', 'slot-pc', 'slot-deck', 'slot-hand', 'lost', 'rest', 'small-pc', 'small-deck', 'small-hand', 'small-phone', 'never', 'save', 'tick', 'mark', 'icon', 'moon', 'walk', 'players']
         sheet, x, y, line = Image.new('RGBA', (1500, 1320), rgb('#0b1a28') + (255,)), 10, 10, 0
         for name in names:
             im = Image.open(out / f'{name}.png').convert('RGBA')
