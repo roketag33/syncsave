@@ -12,7 +12,7 @@ import { DaemonUnreachableError, type Transport } from '../api/transport';
 import { errorCode, type Outcome } from '../hooks/useDaemon';
 import { googleOffered, useGoogleDrive } from '../hooks/useGoogleDrive';
 import { languages, type Lang, type Translate } from '../i18n';
-import { emulatorNames, findEntry, laterRef } from '../model/conflicts';
+import { concernsHere, emulatorNames, findEntry, laterRef } from '../model/conflicts';
 import { gameLabel, gameNames as namesOfGames, isRemoved, pills, programName, type GameInfo } from '../model/games';
 import { causeKey } from '../model/problems';
 import { ConflictDialog } from './ConflictDialog';
@@ -984,6 +984,8 @@ export function FirstSyncStep({
   const [conflictsError, setConflictsError] = useState<string | null>(null);
   const [postponed, setPostponed] = useState<readonly string[]>([]);
   const [open, setOpen] = useState<ConflictEntry | null>(null);
+  /** The player ends the setup first: nothing is postponed, the main window asks again. */
+  const [skipped, setSkipped] = useState(false);
   const [trial, setTrial] = useState(false);
   const [emulators, setEmulators] = useState<ReadonlyMap<string, string>>(new Map());
   const [finishError, setFinishError] = useState<string | null>(null);
@@ -1044,11 +1046,14 @@ export function FirstSyncStep({
   const entryId = (e: ConflictEntry) => e.conflict_id || keyId(e.key);
   // The Conflicts still to decide before success (E04-REQ-78): "Later"
   // keeps a Conflict open and lets the setup end.
-  const pending = (conflicts?.conflicts ?? []).filter((e) => !e.postponed && !postponed.includes(entryId(e)));
+  // those of games this device has not are decided where the games are.
+  const pending = (conflicts?.conflicts ?? []).filter(
+    (e) => concernsHere(e, names) && !e.postponed && !postponed.includes(entryId(e)),
+  );
   const saved = new Set(
     (result?.items ?? []).filter((i) => i.state === 'up_to_date' && i.key).map((i) => keyId(i.key as { system: string; title_id: string })),
   ).size;
-  const done = result !== null && conflicts !== null && pending.length === 0;
+  const done = result !== null && conflicts !== null && (pending.length === 0 || skipped);
 
   const finish = async (tab: 'devices' | 'games') => {
     if (finishing) return;
@@ -1110,6 +1115,13 @@ export function FirstSyncStep({
           onRetry={() => void loadConflicts()}
           onDecide={(entry) => setOpen(entry)}
         />
+        {conflicts === null ? null : (
+          <div className="setup__actions">
+            <button type="button" className="button button--secondary" onClick={() => setSkipped(true)}>
+              {t('desktop.setup.decide_later')}
+            </button>
+          </div>
+        )}
       </div>
     );
   } else if (!reached) {

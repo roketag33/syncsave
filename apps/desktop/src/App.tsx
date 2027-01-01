@@ -36,7 +36,7 @@ import { useAppUpdate } from './hooks/useAppUpdate';
 import { pollHiddenMs, useDaemon, type RestartState, type ToastArg } from './hooks/useDaemon';
 import { useLibrary, type LibraryChange } from './hooks/useLibrary';
 import { createTranslator, storageKey, type Lang } from './i18n';
-import { emulatorNames, findEntry, formatDate, sameKey, saveKeyId } from './model/conflicts';
+import { concernsHere, emulatorNames, findEntry, formatDate, sameKey, saveKeyId } from './model/conflicts';
 import { buildRows, type RowSave } from './model/games';
 import { conflictCount, globalState } from './model/global';
 import { inGameModel, readInGame } from './model/ingame';
@@ -209,7 +209,12 @@ function MainWindow({
   const toasts = withActiveProblem(view.toasts, problems);
   // The open Conflicts as the local API lists them; the status until it
   // answers. The banner, the menu and the status line show the same count.
-  const conflicts = view.conflicts ? (view.conflicts.conflicts ?? []).length : conflictCount(rows);
+  const listed = useMemo(() => {
+    if (!view.conflicts) return null;
+    const here = new Set([...view.names.keys(), ...rows.map((row) => row.id)]);
+    return { ...view.conflicts, conflicts: (view.conflicts.conflicts ?? []).filter((e) => concernsHere(e, here)) };
+  }, [view.conflicts, view.names, rows]);
+  const conflicts = listed ? listed.conflicts.length : conflictCount(rows);
 
   // Back on the games (from Problems or the stopped screen), the keyboard
   // focus goes to the Games tab, the title of that view (E04-REQ-20).
@@ -418,7 +423,7 @@ function MainWindow({
   } else if (screen === 'conflicts') {
     content = (
       <ConflictList
-        conflicts={view.conflicts}
+        conflicts={listed}
         error={view.conflictsError}
         loading={view.conflictsLoading}
         t={t}

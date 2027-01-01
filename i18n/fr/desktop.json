@@ -234,6 +234,7 @@
   "desktop.setup.saves_count_one": "{n} sauvegarde",
   "desktop.setup.saves_count_other": "{n} sauvegardes",
   "desktop.setup.add_device": "Ajouter un autre appareil",
+  "desktop.setup.decide_later": "Choisir plus tard",
   "desktop.setup.view_games": "Voir mes jeux",
   "desktop.devices.title": "Vos appareils",
   "desktop.devices.load_error": "Les appareils n'ont pas pu être chargés.",

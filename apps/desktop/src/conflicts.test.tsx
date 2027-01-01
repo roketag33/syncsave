@@ -446,6 +446,15 @@ describe('deciding (E04-REQ-45, E04-REQ-46, E04-REQ-50)', () => {
     expect(fake.callsTo('POST', '/v1/resolutions')).toHaveLength(0);
   });
 
+  it('neither counts nor lists the Conflict of a game this Device cannot name', async () => {
+    const fake = conflictFake();
+    fake.conflicts = { conflicts: [conflictEntry('0100FFFFFFFFF000', [remote, local], { known_here: false })], offline: false };
+    start(fake);
+    await waitFor(() => expect(fake.callsTo('GET', '/v1/conflicts').length).toBeGreaterThan(0));
+    await waitFor(() => expect(fake.trays.at(-1)).toBeDefined());
+    expect(fake.trays.at(-1)?.items.some((i) => i.id === 'conflicts')).toBe(false);
+  });
+
   it('closes without any call a Conflict this Device does not know', async () => {
     const user = userEvent.setup();
     const fake = conflictFake();

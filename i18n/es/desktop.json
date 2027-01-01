@@ -234,6 +234,7 @@
   "desktop.setup.saves_count_one": "{n} partida guardada",
   "desktop.setup.saves_count_other": "{n} partidas guardadas",
   "desktop.setup.add_device": "Añadir otro dispositivo",
+  "desktop.setup.decide_later": "Elegir más tarde",
   "desktop.setup.view_games": "Ver mis juegos",
   "desktop.devices.title": "Tus dispositivos",
   "desktop.devices.load_error": "No se pudieron cargar los dispositivos.",

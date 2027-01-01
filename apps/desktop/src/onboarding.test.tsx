@@ -596,6 +596,35 @@ describe('first upload (ECR-14, ECR-15)', () => {
     expect(screen.queryByTestId('first-sync-done')).toBeNull();
   });
 
+  // A new device lists the Conflicts of the whole account: it has neither these
+  // games nor their names.
+  it('asks nothing about the games of other devices', async () => {
+    const user = userEvent.setup();
+    const fake = pendingDevice();
+    fake.games = [];
+    const versions = [conflictVersion({ version_id: versionA }), conflictVersion({ version_id: versionB })];
+    fake.conflicts = { conflicts: [titleA, titleB].map((title) => conflictEntry(title, versions, { known_here: false })), offline: false };
+    start(fake);
+    await user.click(await screen.findByRole('button', { name: t('desktop.setup.continue') }));
+    expect(await screen.findByTestId('first-sync-done')).toBeInTheDocument();
+    expect(screen.queryByTestId('first-sync-conflicts')).toBeNull();
+  });
+
+  it('ends the setup with "Choose later" in plain sight, and postpones nothing', async () => {
+    const user = userEvent.setup();
+    const fake = pendingDevice();
+    fake.games = [game(titleA, 'Synthetic Quest'), game(titleB, 'Second Quest')];
+    const versions = [conflictVersion({ version_id: versionA, this_device: true }), conflictVersion({ version_id: versionB })];
+    fake.conflicts = { conflicts: [conflictEntry(titleA, versions), conflictEntry(titleB, versions)], offline: false };
+    start(fake);
+    await user.click(await screen.findByRole('button', { name: t('desktop.setup.continue') }));
+    const list = await screen.findByTestId('first-sync-conflicts');
+    await user.click(within(list).getByRole('button', { name: t('desktop.setup.decide_later') }));
+    expect(await screen.findByTestId('first-sync-done')).toBeInTheDocument();
+    expect(fake.callsTo('POST', '/v1/postponements')).toHaveLength(0);
+    expect(fake.callsTo('POST', '/v1/resolutions')).toHaveLength(0);
+  });
+
   it('does not claim success while the sync service was not reached, and tries again', async () => {
     const user = userEvent.setup();
     const fake = pendingDevice();

@@ -234,6 +234,7 @@
   "desktop.setup.saves_count_one": "{n} save",
   "desktop.setup.saves_count_other": "{n} saves",
   "desktop.setup.add_device": "Add another device",
+  "desktop.setup.decide_later": "Choose later",
   "desktop.setup.view_games": "See my games",
   "desktop.devices.title": "Your devices",
   "desktop.devices.load_error": "The devices couldn't be loaded.",
