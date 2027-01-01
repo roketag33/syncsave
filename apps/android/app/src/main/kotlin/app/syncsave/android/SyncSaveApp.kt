@@ -33,6 +33,7 @@ class SyncSaveApp : Application() {
             if (BuildConfig.E2E) {
                 config.licenceKeys = asset("licence-keys.json")
                 config.releaseKeys = asset("release-keys.json")
+                config.noCovers = true
             }
             config
         }

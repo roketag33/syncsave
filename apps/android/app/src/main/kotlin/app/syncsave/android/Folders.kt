@@ -102,6 +102,11 @@ fun sides(json: String) = JSONArray(json).map {
 
 fun players(json: String) = JSONArray(json).map { Player(it.getString("id"), it.optString("name"), it.optInt("rank")) }
 
+/** The pictures of the games, by system and title. */
+fun imagesOf(json: String): Map<String, Images> = JSONArray(json).map { it }.associate {
+    "${it.getString("system")}/${it.getString("title")}" to Images(it.optString("cover"), it.optString("icon"), it.optString("source"))
+}
+
 data class Profile(val adapter: String, val id: String, val saves: Int)
 
 /** What is known of the folders of an emulator the player linked. */
@@ -402,7 +407,7 @@ class Folders(private val context: Context, private val closure: Closure) {
     }
 
     /** Lets the providers go: holding one keeps its emulator alive. */
-    private fun rest() = open.values.forEach { it.close() }
+    fun rest() = open.values.forEach { it.close() }
 
     private companion object {
         /** Where the last reading of an emulator is kept. */
