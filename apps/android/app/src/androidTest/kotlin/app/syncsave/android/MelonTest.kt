@@ -1,6 +1,7 @@
 package app.syncsave.android
 
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import android.system.Os
 import androidx.test.uiautomator.By
@@ -104,10 +105,12 @@ class MelonTest : WithThePc() {
         // Which save it takes: without one, melonDS begins it where it looks
         // for it.
         am("force-stop $MELON")
+        SystemClock.sleep(2_000)
+        assertTrue("melonDS starts again once closed", stopped(MELON))
         shell("find /sdcard/Roms/nds -name Comet*.sav -delete")
         open()
         val e = onMain { app.session.model.emulators.first { it.id == "melonds" } }
-        app.startActivities(Opener(app).intents(e, app.packageManager.getLaunchIntentForPackage(MELON)!!, Ready(path, ""))!!)
+        app.startActivities(Opener(app).intents(e, app.packageManager.getLaunchIntentForPackage(MELON)!!, Ready(path, ""), under = Build.VERSION.SDK_INT >= 31)!!)
         eventually("the save begun beside the game", 60) { true.takeIf { "Comet Quest.sav" in shell("ls /sdcard/Roms/nds") } }
         assertFalse("its save is in the private folder", privateSaves())
         am("force-stop $MELON")
