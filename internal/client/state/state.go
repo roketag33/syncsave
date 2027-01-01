@@ -640,7 +640,8 @@ func syncDir(dir string) {
 }
 
 // DefaultDir returns the default state folder: %LOCALAPPDATA%\SyncSave on
-// Windows, $XDG_STATE_HOME/syncsave or ~/.local/state/syncsave elsewhere.
+// Windows, ~/Library/Application Support/SyncSave on macOS,
+// $XDG_STATE_HOME/syncsave or ~/.local/state/syncsave elsewhere.
 func DefaultDir(goos string, getenv func(string) string) (string, error) {
 	if goos == "windows" {
 		local := getenv("LOCALAPPDATA")
@@ -648,6 +649,12 @@ func DefaultDir(goos string, getenv func(string) string) (string, error) {
 			return "", errors.New("LOCALAPPDATA is not set: pass --state-dir")
 		}
 		return filepath.Join(local, "SyncSave"), nil
+	}
+	if goos == "darwin" {
+		if home := getenv("HOME"); home != "" {
+			return filepath.Join(home, "Library", "Application Support", "SyncSave"), nil
+		}
+		return "", errors.New("HOME is not set: pass --state-dir")
 	}
 	// XDG paths are POSIX paths: judge them by goos, not by the host, so
 	// that a Windows host computing a Linux default agrees with Linux.

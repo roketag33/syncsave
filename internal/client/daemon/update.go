@@ -9,10 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/client/procs"
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/releasesign"
@@ -226,7 +226,7 @@ func (o *Ops) gameRunning() bool {
 	}
 	for _, a := range o.cat.Adapters {
 		for _, n := range a.Processes[o.cfg.GOOS] {
-			if set[strings.ToLower(n)] {
+			if procs.Has(set, n) {
 				return true
 			}
 		}

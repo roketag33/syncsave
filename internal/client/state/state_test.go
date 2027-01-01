@@ -112,6 +112,7 @@ func TestDefaultDir(t *testing.T) {
 		{"linux", map[string]string{"XDG_STATE_HOME": "/x/state", "HOME": "/h"}, filepath.Join("/x/state", "syncsave")},
 		{"linux", map[string]string{"XDG_STATE_HOME": "relative", "HOME": "/h"}, filepath.Join("/h", ".local", "state", "syncsave")},
 		{"linux", map[string]string{"HOME": "/h"}, filepath.Join("/h", ".local", "state", "syncsave")},
+		{"darwin", map[string]string{"XDG_STATE_HOME": "/x/state", "HOME": "/h"}, filepath.Join("/h", "Library", "Application Support", "SyncSave")},
 	}
 	for _, c := range cases {
 		got, err := DefaultDir(c.goos, env(c.env))

@@ -194,14 +194,15 @@ func switchNandHere(root string, env Env) bool {
 	return true
 }
 
-// configHomes are the folders where an emulator of Linux keeps its settings
+// configHomes are the folders where an emulator of Linux, or one that follows
+// its rules on macOS (Eden and its forks), keeps its settings
 // when they are not under root: next to its data in a Flatpak, else those of
 // the player.
 func configHomes(root string, env Env) []string {
 	if filepath.Base(filepath.Dir(root)) == "data" {
 		return []string{filepath.Join(filepath.Dir(filepath.Dir(root)), "config")}
 	}
-	if env.OS != "linux" {
+	if env.OS != "linux" && env.OS != "darwin" {
 		return nil
 	}
 	var out []string

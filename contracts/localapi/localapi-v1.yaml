@@ -2684,6 +2684,17 @@ components:
             The id of the firmware of the device the scan recognised by the
             markers of the catalogue (story 6.1, E06-REQ-07), such as
             `muos`; absent when none.
+        denied_emulators:
+          $ref: '#/components/schemas/DeniedEmulators'
+    DeniedEmulators:
+      type: array
+      description: |
+        Names of the emulators whose folders the system (macOS) does not let
+        the Daemon read, until the Player allows it; absent when there are
+        none, and from an older Daemon.
+      items:
+        type: string
+      examples: [[RetroArch]]
     EmulatorResult:
       type: object
       required: [adapter, display_name, method, root, profiles, profile]
@@ -2964,7 +2975,10 @@ components:
         (the download failed; tried again), `offline` (with `unverified`),
         `storage_error` (a 5xx of the Service without a known code),
         `non_portable_path`, `unknown_adapter`, `invalid_path`,
-        `read_error`, `write_error`, `archive_missing`, `head_unknown`,
+        `read_error`, `folder_access_denied` (the system refuses to show the
+        folder of the save to the Daemon, as macOS does until the Player
+        allows it; nothing is sent nor written, and the save is not taken for
+        a deleted one), `write_error`, `archive_missing`, `head_unknown`,
         `empty` (up to date, no file in scope); otherwise the code of the
         Service (`invalid_device_token`, `sync_disabled`, `version_mismatch`...).
         Since story 7.2, a Version that waits in the queue while the licence
@@ -3121,6 +3135,8 @@ components:
           description: |
             What the desktop application shows of its updates; absent from the
             Daemon alone, from the one of a console and from an older Daemon.
+        denied_emulators:
+          $ref: '#/components/schemas/DeniedEmulators'
     Session:
       type: object
       description: |

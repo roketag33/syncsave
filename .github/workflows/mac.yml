@@ -1,0 +1,54 @@
+name: mac
+
+# What macOS needs, called by ci.yml: its own file, since ci.yml holds the jobs
+# of every other system.
+on:
+  workflow_call:
+  push:
+    branches: [mac]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The Daemon runs on the Mac of the player, Apple silicon or Intel: the Core,
+  # the Daemon and its CLI are tested on both. These packages need no Postgres.
+  engine:
+    name: macOS tests (Core, Daemon, CLI, ${{ matrix.chip }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { chip: Apple silicon, runner: macos-15 }
+          - { chip: Intel, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: the chip under test
+        run: |
+          go vet ./...
+          test "$(go env GOARCH)" = "${{ matrix.chip == 'Intel' && 'amd64' || 'arm64' }}"
+
+      - name: go test
+        run: CGO_ENABLED=0 go test -count=1 ./catalog/... ./internal/core/... ./internal/protocol/... ./internal/client/... ./cmd/syncsave/... ./cmd/catalog-tool/... ./cmd/release-tool/...
+
+      # INV-3, CM-1: the no-overwrite tests pass on macOS too, and at least 9
+      # of them ran.
+      - name: no-overwrite (CM-1)
+        run: |
+          CGO_ENABLED=0 go test -count=1 -v -run 'NoOverwrite' ./internal/core/... ./internal/client/... | tee no-overwrite.log
+          passed="$(grep -c -- '--- PASS: TestNoOverwrite' no-overwrite.log || true)"
+          echo "no-overwrite tests passed: $passed"
+          if [ "$passed" -lt 9 ]; then
+            echo "CM-1: fewer than 9 TestNoOverwrite tests passed"
+            exit 1
+          fi

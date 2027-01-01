@@ -371,6 +371,9 @@ func runDaemon(args []string, d deps) int {
 	if cfg.NetworkUp == nil && d.GOOS == "linux" {
 		cfg.NetworkUp = netstate.WifiUp
 	}
+	if cfg.NetworkUp == nil && d.GOOS == "darwin" {
+		cfg.NetworkUp = netstate.Online
+	}
 	cfg.Restart = func() {
 		logger.Info("daemon stopping to run the installed update")
 		// Story 6.4: no supervisor starts the Daemon of a muOS package

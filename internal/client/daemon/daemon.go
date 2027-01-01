@@ -229,6 +229,9 @@ type ScanResult struct {
 	// Firmware is the id of the firmware of the device the scan recognised
 	// (story 6.1, E06-REQ-07), absent for none.
 	Firmware string `json:"firmware,omitempty"`
+	// DeniedEmulators are the names of the emulators whose folders the system
+	// (macOS) does not let the Daemon read, until the player allows it.
+	DeniedEmulators []string `json:"denied_emulators,omitempty"`
 }
 
 // EmulatorResult is an emulator found on the device.
@@ -466,6 +469,9 @@ type Ops struct {
 	// unread holds the adapters whose folders the last detection could not
 	// read (story 10.4).
 	unread map[string]bool
+	// barred holds, among them, the ones the system refuses to show (macOS,
+	// until the player allows it).
+	barred map[string]bool
 	// aside holds the adapters whose folders this run must not read
 	// (CatchUpWithout).
 	aside map[string]bool
@@ -960,6 +966,7 @@ func (o *Ops) scan(st *state.State) (ScanResult, error) {
 	}
 	res := o.bind(st, found)
 	res.Firmware = o.firmware
+	res.DeniedEmulators = o.deniedEmulators()
 	return res, nil
 }
 
@@ -1184,6 +1191,9 @@ func (o *Ops) Link(_ context.Context, adapter, path string) (ScanResult, error) 
 	st, err := state.Load(o.cfg.StateDir)
 	if err != nil {
 		return ScanResult{}, err
+	}
+	if o.cfg.GOOS == "darwin" && len(a.Processes[o.cfg.GOOS]) == 0 {
+		return ScanResult{}, opErr(CodeUnknownAdapter, "%s has no version for this system", a.DisplayName)
 	}
 	o.linkByHand(st, a, path)
 	return o.scanAndSave(st)

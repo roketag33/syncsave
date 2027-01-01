@@ -3,13 +3,14 @@ package fsx
 import (
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 )
 
 func TestVolume(t *testing.T) {
 	dir := t.TempDir()
 	here := Volume(dir)
-	if here == "" && (runtime.GOOS == "linux" || runtime.GOOS == "windows") {
+	if here == "" && (slices.Contains([]string{"linux", "windows", "darwin"}, runtime.GOOS)) {
 		t.Fatal("the system does not tell the disk of a folder")
 	}
 	if got := Volume(filepath.Join(dir, "not", "there")); got != here {

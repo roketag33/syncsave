@@ -323,6 +323,22 @@ func dropSharedFiles(emus []Emulator, env Env) {
 	}
 }
 
+// macLayouts are the save folders that an emulator names otherwise on macOS,
+// by Adapter id: a second Adapter for the same program would pass for another
+// emulator in the versions already installed, and the catalogue has no layout
+// per system.
+var macLayouts = map[string]string{
+	"snes9x": "SRAMs", // macosx/mac-file.mm of Snes9x
+}
+
+// saveLayout is the save layout of a on the system goos.
+func saveLayout(a *adapters.Adapter, goos string) string {
+	if l, ok := macLayouts[a.ID]; ok && goos == "darwin" {
+		return l
+	}
+	return a.SaveLayout
+}
+
 // foundRoot is the root of an Adapter on the device: the folder, its end
 // ('/'-separated: the folders of the template after {VAR}, or the name of a
 // root linked by hand; the folders above it are the player's, outside the
@@ -412,9 +428,12 @@ func RootIn(fsys savefs.FS, a *adapters.Adapter, dir string) string {
 // first existing root of its OS.
 func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 	if manual := env.ManualRoots[a.ID]; manual != "" {
+		if barred(a, manual, env) {
+			return foundRoot{}, false
+		}
 		if isDir(env.FS, manual) {
 			root := filepath.Clean(manual)
-			return foundRoot{root: root, end: filepath.ToSlash(filepath.Base(root)), method: MethodManual, layout: a.SaveLayout,
+			return foundRoot{root: root, end: filepath.ToSlash(filepath.Base(root)), method: MethodManual, layout: saveLayout(a, env.OS),
 				content: env.ContentRoots[a.ID]}, true
 		}
 		// A manual root that no longer exists never hides the default
@@ -422,7 +441,7 @@ func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 	}
 	if dir := env.Programs[a.ID]; dir != "" {
 		if root, ok := portableRoot(env.FS, a, dir); ok {
-			return foundRoot{root: root, end: filepath.ToSlash(filepath.Base(root)), method: MethodAuto, layout: a.SaveLayout, content: env.ContentRoots[a.ID]}, true
+			return foundRoot{root: root, end: filepath.ToSlash(filepath.Base(root)), method: MethodAuto, layout: saveLayout(a, env.OS), content: env.ContentRoots[a.ID]}, true
 		}
 	}
 	for _, fr := range a.FirmwareRootsOf(env.Firmware) {
@@ -443,18 +462,42 @@ func findRoot(a *adapters.Adapter, env Env) (foundRoot, bool) {
 		_, end, _ := strings.Cut(fr.Root, "}/")
 		return foundRoot{root: root, end: end, method: MethodAuto, layout: fr.SaveLayout, content: content}, true
 	}
-	for _, tpl := range a.RootTemplates(env.OS) {
+	templates := a.RootTemplates(env.OS)
+	for i, tpl := range templates {
 		expanded, ok := adapters.ExpandRoot(tpl, env.Getenv)
 		if !ok {
 			continue
 		}
 		root := filepath.Clean(filepath.FromSlash(expanded))
+		if barred(a, root, env) {
+			return foundRoot{}, false
+		}
 		if isDir(env.FS, root) {
+			if slices.ContainsFunc(templates[i+1:], func(t string) bool { return strings.HasPrefix(t, tpl+"/") }) && !holdsData(env.FS, a, root) {
+				// The data of this emulator moved into a folder of this one
+				// (Vita3K on macOS): without data here, they are there.
+				continue
+			}
 			_, end, _ := strings.Cut(tpl, "}/")
-			return foundRoot{root: root, end: end, method: MethodAuto, layout: a.SaveLayout, content: env.ContentRoots[a.ID]}, true
+			return foundRoot{root: root, end: end, method: MethodAuto, layout: saveLayout(a, env.OS), content: env.ContentRoots[a.ID]}, true
 		}
 	}
 	return foundRoot{}, false
+}
+
+// barred reports whether the system refuses to show root to this program, as
+// macOS does until the player allows it, and tells Env.Failed: another root
+// would pass for the one of the emulator, and its saves for deleted ones.
+func barred(a *adapters.Adapter, root string, env Env) bool {
+	if env.Failed == nil || !env.FS.Native() {
+		return false
+	}
+	_, err := env.FS.Stat(root)
+	if !errors.Is(err, fs.ErrPermission) {
+		return false
+	}
+	env.Failed(a.ID, err)
+	return true
 }
 
 func isDir(fsys savefs.FS, p string) bool {

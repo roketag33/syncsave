@@ -143,11 +143,11 @@ func scanMelonDS(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) {
 func scanROMFiles(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) {
 	s := newROMFileScan(a, fr, env)
 	defer func() { warnDenied(env.Logger, a, s.denied) }()
-	if scope.Denied(path.Join(fr.end, a.SaveLayout)) {
+	if scope.Denied(path.Join(fr.end, fr.layout)) {
 		s.denied++
 		return s.emu, nil
 	}
-	dir := filepath.Join(fr.root, filepath.FromSlash(a.SaveLayout))
+	dir := filepath.Join(fr.root, filepath.FromSlash(fr.layout))
 	set, found := readROMFileSettings(a, fr.root, env)
 	if found {
 		s.addSettings(set)
@@ -163,10 +163,10 @@ func scanROMFiles(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) 
 			return Emulator{}, err
 		}
 		s.addVacant(dir)
-	case found && a.SaveLayout == ".":
+	case found && fr.layout == ".":
 		s.scanBesideROMs()
 		s.addVacant("")
-	case a.SaveLayout != "." && isDir(env.FS, dir), fr.method != MethodManual:
+	case fr.layout != "." && isDir(env.FS, dir), fr.method != MethodManual:
 		if !isDir(env.FS, dir) {
 			return s.emu, nil
 		}

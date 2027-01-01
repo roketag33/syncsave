@@ -112,10 +112,16 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 	if o.cfg.HashROM != nil {
 		env.HashROM = o.cfg.HashROM
 	}
-	if !env.FS.Native() {
-		// An access withdrawn from one emulator leaves the others.
-		o.unread = map[string]bool{}
-		env.Failed = func(adapter string, _ error) { o.unread[adapter] = true }
+	if !env.FS.Native() || o.cfg.GOOS == "darwin" {
+		// An access withdrawn from one emulator, or that the player did not
+		// give on macOS, leaves the others.
+		o.unread, o.barred = map[string]bool{}, map[string]bool{}
+		env.Failed = func(adapter string, err error) {
+			o.unread[adapter] = true
+			if env.FS.Native() && errors.Is(err, fs.ErrPermission) {
+				o.barred[adapter] = true
+			}
+		}
 	}
 	// Story 6.1: the firmware is recognised again at each detection, by the
 	// markers of the catalogue in use; its id is logged, never a path.

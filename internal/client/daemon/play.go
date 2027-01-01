@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/client/procs"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/protocol"
@@ -313,7 +314,7 @@ func runningAdapters(cat *adapters.Catalog, goos string, set map[string]bool) ma
 	running := map[string]bool{}
 	for _, a := range cat.Adapters {
 		for _, n := range a.Processes[goos] {
-			if set[strings.ToLower(n)] {
+			if procs.Has(set, n) {
 				running[a.ID] = true
 			}
 		}

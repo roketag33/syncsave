@@ -162,13 +162,13 @@ func (r *retroRoot) overridden(a *adapters.Adapter) bool {
 }
 
 // folderOf returns the folder a key of retroarch.cfg names, else the one of
-// this name under the root; false when the key names one that is not found.
+// this name beside the settings; false when the key names one that is not found.
 func (r *retroRoot) folderOf(key, name string) (string, bool) {
 	if v := r.cfg[key]; v != "" && v != "default" {
 		d := r.configDir(key)
 		return d, d != ""
 	}
-	return filepath.Join(r.root, name), true
+	return filepath.Join(r.settings, name), true
 }
 
 // vacantHash returns the hash of the ROM of a base name whose save would be

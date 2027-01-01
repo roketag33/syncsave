@@ -1480,7 +1480,17 @@ export interface components {
              *     `muos`; absent when none.
              */
             firmware?: string;
+            denied_emulators?: components["schemas"]["DeniedEmulators"];
         };
+        /**
+         * @description Names of the emulators whose folders the system (macOS) does not let
+         *     the Daemon read, until the Player allows it; absent when there are
+         *     none, and from an older Daemon.
+         * @example [
+         *       "RetroArch"
+         *     ]
+         */
+        DeniedEmulators: string[];
         EmulatorResult: {
             adapter: string;
             display_name: string;
@@ -1650,7 +1660,10 @@ export interface components {
          *     (the download failed; tried again), `offline` (with `unverified`),
          *     `storage_error` (a 5xx of the Service without a known code),
          *     `non_portable_path`, `unknown_adapter`, `invalid_path`,
-         *     `read_error`, `write_error`, `archive_missing`, `head_unknown`,
+         *     `read_error`, `folder_access_denied` (the system refuses to show the
+         *     folder of the save to the Daemon, as macOS does until the Player
+         *     allows it; nothing is sent nor written, and the save is not taken for
+         *     a deleted one), `write_error`, `archive_missing`, `head_unknown`,
          *     `empty` (up to date, no file in scope); otherwise the code of the
          *     Service (`invalid_device_token`, `sync_disabled`, `version_mismatch`...).
          *     Since story 7.2, a Version that waits in the queue while the licence
@@ -1775,6 +1788,7 @@ export interface components {
              *     Daemon alone, from the one of a console and from an older Daemon.
              */
             update?: components["schemas"]["UpdateState"];
+            denied_emulators?: components["schemas"]["DeniedEmulators"];
         };
         /**
          * @description A game session of an emulator, from `prepare` to `finish` (OKR-3).
