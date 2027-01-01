@@ -164,6 +164,7 @@ private fun step(key: Int, seen: MutableList<Any>): Boolean {
 fun walk(button: String) {
     if (focused() == button) return
     if (button.startsWith(GAME)) return walkGames(button)
+    if (onMain { app.session.model.screen } == Screen.HOME && shows("missing")) return walkShelf(button)
     val seen = mutableListOf(focused())
     repeat(2) {
         for (vertical in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP)) {
@@ -191,6 +192,31 @@ private fun walkGames(button: String) {
     while (seen.last() != button) {
         assertTrue("the cross leaves the games, or stays: $seen", "${seen.last()}".startsWith(GAME) && seen.size < 40)
         press(if (index(seen.last()) < index(button)) KeyEvent.KEYCODE_DPAD_DOWN else KeyEvent.KEYCODE_DPAD_UP)
+        seen += focused()
+    }
+}
+
+/** On the shelf, each press goes towards the button: along the games, which the
+ *  ring enters on the one chosen only, or by where things are above and below. */
+private fun walkShelf(button: String) {
+    val cart = { tag: Any -> "$tag".startsWith("title-") || tag == "missing" }
+    for (i in 1..3) if (cart(button) && !cart(focused())) press(KeyEvent.KEYCODE_BUTTON_B)
+    val seen = mutableListOf(focused())
+    while (seen.last() != button) {
+        val way = onMain {
+            val root = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first().window.decorView
+            val to = root.findViewWithTag<View>(button) ?: return@onMain null
+            val from = root.findFocus()
+            val (a, b) = listOf(from, to).map { v -> IntArray(2).also(v::getLocationOnScreen) }
+            when {
+                !(cart(button) && cart(from.tag)) && b[1] >= a[1] + from.height * 3 / 4 -> KeyEvent.KEYCODE_DPAD_DOWN
+                !(cart(button) && cart(from.tag)) && b[1] + to.height * 3 / 4 <= a[1] -> KeyEvent.KEYCODE_DPAD_UP
+                b[0] + to.width / 2 > a[0] + from.width / 2 -> KeyEvent.KEYCODE_DPAD_RIGHT
+                else -> KeyEvent.KEYCODE_DPAD_LEFT
+            }
+        }
+        assertTrue("the cross does not reach $button: $seen", way != null && seen.size < 60 && (seen.size < 4 || seen.takeLast(4).toSet().size > 1))
+        press(way!!)
         seen += focused()
     }
 }

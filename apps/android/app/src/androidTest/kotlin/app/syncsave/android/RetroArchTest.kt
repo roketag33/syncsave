@@ -84,7 +84,7 @@ class RetroArchTest : WithThePc() {
         shell("logcat -c")
         openGame("Star Runner")
         awaitText(text("android.saves.play"))
-        pad(currentSave())
+        pad("play")
         awaitEmulator(RETRO, 60)
         try {
             eventually("the game running", 90) { true.takeIf { told("save").isNotEmpty() } }
@@ -102,9 +102,9 @@ class RetroArchTest : WithThePc() {
         // Back at once: SyncSave asks, and "Back" goes on as usual.
         await("the question", 30) { it.gate?.doubt == true }
         press(KeyEvent.KEYCODE_BUTTON_B)
-        await("the saves", 60) { it.screen == Screen.GAME && !it.busy && !it.scanning }
+        await("the saves", 60) { it.screen == Screen.HOME && !it.busy && !it.scanning }
         awaitText(text("android.open.before", "name" to "RetroArch", "game" to "Star Runner"))
-        pad(currentSave())
+        pad("play")
         awaitEmulator(RETRO, 60)
         SystemClock.sleep(3_000)
         assertEquals("the game was left", emptyList<String>(), told("left"))
@@ -124,7 +124,7 @@ class RetroArchTest : WithThePc() {
         linked()
         openGame("Star Runner")
         awaitText(text("android.saves.play"))
-        pad(currentSave())
+        pad("play")
         awaitEmulator(RETRO, 60)
         SystemClock.sleep(8_000)
         open()

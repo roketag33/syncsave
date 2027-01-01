@@ -165,6 +165,7 @@ class MainActivity : Activity() {
     private val onShelf get() = shelf?.takeIf { it.root.isAttachedToWindow }
 
     private fun shelf(m: Model) {
+        val before = shown?.screen
         shown = m
         countdown = null
         progress = null
@@ -173,7 +174,7 @@ class MainActivity : Activity() {
         s.update(m)
         if (comes) {
             setContentView(s.root)
-            s.start()
+            if (before in ABOUT_A_GAME) s.again() else s.start()
         }
         handleBack(!m.first)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -1068,6 +1069,9 @@ class MainActivity : Activity() {
         val PLAIN = setOf(Screen.SETTINGS, Screen.UNPAIR, Screen.ABOUT, Screen.EMULATORS, Screen.FOLDER, Screen.GAME, Screen.GATE, Screen.NEW_SAVE, Screen.UPDATE)
 
         val ACCENTS = mapOf("fr" to "ÉÈÊËÀÂÇÎÏÔ", "es" to "ÁÉÍÓÚÜÑ")
+
+        /** The screens that the shelf comes back from on "Play". */
+        val ABOUT_A_GAME = setOf(Screen.GATE, Screen.CONFLICT, Screen.NEW_SAVE, Screen.RENAME)
 
         /** The buttons each screen puts the focus on: the first it has. */
         val FIRST = mapOf(

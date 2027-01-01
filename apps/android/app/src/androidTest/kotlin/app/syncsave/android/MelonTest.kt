@@ -87,7 +87,7 @@ class MelonTest : WithThePc() {
         host("play", "case" to "melonds", "words" to "level 8, on the PC")
         openGame("Comet Quest")
         awaitText(text("android.saves.play"))
-        pad(currentSave())
+        pad("play")
         awaitEmulator(MELON, 60)
         picture("melonds-jeu")
         try {
@@ -121,7 +121,9 @@ class MelonTest : WithThePc() {
     fun b_aGameOutOfItsList() {
         startWithThePc()
         store("melonds", "saves", "Roms")
-        chooseGames("Roms", "nds", "more", game = "Deep Cave")
+        // app.sh keeps "Deep Cave" for the journal: no test may look for it.
+        shell("find /sdcard/Roms/nds -maxdepth 1 -name Never*.nds -exec cp {} /sdcard/Roms/nds/more ;")
+        chooseGames("Roms", "nds", "more", game = "Never Played")
         linked()
         val before = state("Roms")
         playGame()
@@ -129,7 +131,7 @@ class MelonTest : WithThePc() {
         eventually("melonDS says it", 60) { device.findObject(By.pkg(MELON).text("Could not find ROM")) }
         picture("melonds-inconnu")
         click(named("ok"))
-        eventually("its list", 30) { device.findObject(By.pkg(MELON).text("Deep Cave")) }
+        eventually("its list", 30) { device.findObject(By.pkg(MELON).text("Never Played")) }
         assertEquals(emptyList<String>(), played())
         assertFalse("a save in the private folder", privateSaves())
         assertEquals("the folder changed", before, state("Roms"))

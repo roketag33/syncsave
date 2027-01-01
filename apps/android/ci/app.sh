@@ -77,7 +77,7 @@ done
 adb push trees /data/local/tmp/ >/dev/null
 
 # FoldersTest leaves the console linked, for what follows.
-all="ClosureTest OpenTest MelonTest RetroArchTest PathTest PathScreensTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest"
+all="ClosureTest OpenTest MelonTest RetroArchTest PathTest PathScreensTest ShelfTest ShelfScreensTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest"
 control=http://127.0.0.1:8090
 # Android 11 ends SyncSave when it gives this one (UpdateTest).
 if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ]; then

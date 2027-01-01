@@ -116,7 +116,7 @@ class PlayTest : WithThePc() {
         host("play", "case" to "melonds", "words" to "level 2, on the PC")
         host("mode", "m" to "hang")
         openGame("Comet Quest")
-        walk(currentSave())
+        walk("play")
         val start = SystemClock.elapsedRealtime()
         press(KeyEvent.KEYCODE_BUTTON_A)
         awaitEmulator(MELON, 12)
@@ -270,7 +270,7 @@ class PlayTest : WithThePc() {
         openGame("Comet Quest")
         val other = await("its saves") { it.game?.playthroughs?.size == 2 }.game!!.playthroughs.first { !it.active }
         picture("parties-2-game")
-        pad("save-${other.id}")
+        playSave(other.id)
         awaitEmulator(MELON, 60)
         assertEquals(mine, saved("melonds", DS_SAVE))
         report("deux sauvegardes gardées depuis la console, puis « Jouer » avec l'autre")

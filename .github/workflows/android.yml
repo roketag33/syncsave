@@ -15,6 +15,8 @@ on:
       - internal/core/**
       - internal/protocol/**
       - i18n/**
+      - contracts/shelf/**
+      - web/landing/static/img/**
       - go.mod
       - go.sum
   # On a work branch: gh workflow run android --ref BRANCH
@@ -28,7 +30,7 @@ on:
         default: '["30/google_apis", "34/google_apis", "36/google_apis"]'
       app_tests:
         description: Tests of the application, to work on some of them
-        default: ClosureTest OpenTest MelonTest RetroArchTest PathTest PathScreensTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest
+        default: ClosureTest OpenTest MelonTest RetroArchTest PathTest PathScreensTest ShelfTest ShelfScreensTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest
 
 permissions:
   contents: read
@@ -111,7 +113,7 @@ jobs:
           cd apps/android
           gradle --no-daemon --warning-mode all -PserviceUrl="$url" \
             -PversionCode="$GITHUB_RUN_NUMBER" -PversionName="0.1.0-dev.$GITHUB_RUN_NUMBER" \
-            :app:assembleDebug :app:assembleE2e :app:assembleE2eAndroidTest :emulators:assembleDebug
+            :app:testE2eUnitTest :app:assembleDebug :app:assembleE2e :app:assembleE2eAndroidTest :emulators:assembleDebug
 
       # The core that the real RetroArch runs in RetroArchTest.
       - name: Build the core of the trials
@@ -270,6 +272,15 @@ jobs:
         with:
           name: parcours-android
           path: screens/parcours-*
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # The shelf, at the sizes of the consoles.
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.image.outputs.api == '34'
+        with:
+          name: etagere-android
+          path: screens/etagere-*
           if-no-files-found: ignore
           retention-days: 30
 

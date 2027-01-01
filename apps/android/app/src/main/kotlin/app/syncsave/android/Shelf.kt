@@ -218,7 +218,7 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
         row.show(shown, tallest(games), chosen, m.look, language)
         showPanel(m)
         showHelp(m)
-        lost?.let { tag -> (root.findViewWithTag<View>(tag)?.takeIf { it.isFocusable } ?: play() ?: row.chosen)?.requestFocus() }
+        lost?.let { tag -> (tagged("$tag") ?: play() ?: (if (m.renaming) first(panel.view, View.FOCUS_DOWN) else null) ?: row.chosen)?.requestFocus() }
     }
 
     /** Where the ring goes when the shelf opens: on the game chosen; without a
@@ -230,6 +230,12 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
             it.requestFocus()
         }
         if (first == null) scroll.scrollTo(0, 0)
+    }
+
+    /** Back from a screen about the game chosen: on "Play". */
+    fun again() {
+        start()
+        toPanel()
     }
 
     private fun tagged(tag: String): View? = root.findViewWithTag(tag)
@@ -568,6 +574,7 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
 
     /** From the game chosen on to "Play". */
     private fun toPanel() {
+        chosen?.let { session.hold(it.app, it.game) }
         (play() ?: first(panel.view, View.FOCUS_DOWN))?.requestFocus()
     }
 

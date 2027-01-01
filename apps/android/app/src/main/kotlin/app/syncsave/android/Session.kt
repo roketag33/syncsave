@@ -1143,7 +1143,10 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     }
 
     /** A picture of the shelf, as the Core keeps it; not on the main thread. */
-    fun picture(id: String): ByteArray? = core?.image(id)
+    fun picture(id: String): ByteArray? = (drawn ?: { core?.image(it) })(id)
+
+    /** Invented pictures, for the tests. */
+    @Volatile internal var drawn: ((String) -> ByteArray?)? = null
 
     private fun calmSoon() {
         main.removeCallbacks(calm)
