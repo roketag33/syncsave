@@ -14,6 +14,8 @@ pub mod ingame;
 pub mod links;
 pub mod macapp;
 pub mod notify;
+pub mod play;
+pub mod program;
 pub mod redact;
 pub mod rest;
 pub mod routes;
@@ -36,6 +38,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::autostart::AutostartState;
 use crate::daemon::{lock, DaemonState, RelayResponse, Supervisor};
 use crate::ingame::InGame;
+use crate::play::{Opening as Arrival, Play, Step};
 use crate::redact::log_line;
 use crate::rest::{Rest, Wake};
 use crate::tray::{icon_bytes, window_mode, TrayModel, WindowMode};
@@ -47,6 +50,9 @@ const MAIN_WINDOW: &str = "main";
 /// Event sent to the web view for a tray action. Payload: the string
 /// `"sync_now"`, `"open"` or `"conflicts"`.
 const TRAY_ACTION_EVENT: &str = "tray-action";
+/// Event sent to the web view when the game opened from here has ended. Payload:
+/// the name the web view gave to that game.
+const GAME_OVER_EVENT: &str = "game-over";
 /// `1` disables the tray icon.
 const ENV_NO_TRAY: &str = "SYNCSAVE_NO_TRAY";
 
@@ -54,6 +60,7 @@ const ENV_NO_TRAY: &str = "SYNCSAVE_NO_TRAY";
 /// one of `daemon_unreachable`, `daemon_timeout` (a call outlasted its wait
 /// while the Daemon still answers), `route_not_allowed`,
 /// `invalid_tray_model`, `invalid_url`, `invalid_notification`, `invalid_ingame`,
+/// `invalid_game`,
 /// `autostart_unsupported`, `autostart_failed` or `internal_error`.
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 struct CommandError {
@@ -189,19 +196,23 @@ fn show_window(app: AppHandle) {
 }
 
 /// What a new web view starts with: whether its window is hidden, opened to
-/// tell what happened since the last one, and the tray action to run, if any.
+/// tell what happened since the last one, the tray action to run, and the game
+/// that has just ended, if any.
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 struct Start {
     background: bool,
     action: Option<String>,
+    game: Option<String>,
 }
 
-/// Tells a new web view why it was opened; the action is given once.
+/// Tells a new web view why it was opened; the action and the game are given
+/// once.
 #[tauri::command]
 fn started(rest: State<'_, Rest>) -> Start {
     Start {
         background: rest.quiet(),
         action: rest.take(),
+        game: rest.take_game(),
     }
 }
 
@@ -226,6 +237,25 @@ async fn rest(app: AppHandle, mark: String) -> bool {
         return false;
     }
     true
+}
+
+/// The player pressed "Play": the emulator may take the front, and what runs
+/// before it is noted ([`program::before`]).
+#[tauri::command]
+fn game_coming(play: State<'_, Play>) {
+    play.coming(program::before());
+}
+
+/// The Daemon opened the emulator of `game`, as the web view names it: once it
+/// shows, it gets the front and the window goes, as when it is closed. `back`:
+/// the window comes back when the emulator closes. Resolves to `false` when no
+/// emulator came; the window then stays.
+#[tauri::command]
+async fn game_opened(app: AppHandle, game: String, back: bool) -> Result<bool, CommandError> {
+    if !play::valid_game(&game) {
+        return Err(CommandError::new("invalid_game"));
+    }
+    run_blocking(move || give_place(&app, back.then_some(game))).await
 }
 
 /// Opens a link the Daemon gave (the account space, the purchase page) in
@@ -508,20 +538,119 @@ fn handle_window_event<R: Runtime>(window: &Window<R>, event: &WindowEvent) {
             .try_state::<ModeState>()
             .map(|state| state.0)
             .unwrap_or(WindowMode::Minimize);
-        let done = match mode {
-            WindowMode::Hide => {
-                if let Some(rest) = window.try_state::<Rest>() {
-                    rest.hidden(Instant::now(), false);
-                }
-                let hidden = window.hide();
-                in_dock(window.app_handle(), false);
-                hidden
+        leave(window.app_handle(), mode);
+    }
+}
+
+/// The window goes, as its closing wants.
+fn leave<R: Runtime>(app: &AppHandle<R>, mode: WindowMode) {
+    let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
+        return;
+    };
+    let done = match mode {
+        WindowMode::Hide => {
+            if let Some(rest) = app.try_state::<Rest>() {
+                rest.hidden(Instant::now(), false);
             }
-            WindowMode::Minimize => window.minimize(),
-        };
-        if done.is_err() {
-            log_line("could not hide or minimize the main window", "");
+            let hidden = window.hide();
+            in_dock(app, false);
+            hidden
         }
+        WindowMode::Minimize => window.minimize(),
+    };
+    if done.is_err() {
+        log_line("could not hide or minimize the main window", "");
+    }
+}
+
+/// Waits for the emulator the Daemon has just started, then gives it the place
+/// of the window; whether it came. `game`: the one to come back on.
+fn give_place(app: &AppHandle, game: Option<String>) -> bool {
+    let play = app.state::<Play>();
+    let (turn, before, last) = play.opening();
+    let mut arrival = Arrival::new(Instant::now(), program::SEES_WINDOWS);
+    let id = loop {
+        let seen = program::look(daemon::DAEMON_FILE_NAME, &before, last);
+        match arrival.step(seen, Instant::now()) {
+            Step::Leave(id) => break id,
+            Step::GiveUp => return false,
+            Step::Wait => std::thread::sleep(play::LOOK_EVERY),
+        }
+        if !play.is_turn(turn) {
+            // Another press took over: it tells what becomes of it.
+            return true;
+        }
+    };
+    let running = program::Running::of(id);
+    // While the window is in front: only then may it give the front away.
+    program::to_front(id);
+    let game = game.filter(|_| running.is_some());
+    play.leaves(turn, id, game, program::slept());
+    leave(app, app.state::<ModeState>().0);
+    if let Some(running) = running.filter(|_| play.waits(turn)) {
+        await_end(app.clone(), turn, id, running);
+    }
+    true
+}
+
+/// Brings the window back once the game ended. The thread sleeps all along: the
+/// system wakes it.
+fn await_end(app: AppHandle, turn: u64, id: u32, running: program::Running) {
+    let spawned = std::thread::Builder::new()
+        .name("game-end".to_owned())
+        .spawn(move || {
+            running.wait();
+            drop(running);
+            let play = app.state::<Play>();
+            if !play.waits(turn) || program::session_ends() {
+                return;
+            }
+            let free = no_emulator(&app, id);
+            if let Some(game) = play.returns(turn, program::slept(), free) {
+                come_back(&app, game);
+            }
+        });
+    if spawned.is_err() {
+        log_line("could not wait for the end of the game", "");
+    }
+}
+
+/// Whether no other emulator runs, once the program `id` ended. Where its list
+/// of emulators is known, the processes tell it at once; elsewhere the Daemon
+/// does, within its next turn.
+fn no_emulator(app: &AppHandle, id: u32) -> bool {
+    let supervisor = Arc::clone(app.state::<Arc<Supervisor>>().inner());
+    let ask = |path: &str| {
+        let answer = supervisor.relay("GET", path, None).ok()?;
+        (answer.status == 200).then_some(answer.body)
+    };
+    let names = ask("/v1/play").map_or_else(Vec::new, |body| ingame::emulators_of(&body));
+    let start = Instant::now();
+    loop {
+        let (free, within) = match program::any_runs(&names, id) {
+            Some(runs) => (!runs, play::FREE_WITHIN),
+            None => (
+                ask("/v1/launches").is_some_and(|body| rest::is_over(&body)),
+                play::SENT_WITHIN,
+            ),
+        };
+        if free || start.elapsed() >= within {
+            return free;
+        }
+        std::thread::sleep(play::FREE_EVERY);
+    }
+}
+
+/// The window comes back on the shelf, on `game`.
+fn come_back(app: &AppHandle, game: String) {
+    if app.get_webview_window(MAIN_WINDOW).is_none() {
+        app.state::<Rest>().keep_game(game);
+        open_window(app, true);
+        return;
+    }
+    show_main(app);
+    if app.emit(GAME_OVER_EVENT, game).is_err() {
+        log_line("could not tell the window that the game ended", "");
     }
 }
 
@@ -534,6 +663,9 @@ fn emit_action<R: Runtime>(app: &AppHandle<R>, action: &str) {
 /// Shows, restores and focuses the main window; opens it when the application
 /// is at rest.
 fn show_main<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(play) = app.try_state::<Play>() {
+        play.opened_by_hand();
+    }
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         open_window(app, true);
         return;
@@ -598,7 +730,8 @@ fn open_with<R: Runtime>(app: &AppHandle<R>, action: &str) {
         if let Some(rest) = app.try_state::<Rest>() {
             rest.keep(action);
         }
-        open_window(app, true);
+        // Opens it, for there is none.
+        show_main(app);
         return;
     }
     show_main(app);
@@ -767,6 +900,7 @@ pub fn run() {
         .manage(ingame)
         .manage(TrayState(Mutex::new(None)))
         .manage(Rest::default())
+        .manage(Play::default())
         .manage(Opening(Mutex::new(())))
         .invoke_handler(tauri::generate_handler![
             local_api,
@@ -778,6 +912,8 @@ pub fn run() {
             show_window,
             started,
             rest,
+            game_coming,
+            game_opened,
             pick_folder,
             open_url,
             show_notification,

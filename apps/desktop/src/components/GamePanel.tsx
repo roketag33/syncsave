@@ -13,7 +13,8 @@ import { playOf, type Look, type ShelfGame } from '../model/shelf';
 import { ErrorLine } from './Playthroughs';
 import { PillGlyph, StatusPill } from './StatusPill';
 
-type PlayOutcome = OpenGameResult['outcome'];
+/** not_seen: the Daemon opened the emulator, and nothing of it came. */
+type PlayOutcome = OpenGameResult['outcome'] | 'not_seen';
 
 export function GamePanel({
   shelf,
@@ -24,6 +25,7 @@ export function GamePanel({
   platform,
   onChange,
   onOpen,
+  onOpened,
   onChosen,
   onNew,
   onHistory,
@@ -41,6 +43,8 @@ export function GamePanel({
   platform?: string;
   onChange: LibraryChange;
   onOpen: (request: OpenGameRequest) => Promise<Outcome<OpenGameResult>>;
+  /** The emulator opens: whether it came, and took the place of the window. */
+  onOpened: () => Promise<boolean>;
   /** The game opens another save; here: its folder holds it already. */
   onChosen: (name: string, here: boolean) => void;
   onNew: () => void;
@@ -64,6 +68,8 @@ export function GamePanel({
   const play = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   const acted = useRef(false);
+  /** Counts what the player does here: a late answer tells nothing of another press. */
+  const press = useRef(0);
 
   // The button just pressed may be gone, and the focus with it: it goes to the
   // save taken, never back to the top of the window.
@@ -87,6 +93,7 @@ export function GamePanel({
   const lost = told?.outcome === 'no_program';
 
   const take = (p: LibraryPlaythrough) => {
+    press.current++;
     setTaken(p.id);
     setRenaming(false);
     setError(null);
@@ -97,9 +104,14 @@ export function GamePanel({
     setError(null);
     setTold(null);
     setOpening(true);
+    const mine = ++press.current;
     const outcome = await onOpen({ ...ref, ...(save ? { playthrough: save.id } : {}) });
     setOpening(false);
-    if (outcome.ok) setTold(outcome.value);
+    if (outcome.ok) {
+      setTold(outcome.value);
+      if (!outcome.value.outcome.startsWith('opened_') || (await onOpened()) || mine !== press.current) return;
+      setTold({ outcome: 'not_seen', emulator: outcome.value.emulator });
+    }
     else if (outcome.code !== 'busy') setTold({ outcome: 'failed', emulator: '' });
   };
   const done = (outcome: Outcome<LibraryResult>): outcome is { ok: true; value: LibraryResult } => {

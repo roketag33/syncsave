@@ -598,6 +598,37 @@ describe('tauriTransport', () => {
     expect(unlisten).toHaveBeenCalled();
   });
 
+  it('gives the place of the window to a game, and hears of its end', async () => {
+    const t = tauriTransport();
+    tauri.invoke.mockResolvedValueOnce(undefined).mockResolvedValueOnce(false);
+    await t.gameComing();
+    await expect(t.gameOpened('nds/A', true)).resolves.toBe(false);
+    expect(tauri.invoke.mock.calls).toEqual([['game_coming'], ['game_opened', { game: 'nds/A', back: true }]]);
+    // A shell that fails tells nothing wrong to the player.
+    tauri.invoke.mockRejectedValue({ code: 'internal_error' });
+    await t.gameComing();
+    await expect(t.gameOpened('nds/A', true)).resolves.toBe(true);
+
+    let emit: ((e: { payload: string }) => void) | undefined;
+    tauri.listen.mockImplementation(async (_name: string, cb: (e: { payload: string }) => void) => {
+      emit = cb;
+      return () => undefined;
+    });
+    const over: string[] = [];
+    t.onGameOver((game) => over.push(game));
+    expect(tauri.listen).toHaveBeenCalledWith('game-over', expect.any(Function));
+    emit?.({ payload: 'nds/A' });
+    expect(over).toEqual(['nds/A']);
+  });
+
+  it('asks once why the window opened', async () => {
+    tauri.invoke.mockResolvedValue({ background: false, action: null, game: 'nds/A' });
+    const t = tauriTransport();
+    await expect(t.startedAfterGame()).resolves.toBe('nds/A');
+    await expect(t.startedInBackground()).resolves.toBe(false);
+    expect(tauri.invoke).toHaveBeenCalledTimes(1);
+  });
+
   it('sets the title of the window', async () => {
     tauri.setTitle.mockResolvedValue(undefined);
     tauriTransport().setTitle('Title B');

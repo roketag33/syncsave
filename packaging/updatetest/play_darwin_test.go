@@ -1,0 +1,160 @@
+//go:build updatetest && darwin
+
+package updatetest
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// macEmulator is an application with a window, and macEyes says what is on the
+// screen: how many windows of a process, and which process is in front.
+const (
+	macEmulator = `import AppKit
+let app = NSApplication.shared
+app.setActivationPolicy(.regular)
+let window = NSWindow(contentRect: NSRect(x: 120, y: 120, width: 900, height: 600),
+  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+window.title = "game"
+window.makeKeyAndOrderFront(nil)
+app.run()
+`
+	macEyes = `import AppKit
+let args = CommandLine.arguments
+if args[1] == "front" {
+  print(NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0)
+} else {
+  let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+  print(all.filter { ($0[kCGWindowOwnerPID as String] as? Int) == Int(args[1]) && ($0[kCGWindowLayer as String] as? Int) == 0 }.count)
+}
+`
+)
+
+type macDesk struct {
+	t    *testing.T
+	dir  string
+	eyes string
+	app  int
+}
+
+func (k *macDesk) bundle(emulator string) string { return filepath.Join(k.dir, emulator+".app") }
+
+func (k *macDesk) exe(emulator string) string {
+	return filepath.Join(k.bundle(emulator), "Contents", "MacOS", emulator)
+}
+
+func (k *macDesk) see(what string) (int, error) {
+	out, err := exec.Command(k.eyes, what).Output()
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(strings.TrimSpace(string(out)))
+}
+
+func (k *macDesk) windows() (int, error) { return k.see(strconv.Itoa(k.app)) }
+
+// views: macOS starts the web views itself, and does not say for whom. No
+// other program of this machine has one.
+func (k *macDesk) views() (int, error) {
+	out, err := exec.Command("ps", "-axww", "-o", "command=").Output()
+	return strings.Count(string(out), "com.apple.WebKit.WebContent.xpc/"), err
+}
+
+func (k *macDesk) inFront(emulator string) error {
+	want := k.app
+	if emulator != "" {
+		pid, _, err := only(k.exe(emulator))
+		if err != nil {
+			return err
+		}
+		want = pid
+	}
+	front, err := k.see("front")
+	if err == nil && front != want {
+		name, _ := exec.Command("ps", "-o", "comm=", "-p", strconv.Itoa(front)).Output()
+		err = fmt.Errorf("in front: %d %s, want %d", front, strings.TrimSpace(string(name)), want)
+	}
+	return err
+}
+
+// cpu reads the time ps gives, minutes:seconds.hundredths.
+func (k *macDesk) cpu() time.Duration {
+	k.t.Helper()
+	out := tool(k.t, "ps", "-o", "time=", "-p", strconv.Itoa(k.app))
+	minutes, seconds, _ := strings.Cut(out, ":")
+	m, errM := strconv.Atoi(strings.TrimSpace(minutes))
+	s, errS := strconv.ParseFloat(seconds, 64)
+	if errM != nil || errS != nil {
+		k.t.Fatalf("ps says %q", out)
+	}
+	return time.Duration(m)*time.Minute + time.Duration(s*float64(time.Second))
+}
+
+func (k *macDesk) enter() {
+	k.t.Helper()
+	tool(k.t, "osascript", "-e", `tell application "System Events" to key code 36`)
+}
+
+func (k *macDesk) openWindow() { tool(k.t, "open", macApp) }
+
+func (k *macDesk) run(emulator string) { tool(k.t, "open", k.bundle(emulator)) }
+
+func (k *macDesk) close(emulator string) {
+	k.t.Helper()
+	pid, _, err := only(k.exe(emulator))
+	if err == nil {
+		err = syscall.Kill(pid, syscall.SIGTERM)
+	}
+	if err != nil {
+		k.t.Fatal(err)
+	}
+}
+
+func (k *macDesk) picture(name string) { shot(k.t, name) }
+
+// TestMacPlay: as TestPlayNSIS, on a Mac.
+func TestMacPlay(t *testing.T) {
+	current, _ := versions(t)
+	installMac(t, current)
+	k := &macDesk{t: t, dir: filepath.Join(t.TempDir(), "Mes émulateurs")}
+	build := func(source, out string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(t.TempDir(), "main.swift")
+		if err := os.WriteFile(file, []byte(source), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		tool(t, "swiftc", "-o", out, file)
+	}
+	k.eyes = filepath.Join(t.TempDir(), "eyes")
+	build(macEyes, k.eyes)
+	for _, name := range []string{"eden", "melonDS"} {
+		build(macEmulator, k.exe(name))
+		plist := `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>CFBundleExecutable</key><string>` + name + `</string>
+<key>CFBundleIdentifier</key><string>app.syncsave.test.` + name + `</string>
+<key>CFBundlePackageType</key><string>APPL</string></dict></plist>`
+		if err := os.WriteFile(filepath.Join(k.bundle(name), "Contents", "Info.plist"), []byte(plist), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = exec.Command("pkill", "-9", "-x", name).Run() })
+	}
+	d := newDevice(t, startService(t), macCLI, macState())
+	tool(t, "open", "-g", "-j", macApp, "--args", "--background")
+	d.becomes(t, current, 90*time.Second)
+	app, _, err := only(macShell)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.app = app
+	playTest(t, d, k, nil)
+}

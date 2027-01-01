@@ -552,6 +552,28 @@ export class FakeTransport implements Transport {
   async startedInBackground(): Promise<boolean> {
     return false;
   }
+  async startedAfterGame(): Promise<string | null> {
+    return null;
+  }
+  /** What the shell was told of the games opened, in order: 'coming', then the game and whether the window comes back. */
+  plays: (string | [game: string, back: boolean])[] = [];
+  /** Whether the emulator shows; by default at once. */
+  onGameOpened: () => Promise<boolean> = async () => true;
+  async gameComing(): Promise<void> {
+    this.plays.push('coming');
+  }
+  async gameOpened(game: string, back: boolean): Promise<boolean> {
+    this.plays.push([game, back]);
+    return this.onGameOpened();
+  }
+  private gameOverHandlers = new Set<(game: string) => void>();
+  onGameOver(handler: (game: string) => void): () => void {
+    this.gameOverHandlers.add(handler);
+    return () => this.gameOverHandlers.delete(handler);
+  }
+  emitGameOver(game: string): void {
+    for (const h of this.gameOverHandlers) h(game);
+  }
   async rest(mark: string): Promise<void> {
     this.rests.push(mark);
   }

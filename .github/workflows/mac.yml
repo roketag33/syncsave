@@ -215,6 +215,10 @@ jobs:
       - name: install, start with the session, send and receive
         run: go test -count=1 -v -timeout 12m -tags updatetest -run TestMacInstall ./packaging/updatetest/
 
+      - name: play a game from the shelf
+        if: ${{ !cancelled() }}
+        run: go test -count=1 -v -timeout 20m -tags updatetest -run TestMacPlay ./packaging/updatetest/
+
       - name: update the application
         if: ${{ !cancelled() }}
         run: go test -count=1 -v -timeout 12m -tags updatetest -run TestMacUpdate ./packaging/updatetest/

@@ -76,6 +76,12 @@ pub fn wakes(body: &str, mark: &str) -> Wake {
     }
 }
 
+/// Whether an answer of `GET /v1/launches` says that no emulator runs, and that
+/// the save of the last one is dealt with.
+pub fn is_over(body: &str) -> bool {
+    serde_json::from_str::<Launches>(body).is_ok_and(|now| !now.playing)
+}
+
 /// Whether an answer of `GET /v1/launches` says that a new version may install
 /// by itself, somebody having asked for it or not; never during a game, nor
 /// before one that waits.
@@ -125,6 +131,8 @@ struct Inner {
     mark: Option<String>,
     /// The tray action the next window starts with.
     action: Option<String>,
+    /// The game that has just ended, on which the next window starts.
+    game: Option<String>,
     /// The window was opened hidden, to tell what happened since.
     quiet: bool,
 }
@@ -184,6 +192,16 @@ impl Rest {
         lock(&self.0).action.take()
     }
 
+    /// Keeps the game that has just ended for the window about to open.
+    pub fn keep_game(&self, game: String) {
+        lock(&self.0).game = Some(game);
+    }
+
+    /// The game the window starts on, once.
+    pub fn take_game(&self) -> Option<String> {
+        lock(&self.0).game.take()
+    }
+
     /// Whether the window was opened hidden, to tell what happened since.
     pub fn quiet(&self) -> bool {
         lock(&self.0).quiet
@@ -230,6 +248,13 @@ mod tests {
             r#"{"launches":[{"waiting":true}],"update_ready":true}"#
         ));
         assert!(!update_ready("not json"));
+    }
+
+    #[test]
+    fn a_game_is_over_when_the_daemon_says_so() {
+        assert!(is_over(r#"{"launches":[],"playing":false}"#));
+        assert!(!is_over(r#"{"launches":[],"playing":true}"#));
+        assert!(!is_over("not json"));
     }
 
     #[test]
@@ -296,6 +321,9 @@ mod tests {
         rest.keep("conflicts");
         assert_eq!(rest.take().as_deref(), Some("conflicts"));
         assert_eq!(rest.take(), None);
+        rest.keep_game("nds/A".to_owned());
+        assert_eq!(rest.take_game().as_deref(), Some("nds/A"));
+        assert_eq!(rest.take_game(), None);
     }
 
     #[test]

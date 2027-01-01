@@ -47,6 +47,25 @@ export function keepInGame(choice: InGameChoice): void {
   }
 }
 
+export const backKey = 'syncsave.back_to_shelf';
+
+/** Whether the window comes back on the shelf after a game it opened: yes unless the player said no. */
+export function readBack(): boolean {
+  try {
+    return localStorage.getItem(backKey) !== 'no';
+  } catch {
+    return true;
+  }
+}
+
+export function keepBack(back: boolean): void {
+  try {
+    localStorage.setItem(backKey, back ? 'yes' : 'no');
+  } catch {
+    // Not kept: as by default at the next start.
+  }
+}
+
 /** The name of a shortcut, as the keys of the player say it. */
 export function shortcutLabel(shortcut: InGameShortcut, t: Translate): string {
   const key = shortcut.slice(shortcut.lastIndexOf('+') + 1).toUpperCase();
