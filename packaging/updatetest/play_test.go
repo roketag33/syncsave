@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"reflect"
 	"testing"
 	"time"
 )
@@ -52,6 +51,19 @@ func (d *Device) playing(t *testing.T, want bool) {
 		}
 		return err
 	})
+}
+
+// version is the version of the save the Service has, as this device knows it.
+func (d *Device) version(t *testing.T) string {
+	t.Helper()
+	bindings, _ := d.durable(t).state["bindings"].([]any)
+	if len(bindings) == 1 {
+		if b, _ := bindings[0].(map[string]any); b["base_version_id"] != nil {
+			return fmt.Sprint(b["base_version_id"])
+		}
+	}
+	t.Fatalf("no save sent: %v", bindings)
+	return ""
 }
 
 // press presses Enter until the emulator is in front, and returns how many times.
@@ -156,16 +168,15 @@ func playTest(t *testing.T, d *Device, k desk, inGame func()) {
 	}
 
 	// The player saves in the game, then ends it.
-	sent := d.durable(t).state["bindings"]
+	sent := d.version(t)
 	d.play(t)
 	time.Sleep(3 * time.Second)
 	k.close("eden")
 	comesBack(t, k)
 	start := time.Now()
 	waitFor(t, "the last save sent", 30*time.Second, func() error {
-		now := d.durable(t).state
-		if queue, _ := now["queue"].([]any); len(queue) > 0 || reflect.DeepEqual(now["bindings"], sent) {
-			return errors.New("not yet")
+		if d.version(t) == sent {
+			return errors.New("the Service has the one before")
 		}
 		return nil
 	})
