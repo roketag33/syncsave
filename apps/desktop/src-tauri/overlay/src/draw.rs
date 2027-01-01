@@ -203,12 +203,30 @@ fn width(line: &str) -> usize {
     letters.map(|glyph| usize::from(glyph.1)).sum()
 }
 
+/// The lines of `text`, as even as they can be: no word alone on the last one.
 fn wrapped(text: &str) -> Vec<String> {
+    let lines = wrapped_at(text, MAX_LINE);
+    if lines.len() < 2 {
+        return lines;
+    }
+    let (mut narrow, mut wide) = (0, MAX_LINE);
+    while wide - narrow > 1 {
+        let middle = (narrow + wide) / 2;
+        if wrapped_at(text, middle).len() <= lines.len() {
+            wide = middle;
+        } else {
+            narrow = middle;
+        }
+    }
+    wrapped_at(text, wide)
+}
+
+fn wrapped_at(text: &str, limit: usize) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split(' ').filter(|word| !word.is_empty()) {
         if let Some(last) = lines.last_mut() {
             let longer = format!("{last} {word}");
-            if width(&longer) <= MAX_LINE {
+            if width(&longer) <= limit {
                 *last = longer;
                 continue;
             }
@@ -352,6 +370,14 @@ mod tests {
         let tall = draw(Kind::Sent, &long, 96);
         assert!(tall.height > short.height);
         assert!(tall.width <= LEFT + ICON + GAP + MAX_LINE + RIGHT);
+    }
+
+    #[test]
+    fn two_lines_are_even() {
+        let lines = wrapped("Votre dernière sauvegarde est vraiment bien à l'abri.");
+        assert_eq!(lines.len(), 2);
+        assert!(width(&lines[1]) * 2 > width(&lines[0]), "{lines:?}");
+        assert_eq!(wrapped("").len(), 0);
     }
 
     #[test]
