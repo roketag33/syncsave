@@ -32,7 +32,7 @@ class MelonTest : WithThePc() {
     private fun named(text: String) = Pattern.compile(Pattern.quote(text), Pattern.CASE_INSENSITIVE)
 
     /** The player tells melonDS where the games are, in its first screen. */
-    private fun chooseGames(vararg path: String, game: String) {
+    private fun chooseGames(vararg path: String, game: String, atLeast: Int = 1) {
         shell("pm install /data/local/tmp/real-melonds.apk").let { assertTrue(it, "Success" in it) }
         // The picker of Android comes back where this application left it.
         for (name in listOf("com.android.documentsui", "com.google.android.documentsui")) shell("pm clear $name")
@@ -51,7 +51,7 @@ class MelonTest : WithThePc() {
             true.takeIf { device.currentPackageName == MELON }
         }
         eventually("$game in the list of melonDS", 60) { device.findObject(By.pkg(MELON).text(game)) }
-        eventually("its list kept", 30) { true.takeIf { list().isNotEmpty() } }
+        eventually("its list kept", 30) { true.takeIf { list().size >= atLeast } }
         am("force-stop $MELON")
     }
 
@@ -165,9 +165,8 @@ class MelonTest : WithThePc() {
         startWithThePc()
         store("melonds", "saves", "Roms")
         for (i in 10..29) shell("find /sdcard/Roms/nds -maxdepth 1 -name Never*.nds -exec cp {} /sdcard/Roms/nds/Aaa$i.nds ;")
-        chooseGames("Roms", game = "Comet Quest")
+        chooseGames("Roms", game = "Aaa10", atLeast = 24)
         val games = list()
-        assertTrue("${games.size} games", games.size >= 20)
         linked()
         val byPath = (1..6).map {
             fromCold(games) {

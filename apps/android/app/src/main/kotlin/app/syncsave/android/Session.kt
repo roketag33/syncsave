@@ -815,6 +815,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         retry = { fetch(gate) }
         show(model.copy(screen = Screen.GATE, gate = gate.copy(step = Step.FETCH), busy = true, problem = null, notice = null))
         val c = gate.chosen
+        ready?.file?.close()
         ready = null
         call({ core ->
             val r = folders.sync(core) {

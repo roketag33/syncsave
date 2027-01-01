@@ -10,18 +10,18 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract.Document
 import java.io.FileNotFoundException
 
-/** Names one game to the emulator that is about to open it, and gives nothing
- *  of its content. melonDS compares the file behind an address with those of
- *  its own list, and opens its own entry, with its own folder of saves. A game
- *  out of its list, it would read, and open with a save in its private folder:
- *  what this provider gives cannot be read (Ready.name), so it opens nothing
- *  and says so. Android lets in only the application an address was given to. */
+/** Names one game to the emulator that is about to open it. melonDS first opens
+ *  an address to compare the file behind it with those of its own list, and
+ *  then opens its own entry, with its own folder of saves. A game out of its
+ *  list, it would open the address again to read it, and put its save in its
+ *  private folder: an address of ours opens once, so melonDS opens nothing and
+ *  says so. Android lets in only the application an address was given to. */
 class GameName : ContentProvider() {
     override fun onCreate() = true
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        val game = offered?.takeIf { it.first == uri.pathSegments.firstOrNull() && mode == "r" }?.second
-        return game?.name?.dup() ?: throw FileNotFoundException()
+        if (mode != "r") throw FileNotFoundException()
+        return take(uri.pathSegments.firstOrNull()) ?: throw FileNotFoundException()
     }
 
     /** No size: melonDS would take for this game another one that has both. */
@@ -38,13 +38,18 @@ class GameName : ContentProvider() {
     override fun update(uri: Uri, values: ContentValues?, where: String?, args: Array<out String>?) = 0
 
     companion object {
-        /** The last game offered, and its number: an address of before leads
-         *  nowhere. */
-        @Volatile private var offered: Pair<String, Ready>? = null
+        /** The game offered and its number, until it is opened: an address of
+         *  before leads nowhere. */
+        private var offered: Pair<String, ParcelFileDescriptor>? = null
 
-        fun offer(context: Context, game: Ready): Uri {
+        @Synchronized
+        private fun take(number: String?): ParcelFileDescriptor? = offered?.takeIf { it.first == number }?.second?.also { offered = null }
+
+        @Synchronized
+        fun offer(context: Context, game: Ready, file: ParcelFileDescriptor): Uri {
             val number = System.nanoTime().toString()
-            offered = number to game
+            offered?.second?.close()
+            offered = number to file.dup()
             return Uri.Builder().scheme("content").authority("${context.packageName}.game")
                 .appendPath(number).appendPath(game.path.substringAfterLast('/')).build()
         }
