@@ -123,7 +123,11 @@ func (k *macDesk) picture(name string) { shot(k.t, name) }
 func TestMacPlay(t *testing.T) {
 	current, _ := versions(t)
 	installMac(t, current)
-	k := &macDesk{t: t, dir: filepath.Join(t.TempDir(), "Mes émulateurs")}
+	real, err := filepath.EvalSymlinks(t.TempDir()) // as ps tells it
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := &macDesk{t: t, dir: filepath.Join(real, "Mes émulateurs")}
 	build := func(source, out string) {
 		t.Helper()
 		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
