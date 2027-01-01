@@ -211,7 +211,7 @@ func playSent(res SyncResult, ids []string) bool {
 // synchronisation holds, nor the disk: it is read every few seconds.
 func (o *Ops) PlayState(context.Context) (PlayResult, error) {
 	res := PlayResult{Processes: []string{}}
-	if !o.marksGames() {
+	if !o.isDesktop() {
 		return res, nil
 	}
 	if cat := o.catView.Load(); cat != nil {
@@ -223,7 +223,9 @@ func (o *Ops) PlayState(context.Context) (PlayResult, error) {
 	}
 	slices.Sort(res.Processes)
 	res.Processes = slices.Compact(res.Processes)
-	res.Notice = o.playNews.get(o.cfg.Clock.Now())
+	if o.marksGames() {
+		res.Notice = o.playNews.get(o.cfg.Clock.Now())
+	}
 	return res, nil
 }
 

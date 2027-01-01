@@ -104,9 +104,21 @@ impl Running {
     }
 }
 
-/// The names of the emulators are known on Windows only.
-pub fn any_runs(_names: &[String], _but: u32) -> Option<bool> {
-    None
+/// Whether an application whose program has one of these names runs, `but` the
+/// one that has just ended; `None` without names.
+pub fn any_runs(names: &[String], but: u32) -> Option<bool> {
+    (!names.is_empty()).then(|| {
+        autoreleasepool(|_| {
+            let all = NSWorkspace::sharedWorkspace().runningApplications();
+            all.iter().any(|application| {
+                let name = application
+                    .executableURL()
+                    .and_then(|url| url.lastPathComponent())
+                    .map(|name| name.to_string().to_lowercase());
+                id_of(&application) != Some(but) && name.is_some_and(|name| names.contains(&name))
+            })
+        })
+    })
 }
 
 /// How long the device slept since it started.

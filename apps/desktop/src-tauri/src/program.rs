@@ -68,6 +68,16 @@ mod tests {
         assert!(slept().saturating_sub(first) < std::time::Duration::from_millis(40));
     }
 
+    /// The names of the emulators come in lower case from the Daemon.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_application_that_runs_is_known_by_its_program() {
+        let named = |name: &str| any_runs(&[name.to_owned()], 0);
+        assert_eq!(any_runs(&[], 0), None);
+        assert_eq!(named("no such emulator"), Some(false));
+        assert_eq!(named("finder"), Some(true));
+    }
+
     /// The end of a real program is known at once, without asking for it.
     #[cfg(unix)]
     #[test]

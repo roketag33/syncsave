@@ -1373,10 +1373,11 @@ export interface paths {
         };
         /**
          * Give what the mark over a running game shows
-         * @description For the shell of the desktop application on Windows, which reads it
-         *     every few seconds while an emulator is in front: neither the disk nor a
-         *     synchronisation in progress is waited for. Elsewhere the list is empty
-         *     and there is never a notice.
+         * @description For the shell of the desktop application: on Windows it reads it every
+         *     few seconds while an emulator is in front, and on every system once a
+         *     game it opened has ended. Neither the disk nor a synchronisation in
+         *     progress is waited for. There is a notice on Windows only, and the list
+         *     is empty without the desktop application.
          */
         get: operations["play"];
         put?: never;

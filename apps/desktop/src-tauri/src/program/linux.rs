@@ -88,7 +88,7 @@ impl Running {
     }
 }
 
-/// The names of the emulators are known on Windows only.
+/// Left to the Daemon, which knows an emulator behind its wrapper too.
 pub fn any_runs(_names: &[String], _but: u32) -> Option<bool> {
     None
 }

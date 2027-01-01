@@ -54,7 +54,16 @@ func TestTheMarkKnowsTheEmulators(t *testing.T) {
 	if err != nil || !slices.Contains(res.Processes, "melonds.exe") || !slices.IsSorted(res.Processes) || res.Notice != nil {
 		t.Errorf("%+v, %v", res, err)
 	}
-	// Elsewhere than the desktop application of Windows, there is no mark.
+	// On a Mac, the application knows them too, and has no mark.
+	mac := newFixture(t)
+	mac.goos, mac.packaging = "darwin", releasesign.KindDesktop
+	home := t.TempDir()
+	mac.getenv = func(name string) string { return map[string]string{"HOME": home}[name] }
+	mac.reopen()
+	if res, err := mac.ops.PlayState(context.Background()); err != nil || !slices.Contains(res.Processes, "melonds") || res.Notice != nil {
+		t.Errorf("on a Mac: %+v, %v", res, err)
+	}
+	// Without the application, nobody asks.
 	other, _ := melonAlone(t)
 	if res, err := other.ops.PlayState(context.Background()); err != nil || len(res.Processes) != 0 {
 		t.Errorf("without the application: %+v, %v", res, err)
