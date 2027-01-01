@@ -84,10 +84,15 @@ type LibraryGame struct {
 	// SystemName, ImageID, ImageKind and OpensGame are for the shelf (shelf.go): the name
 	// of the console, the picture of the game, and whether OpenGame opens that
 	// very game.
-	SystemName   string               `json:"system_name,omitempty"`
-	ImageID      string               `json:"image_id,omitempty"`
-	ImageKind    string               `json:"image_kind,omitempty"`
-	OpensGame    bool                 `json:"opens_game"`
+	SystemName string `json:"system_name,omitempty"`
+	ImageID    string `json:"image_id,omitempty"`
+	ImageKind  string `json:"image_kind,omitempty"`
+	OpensGame  bool   `json:"opens_game"`
+	// CoverID and IconID are its two pictures, each when this device has it, and
+	// CoverSource the site a downloaded cover came from.
+	CoverID      string               `json:"cover_id,omitempty"`
+	IconID       string               `json:"icon_id,omitempty"`
+	CoverSource  string               `json:"cover_source,omitempty"`
 	Playthroughs []LibraryPlaythrough `json:"playthroughs"`
 }
 

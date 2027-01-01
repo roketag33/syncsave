@@ -50,6 +50,9 @@ export const routes = [
   { operationId: 'useProfile', method: 'POST', path: '/v1/library/profile' },
   { operationId: 'putPlaythrough', method: 'POST', path: '/v1/library/playthroughs' },
   { operationId: 'gameImage', method: 'GET', path: '/v1/game-images' },
+  { operationId: 'covers', method: 'GET', path: '/v1/covers' },
+  { operationId: 'setCovers', method: 'POST', path: '/v1/covers' },
+  { operationId: 'removeCover', method: 'POST', path: '/v1/covers/remove' },
   { operationId: 'openGame', method: 'POST', path: '/v1/games/open' },
   { operationId: 'confirmGame', method: 'POST', path: '/v1/games/confirm' },
   { operationId: 'ignoreGame', method: 'POST', path: '/v1/games/ignore' },
@@ -191,6 +194,15 @@ export function createLocalApi(t: CallTransport) {
     /** Give the picture of a game of this device */
     gameImage: (query: operations['gameImage']['parameters']['query']) =>
       t.call<Json200<'gameImage'>>('GET', '/v1/game-images', { query }),
+    /** Tell whether the covers of the games are downloaded, and from where */
+    covers: () =>
+      t.call<Json200<'covers'>>('GET', '/v1/covers', {}),
+    /** Keep the agreement of the player, or what the shelf shows */
+    setCovers: (body: JsonBody<'setCovers'>) =>
+      t.call<Json200<'setCovers'>>('POST', '/v1/covers', { body }),
+    /** Remove the downloaded cover of a game, for good */
+    removeCover: (body: JsonBody<'removeCover'>) =>
+      t.call<Json200<'removeCover'>>('POST', '/v1/covers/remove', { body }),
     /** Put a playthrough in place, then open its game */
     openGame: (body: JsonBody<'openGame'>) =>
       t.call<Json200<'openGame'>>('POST', '/v1/games/open', { body }),
