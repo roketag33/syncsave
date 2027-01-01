@@ -495,6 +495,11 @@ func TestScriptsPutTheOldBinaryBack(t *testing.T) {
 		cmd := exec.Command(sh, script)
 		cmd.Env = append(os.Environ(), "SYNCSAVE_APP_DIR=")
 		_ = cmd.Run()
+		// The daemon the script starts behind itself says that it is missing:
+		// until then, it still writes in the folder this test removes.
+		if got := waitLines(filepath.Join(app, "state", "daemon.log"), 1); len(got) == 0 {
+			t.Error("the journal does not say that the binary is missing")
+		}
 		if _, err := os.Stat(filepath.Join(app, "syncsave")); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("a binary appeared: %v", err)
 		}
