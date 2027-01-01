@@ -111,7 +111,13 @@ class MelonTest : WithThePc() {
         open()
         val e = onMain { app.session.model.emulators.first { it.id == "melonds" } }
         app.startActivities(Opener(app).intents(e, app.packageManager.getLaunchIntentForPackage(MELON)!!, Ready(path, ""), under = Build.VERSION.SDK_INT >= 31)!!)
-        eventually("the save begun beside the game", 60) { true.takeIf { "Comet Quest.sav" in shell("ls /sdcard/Roms/nds") } }
+        try {
+            eventually("the save begun beside the game", 60) { true.takeIf { "Comet Quest.sav" in shell("ls /sdcard/Roms/nds") } }
+        } catch (e: AssertionError) {
+            shell("screencap -p /sdcard/SyncSaveScreens/failed-melonds-sav.png")
+            val texts = device.findObjects(By.pkg(MELON)).mapNotNull { o -> runCatching { o.text }.getOrNull() }
+            throw AssertionError("on ${device.currentPackageName}: $texts; folder ${shell("ls -la /sdcard/Roms/nds")}; private ${shell("su 0 ls $private")}; log ${shell("logcat -d -t 400 *:W").lines().filter { l -> "melon" in l.lowercase() || "Sram" in l }.takeLast(25)}", e)
+        }
         assertFalse("its save is in the private folder", privateSaves())
         am("force-stop $MELON")
         report("vrai melonDS 2.0.1 : la sauvegarde qu'il prend est celle à côté du jeu, rien dans son dossier privé")
@@ -134,7 +140,9 @@ class MelonTest : WithThePc() {
         eventually("melonDS says it", 60) { device.findObject(By.pkg(MELON).text("Could not find ROM")) }
         picture("melonds-inconnu")
         click(named("ok"))
-        eventually("its list", 30) { device.findObject(By.pkg(MELON).text("Never Played")) }
+        // Without the usage access, Android 11 has no list under the game.
+        if (Build.VERSION.SDK_INT >= 31) eventually("its list", 30) { device.findObject(By.pkg(MELON).text("Never Played")) }
+        else eventually("SyncSave again", 30) { true.takeIf { device.currentPackageName == app.packageName } }
         assertEquals(emptyList<String>(), played())
         assertFalse("a save in the private folder", privateSaves())
         assertEquals("the folder changed", before, state("Roms"))
