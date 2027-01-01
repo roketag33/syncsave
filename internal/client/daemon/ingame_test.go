@@ -79,7 +79,7 @@ func TestASaveLeavesDuringTheGame(t *testing.T) {
 func TestASaveThatMovesDoesNotLeave(t *testing.T) {
 	f, svc := inGame(t)
 	for i := range 12 {
-		f.savesInGame(synthtest.NDSSave("writing "+string(rune('a'+i))))
+		f.savesInGame(synthtest.NDSSave("writing " + string(rune('a'+i))))
 		f.plays(30 * time.Second)
 	}
 	wantHead(t, svc, ndsKey, progress1)
