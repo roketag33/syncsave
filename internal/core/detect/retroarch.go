@@ -73,6 +73,9 @@ type retroRoot struct {
 	root   string
 	goos   string
 	getenv func(string) string
+	// settings is the folder of its settings, cores and core information: the
+	// root, but on macOS (settingsRoot).
+	settings string
 	// cfg holds the keys of retroarch.cfg that detection reads.
 	cfg map[string]string
 	// saves is the folder of the save files, as found (under a link);
@@ -258,14 +261,18 @@ func scanRetroArch(c *adapters.Catalog, a *adapters.Adapter, fr foundRoot, env E
 		if skip[i] {
 			continue
 		}
+		rom, archived := r.romOf(baseOf(k.cand.file), a, env, k.hash)
 		emu.Saves = append(emu.Saves, Save{
-			ProfileID:  adapters.RetroArchProfile,
-			TitleID:    k.title,
-			Dir:        k.cand.dir,
-			File:       k.cand.file,
-			ROMHash:    k.hash,
-			Ref:        refOf(baseOf(k.cand.file)),
-			Compressed: shared && compressedSave(env.FS, filepath.Join(k.cand.dir, k.cand.file)),
+			ProfileID:   adapters.RetroArchProfile,
+			TitleID:     k.title,
+			Dir:         k.cand.dir,
+			File:        k.cand.file,
+			ROMHash:     k.hash,
+			ROM:         rom,
+			ROMArchived: archived,
+			Core:        r.coreFile(c, a, k.cand.dir, k.cand.file, rom, env),
+			Ref:         refOf(baseOf(k.cand.file)),
+			Compressed:  shared && compressedSave(env.FS, filepath.Join(k.cand.dir, k.cand.file)),
 			Key: protocol.SaveKey{
 				System:       a.System,
 				TitleID:      k.title,
@@ -360,18 +367,32 @@ func readRetroRoot(root, rootEnd, layout string, content []string, env Env) (*re
 		root:     root,
 		goos:     env.OS,
 		getenv:   env.Getenv,
-		cfg:      readConfig(env.FS, root),
+		settings: settingsRoot(env, root),
 		saves:    filepath.Join(root, filepath.FromSlash(layout)),
 		savesRel: path.Join(rootEnd, layout),
 		folders:  map[string][]string{},
 		entries:  map[string][]playlistEntry{},
+	}
+	r.cfg = readConfig(env.FS, r.settings)
+	if v := r.cfg[cfgSaves]; v != "" && v != "default" {
+		if d := r.expand(v); d != "" {
+			if _, err := env.FS.Stat(d); errors.Is(err, fs.ErrPermission) {
+				return nil, err
+			}
+		}
 	}
 	if d := r.configDir(cfgSaves); d != "" {
 		// RetroArch writes its saves in savefile_directory when it names a
 		// folder; the deny list judges its name.
 		r.saves, r.savesRel = d, filepath.ToSlash(filepath.Base(d))
 	}
-	if scope.Denied(r.savesRel) || !isDir(env.FS, r.saves) {
+	if scope.Denied(r.savesRel) {
+		return r, nil
+	}
+	if _, err := env.FS.Stat(r.saves); errors.Is(err, fs.ErrPermission) {
+		return nil, err
+	}
+	if !isDir(env.FS, r.saves) {
 		return r, nil
 	}
 	entries, err := env.FS.ReadDir(r.saves)
@@ -468,12 +489,34 @@ func saveFiles(fsys savefs.FS, dir string) ([]string, error) {
 	return out, nil
 }
 
-// readConfig reads the keys of root/retroarch.cfg that detection uses; an
-// absent or unreadable file gives none. A key set twice keeps its last
-// value, as RetroArch does.
+// settingsRoot is the folder that holds the settings of the RetroArch whose
+// saves are under root. On macOS the saves are in the documents of the player
+// and the settings in its application support, unless RetroArch keeps all of
+// it in one folder (portable.txt).
+func settingsRoot(env Env, root string) string {
+	if env.OS != "darwin" || isRegular(env.FS, filepath.Join(root, filepath.FromSlash(macConfig))) {
+		return root
+	}
+	if home := env.Getenv("HOME"); home != "" && filepath.Base(filepath.Dir(root)) == "Documents" {
+		if dir := filepath.Join(home, "Library", "Application Support", "RetroArch"); isDir(env.FS, dir) {
+			return dir
+		}
+	}
+	return root
+}
+
+// macConfig is where RetroArch keeps retroarch.cfg on macOS.
+const macConfig = "config/retroarch.cfg"
+
+// readConfig reads the keys of root/retroarch.cfg, else of the one of macOS,
+// that detection uses; an absent or unreadable file gives none. A key set twice
+// keeps its last value, as RetroArch does.
 func readConfig(fsys savefs.FS, root string) map[string]string {
 	cfg := map[string]string{}
 	f, err := fsys.Open(filepath.Join(root, "retroarch.cfg"))
+	if errors.Is(err, fs.ErrNotExist) {
+		f, err = fsys.Open(filepath.Join(root, filepath.FromSlash(macConfig)))
+	}
 	if err != nil {
 		return cfg
 	}
@@ -571,6 +614,10 @@ func (r *retroRoot) portable() bool {
 // path.
 func (r *retroRoot) readPlaylists(env Env) {
 	dirs := []string{filepath.Join(r.root, "playlists")}
+	if r.settings != r.root {
+		// Older versions for macOS keep them with the settings.
+		dirs = append(dirs, filepath.Join(r.settings, "playlists"))
+	}
 	if d := r.configDir(cfgPlaylists); d != "" && d != dirs[0] {
 		dirs = append(dirs, d)
 	}
@@ -799,6 +846,16 @@ func (r *retroRoot) romHash(base string, a *adapters.Adapter, env Env) string {
 	return hash
 }
 
+// romOf returns the file of the ROM of a save whose hash is known (Save.ROM).
+// A game known by its name alone had its ROM looked for by nobody: only
+// Android, which opens the game from its save, is worth that reading.
+func (r *retroRoot) romOf(base string, a *adapters.Adapter, env Env, hash string) (string, bool) {
+	if hash == "" || a.ROMHash == romhash.RuleName && env.FS.Native() {
+		return "", false
+	}
+	return onlyROM(r.romCandidates(base, a.ROMExtensions), a, env)
+}
+
 // hashROMs returns the hash of the candidate ROMs of a save, "" when they
 // differ or when one cannot be read, and whether one of them is a ROM of the
 // Adapter.
@@ -819,6 +876,27 @@ func hashROMs(roms []romRef, a *adapters.Adapter, env Env) (hash string, isROM b
 		hash, isROM = h, true
 	}
 	return hash, isROM
+}
+
+// onlyROM returns the file of the ROM among the candidates of a save whose game
+// is known, and whether it is an archive; "" when there are several, or none:
+// nothing then tells which one the player opens.
+func onlyROM(roms []romRef, a *adapters.Adapter, env Env) (file string, archived bool) {
+	for _, rr := range roms {
+		if rr.sealed {
+			return "", false
+		}
+		if rr.archive && len(roms) > 1 {
+			if _, err := romhash.ZipEntryOn(env.FS, rr.file, a.ROMExtensions, rr.entry); errors.Is(err, romhash.ErrNoEntry) {
+				continue // an archive of another system
+			}
+		}
+		if file != "" {
+			return "", false
+		}
+		file, archived = rr.file, rr.archive
+	}
+	return file, archived
 }
 
 // romCandidates returns the candidate ROMs of a base name: from its

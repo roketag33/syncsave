@@ -34,16 +34,17 @@ pub const TOKEN_FILE: &str = "localapi.token";
 /// Output of a Daemon the shell launched, in the state folder.
 pub const DAEMON_LOG: &str = "daemon.log";
 
-/// The Daemon's folder under `%LOCALAPPDATA%` on Windows: the on-disk name
+/// The Daemon's folder under `%LOCALAPPDATA%` on Windows and under
+/// `~/Library/Application Support` on macOS: the on-disk name
 /// fixed by `internal/client/state.DefaultDir`, not a displayed text. It is
 /// spelled in two parts because the shell keeps the product name out of its
 /// sources (every displayed text comes from the web view).
-const WINDOWS_DIR_NAME: &str = concat!("Sync", "Save");
+const PRODUCT_DIR_NAME: &str = concat!("Sync", "Save");
 /// The Daemon's folder under XDG and HOME paths.
 const UNIX_DIR_NAME: &str = "syncsave";
 /// File name of the Daemon next to the shell's executable, where the
 /// installers of story 4.1 put the Tauri `externalBin` (NSIS, AppImage).
-const DAEMON_FILE_NAME: &str = if cfg!(windows) {
+pub(crate) const DAEMON_FILE_NAME: &str = if cfg!(windows) {
     "syncsave.exe"
 } else {
     "syncsave"
@@ -69,16 +70,21 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// The state folder, by the Daemon's rule (`internal/client/state`): env
 /// `SYNCSAVE_STATE_DIR` if non-empty; else on Windows `%LOCALAPPDATA%`
-/// joined with the Daemon's folder name; else `$XDG_STATE_HOME/syncsave`
+/// joined with the Daemon's folder name; on macOS
+/// `~/Library/Application Support` joined with it; else `$XDG_STATE_HOME/syncsave`
 /// when `XDG_STATE_HOME` starts with `/`; else `$HOME/.local/state/syncsave`;
 /// else none. Empty variables count as unset.
-pub fn state_dir_from(getenv: &dyn Fn(&str) -> Option<String>, windows: bool) -> Option<PathBuf> {
+pub fn state_dir_from(getenv: &dyn Fn(&str) -> Option<String>, os: &str) -> Option<PathBuf> {
     let get = |key: &str| getenv(key).filter(|value| !value.is_empty());
     if let Some(dir) = get(ENV_STATE_DIR) {
         return Some(PathBuf::from(dir));
     }
-    if windows {
-        return get("LOCALAPPDATA").map(|local| PathBuf::from(local).join(WINDOWS_DIR_NAME));
+    if os == "windows" {
+        return get("LOCALAPPDATA").map(|local| PathBuf::from(local).join(PRODUCT_DIR_NAME));
+    }
+    if os == "macos" {
+        let library = PathBuf::from(get("HOME")?).join("Library");
+        return Some(library.join("Application Support").join(PRODUCT_DIR_NAME));
     }
     if let Some(xdg) = get("XDG_STATE_HOME") {
         if xdg.starts_with('/') {
@@ -92,7 +98,7 @@ pub fn state_dir_from(getenv: &dyn Fn(&str) -> Option<String>, windows: bool) ->
 /// The state folder of this process's environment, made absolute like the
 /// Daemon does (the launched Daemon inherits the same working folder).
 pub fn state_dir() -> Option<PathBuf> {
-    let dir = state_dir_from(&|key: &str| std::env::var(key).ok(), cfg!(windows))?;
+    let dir = state_dir_from(&|key: &str| std::env::var(key).ok(), std::env::consts::OS)?;
     Some(std::path::absolute(&dir).unwrap_or(dir))
 }
 
@@ -549,8 +555,12 @@ mod tests {
         }
     }
 
-    /// Environment, Windows or not, and the expected state folder.
-    type StateDirCase = (Vec<(&'static str, &'static str)>, bool, Option<PathBuf>);
+    /// Environment, system, and the expected state folder.
+    type StateDirCase = (
+        Vec<(&'static str, &'static str)>,
+        &'static str,
+        Option<PathBuf>,
+    );
 
     #[test]
     fn state_dir_rule() {
@@ -558,10 +568,10 @@ mod tests {
             .join(".local")
             .join("state")
             .join("syncsave");
-        let cases: [StateDirCase; 10] = [
+        let cases: [StateDirCase; 12] = [
             (
                 vec![("SYNCSAVE_STATE_DIR", "/custom"), ("HOME", "/h")],
-                false,
+                "linux",
                 Some(PathBuf::from("/custom")),
             ),
             (
@@ -569,44 +579,51 @@ mod tests {
                     ("SYNCSAVE_STATE_DIR", "/custom"),
                     ("LOCALAPPDATA", "/u/local"),
                 ],
-                true,
+                "windows",
                 Some(PathBuf::from("/custom")),
             ),
             (
                 vec![("SYNCSAVE_STATE_DIR", ""), ("HOME", "/h")],
-                false,
+                "linux",
                 Some(home.clone()),
             ),
             (
                 vec![("LOCALAPPDATA", "/u/local"), ("HOME", "/h")],
-                true,
-                Some(PathBuf::from("/u/local").join(WINDOWS_DIR_NAME)),
+                "windows",
+                Some(PathBuf::from("/u/local").join(PRODUCT_DIR_NAME)),
             ),
-            (vec![("HOME", "/h")], true, None),
+            (vec![("HOME", "/h")], "windows", None),
             (
                 vec![("XDG_STATE_HOME", "/x/state"), ("HOME", "/h")],
-                false,
+                "linux",
                 Some(PathBuf::from("/x/state").join("syncsave")),
             ),
             (
                 vec![("XDG_STATE_HOME", "relative"), ("HOME", "/h")],
-                false,
+                "linux",
                 Some(home.clone()),
             ),
-            (vec![("HOME", "/h")], false, Some(home)),
-            (vec![], false, None),
-            (vec![("XDG_STATE_HOME", "relative")], false, None),
+            (vec![("HOME", "/h")], "linux", Some(home)),
+            (vec![], "linux", None),
+            (vec![("XDG_STATE_HOME", "relative")], "linux", None),
+            (
+                vec![("XDG_STATE_HOME", "/x/state"), ("HOME", "/h")],
+                "macos",
+                Some(
+                    PathBuf::from("/h")
+                        .join("Library")
+                        .join("Application Support")
+                        .join(PRODUCT_DIR_NAME),
+                ),
+            ),
+            (vec![("XDG_STATE_HOME", "/x/state")], "macos", None),
         ];
-        for (vars, windows, want) in cases {
-            assert_eq!(
-                state_dir_from(&env(&vars), windows),
-                want,
-                "{vars:?} windows={windows}"
-            );
+        for (vars, os, want) in cases {
+            assert_eq!(state_dir_from(&env(&vars), os), want, "{vars:?} os={os}");
         }
         // Same name as the Daemon's Windows folder, capitalised.
-        assert_eq!(WINDOWS_DIR_NAME.to_ascii_lowercase(), "syncsave");
-        assert!(WINDOWS_DIR_NAME.starts_with('S') && WINDOWS_DIR_NAME[4..].starts_with('S'));
+        assert_eq!(PRODUCT_DIR_NAME.to_ascii_lowercase(), "syncsave");
+        assert!(PRODUCT_DIR_NAME.starts_with('S') && PRODUCT_DIR_NAME[4..].starts_with('S'));
     }
 
     #[test]

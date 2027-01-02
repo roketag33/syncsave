@@ -2,8 +2,10 @@ package app.syncsave.android
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
@@ -132,9 +134,23 @@ fun openRoot(title: String) {
     SystemClock.sleep(1_000)
 }
 
+/** Goes to the storage of the console in the menu of the picker. */
+fun openDevice() {
+    val picker = eventually("the picker", 30) { device.currentPackageName?.takeIf { it.contains("documentsui") } }
+    eventually("the menu of the picker", 20) { device.findObject(By.pkg(picker).desc("Show roots")) }.click()
+    SystemClock.sleep(1_000)
+    val names = listOfNotNull(Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME), Build.MODEL, "Internal storage")
+    val menu = By.res(Pattern.compile(".*:id/roots_list"))
+    eventually("the storage in the menu: $names", 20) {
+        device.findObject(menu)?.let { list -> names.firstNotNullOfOrNull { list.findObject(By.text(it)) } }
+    }.click()
+    SystemClock.sleep(1_000)
+}
+
 /** From the home screen to the folder of an emulator: the only one there is
  *  to link comes without a question. */
 fun openFolder(emulator: String) {
+    if (!shows("find")) pad("missing")
     pad("find")
     val m = await("the emulators") { (it.screen == Screen.EMULATORS || it.screen == Screen.FOLDER) && !it.busy }
     if (m.screen == Screen.EMULATORS) pad("emulator-$emulator")

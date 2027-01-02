@@ -212,7 +212,211 @@ L'utilisateur a demandé ce qui arrive si le courant saute pendant une partie, p
 | Envoi pendant le jeu `[HYPOTHÈSE]` | Une minute sans changement, au plus un envoi toutes les dix minutes par émulateur ; la fermeture envoie toujours le dernier état. | Une longue partie ne restait que sur le PC jusqu'à la fermeture. Le Service garde chaque version 30 jours : sans limite, une sauvegarde automatique de jeu remplirait le disque. |
 | Console muOS `[HYPOTHÈSE]` | Pas concernée pour l'instant. | Peu de mémoire et de batterie ; elle envoie déjà à la fermeture. |
 | Repère en jeu `[HYPOTHÈSE]` | Windows seulement, trois secondes, en haut à gauche de la fenêtre du jeu ; « Envoi en cours » quand la réponse tarde. | Linux, Steam Deck et Android attendent. L'envoi prend quelques secondes : sans ce mot, le joueur appuierait de nouveau. |
+| Icône de l'application de bureau `[HYPOTHÈSE]` | Le logo du site, sur les trois systèmes. Dans la zone de notification et la barre des menus, le même logo, seul quand tout va bien, avec une pastille d'état sinon. L'image disque du Mac montre un matin du monde du site. | L'utilisateur a demandé que l'application ressemble au site, et l'ancien dessin n'avait rien de commun avec lui. |
+| Conflits d'un jeu absent de l'appareil `[HYPOTHÈSE]` | L'application de bureau ne les compte ni ne les montre : ils se tranchent là où le jeu existe. L'installation guidée a « Choisir plus tard », qui la termine sans rien reporter : la fenêtre principale redemande. | Vu le 2027-01-01 sur un Mac neuf : deux choix demandés pour deux « Jeu sans nom ». L'utilisateur : « c'est pas bon ça ». |
 | Raccourci `[HYPOTHÈSE]` | Ctrl + Maj + S, E ou F9, ou aucun ; tenu seulement quand un émulateur est au premier plan. | Une courte liste évite une saisie de touches. D'autres logiciels se servent de Ctrl + Maj + S. |
 | Rappel `[HYPOTHÈSE]` | Oui par défaut, après 45 minutes jouées sans sauvegarde, une fois par silence. | La veille du PC ne compte pas. Avant de parler, le Démon relit une fois les dossiers, pour voir la première sauvegarde d'un jeu encore inconnu. |
 | Choix du joueur `[HYPOTHÈSE]` | Gardés par la fenêtre, comme la langue, et donnés à la coque avec les textes traduits. | La coque ne porte aucun texte, et la fenêtre n'existe pas pendant le jeu. |
 | Plein écran exclusif | Le repère peut être caché ; rien n'est tenté. | Passer par-dessus demanderait d'entrer dans le jeu. |
+
+## Le 2027-01-01 : le parcours sur Android
+
+Demande de l'utilisateur : choisir d'abord son joueur, puis son jeu, puis sa sauvegarde, et donner un nom à une sauvegarde qu'on crée.
+
+- [DÉCISION DE L'UTILISATEUR 2027-01-01] « Qui joue ? » s'ouvre toujours à l'ouverture de l'application, même avec un seul joueur.
+- [DÉCISION DE L'UTILISATEUR 2027-01-01] Le nom est obligatoire à la création d'une sauvegarde. Le « sans nom à taper » de la 10.6 est levé.
+- [DÉCISION DÉLÉGUÉE 2027-01-01] « Jouer » change de sauvegarde puis ouvre l'émulateur, seulement si le dossier contient bien celle qui est choisie (`PlayWith`, `Synced.Refused`). Le changement suit les règles d'AD-25, sans exception. En cas de refus, jouer à celle en place reste possible, par son nom.
+- [HYPOTHÈSE : hors ligne, on ne change pas de sauvegarde, même si l'autre est déjà venue sur la console : le choix vaut pour tout le compte, et le moteur le demande au Service.]
+- [HYPOTHÈSE : changer de joueur n'impose plus de fermer l'émulateur tout de suite ; « Jouer » le demandera.]
+- [HYPOTHÈSE : « Renommer » change les boutons de la page, plutôt que d'ajouter un bouton par ligne ; l'anneau revient sur le dernier jeu lancé.]
+
+## Le 2027-01-01 : le Mac
+
+« Fais le Mac aussi. » [DÉCISION DE L'UTILISATEUR 2027-01-01] : la condition du PRD (attendre une demande constatée) est levée. L'utilisateur a un Mac M3 et fera l'essai réel.
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Un fichier pour les deux puces `[HYPOTHÈSE]` | Image disque universelle, macOS 13 ou plus récent. | Personne n'a à connaître sa puce ; Go ne vise plus macOS 12. |
+| Signature | Ad hoc, sans compte Apple. La page explique la première ouverture. | Aucun achat ni compte sans l'utilisateur. |
+| Installation | Glisser l'icône vers Applications. Ailleurs, ni démarrage automatique ni mise à jour, et un bandeau le dit. | macOS fait tourner une application téléchargée depuis une copie temporaire. |
+| État du Démon `[HYPOTHÈSE]` | `~/Library/Application Support/SyncSave`. | L'usage du Mac, et un dossier que le Finder sait ouvrir pour tout enlever. |
+| Démarrage avec la session `[HYPOTHÈSE]` | Un agent du joueur (`~/Library/LaunchAgents`), désactivable dans les réglages ; un agent désactivé le reste. | Le réglage natif d'Apple ne permet pas de démarrer sans fenêtre. |
+| `⌘Q` `[HYPOTHÈSE]` | Quitte vraiment ; fermer la fenêtre laisse l'icône de la barre des menus. | Un menu « Quitter » qui ne quitte pas tromperait. |
+| Retour arrière `[HYPOTHÈSE]` | 90 secondes pour démarrer ; une version en échec ne s'installe plus d'elle-même, le bouton reste. | Ne pas recommencer en boucle. |
+| Dossier refusé par macOS `[HYPOTHÈSE]` | Une entrée de Problèmes par émulateur, avec le geste à faire ; les autres émulateurs continuent. | Un refus n'est pas une suppression. |
+| Émulateur sans version Mac connue | Il n'est pas proposé, et rien n'est écrit sous lui. | SyncSave ne saurait pas dire s'il tourne (INV-3). |
+| Repère pendant le jeu | Pas sur Mac. | Il reste à Windows. |
+| Textes | « ce PC » devient « cet appareil » dans l'application de bureau. | La même phrase vaut pour un Mac. |
+
+### Sources des chemins Mac
+
+Lues le 2027-01-01 dans le code de chaque projet, au commit de tête. `AS` est `~/Library/Application Support`.
+
+| Émulateur | Dossier | Processus | Source |
+|---|---|---|---|
+| RetroArch (tous les cœurs) | `~/Documents/RetroArch`, sinon `AS/RetroArch` ; réglages dans `AS/RetroArch/config` | `RetroArch` | libretro/RetroArch@8305e959, `frontend/drivers/platform_darwin.m` |
+| Ryujinx (Ryubing) | `AS/Ryujinx`, sinon `~/.config/Ryujinx` | `Ryujinx` | Ryubing@a33bbeea, `AppDataManager.cs` |
+| Eden | `~/.local/share/eden` | `eden` | eden@b0af4917, `src/common/fs/path_util.cpp` |
+| Eglantine | `~/.local/share/eglantine` | `eglantine` | Eglantine@0ec41f25, `path_util.cpp` |
+| Lichii | `~/.local/share/lichii` | `lichii` | Lichii@5970766a, `path_util.cpp` |
+| Dolphin (GC et Wii) | `AS/Dolphin` | `DolphinQt` | dolphin@c0e9ed32, `Common/CommonPaths.h`, `UICommon.cpp` |
+| PCSX2 | `AS/PCSX2` | `PCSX2` | pcsx2@2e19051c, `pcsx2/Pcsx2Config.cpp` |
+| PPSSPP | `~/.config/ppsspp` | `PPSSPPSDL`, `PPSSPPGold` | ppsspp@ab9a0346, `DarwinFileSystemServices.mm`, `Core/Util/PathUtil.cpp` |
+| DuckStation | `AS/DuckStation` | `DuckStation` | duckstation@1d5b5202, `src/core/core.cpp`, `settings.cpp` |
+| mGBA | `~/.config/mgba` | `mGBA`, `mgba` | mgba@d9d43713, `src/core/config.c` |
+| melonDS | `~/Library/Preferences/melonDS` | `melonDS` | melonDS@068ef390, `qt_sdl/main.cpp` |
+| Azahar | `~/.local/share/azahar-emu`, sinon `AS/Azahar` | `azahar` | azahar@8c0a86e5, `file_util.cpp` |
+| Lime3DS | `~/.local/share/lime3ds-emu`, sinon `AS/Lime3DS` | `lime3ds` | lime3ds-archive@c9dbb5bb, `file_util.cpp` |
+| Cemu | `AS/Cemu` | `Cemu` | Cemu@f1e764ea, `CemuApp.cpp` |
+| RPCS3 | `AS/rpcs3` | `rpcs3` | rpcs3@726ef095, `Utilities/File.cpp`, `Emu/vfs_config.h` |
+| Vita3K | `AS/Vita3K/Vita3K/fs`, ou son parent s'il a des données | `Vita3K` | Vita3K@22790fda, `app_init.cpp` |
+| shadPS4 | `AS/shadPS4` | `shadps4`, `shadPS4QtLauncher` | shadPS4@272a31ba, `path_util.cpp` |
+| Snes9x | `AS/Snes9x/SRAMs` | `Snes9x` | snes9x@e466fef5, `macosx/mac-file.mm` |
+| VisualBoyAdvance-M | `AS/visualboyadvance-m` | `visualboyadvance-m` | v2.2.3, `src/wx/wxvbam.cpp` |
+| Ship of Harkinian | `AS/com.shipofharkinian.soh` | `soh` | Shipwright@101b57f9, `soh/macosx/Info.plist.in` |
+| 2 Ship 2 Harkinian | `AS/com.2ship2harkinian.2s2h` | `2s2h` | 2ship2harkinian@abc661fb, `mm/macosx/Info.plist.in` |
+| Zelda64Recomp | `AS/Zelda64Recompiled` | `Zelda64Recompiled` | Zelda64Recomp@b65c482e, `src/game/config.cpp` |
+
+Laissés de côté, faute de source sûre : yuzu, Sudachi, Suyu, Citron et Citra (dépôts supprimés ou bloqués) ; RetroArch de l'App Store (bac à sable, chemin non vérifié) ; OpenEmu (il faudrait une fiche par cœur). Limites connues : un dossier choisi dans PPSSPP ou Snes9x est gardé dans les préférences de macOS, que SyncSave ne lit pas ; la prochaine version de VisualBoyAdvance-M passera dans un bac à sable, et sa fiche sera à revoir ; DuckStation portable, qui range ses données dans l'application, n'est pas trouvé.
+
+## Le 2027-01-01 : le joueur, le jeu, la sauvegarde (bureau)
+
+Demande de l'utilisateur : « quand tu lances, tu devrais d'abord choisir ton profil, ensuite choisir ton jeu et après choisir ta sauvegarde, dans cet ordre-là », et donner un nom à une sauvegarde dès sa création. Sa décision du même jour : « Qui joue ? » s'ouvre toujours, même avec un seul joueur.
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Date et appareil d'une sauvegarde | Le Service les donne avec la Tête (`head_info`). | Le Démon ne les connaissait pas ; une requête par sauvegarde aurait été trop. Tant que le Service n'est pas à jour, l'écran ne montre pas de date. |
+| Une sauvegarde reprise de l'historique | Elle garde la date où elle a été faite, pas celle de la reprise. | C'est la progression que le joueur reconnaît. |
+| Couleur des joueurs | Le rang du Service, les archivés comptés. | Un nom ou un archivage ne change pas la couleur des autres. |
+| Créer un joueur `[HYPOTHÈSE]` | Il rejoint le feu et reçoit le focus ; il ne joue qu'une fois choisi. | On peut ajouter toute la famille sans changer les sauvegardes en place. |
+| Fin de l'installation guidée `[HYPOTHÈSE]` | « Voir mes jeux » ouvre « Qui joue ? » ; « Ajouter un appareil » ouvre les appareils. | Sur un second appareil, il faut dire qui y joue. |
+| Nom des appareils `[HYPOTHÈSE]` | « sur Retroid », sans article ; « sur ce PC » ou « sur ce Mac » pour celui-ci. | L'application ne connaît pas le genre d'un nom choisi par le joueur. |
+| En-tête | Le joueur prend la place du dessin du campement ; les émulateurs et la dernière activité quittent la liste. | La maquette du 2027-01-01. Les émulateurs restent avec l'historique. |
+
+## Le 2027-01-01 : l'étagère de l'application de bureau
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Ordre des jeux `[HYPOTHÈSE]` | Le dernier joué et sa console d'abord, puis par console et par nom, fixé à l'ouverture. | Une étagère rangée par date change de place chaque jour ; on retrouve un jeu parce qu'il ne bouge pas. |
+| Entrée sur un jeu `[HYPOTHÈSE]` | Mène à « Jouer », ne lance pas. | Le joueur voit quelle sauvegarde s'ouvrira avant de lancer. |
+| Prendre une sauvegarde | Ne change rien avant « Jouer » ou « Choisir sans jouer ». | Regarder ne doit rien déplacer. |
+| « Un jeu manque ? » `[HYPOTHÈSE]` | Une silhouette au bout de la planche, comme « Nouveau joueur » autour du feu. | La place où l'on cherche le jeu absent. |
+| Recherche `[HYPOTHÈSE]` | À partir de 13 jeux. | En dessous, tout se voit en un ou deux gestes. |
+| Place de la question des jaquettes `[HYPOTHÈSE]` | Sous « Jouer », jamais dans une fenêtre. | Ni l'étagère ni « Jouer » ne bougent ; rien n'attend la réponse. |
+| Jaquette qui arrive `[HYPOTHÈSE]` | La boîte se loge dans la place de la cartouche ; sa vraie largeur vient au prochain passage. | Rien ne glisse sous la main. |
+| « Synchroniser maintenant » | Touche secondaire ; un dessin seul sous 1 200 px. | L'action de l'écran est « Jouer ». |
+| Couleurs des supports | Propres à l'application, sans signe ni teinte d'une marque. | Aucun logo ni jaquette : demande de l'utilisateur. |
+
+## Le 2027-01-01 : place au jeu (bureau)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Quand la fenêtre s'efface | Quand l'émulateur montre sa fenêtre (Windows, Mac) ou tourne depuis 2 s (Linux), pas avant. | Un échec ne cache rien ; sous Windows, seule l'application au premier plan peut le céder. |
+| Attente `[HYPOTHÈSE]` | 15 s pour démarrer, 60 s pour montrer une fenêtre ; ensuite un message, et la fenêtre reste. | Un gros émulateur est lent au premier lancement. |
+| Retour à l'étagère `[HYPOTHÈSE]` | Oui par défaut, réglable, gardé par la fenêtre comme la langue. | L'utilisateur voit l'étagère comme un « Netflix du jeu ». |
+| Repos pendant le jeu | La vue web se ferme seule dans la minute ; à défaut, la coque la ferme après 75 s. | macOS fige la page d'une fenêtre cachée : elle ne demande jamais à partir. Vu en CI le 2027-01-01, aussi après un démarrage avec la session, où ce n'est pas corrigé. |
+| Fin du jeu | Le système réveille la coque ; aucun regard de plus pendant le jeu. | Jouer dans de bonnes conditions. |
+| Autre émulateur ouvert | Windows : la liste des processus, tout de suite. Mac et Linux : le Démon, à son prochain tour (5 s), une fois la sauvegarde traitée, 20 s au plus. | Seul le Démon connaît les noms des émulateurs, et il ne les donne que sous Windows. |
+| Veille `[HYPOTHÈSE]` | Pas de retour après deux heures de veille cumulées pendant le jeu, comptées sur des horloges monotones. | Une fenêtre qui surgit le lendemain surprend (INV-16). |
+| Émulateur qui se relance lui-même `[HYPOTHÈSE]` | Pas de retour. | Rien ne relie sûrement le nouveau programme au premier. |
+
+## Le 2027-01-01 : installation et mise à jour sûres sous Windows
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Fichier tenu par un autre programme | L'installateur silencieux attend 30 secondes avant de rien fermer, puis abandonne. | Le contrôle de Tauri fermait tout programme qui lisait le fichier, ou abandonnait aussitôt. |
+| Abandon après la fermeture | Les fichiers d'avant reviennent et l'application repart comme elle était. | La synchro s'arrêtait sans rien dire jusqu'à la session suivante. |
+| Nouvel essai automatique `[HYPOTHÈSE]` | Trois heures de fonctionnement après un échec, jamais pendant un jeu ; le bouton reste disponible. | Ne pas fermer l'application en boucle. À 24 heures, un PC éteint chaque soir ne réessaierait jamais. |
+| « Ignorer » dans l'installateur lancé à la main `[HYPOTHÈSE]` | Retiré de la question de NSIS sur un fichier qui ne s'écrit pas. | Il laisserait l'application et le Démon dans deux versions. |
+| Repère : fenêtre de devant | La fenêtre devant au moment où la nouvelle arrive, pas celle que la nouvelle désigne. | Windows annonce parfois une ancienne fenêtre après coup : le raccourci était rendu en plein jeu. |
+
+## Le 2027-01-01 : l'étagère
+
+Décision de l'utilisateur : « un peu comme un Netflix du jeu » : on choisit son joueur, puis un jeu parmi les siens, rangés par console, puis la sauvegarde, et « Jouer » ouvre ce jeu-là. Elle fait partie de la 0.5.0, qui l'attend. Règles : AD-26.
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Où vont les recettes | Dans le code, pas au catalogue. | Les 0.3.0 et 0.4.0 publiées refusent tout champ inconnu (`DisallowUnknownFields`) : elles perdraient le catalogue. Même raison pour le nom des consoles. |
+| Id de l'image | Dans la requête (`?image_id=`), pas dans le chemin. | Le contrat n'a pas de paramètre de chemin et la coquille ne laisse passer que des chemins fixes. |
+| Jaquettes | Demande de l'utilisateur : celles qu'il a déjà par un autre lanceur, en premier. Boxshelf, ES-DE et RetroArch. | Le nom du fichier du jeu suffit à les trouver. Sources : `USERGUIDE.md` d'ES-DE, « ROMs, Playlists, and Thumbnails » de docs.libretro.com ; pour Boxshelf, les noms de dossiers donnés avec la demande (non vérifiés par nous), son code (GPL-3.0) n'a pas été ouvert. |
+| LaunchBox et Playnite | Laissés de côté. | LaunchBox nomme ses images par le titre du jeu, Playnite par un identifiant de sa base : il faudrait deviner ou lire leur base. |
+| WebP | Lu, par `golang.org/x/image`. | Déjà une dépendance (les textes des consoles), en Go seul. |
+| Image du disque | Pas exposée. | L'écran n'en a pas l'usage. |
+| Options `-b`, `-batch`, `--no-gui` `[HYPOTHÈSE]` | Pas passées. | Elles changent ce que fait l'émulateur à la fin du jeu ; les réglages du joueur restent les siens. |
+| shadPS4 `[HYPOTHÈSE]` | Pas de recette. | Rien ne dit sûrement quel dossier de jeu va avec la sauvegarde. |
+| Plusieurs émulateurs pour une sauvegarde `[HYPOTHÈSE]` | Le jeu porte celui qui sait l'ouvrir directement, sinon le premier. | Le joueur attend son jeu. |
+| Deux copies d'un jeu `[HYPOTHÈSE]` | L'émulateur s'ouvre sur sa liste. | Rien ne dit laquelle il joue. |
+| Progression faite ailleurs et pas arrivée `[HYPOTHÈSE]` | Le jeu ne s'ouvre pas (`failed`), on peut réessayer. | Jouer sur l'ancienne créerait un choix à faire ensuite. |
+| Conflit remis à plus tard | Le jeu s'ouvre sur la sauvegarde de l'appareil. | INV-18. |
+| Ticket d'une ROM Switch | Pas lu, même son nom. | Il porte une clé ; on reste loin de tout ce qui y touche. Le titre vient de la liste de l'émulateur ou du nom du fichier. |
+| Eglantine | `-g <jeu>` | Eglantine@0ec41f25, `launch_params.cpp` (`-g`), `main_window.cpp` : la ligne de commande et la liste appellent toutes deux `BootGame` avec les mêmes paramètres. |
+| Citron, Sudachi, Suyu, yuzu, Citra | Pas de recette. | Source officielle non lue. |
+| PCSX2, carte mémoire de Dolphin | Pas de recette. | La sauvegarde est une carte de plusieurs jeux : il n'y a pas un jeu à ouvrir. |
+
+### Sources des recettes (lues le 2027-01-01, branche principale de chaque dépôt)
+
+| Émulateur | Ligne de commande | Preuve que la sauvegarde est la même |
+|---|---|---|
+| melonDS | `melonDS <rom>` | `qt_sdl/main.cpp`, `CLI.cpp`, `Window.cpp` (`preloadROMs`), `EmuInstance.cpp` (`loadROM` nomme la sauvegarde) |
+| mGBA | `mGBA <rom>` | `platform/qt/Window.cpp` (`argumentsPassed` appelle `loadGame`) |
+| VisualBoyAdvance-M | `visualboyadvance-m <rom>` | `wx/wxvbam.cpp`, `wx/panel.cpp` (`pending_load`, comme son menu) |
+| DuckStation | `duckstation-qt -- <disque>` | `duckstation-qt/qthost.cpp` |
+| Dolphin | `Dolphin -e <disque>` | `UICommon/CommandLineParse.cpp`, `DolphinQt/Main.cpp` (`BootParameters::GenerateFromFile`) |
+| PPSSPP | `PPSSPP <iso>` | `UI/NativeApp.cpp` (`EmuScreen`) |
+| RetroArch | `retroarch -L <cœur> <rom>` | `retroarch.c` ; le dossier vient des réglages et du cœur, vérifiés avant |
+| Eden | `eden -g <jeu>` | `core/launch_params.cpp`, `yuzu/main_window.cpp` (`BootGame`, comme la liste) |
+| Lichii | `lichii -g <jeu>` | `core/launch_params.cpp`, `lichii/main_window.cpp` (`BootGame`, comme la liste) |
+| Ryujinx (Ryubing) | `Ryujinx <jeu>` | `CommandLineState.cs`, `MainWindow.axaml.cs` (`LoadApplication`) ; sans `--profile`, le dernier utilisateur |
+| Azahar | `azahar <jeu>` | `citra_qt/citra_qt.cpp` |
+| Cemu | `Cemu -g <jeu>` | `config/LaunchSettings.cpp`, `MainWindow.cpp` (`FileLoad`, comme la liste) |
+| RPCS3 | `rpcs3 <jeu>` | `rpcs3.cpp` (`Emu.BootGame`) ; sans `--user-id`, l'utilisateur actif |
+
+Ces preuves viennent de la lecture du source. Aucun de ces émulateurs n'a été lancé par SyncSave pour de vrai : les essais utilisent un faux émulateur.
+
+## Le 2027-01-01 : « Jouer » ouvre le jeu (Android)
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Place des recettes `[HYPOTHÈSE]` | Dans l'application, pas dans le catalogue signé. | Les versions 0.3.0 et 0.4.0 refusent tout le catalogue pour un champ inconnu. Une recette nouvelle demande donc une mise à jour. |
+| melonDS `[HYPOTHÈSE]` | Une adresse de SyncSave qui ne s'ouvre qu'une fois, sa liste posée dessous ; versions 2.0.0 à 2.0.1 et de nuit seulement. | Par chemin, melonDS plante à froid quand d'autres jeux ont été joués. Par l'adresse du fichier, un jeu inconnu aurait sa sauvegarde dans le dossier privé. Une version plus récente pourrait changer cet ordre : elle s'ouvre sur sa liste tant que son code n'est pas lu. La liste dessous garde la preuve d'un jeu quitté. Sous Android 11, elle n'est posée qu'avec l'accès à l'usage : sinon « Forcer l'arrêt » relancerait melonDS (`RootWindowContainer`, corrigé dans Android 12). |
+| RetroArch `[HYPOTHÈSE]` | Le jeu s'ouvre tout seul seulement si Android dit RetroArch arrêté ; sinon sa liste, et l'écran le dit. | Ouvert, il pourrait perdre la progression du jeu en cours. Demander de le fermer à chaque fois serait une gêne de plus. |
+| Retour de RetroArch en moins d'une minute `[HYPOTHÈSE]` | SyncSave demande si le jeu s'est ouvert. | Sans le cœur du jeu, RetroArch reste noir sans rien dire ; un joueur ne saurait pas quoi faire. |
+| Deux fichiers possibles pour une sauvegarde `[HYPOTHÈSE]` | Rien ne s'ouvre tout seul : la liste. | Rien ne dit lequel le joueur ouvre. |
+| melonDS déjà dans un jeu `[HYPOTHÈSE]` | melonDS demande lui-même s'il faut arrêter le jeu en cours ; « Non » y revient. | SyncSave ne sait pas à coup sûr si un jeu est en cours. |
+
+## Le 2027-01-01 : les jaquettes téléchargées
+
+**Décision de l'utilisateur**, mot pour mot : « tu peux faire comme Boxshelf et reprendre les boîtes des jeux ou les photos des cartouches depuis les bases de données ». Puis : un interrupteur sur l'étagère entre les cartouches dessinées et les jaquettes. Règles : AD-27.
+
+**Le risque, dit avant sa décision et toujours vrai :** ces images appartiennent aux éditeurs des jeux, et SyncSave doit être vendu. Une source qui permet de s'en servir ne donne pas les droits des éditeurs. Ce qui le réduit, sans l'effacer : aucune image dans l'application, le dépôt, le site ou notre Service ; l'accord du joueur ; une source qui se coupe sans nouvelle version.
+
+### Les sources (conditions lues le 2027-01-01)
+
+| Source | Ce que disent ses pages officielles | Décision |
+|---|---|---|
+| GameTDB | [FAQ, « Developers »](https://www.gametdb.com/Main/FAQ) : base et images utilisables dans un logiciel, en mettant un lien vers GameTDB et en les prévenant du projet. Sur un site web, il faut une permission. Rien sur l'usage commercial, rien sur le rythme. [Page Legal](https://www.gametdb.com/Main/Legal) : marques à leurs propriétaires. [robots.txt de `art.gametdb.com`](https://art.gametdb.com/robots.txt) : interdit aux robots d'exploration ; l'application n'en est pas un, mais le site ne le dit pas. | Retenue. Le lien est à montrer à l'écran (`sources[].url`). **À faire par l'utilisateur : écrire à GameTDB pour présenter SyncSave, et demander si une application payante leur convient.** |
+| Miniatures libretro | Rien trouvé sur l'usage par une autre application : ni dans la [documentation](https://docs.libretro.com/guides/roms-playlists-thumbnails/), ni dans le [dépôt](https://github.com/libretro-thumbnails/libretro-thumbnails) (aucune licence), ni sur le [serveur](https://thumbnails.libretro.com/). Le dépôt dit que les images viennent des éditeurs. Les [conditions du forum](https://forums.libretro.com/tos) (CC BY-NC-SA, non commercial) ne parlent pas des miniatures. | Pas appelée. Le code et ses essais existent ; il manque une permission. Avec elle, ajouter `libretro` à `cover_sources` suffit. |
+
+### Choix pris à la place de l'utilisateur
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Consoles couvertes `[HYPOTHÈSE]` | DS, 3DS, GameCube, Wii, Wii U, PS3. Pas les Game Boy, NES, SNES, N64, Mega Drive, PS1, PS2, PSP ni la Switch. | GameTDB n'a pas les premières ; pour la Switch, son code n'est pas lisible sur l'appareil. |
+| Liste des sources | Des noms seulement au catalogue, les adresses dans le code. | Un catalogue, même signé par erreur, ne peut pas envoyer les demandes ailleurs. |
+| Catalogue embarqué | `min_daemon_version` passe de 0.2.0 à 0.5.0. | Les 0.3.0 et 0.4.0 refusent le champ. Elles gardent leur catalogue (`daemon_too_old`) jusqu'à leur mise à jour. |
+| Jeu sans jaquette `[HYPOTHÈSE]` | Pas redemandé, sauf si son fichier change, ou si le joueur dit non puis oui. | Le site n'est pas sollicité pour rien. |
+| Langue | L'écran la donne (`language`). | Le Démon ne la connaît pas, et une boîte européenne existe en plusieurs langues. |
+| ROM modifiée `[HYPOTHÈSE]` | Elle garde le code du jeu d'origine, donc sa jaquette. | Rien de sûr ne la distingue ; le joueur peut retirer la jaquette. |
+
+Mesure du 2027-01-01, sur des jeux pris au hasard dans des listes publiques (15 par console, adresses demandées sans garder d'image) : DS 14, 3DS 14, GameCube 14, Wii 14, PS3 10. Les codes GameCube et Wii viennent des réglages de Dolphin, donc de jeux plutôt connus. Wii U : deux adresses vérifiées, pas de mesure.
+
+## Le 2027-01-01 : l'étagère sur Android
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Une sauvegarde prise `[HYPOTHÈSE]` | A sur une sauvegarde la prend et met l'anneau sur « Jouer » ; un second A lance. | Le même geste partout : A mène à « Jouer », puis lance. Avant, chaque sauvegarde avait son bouton. |
+| Données mobiles `[HYPOTHÈSE]` | Jaquettes en Wi-Fi seulement ; un second réglage les permet en données mobiles, éteint au départ. | Demande de l'utilisateur : jamais sans accord. |
+| Recherche par nom `[HYPOTHÈSE]` | Absente sur Android. | Elle demande un clavier ; L et R mènent à une console. |
+| Le même jeu dans deux émulateurs `[HYPOTHÈSE]` | Deux cartouches, avec le nom de l'émulateur dessous. | Chaque émulateur a son dossier et son « Jouer ». Le PC n'en montre qu'une. |
+| Un conflit à l'ouverture | Ce jeu est choisi d'abord, mais ne change pas de place. | Il attend le joueur ; l'ordre de la planche reste celui du PC. |
+| Bouton X | Comme Y. | Les manettes n'ont pas toutes les mêmes lettres en haut. |

@@ -397,9 +397,9 @@ func TestGameNamesNeedANewerDaemon(t *testing.T) {
 		t.Errorf("verify: code %d, stderr %s", r.code, r.stderr)
 	}
 
-	// The Nintendo DS of the embedded catalogue asks a newer Daemon than
-	// game_names do (story 3.7).
-	const enough = "0.2.0"
+	// The sources of covers of the embedded catalogue ask a newer Daemon than
+	// game_names do (AD-27).
+	const enough = "0.5.0"
 	fresh := writeCatalog(t, dir, "fresh.json", catalogtest.Catalog(t, 2, withGameNames(enough)))
 	env := filepath.Join(dir, "fresh-signed.json")
 	if r := runTool("", "sign", "--key", keyFile, "--in", fresh, "--out", env); r.code != 0 {
@@ -450,7 +450,15 @@ func TestFeaturesNeedANewerDaemon(t *testing.T) {
 	if r := runTool("", "sign", "--key", keyFile, "--in", first, "--out", "-"); r.code != 1 || !strings.Contains(r.stderr, "melonds_sav") {
 		t.Errorf("sign at 0.1.0: code %d, stderr %s", r.code, r.stderr)
 	}
-	fresh := writeCatalog(t, dir, "fresh.json", catalogtest.Catalog(t, 2, func(m map[string]any) { m["min_daemon_version"] = "0.2.0" }))
+	sourced := writeCatalog(t, dir, "sourced.json", catalogtest.Catalog(t, 2, func(m map[string]any) { m["min_daemon_version"] = "0.4.0" }))
+	if r := runTool("", "sign", "--key", keyFile, "--in", sourced, "--out", "-"); r.code != 1 || !strings.Contains(r.stderr, "cover_sources") {
+		t.Errorf("sign with cover_sources at 0.4.0: code %d, stderr %s", r.code, r.stderr)
+	}
+	// Without it every source is cut, and the versions published read it.
+	fresh := writeCatalog(t, dir, "fresh.json", catalogtest.Catalog(t, 2, func(m map[string]any) {
+		m["min_daemon_version"] = "0.2.0"
+		delete(m, "cover_sources")
+	}))
 	if r := runTool("", "sign", "--key", keyFile, "--in", fresh, "--out", "-"); r.code != 0 {
 		t.Errorf("sign at 0.2.0: code %d, stderr %s", r.code, r.stderr)
 	}
@@ -468,6 +476,7 @@ func TestFeaturesNeedANewerDaemon(t *testing.T) {
 			m["adapters"] = kept
 			delete(m, "compatible_format_families")
 			delete(m, "android_apps")
+			delete(m, "cover_sources")
 		}
 	}
 	port := writeCatalog(t, dir, "port.json", catalogtest.Catalog(t, 2, portOnly("0.0.9")))

@@ -1,0 +1,5 @@
+"NSDocumentsFolderUsageDescription" = "Certains émulateurs rangent leurs sauvegardes dans ce dossier.";
+"NSDesktopFolderUsageDescription" = "Un émulateur range ses sauvegardes dans ce dossier.";
+"NSDownloadsFolderUsageDescription" = "Un émulateur range ses sauvegardes dans ce dossier.";
+"NSRemovableVolumesUsageDescription" = "Un émulateur range ses sauvegardes sur ce disque.";
+"NSNetworkVolumesUsageDescription" = "Un émulateur range ses sauvegardes sur ce disque.";

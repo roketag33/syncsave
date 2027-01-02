@@ -9,10 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/client/procs"
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/releasesign"
@@ -69,6 +69,10 @@ const (
 	// CodeUpdateGameRunning: a game runs beside the Daemon; the update is
 	// postponed (story 6.4, E06-REQ-71).
 	CodeUpdateGameRunning = "update_game_running"
+	// CodeUpdateAppMisplaced: the application of macOS does not run from an
+	// Applications folder (the disk image, the downloads): it cannot be
+	// replaced there, and nothing is asked.
+	CodeUpdateAppMisplaced = "update_app_misplaced"
 )
 
 // DefaultUpdateEvery is the period of the automatic update check of a
@@ -172,6 +176,10 @@ type InstallRequest struct {
 	Path string
 	// Background: the desktop application starts again without a window.
 	Background bool
+	// Ended is told how an installer that runs apart ended, when this Daemon
+	// is still there to hear it: on Windows, an error says that it gave up
+	// before it closed anything.
+	Ended func(error)
 }
 
 // Installer installs a verified file. Ops calls it under its lock, so
@@ -193,6 +201,8 @@ func targetOf(goos, goarch string) string {
 		return releasesign.TargetLinuxARM64
 	case "linux/arm":
 		return releasesign.TargetLinuxARMv7
+	case "darwin/arm64", "darwin/amd64":
+		return releasesign.TargetDarwinUniversal
 	}
 	return ""
 }
@@ -220,13 +230,18 @@ func (o *Ops) updateKind() string {
 // of the catalogue in use runs. A process list that cannot be read counts
 // as a game running (story 6.4, E06-REQ-71).
 func (o *Ops) gameRunning() bool {
+	for program := range o.opened {
+		if o.justOpened(program) {
+			return true
+		}
+	}
 	set, err := o.cfg.Processes()
 	if err != nil {
 		return true
 	}
 	for _, a := range o.cat.Adapters {
 		for _, n := range a.Processes[o.cfg.GOOS] {
-			if set[strings.ToLower(n)] {
+			if procs.Has(set, n) {
 				return true
 			}
 		}
@@ -349,11 +364,18 @@ func (o *Ops) UpdateApplyWith(ctx context.Context, opts UpdateOptions) (UpdateRe
 		return res, nil
 	}
 	o.updatePending = false
+	apart := desktop && o.cfg.GOOS == "windows"
+	if apart {
+		o.noteInstalling(res.AvailableVersion)
+	}
 	err = o.cfg.Installer.Install(ctx, InstallRequest{
 		Kind: res.Kind, Target: res.Target, Version: res.AvailableVersion, Name: plan.file.Name, Path: path,
-		Background: opts.Background,
+		Background: opts.Background, Ended: func(err error) { o.installerEnded(res.AvailableVersion, err) },
 	})
 	if err != nil {
+		if apart {
+			o.forgetInstalling()
+		}
 		res.State, res.Code = UpdateRefused, CodeUpdateInstallFailed
 		if errors.Is(err, muos.ErrInvalidPackage) {
 			res.Code = CodeUpdateInvalidPackage
@@ -393,6 +415,10 @@ func (o *Ops) checkUpdate(ctx context.Context) (UpdateResult, *updatePlan, error
 	if o.cfg.ReleaseKeys.Len() == 0 {
 		// E04-REQ-34: no key, no request.
 		res.State, res.Code = UpdateDisabled, releasesign.CodeNoTrustedKey
+		return res, nil, nil
+	}
+	if p, ok := o.cfg.Installer.(interface{ Misplaced() bool }); ok && res.Kind == releasesign.KindDesktop && p.Misplaced() {
+		res.State, res.Code = UpdateDisabled, CodeUpdateAppMisplaced
 		return res, nil, nil
 	}
 	client, err := o.releaseClient()
@@ -588,6 +614,10 @@ func (o *Ops) recordUpdateOf(res UpdateResult, background bool) {
 		o.setUpdateFailure(&UpdateFailure{Code: res.Code, Version: res.AvailableVersion})
 	case UpdateUpToDate, UpdateAvailable, UpdateInstalled:
 		o.setUpdateFailure(nil)
+		if res.State == UpdateAvailable && o.offer.gaveUp(res.AvailableVersion) {
+			// It came back to this version: that stays told.
+			o.setUpdateFailure(&UpdateFailure{Code: CodeUpdateInstallFailed, Version: res.AvailableVersion})
+		}
 	}
 	// Story 6.4: a postponed update waits for the first UpdateTick without
 	// a game; a postponement is not a refusal and leaves the last one.

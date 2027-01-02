@@ -486,6 +486,21 @@ describe('detection (ECR-12, ECR-13, ECR-25)', () => {
   });
 });
 
+describe('the folders of a Mac', () => {
+  it('says on a Mac, and there only, that the system may ask for a folder', async () => {
+    const mac = pendingDevice();
+    mac.appPlace = { platform: 'macos', misplaced: false };
+    const view = render(<App transport={mac} lang="fr" />);
+    expect(await view.findByTestId('detection-folders')).toHaveTextContent('Autoriser');
+    view.unmount();
+    const pc = pendingDevice();
+    pc.appPlace = { platform: 'windows' };
+    render(<App transport={pc} lang="fr" />);
+    expect(await screen.findByRole('button', { name: t('desktop.setup.continue') })).toBeInTheDocument();
+    expect(screen.queryByTestId('detection-folders')).toBeNull();
+  });
+});
+
 describe('first upload (ECR-14, ECR-15)', () => {
   it('shows the saves to decide before success; "Later" keeps the Conflict open and lets the setup end', async () => {
     const user = userEvent.setup();
@@ -594,6 +609,35 @@ describe('first upload (ECR-14, ECR-15)', () => {
     const still = screen.getByTestId('first-sync-conflicts');
     expect(within(still).getAllByRole('button', { name: t('desktop.action.decide') })).toHaveLength(1);
     expect(screen.queryByTestId('first-sync-done')).toBeNull();
+  });
+
+  // A new device lists the Conflicts of the whole account: it has neither these
+  // games nor their names.
+  it('asks nothing about the games of other devices', async () => {
+    const user = userEvent.setup();
+    const fake = pendingDevice();
+    fake.games = [];
+    const versions = [conflictVersion({ version_id: versionA }), conflictVersion({ version_id: versionB })];
+    fake.conflicts = { conflicts: [titleA, titleB].map((title) => conflictEntry(title, versions, { known_here: false })), offline: false };
+    start(fake);
+    await user.click(await screen.findByRole('button', { name: t('desktop.setup.continue') }));
+    expect(await screen.findByTestId('first-sync-done')).toBeInTheDocument();
+    expect(screen.queryByTestId('first-sync-conflicts')).toBeNull();
+  });
+
+  it('ends the setup with "Choose later" in plain sight, and postpones nothing', async () => {
+    const user = userEvent.setup();
+    const fake = pendingDevice();
+    fake.games = [game(titleA, 'Synthetic Quest'), game(titleB, 'Second Quest')];
+    const versions = [conflictVersion({ version_id: versionA, this_device: true }), conflictVersion({ version_id: versionB })];
+    fake.conflicts = { conflicts: [conflictEntry(titleA, versions), conflictEntry(titleB, versions)], offline: false };
+    start(fake);
+    await user.click(await screen.findByRole('button', { name: t('desktop.setup.continue') }));
+    const list = await screen.findByTestId('first-sync-conflicts');
+    await user.click(within(list).getByRole('button', { name: t('desktop.setup.decide_later') }));
+    expect(await screen.findByTestId('first-sync-done')).toBeInTheDocument();
+    expect(fake.callsTo('POST', '/v1/postponements')).toHaveLength(0);
+    expect(fake.callsTo('POST', '/v1/resolutions')).toHaveLength(0);
   });
 
   it('does not claim success while the sync service was not reached, and tries again', async () => {

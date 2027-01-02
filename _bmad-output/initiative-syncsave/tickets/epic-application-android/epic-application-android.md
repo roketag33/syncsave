@@ -239,6 +239,23 @@ Distribution (story 10.7) :
 - **E10-REQ-77 — Version d'essai à part :** L'application `.debug` ne doit jamais être publiée ni chercher de mise à jour.
 - **E10-REQ-72 — Refus d'Android :** IF Android refuse l'installation, THEN l'application doit expliquer la cause connue.
 
+### Le joueur, le jeu, la sauvegarde `[DÉCISION DE L'UTILISATEUR 2027-01-01]`
+
+- **E10-REQ-78 — Qui joue :** WHEN le joueur ouvre l'application, elle doit demander qui joue, même avec un seul joueur, l'anneau sur le dernier. Choisir le joueur actif ne doit rien changer ni attendre, hors ligne compris.
+- **E10-REQ-79 — Jamais au mauvais moment :** « Qui joue ? » ne doit pas venir devant un choix qui attend, pendant la mise en route, au retour d'une autorisation, d'une installation ou de l'émulateur, ni quand Android recrée l'écran.
+- **E10-REQ-80 — Choisir et jouer :** WHEN le joueur touche « Jouer » sur une sauvegarde, l'application doit la mettre en place, puis ouvrir l'émulateur. (AD-25)
+- **E10-REQ-81 — Pas la mauvaise sauvegarde :** IF le dossier ne contient pas la sauvegarde choisie, THEN l'émulateur ne doit pas s'ouvrir, et l'écran doit dire pourquoi et quoi faire. (INV-3, INV-4, INV-5)
+- **E10-REQ-82 — Un nom d'abord :** WHEN le joueur crée une sauvegarde, l'application doit demander son nom avant tout ; « Retour » ne doit rien écrire.
+- **E10-REQ-83 — La même cape partout :** La couleur d'un joueur doit suivre son rang dans le compte, la même sur chaque appareil, jamais le jaune.
+
+### Le jeu s'ouvre tout seul `[DEMANDE DE L'UTILISATEUR 2027-01-01]`
+
+- **E10-REQ-84 — Le jeu, pas la liste :** WHEN la sauvegarde choisie est en place et qu'une recette est prouvée, l'application doit ouvrir ce jeu dans l'émulateur. Les refus de E10-REQ-37 et E10-REQ-81 passent avant.
+- **E10-REQ-85 — La même sauvegarde :** Une recette ne doit exister que si l'émulateur lit et écrit alors la même sauvegarde que depuis sa liste. Pour melonDS, l'application ne doit jamais donner l'adresse du fichier lui-même, qui peut mener à une sauvegarde dans son dossier privé. (INV-3)
+- **E10-REQ-86 — Dit avant :** IF le jeu ne peut pas s'ouvrir tout seul, THEN l'écran doit le dire avant d'ouvrir l'émulateur, et nommer le jeu à choisir.
+- **E10-REQ-87 — Le bon fichier ou rien :** L'application doit ouvrir un fichier de jeu seulement s'il est le seul possible pour cette sauvegarde. Elle ne doit ni le copier, ni l'envoyer, ni journaliser son chemin. (INV-1, INV-2)
+- **E10-REQ-88 — Aucun jeu en cours perdu :** L'application ne doit pas demander un jeu à un émulateur ouvert qui se fermerait sans écrire sa sauvegarde.
+
 ## Story Coverage Matrix
 
 | Story, dans l'ordre | Résultat | Exigences | OKR | État |
@@ -292,6 +309,11 @@ Distribution (story 10.7) :
 - Fait: 2026-12-28 — melonDS reste en mémoire après la partie : `FLAG_STOPPED` seul ne prouve presque jamais sa fermeture (10.2).
 - Decision: 2026-12-28 — La fermeture d'un émulateur se prouve par `FLAG_STOPPED`, ou, avec l'accès à l'usage, par l'ordre des écrans montrés depuis le démarrage. La preuve tombe dès que SyncSave n'est plus l'application au premier plan. Aucune date n'est lue (10.2, AD-07).
 - Decision: 2026-12-28 [HYPOTHÈSE] — L'accès à l'usage, prévu en 10.5 (E10-REQ-53), arrive en 10.2 : sans lui, melonDS serait à fermer avant chaque partie reçue. Il est proposé à partir de la deuxième fois.
+- Decision: 2027-01-01 [HYPOTHÈSE] — Les recettes d'ouverture sont dans l'application, pas dans le catalogue : les versions 0.3.0 et 0.4.0 publiées refusent en bloc un catalogue qui a un champ inconnu (`DisallowUnknownFields`, `adapters.go`). Émulateurs, preuves et sources : EXPERIENCE.md, section Android.
+- Decision: 2027-01-01 — L'étagère, décidée par l'utilisateur (AD-26), remplace « Les jeux de … » et « Quelle sauvegarde ? ». « Qui joue ? », la porte et les règles de lancement ne changent pas. Écrans : EXPERIENCE.md, section Android.
+- Decision: 2027-01-01 [HYPOTHÈSE] — Les images se lisent à part de la synchro (`mobile/shelf.go`), sur les listes de fichiers de la dernière lecture, et s'arrêtent dès que le joueur fait autre chose ou quitte l'écran. Le moteur est celui du PC (`internal/client/daemon/shelf.go`) ; seule la date d'un fichier vient du fournisseur d'Android.
+- Decision: 2027-01-01 [HYPOTHÈSE] — Avec l'accord pour les jaquettes, l'application demande le catalogue signé au Service avant toute demande à un site (AD-27). C'est la première fois qu'Android reçoit un catalogue ; sans accord, il garde celui de l'application.
+- Fait: 2027-01-01 — Le RetroArch du site, jusqu'à la 1.22.2, ne demande pas `MANAGE_EXTERNAL_STORAGE` : le catalogue croit alors à celui de Google Play, et le sélecteur s'ouvre au mauvais endroit (`starts` de `retroarch`). À corriger dans le catalogue.
 - Decision: 2026-12-31 [HYPOTHÈSE] — La 10.7 passe devant la 10.6, à la demande de l'utilisateur ; elle ne s'en sert pas.
 - Fait: 2026-12-31 — Une application peut se mettre à jour sans confirmation à partir d'Android 12, même installée à la main au départ, une fois que le joueur l'a autorisée à installer des applications. Sous Android 11, chaque mise à jour se confirme (plan de la 10.7).
 - Fait: 2026-12-31 — Google exigera des développeurs vérifiés pour toute installation sur les appareils Android certifiés, dans le monde entier en 2027 ; les mises à jour par roketlab en dépendront aussi.

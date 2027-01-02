@@ -12,7 +12,7 @@ import { DaemonUnreachableError, type Transport } from '../api/transport';
 import { errorCode, type Outcome } from '../hooks/useDaemon';
 import { googleOffered, useGoogleDrive } from '../hooks/useGoogleDrive';
 import { languages, type Lang, type Translate } from '../i18n';
-import { emulatorNames, findEntry, laterRef } from '../model/conflicts';
+import { concernsHere, emulatorNames, findEntry, laterRef } from '../model/conflicts';
 import { gameLabel, gameNames as namesOfGames, isRemoved, pills, programName, type GameInfo } from '../model/games';
 import { causeKey } from '../model/problems';
 import { ConflictDialog } from './ConflictDialog';
@@ -100,6 +100,7 @@ export function Onboarding({
   onDone,
   onUnreachable,
   onQuit,
+  platform,
 }: {
   api: LocalApi;
   transport: Transport;
@@ -114,6 +115,8 @@ export function Onboarding({
   /** The Daemon stopped answering: the window shows the stopped screen. */
   onUnreachable: () => void;
   onQuit?: () => void;
+  /** The system, when the shell tells it: a Mac asks before a folder is read. */
+  platform?: string;
 }) {
   const [step, setStep] = useState<SetupStep>(() => stepOf(setup));
   const [games, setGames] = useState<GameInfo[]>([]);
@@ -191,6 +194,7 @@ export function Onboarding({
         onUnreachable={onUnreachable}
         onGames={setGames}
         onNext={() => setStep('first_sync')}
+        asksForFolders={platform === 'macos'}
       />
     );
   } else {
@@ -642,6 +646,7 @@ export function DetectionStep({
   onGames,
   onNext,
   onUnreachable,
+  asksForFolders = false,
 }: {
   api: LocalApi;
   transport: Transport;
@@ -649,6 +654,8 @@ export function DetectionStep({
   onGames: (games: GameInfo[]) => void;
   onNext: () => void;
   onUnreachable: () => void;
+  /** The system may ask the player, now or at their first game, whether a folder may be read. */
+  asksForFolders?: boolean;
 }) {
   const mounted = useRef(true);
   useEffect(() => {
@@ -728,6 +735,7 @@ export function DetectionStep({
     <section className="setup__step" aria-labelledby="setup-detection-title">
       <StepTitle id="setup-detection-title">{t('desktop.setup.detection_title')}</StepTitle>
       <p className="setup__secondary">{t('detection.never')}</p>
+      {asksForFolders ? <p data-testid="detection-folders">{t('desktop.setup.folders_asked')}</p> : null}
       {scanning ? (
         <p role="status" data-testid="detection-scanning">
           {t('desktop.setup.detecting')}
@@ -786,7 +794,13 @@ export function DetectionStep({
           ) : null}
         </>
       ) : null}
-      {noneFound ? <p data-testid="detection-none">{t('desktop.setup.none_found')}</p> : null}
+      {(scan?.denied_emulators ?? []).map((name) => (
+        <div key={name} role="status" data-testid="detection-denied">
+          <p>{t('desktop.problems.access_denied', { name })}</p>
+          <p className="setup__secondary">{t('desktop.problems.access_how')}</p>
+        </div>
+      ))}
+      {noneFound && !scan?.denied_emulators?.length ? <p data-testid="detection-none">{t('desktop.setup.none_found')}</p> : null}
       {toConfirm.length > 0 ? (
         <div className="setup__confirm" data-testid="detection-to-confirm">
           <p>{t('desktop.setup.to_confirm', { n: toConfirm.length })}</p>
@@ -978,6 +992,8 @@ export function FirstSyncStep({
   const [conflictsError, setConflictsError] = useState<string | null>(null);
   const [postponed, setPostponed] = useState<readonly string[]>([]);
   const [open, setOpen] = useState<ConflictEntry | null>(null);
+  /** The player ends the setup first: nothing is postponed, the main window asks again. */
+  const [skipped, setSkipped] = useState(false);
   const [trial, setTrial] = useState(false);
   const [emulators, setEmulators] = useState<ReadonlyMap<string, string>>(new Map());
   const [finishError, setFinishError] = useState<string | null>(null);
@@ -1038,11 +1054,14 @@ export function FirstSyncStep({
   const entryId = (e: ConflictEntry) => e.conflict_id || keyId(e.key);
   // The Conflicts still to decide before success (E04-REQ-78): "Later"
   // keeps a Conflict open and lets the setup end.
-  const pending = (conflicts?.conflicts ?? []).filter((e) => !e.postponed && !postponed.includes(entryId(e)));
+  // those of games this device has not are decided where the games are.
+  const pending = (conflicts?.conflicts ?? []).filter(
+    (e) => concernsHere(e, names) && !e.postponed && !postponed.includes(entryId(e)),
+  );
   const saved = new Set(
     (result?.items ?? []).filter((i) => i.state === 'up_to_date' && i.key).map((i) => keyId(i.key as { system: string; title_id: string })),
   ).size;
-  const done = result !== null && conflicts !== null && pending.length === 0;
+  const done = result !== null && conflicts !== null && (pending.length === 0 || skipped);
 
   const finish = async (tab: 'devices' | 'games') => {
     if (finishing) return;
@@ -1104,6 +1123,13 @@ export function FirstSyncStep({
           onRetry={() => void loadConflicts()}
           onDecide={(entry) => setOpen(entry)}
         />
+        {conflicts === null ? null : (
+          <div className="setup__actions">
+            <button type="button" className="button button--secondary" onClick={() => setSkipped(true)}>
+              {t('desktop.setup.decide_later')}
+            </button>
+          </div>
+        )}
       </div>
     );
   } else if (!reached) {

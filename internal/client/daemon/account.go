@@ -172,8 +172,8 @@ func (o *Ops) deviceDefaults(req AccountRequest) (base, name, typ string, err er
 }
 
 // cleanHostname turns a host name into a Device name: control and format
-// characters and line separators dropped, 64 runes at most,
-// DefaultDeviceName when nothing visible is left.
+// characters and line separators dropped, without the ".local" a host has on
+// its network, 64 runes at most, DefaultDeviceName when nothing visible is left.
 func cleanHostname(host string) string {
 	host = strings.Map(func(r rune) rune {
 		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) || r == utf8.RuneError {
@@ -181,7 +181,7 @@ func cleanHostname(host string) string {
 		}
 		return r
 	}, host)
-	host = strings.TrimSpace(host)
+	host = strings.TrimSuffix(strings.TrimSpace(host), ".local")
 	if utf8.RuneCountInString(host) > protocol.MaxDeviceNameRunes {
 		host = strings.TrimSpace(string([]rune(host)[:protocol.MaxDeviceNameRunes]))
 	}

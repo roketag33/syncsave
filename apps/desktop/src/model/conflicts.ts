@@ -4,6 +4,7 @@
 // "differs" marker. Nothing here orders, marks or recommends a Version.
 import type { ConflictEntry, ConflictVersions, SaveKey, StatusResult } from '../api/client';
 import type { Translate } from '../i18n';
+import { gameRowId } from './games';
 
 /** Id of a logical Save, the same whatever the case of its title id. */
 export function saveKeyId(key: SaveKey): string {
@@ -39,6 +40,16 @@ export function laterRef(entry: ConflictEntry): string | null {
   if (!entry.known_here) return null;
   if (entry.conflict_id) return entry.conflict_id;
   return entry.versions.find((v) => v.this_device)?.version_id ?? null;
+}
+
+/**
+ * Whether the player can decide this Conflict here: this Device knows it, or has
+ * its game (`games`: the row ids of the games it has or can name). A new device
+ * lists the Conflicts of the account too; those of games it has never seen are
+ * decided where the games are.
+ */
+export function concernsHere(entry: ConflictEntry, games: { has(id: string): boolean }): boolean {
+  return entry.known_here || games.has(gameRowId(entry.key.system, entry.key.title_id));
 }
 
 /** Codes of a refused choice that have their own message. */

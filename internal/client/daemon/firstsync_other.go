@@ -1,10 +1,10 @@
-//go:build !linux
+//go:build !linux && !darwin
 
 package daemon
 
 import "time"
 
-// defaultBootTime is the monotonic clock of the process outside Linux: the
+// defaultBootTime is the monotonic clock of the process outside Linux and macOS: the
 // first synchronisation is then measured within one process (INV-16).
 func defaultBootTime() func() (time.Duration, error) {
 	c := newProcessClock()

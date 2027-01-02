@@ -7,7 +7,7 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { frenchMessages, Harness, prerequisites, titleId } from './harness';
+import { enterAsLastPlayer, frenchMessages, Harness, prerequisites, titleId } from './harness';
 
 const fr = frenchMessages();
 const prereq = prerequisites();
@@ -73,6 +73,7 @@ test.describe.serial('Conflicts, history and restoration', () => {
     });
 
     await page.goto(h.appUrl);
+    await enterAsLastPlayer(page);
     // The catch-up sync of the Daemon sends the first content.
     await expect(row(page)).toHaveAttribute('data-state', 'up_to_date', settle);
 
@@ -155,7 +156,9 @@ test.describe.serial('Conflicts, history and restoration', () => {
 
     // The history of the game: the Version not taken comes first (E04-REQ-50).
     await page.getByRole('button', { name: msg('desktop.action.back') }).click();
-    await page.getByRole('button', { name: game }).click();
+    await page.getByRole('button', { name: game, exact: true }).click();
+    const named = msg('desktop.history.go_back', { name: msg('desktop.playthroughs.main') });
+    await page.getByTestId('game-panel').getByRole('button', { name: named }).click();
     const items = page.getByTestId('history-item');
     await expect(items.first()).toContainText(msg('desktop.history.not_taken'), settle);
 
@@ -190,6 +193,7 @@ test.describe.serial('Conflicts, history and restoration', () => {
     const witness = path.join(h.dir, 'game-started');
 
     await page.goto(h.appUrl);
+    await enterAsLastPlayer(page);
     await expect(row(page)).toHaveAttribute('data-state', 'up_to_date', settle);
 
     // A new Conflict: the second Device catches up, plays and sends; this PC plays and syncs.

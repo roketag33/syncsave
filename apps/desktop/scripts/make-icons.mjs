@@ -1,8 +1,8 @@
 // Draws the icons of the desktop application as deterministic RGBA PNG and
 // ICO files (Tauri needs RGBA): the application icon and one notification
-// icon per global state (E04-REQ-07). Neutral shapes and the colours of
-// DESIGN.md only; no brand, no text. The produced files are committed; run
-// `npm run icons` after changing this script.
+// icon per global state (E04-REQ-07). Both have the mark of the site; a state
+// adds a badge, a neutral shape in the colours of DESIGN.md; no text. The
+// produced files are committed; run `npm run icons` after changing this script.
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,6 +87,21 @@ function ico(images) {
   return Buffer.concat([header, ...images.map((im) => im.data)]);
 }
 
+/** Wraps PNG images in an ICNS file, the icon of macOS: [type, PNG] entries. */
+function icns(entries) {
+  const blocks = entries.map(([type, data]) => {
+    const head = Buffer.alloc(8);
+    head.write(type, 0, 'ascii');
+    head.writeUInt32BE(8 + data.length, 4);
+    return Buffer.concat([head, data]);
+  });
+  const body = Buffer.concat(blocks);
+  const head = Buffer.alloc(8);
+  head.write('icns', 0, 'ascii');
+  head.writeUInt32BE(8 + body.length, 4);
+  return Buffer.concat([head, body]);
+}
+
 // --- Drawing ----------------------------------------------------------------
 
 /** Distance from p to the segment ab. */
@@ -146,8 +161,6 @@ const disc = (u, v) => Math.hypot(u - 0.5, v - 0.5) <= 0.47;
 const stroke = 0.075;
 
 const glyphs = {
-  // Check mark.
-  ok: (u, v) => segment(u, v, 0.28, 0.52, 0.43, 0.67) <= stroke || segment(u, v, 0.43, 0.67, 0.73, 0.35) <= stroke,
   // Ring with a gap, as a turning arrow.
   syncing: (u, v) => {
     const d = Math.hypot(u - 0.5, v - 0.5);
@@ -161,38 +174,82 @@ const glyphs = {
     Math.abs(roundedBox(u, v, 0.56, 0.57, 0.13, 0.17, 0.03)) <= stroke * 0.6,
   // Exclamation mark.
   error: (u, v) => segment(u, v, 0.5, 0.26, 0.5, 0.56) <= stroke || Math.hypot(u - 0.5, v - 0.72) <= stroke * 1.1,
-  // Barred cloud.
-  offline: (u, v) => {
-    const cloud =
-      Math.hypot(u - 0.42, v - 0.55) <= 0.13 ||
-      Math.hypot(u - 0.58, v - 0.5) <= 0.15 ||
-      roundedBox(u, v, 0.5, 0.62, 0.22, 0.07, 0.07) <= 0;
-    const bar = segment(u, v, 0.28, 0.28, 0.72, 0.76) <= stroke * 0.8;
-    return cloud && !bar ? true : false;
-  },
+  // A bar: nothing passes.
+  offline: (u, v) => segment(u, v, 0.3, 0.5, 0.7, 0.5) <= stroke * 1.2,
 };
 
 const trayColours = {
-  ok: [colors.ok, colors.surface],
+  ok: null, // the mark alone
   syncing: [colors.sync, colors.surface],
   attention: [colors.attention, colors.inkOnAttention],
   error: [colors.error, colors.surface],
   offline: [colors.neutral, colors.surface],
 };
 
-function trayIcon(name, size) {
-  const [bg, fg] = trayColours[name];
-  return render(size, [
-    [bg, disc],
-    [fg, (u, v) => disc(u, v) && glyphs[name](u, v)],
-  ]);
+// The mark of the site (web/landing/static/img/icon.png): two boxes linked by
+// the save, on the same squares. `#` the tile, `o` the boxes, `*` the save.
+const mark = `
+...##################...
+..####################..
+.######################.
+########################
+########################
+####oooooooooo##########
+###oooooooooooo#########
+###oo########oo#########
+###oo########oo#########
+###oo#####oooooooooo####
+###oo####oooooooooooo###
+###oo####oo**oo####oo###
+###oo####oo**oo####oo###
+###oooooooooooo####oo###
+####oooooooooo#####oo###
+#########oo########oo###
+#########oo########oo###
+#########oooooooooooo###
+##########oooooooooo####
+########################
+########################
+.######################.
+..####################..
+...##################...`
+  .trim()
+  .split('\n');
+const markColours = { '#': [0x12, 0x2d, 0x3b], o: [0xff, 0xf6, 0xda], '*': [0xff, 0xcf, 0x4d] };
+
+/** The layers of the mark, its tile covering `side` of the icon. */
+function markLayers(side) {
+  const at = (u) => Math.floor(((u - 0.5) / side + 0.5) * mark.length);
+  return Object.entries(markColours).map(([square, colour]) => [colour, (u, v) => mark[at(v)]?.[at(u)] === square]);
+}
+
+/** The icon of macOS: the same drawing in the margins its icons have. */
+function macIcon(size) {
+  return render(size, markLayers(0.804));
 }
 
 function appIcon(size) {
+  return render(size, markLayers(1));
+}
+
+/**
+ * The icon of a state: the mark, so that the player recognises the application,
+ * with a badge of the state in its corner. Nothing to tell: no badge.
+ */
+function trayIcon(name, size) {
+  const layers = markLayers(1);
+  if (name === 'ok') return render(size, layers);
+  const [bg, fg] = trayColours[name];
+  const [side, x, y] = [0.62, 0.38, 0.38];
+  const at = (inside) => (u, v) => inside((u - x) / side, (v - y) / side);
+  const middle = [x + side / 2, y + side / 2];
+  const near = (u, v) =>
+    Math.hypot(u - middle[0], v - middle[1]) <= 0.47 * side + 0.05 || (u > middle[0] && v > middle[1]);
   return render(size, [
-    [colors.surface, (u, v) => roundedBox(u, v, 0.5, 0.5, 0.46, 0.46, 0.12) <= 0],
-    [colors.sync, (u, v) => Math.abs(Math.hypot(u - 0.5, v - 0.5) - 0.27) <= 0.06],
-    [colors.ok, (u, v) => Math.hypot(u - 0.5, v - 0.5) <= 0.1],
+    // Cut out of the mark, so that the badge stands apart at 16 pixels.
+    ...layers.map(([colour, inside]) => [colour, (u, v) => inside(u, v) && !near(u, v)]),
+    [bg, at(disc)],
+    [fg, at((u, v) => disc(u, v) && glyphs[name](u, v))],
   ]);
 }
 
@@ -210,3 +267,18 @@ await save('icon.png', png(256, appIcon(256)));
 await save('32x32.png', png(32, appIcon(32)));
 await save('128x128.png', png(128, appIcon(128)));
 await save('icon.ico', ico([16, 32, 48, 256].map((size) => ({ size, data: png(size, appIcon(size)) }))));
+await save(
+  'icon.icns',
+  icns(
+    [
+      ['ic11', 32],
+      ['ic12', 64],
+      ['ic07', 128],
+      ['ic13', 256],
+      ['ic08', 256],
+      ['ic14', 512],
+      ['ic09', 512],
+      ['ic10', 1024],
+    ].map(([type, size]) => [type, png(size, macIcon(size))]),
+  ),
+);

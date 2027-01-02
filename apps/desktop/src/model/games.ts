@@ -190,46 +190,8 @@ export function buildRows(status: StatusResult, t: Translate, lang: string, name
   return [...rows.filter((r) => !r.removed), ...rows.filter((r) => r.removed)];
 }
 
-/** What changes the "last activity" of a row: states, bases, pending writes. */
-export function rowSignature(row: GameRow): string {
-  return JSON.stringify(row.bindings.map((b) => [b.adapter, b.profile_id, b.state, b.cause ?? '', b.base_version_id, b.pending_write]));
-}
-
-/** Last activity of each row, on the monotonic clock of the page (INV-16). */
-export interface Activity {
-  signatures: ReadonlyMap<string, string>;
-  changedAt: ReadonlyMap<string, number>;
-  /** False until the first status was seen: nothing has changed yet. */
-  primed: boolean;
-}
-
-export const emptyActivity: Activity = { signatures: new Map(), changedAt: new Map(), primed: false };
-
-/** Records the rows whose signature changed since the previous status, at now (performance.now()). */
-export function updateActivity(prev: Activity, rows: readonly GameRow[], now: number): Activity {
-  const signatures = new Map<string, string>();
-  const changedAt = new Map<string, number>();
-  for (const row of rows) {
-    const sig = rowSignature(row);
-    signatures.set(row.id, sig);
-    const before = prev.changedAt.get(row.id);
-    if (prev.primed && prev.signatures.get(row.id) !== sig) changedAt.set(row.id, now);
-    else if (before !== undefined) changedAt.set(row.id, before);
-  }
-  return { signatures, changedAt, primed: true };
-}
-
-/** The relative last activity, measured on the monotonic clock only. */
-export function formatActivity(changedAt: number | undefined, now: number, t: Translate): string {
-  if (changedAt === undefined) return t('desktop.activity.none');
-  const minutes = Math.floor(Math.max(0, now - changedAt) / 60_000);
-  if (minutes < 1) return t('desktop.activity.now');
-  if (minutes < 60) return t('desktop.activity.minutes', { minutes });
-  return t('desktop.activity.hours', { hours: Math.floor(minutes / 60) });
-}
-
 export type PillTone = 'ok' | 'sync' | 'attention' | 'error' | 'neutral';
-export type PillIcon = 'check' | 'arrow-up' | 'arrow-down' | 'pages' | 'cloud-off' | 'clock' | 'triangle' | 'spinner' | 'minus';
+export type PillIcon = 'check' | 'arrow-up' | 'arrow-down' | 'pages' | 'cloud-off' | 'clock' | 'triangle' | 'spinner' | 'minus' | 'chevron' | 'plus';
 
 /** The pill of a game that never ran on this device: nothing is late, nothing to do until the player plays. */
 const notLaunchedPill = { labelKey: 'desktop.games.not_launched', icon: 'clock', tone: 'neutral' } as const;

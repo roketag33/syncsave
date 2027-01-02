@@ -31,6 +31,8 @@ import (
 
 	"github.com/roketag33/syncsave/internal/buildinfo"
 	"github.com/roketag33/syncsave/internal/client/blobtargets/gdrive"
+	"github.com/roketag33/syncsave/internal/client/covers"
+	"github.com/roketag33/syncsave/internal/client/macapp"
 	"github.com/roketag33/syncsave/internal/client/procs"
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
@@ -229,6 +231,9 @@ type ScanResult struct {
 	// Firmware is the id of the firmware of the device the scan recognised
 	// (story 6.1, E06-REQ-07), absent for none.
 	Firmware string `json:"firmware,omitempty"`
+	// DeniedEmulators are the names of the emulators whose folders the system
+	// (macOS) does not let the Daemon read, until the player allows it.
+	DeniedEmulators []string `json:"denied_emulators,omitempty"`
 }
 
 // EmulatorResult is an emulator found on the device.
@@ -315,6 +320,10 @@ type Config struct {
 	// save folders are reached through a driver: Processes then says nothing.
 	// nil, or an error, counts as open: nothing is written (E10-REQ-37).
 	Emulator func(adapter string) (EmulatorState, error)
+	// Playing reports whether a game may be on the screen, where Processes says
+	// nothing (driven.go): the pictures are then neither read nor asked for. nil
+	// means that such a device has no shelf.
+	Playing func() bool
 	// HashROM and FileID are those of detect.Env; nil means the cache of
 	// ROM hashes of the process, and no FileID.
 	HashROM func(rule, path string) (string, error)
@@ -342,6 +351,11 @@ type Config struct {
 	// ProgramFolder is the folder of the executable of a running process, ""
 	// when unknown; it defaults to procs.Folder.
 	ProgramFolder func(name string) string
+	// Program is what starts again the program of a running process, ""
+	// when unknown; it defaults to procs.Program. Start starts it; it defaults to
+	// procs.Start.
+	Program func(name string) string
+	Start   func(program string, args []string) (ended <-chan struct{}, err error)
 	// Volume names the disk of a folder; it defaults to fsx.Volume.
 	Volume func(dir string) string
 	// GateTimeout bounds every call to the Service of a prepare (the gate,
@@ -362,7 +376,7 @@ type Config struct {
 	// never hold a path nor a token.
 	Logger *slog.Logger
 	// Hostname gives the default name of this Device when an account is
-	// created or joined (story 7.1); it defaults to os.Hostname.
+	// created or joined (story 7.1); it defaults to the name of this computer.
 	Hostname func() (string, error)
 	// LicenceKeys are the public keys that may sign a licence token (story
 	// 7.2); nil means the keys embedded in the binary (licence/keys.json).
@@ -401,6 +415,10 @@ type Config struct {
 	// GoogleDrive replaces the addresses of the Google Drive API, for tests
 	// only: nothing the Service answers changes them.
 	GoogleDrive gdrive.Endpoints
+
+	// CoversTransport carries the requests to the sources of covers; nil means
+	// the network. Only tests set it: HTTPClient is never used for them.
+	CoversTransport http.RoundTripper
 
 	// Fields of story 4.1 (update.go).
 
@@ -466,6 +484,9 @@ type Ops struct {
 	// unread holds the adapters whose folders the last detection could not
 	// read (story 10.4).
 	unread map[string]bool
+	// barred holds, among them, the ones the system refuses to show (macOS,
+	// until the player allows it).
+	barred map[string]bool
 	// aside holds the adapters whose folders this run must not read
 	// (CatchUpWithout).
 	aside map[string]bool
@@ -489,6 +510,15 @@ type Ops struct {
 	// (play.go).
 	play     *playing
 	playNews playNews
+	// shelf is what the shelf knows of the games (shelf.go), and opened the last
+	// game opened of each program, by its name (opengame.go); both under mu, but
+	// for the pictures, which have their own lock. openMu lets one game open at a
+	// time; it is taken before mu.
+	shelf  shelf
+	opened map[string]openedGame
+	openMu sync.Mutex
+	// covers are the covers downloaded (covers.go), with their own lock.
+	covers *covers.Store
 	// lastPeek is when the changes feed was last asked for news only.
 	lastPeek time.Duration
 	ran      bool
@@ -500,6 +530,9 @@ type Ops struct {
 	// fresh is true during a run once the Heads of the Service were read
 	// in that run (see knownHead).
 	fresh bool
+	// askedDates is true once this process asked for the full list of Saves:
+	// what it does not know of the Heads, the Service did not tell.
+	askedDates bool
 	// offline is true when the last run of this process could not reach
 	// the Service; Status reports it (E04-REQ-16).
 	offline bool
@@ -670,9 +703,18 @@ func New(cfg Config) (*Ops, error) {
 		if cfg.ProgramFolder == nil {
 			cfg.ProgramFolder = procs.Folder
 		}
+		if cfg.Program == nil {
+			cfg.Program = procs.Program
+		}
 	}
 	if cfg.ProgramFolder == nil {
 		cfg.ProgramFolder = func(string) string { return "" }
+	}
+	if cfg.Program == nil {
+		cfg.Program = func(string) string { return "" }
+	}
+	if cfg.Start == nil {
+		cfg.Start = procs.Start
 	}
 	if cfg.Volume == nil {
 		cfg.Volume = fsx.Volume
@@ -693,7 +735,7 @@ func New(cfg Config) (*Ops, error) {
 		cfg.PeekEvery = DefaultPeekEvery
 	}
 	if cfg.Hostname == nil {
-		cfg.Hostname = os.Hostname
+		cfg.Hostname = defaultHostname
 	}
 	if cfg.TrustedKeys == nil {
 		keys, err := catalogsign.EmbeddedKeys()
@@ -738,7 +780,7 @@ func New(cfg Config) (*Ops, error) {
 		cfg.Target = defaultTarget()
 	}
 	if cfg.Installer == nil {
-		cfg.Installer = SystemInstaller{AppDir: cfg.AppDir}
+		cfg.Installer = SystemInstaller{GOOS: cfg.GOOS, AppDir: cfg.AppDir, StateDir: cfg.StateDir}
 	}
 	if cfg.UpdateEvery <= 0 {
 		cfg.UpdateEvery = DefaultUpdateEvery
@@ -759,6 +801,7 @@ func New(cfg Config) (*Ops, error) {
 		cfg: cfg, marks: map[string]closeMark{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{},
 		launches: map[string]*launch{},
 	}
+	o.covers = covers.Open(filepath.Join(cfg.StateDir, coversDir), covers.NewClient(cfg.CoversTransport), cfg.CatalogClock.Now, cfg.Clock.Sleep)
 	// E06-REQ-24: the client of the Service checks the certificate at the
 	// bounded time, so that a console whose clock starts in 1970 still
 	// reaches it. The bounded time serves TLS and the licence only.
@@ -786,6 +829,22 @@ func New(cfg Config) (*Ops, error) {
 	if st, err := state.Load(cfg.StateDir); err == nil {
 		o.note(st)
 		o.offer.setManual(st.ManualUpdates)
+	}
+	if cfg.GOOS == "darwin" && o.isDesktop() {
+		if v := macapp.Failed(cfg.StateDir); v != "" {
+			o.offer.setFailed(v, 0)
+			if o.newer(v) {
+				o.setUpdateFailure(&UpdateFailure{Code: CodeUpdateInstallFailed, Version: v})
+			}
+		}
+	}
+	if cfg.GOOS == "windows" && o.isDesktop() {
+		if v := o.leftInstalling(); o.newer(v) {
+			o.offer.setFailed(v, o.cfg.CatalogClock.Now()+updateAgain)
+			o.setUpdateFailure(&UpdateFailure{Code: CodeUpdateInstallFailed, Version: v})
+		} else if v != "" {
+			o.forgetInstalling()
+		}
 	}
 	return o, nil
 }
@@ -960,6 +1019,7 @@ func (o *Ops) scan(st *state.State) (ScanResult, error) {
 	}
 	res := o.bind(st, found)
 	res.Firmware = o.firmware
+	res.DeniedEmulators = o.deniedEmulators()
 	return res, nil
 }
 
@@ -1184,6 +1244,9 @@ func (o *Ops) Link(_ context.Context, adapter, path string) (ScanResult, error) 
 	st, err := state.Load(o.cfg.StateDir)
 	if err != nil {
 		return ScanResult{}, err
+	}
+	if o.cfg.GOOS == "darwin" && len(a.Processes[o.cfg.GOOS]) == 0 {
+		return ScanResult{}, opErr(CodeUnknownAdapter, "%s has no version for this system", a.DisplayName)
 	}
 	o.linkByHand(st, a, path)
 	return o.scanAndSave(st)

@@ -92,6 +92,11 @@ var routes = []Route{
 	{http.MethodPost, "/v1/library/profile"},
 	{http.MethodPost, "/v1/library/playthroughs"},
 	{http.MethodGet, "/v1/games"},
+	{http.MethodGet, "/v1/game-images"},
+	{http.MethodGet, "/v1/covers"},
+	{http.MethodPost, "/v1/covers"},
+	{http.MethodPost, "/v1/covers/remove"},
+	{http.MethodPost, "/v1/games/open"},
 	{http.MethodPost, "/v1/games/confirm"},
 	{http.MethodPost, "/v1/games/ignore"},
 	{http.MethodPost, "/v1/games/unignore"},
@@ -279,6 +284,10 @@ func Handler(exec daemon.Executor, token string, logger *slog.Logger) http.Handl
 	mux.HandleFunc("/v1/library/profile", s.method(http.MethodPost, s.useProfile))
 	mux.HandleFunc("/v1/library/playthroughs", s.method(http.MethodPost, s.putPlaythrough))
 	mux.HandleFunc("/v1/games", s.method(http.MethodGet, s.games))
+	mux.HandleFunc("/v1/game-images", s.method(http.MethodGet, s.gameImage))
+	mux.HandleFunc("/v1/covers", s.methods(map[string]http.HandlerFunc{http.MethodGet: s.covers, http.MethodPost: s.setCovers}))
+	mux.HandleFunc("/v1/covers/remove", s.method(http.MethodPost, s.removeCover))
+	mux.HandleFunc("/v1/games/open", s.method(http.MethodPost, s.openGame))
 	mux.HandleFunc("/v1/games/confirm", s.method(http.MethodPost, s.confirmGame))
 	mux.HandleFunc("/v1/games/ignore", s.method(http.MethodPost, s.ignoreGame))
 	mux.HandleFunc("/v1/games/unignore", s.method(http.MethodPost, s.unignoreGame))

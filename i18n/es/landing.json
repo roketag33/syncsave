@@ -64,7 +64,7 @@
   "conflict.from_device": "Desde {device}",
   "conflict.session": "Última sesión: {duration}",
   "devices.title": "En qué dispositivos",
-  "devices.pc": "PC con Windows y Linux",
+  "devices.pc": "Ordenadores con Windows, Mac y Linux",
   "devices.deck": "Steam Deck",
   "devices.handhelds": "Consolas portátiles Linux con firmware alternativo: primero muOS, luego KNULLI",
   "devices.android": "Android: pronto",

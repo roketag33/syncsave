@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SyncSave",
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ],
+    "category": "Utility",
+    "externalBin": [
+      "binaries/syncsave"
+    ],
+    "icon": [
+      "icons/icon.icns"
+    ],
+    "macOS": {
+      "signingIdentity": "-",
+      "minimumSystemVersion": "13.0",
+      "files": {
+        "Resources/en.lproj/InfoPlist.strings": "../../../packaging/macos/lproj/en/InfoPlist.strings",
+        "Resources/fr.lproj/InfoPlist.strings": "../../../packaging/macos/lproj/fr/InfoPlist.strings",
+        "Resources/es.lproj/InfoPlist.strings": "../../../packaging/macos/lproj/es/InfoPlist.strings"
+      }
+    }
+  }
+}

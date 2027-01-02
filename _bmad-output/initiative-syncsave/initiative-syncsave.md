@@ -114,7 +114,7 @@ Contrainte de code fixée par l'utilisateur : code fermé, monorepo, dépôt Git
 
 - Non-goal : ROM, ISO, BIOS, clés, firmware, et toute fonction de téléchargement de contenu (INV-1, INV-2).
 - Non-goal : iOS, abonnement mensuel, jeux PC classiques, partage entre joueurs, réglages d'émulateurs, serveur SyncSave chez le joueur.
-- Non-goal au MVP : save states, macOS, conversion entre émulateurs, endpoint WebDAV pour RetroArch, intégration aux lanceurs, connexion par code e-mail `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-26 : écartée au MVP ; remplace « entre seulement si OQ-26 retient un relais »]`.
+- Non-goal au MVP : save states, conversion entre émulateurs, endpoint WebDAV pour RetroArch, intégration aux lanceurs, connexion par code e-mail `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-26 : écartée au MVP ; remplace « entre seulement si OQ-26 retient un relais »]`.
 - Non-goal au MVP : Google Drive et Dropbox comme stockage du joueur (seconde vague, OQ-9) ; MinIO ou tout autre conteneur de stockage objet (OQ-29) ; offre « à vie », prix tiré au hasard et vente en boutique d'applications (OQ-1, UXQ-3, OQ-3) ; nouvelle pile de supervision (OQ-27). `[DÉCISION DÉLÉGUÉE 2026-12-07]`
 - Touch point : Traefik et CrowdSec sur roketlab — exposition HTTPS ; owner : utilisateur (consommé par E01, E02, E09).
 - Touch point : GlitchTip existant — deux projets, `syncsave-server` et `syncsave-clients`, DSN facultatif ; erreurs du Service et rapports consentis relayés `[DÉCISION DÉLÉGUÉE 2026-12-07, OQ-28]` ; owner : utilisateur, qui donne le nom d'hôte (consommé par E02).

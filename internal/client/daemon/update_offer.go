@@ -2,9 +2,11 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -31,6 +33,15 @@ const (
 	// own once a version is installed: the installer, or the application,
 	// stops it at any moment. It goes on if nobody did.
 	updateLeaving = 2 * time.Minute
+	// updateAgain is how long a version whose installer gave up on Windows
+	// waits before it installs by itself again: another program held a file,
+	// and the application may have been closed for nothing. The installer
+	// counts as long by itself (packaging/windows/installer-hooks.nsh).
+	// Assumption, to be confirmed by the user.
+	updateAgain = 3 * time.Hour
+	// installingName, in the state folder, holds the version whose installer
+	// was launched on Windows, until that version runs.
+	installingName = "update-installing.json"
 )
 
 // UpdateOptions are the options of UpdateApplyWith; none is what a player who
@@ -70,6 +81,11 @@ type updateOffer struct {
 	running bool
 	// hold is when an automatic apply may run again after a refusal.
 	hold time.Duration
+	// failed is a version that could not be installed. again is when it may
+	// install by itself once more; 0 on macOS, where it was installed and did
+	// not start: only the player asks for it.
+	failed string
+	again  time.Duration
 	// installed is the version installed, and until the time this Daemon is
 	// expected to be stopped by.
 	installed string
@@ -136,7 +152,8 @@ func (o *Ops) updateStateWith(launching bool) UpdateState {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	s := UpdateState{AvailableVersion: f.version, Automatic: !f.manual, Waiting: f.waiting}
-	asked := f.waiting || (!f.manual && now-f.since >= updateSettle)
+	given := f.version == f.failed && (f.again == 0 || now < f.again)
+	asked := f.waiting || (!f.manual && !given && now-f.since >= updateSettle)
 	s.Ready = f.version != "" && free && asked && !f.running && now >= f.hold && (f.installed == "" || now >= f.until)
 	return s
 }
@@ -164,6 +181,78 @@ func (f *updateOffer) run(on bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.running = on
+}
+
+func (f *updateOffer) setFailed(version string, again time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failed, f.again = version, again
+}
+
+// noteInstalling keeps the version whose installer is launched: if this Daemon
+// is an older one at its next start, the installer gave up after it stopped it.
+func (o *Ops) noteInstalling(version string) {
+	raw, err := json.Marshal(installing{Version: version})
+	if err == nil {
+		err = os.WriteFile(filepath.Join(o.cfg.StateDir, installingName), raw, 0o600)
+	}
+	if err != nil {
+		o.cfg.Logger.Warn("the version being installed cannot be noted")
+	}
+}
+
+func (o *Ops) forgetInstalling() {
+	_ = os.Remove(filepath.Join(o.cfg.StateDir, installingName))
+}
+
+type installing struct {
+	Version string `json:"version"`
+}
+
+// leftInstalling returns the version whose installer was launched, "" for none.
+func (o *Ops) leftInstalling() string {
+	raw, err := os.ReadFile(filepath.Join(o.cfg.StateDir, installingName))
+	if err != nil {
+		return ""
+	}
+	var i installing
+	if json.Unmarshal(raw, &i) != nil {
+		return ""
+	}
+	return i.Version
+}
+
+// newer reports whether version is newer than the one of this Daemon.
+func (o *Ops) newer(version string) bool {
+	v, err := releasesign.ParseVersion(version)
+	current, cerr := releasesign.ParseVersion(o.cfg.DaemonVersion)
+	return err == nil && cerr == nil && releasesign.Compare(v, current) > 0
+}
+
+// installerEnded hears that the installer of version ended while this Daemon
+// still runs: with an error, it gave up and closed nothing. The version is
+// offered again, the failure told, and the synchronisations go on.
+func (o *Ops) installerEnded(version string, err error) {
+	if err == nil {
+		return
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.cfg.Logger.Warn("update not installed", "code", CodeUpdateInstallFailed, "version", version)
+	f := &o.offer
+	f.setFailed(version, o.cfg.CatalogClock.Now()+updateAgain)
+	f.mu.Lock()
+	f.installed, f.version = "", version
+	f.mu.Unlock()
+	o.notice.setOffer(version)
+	o.setUpdateFailure(&UpdateFailure{Code: CodeUpdateInstallFailed, Version: version})
+}
+
+// gaveUp reports whether version could not be installed, or did not start.
+func (f *updateOffer) gaveUp(version string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return version != "" && f.failed == version
 }
 
 func (f *updateOffer) setManual(on bool) {

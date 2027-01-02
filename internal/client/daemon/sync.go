@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/client/procs"
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
@@ -65,9 +66,12 @@ const (
 	CauseUnknownAdapter  = "unknown_adapter"
 	CauseInvalidPath     = "invalid_path"
 	CauseReadError       = "read_error"
-	CauseWriteError      = "write_error"
-	CauseArchiveMissing  = "archive_missing"
-	CauseHeadUnknown     = "head_unknown"
+	// CauseFolderDenied: the system does not let the Daemon read the folder;
+	// the player alone may allow it (macOS).
+	CauseFolderDenied   = "folder_access_denied"
+	CauseWriteError     = "write_error"
+	CauseArchiveMissing = "archive_missing"
+	CauseHeadUnknown    = "head_unknown"
 	// CauseEmpty explains an up_to_date Binding that holds no file in scope
 	// and never held one: there is nothing to synchronise.
 	CauseEmpty = "empty"
@@ -203,6 +207,9 @@ type StatusResult struct {
 	// Update is what the desktop application shows of its updates; absent
 	// from the other Daemons.
 	Update *UpdateState `json:"update,omitempty"`
+	// DeniedEmulators are the names of the emulators whose folders the system
+	// (macOS) does not let the Daemon read, until the player allows it.
+	DeniedEmulators []string `json:"denied_emulators,omitempty"`
 }
 
 // StatusSave is a Save, its Bindings and its open Conflict. Key is the zero
@@ -574,6 +581,7 @@ func (o *Ops) run(ctx context.Context, only []string, md mode, mark time.Duratio
 		}
 	}
 	o.gc(st)
+	o.refreshShelf(st, found, md)
 	switch md {
 	case modePrepare:
 		if len(only) > 0 {
@@ -626,7 +634,7 @@ func (o *Ops) collect(st *state.State, found detect.Result, only []string) []*wo
 		// one game, each on its own: the family is in the key.
 		sp, ok := spotOf(found, *w.b)
 		if !ok {
-			cause, message := absentFailure(found, w.b.Adapter)
+			cause, message := o.absent(found, w.b)
 			w.fail(cause, message)
 			w.gone = o.deleted(found, w.b)
 			w.removed = w.gone || o.neverHeld(found, w.b)
@@ -671,7 +679,7 @@ func (o *Ops) measure(w *work) bool {
 		w.fail(CauseInvalidPath, "a file name of this save is not valid")
 		return false
 	case err != nil:
-		w.fail(CauseReadError, "the save folder cannot be read")
+		w.fail(o.readCause(err), "the save folder cannot be read")
 		return false
 	}
 	paths := make([]string, len(m.Files))
@@ -715,7 +723,11 @@ func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, w
 	cursor := st.ChangesCursor
 	// A state written before story 8.3 does not know the Heads of the Saves
 	// this Device does not follow: the full list teaches them once.
-	if all || !validCursor(cursor) || !st.KnownHeadsComplete {
+	// Nor does one written before the Service told when a Head was made: the
+	// full list is asked again for it, once by process, since an older Service
+	// does not tell.
+	undated := !o.askedDates && slices.ContainsFunc(st.KnownHeads, func(h state.KnownHead) bool { return h.Info == nil })
+	if all || undated || !validCursor(cursor) || !st.KnownHeadsComplete {
 		cursor = ""
 	}
 	out, err := c.Changes(ctx, cursor)
@@ -728,13 +740,14 @@ func (o *Ops) refresh(ctx context.Context, c *service.Client, st *state.State, w
 	case err != nil:
 		return false, false, "" // unreachable: offline, the queue waits
 	}
+	o.askedDates = o.askedDates || cursor == ""
 	noteAccountSaves(st, out)
 	infos := map[protocol.SaveKey]protocol.SaveInfo{}
 	for _, si := range out.Saves {
 		infos[si.Key] = si
 		// The last Head of every Save of the account, for an export without
 		// the Service (E08-REQ-34): only the Service chooses it (INV-16).
-		st.SetKnownHead(si.Key, si.Head)
+		st.SetKnownHead(si.Key, si.Head, si.HeadInfo)
 	}
 	if out.Full {
 		kept := st.KnownHeads[:0]
@@ -1190,8 +1203,12 @@ func (o *Ops) archivePath(id string) string {
 	return filepath.Join(o.cfg.StateDir, versionsDir, strings.TrimPrefix(id, "sha256:")+".tar.zst")
 }
 
+// errNoProcessName: the catalogue has no version of the emulator for macOS.
+var errNoProcessName = errors.New("the catalogue names no process of this emulator on this system")
+
 // isRunning returns the check of the emulator of a: nil when the catalogue
-// declares no process for this system.
+// declares no process for this system, but on macOS, where it then never says
+// that the emulator is closed.
 func (o *Ops) isRunning(a *adapters.Adapter) func() (bool, error) {
 	if o.driven() {
 		return func() (bool, error) {
@@ -1200,16 +1217,23 @@ func (o *Ops) isRunning(a *adapters.Adapter) func() (bool, error) {
 		}
 	}
 	names := a.Processes[o.cfg.GOOS]
+	if len(names) == 0 && o.cfg.GOOS == "darwin" {
+		// Nothing would tell that it runs: nothing is written under it.
+		return func() (bool, error) { return false, errNoProcessName }
+	}
 	if len(names) == 0 {
 		return nil
 	}
 	return func() (bool, error) {
+		if o.justOpened(a.Program()) {
+			return true, nil // the system may not list it yet
+		}
 		set, err := o.cfg.Processes()
 		if err != nil {
 			return false, err
 		}
 		for _, n := range names {
-			if set[strings.ToLower(n)] {
+			if procs.Has(set, n) {
 				return true, nil
 			}
 		}
@@ -1647,7 +1671,7 @@ func failHolders(ws []*work, e state.QueueEntry, cause string) {
 func (o *Ops) accepted(st *state.State, e state.QueueEntry, resp protocol.CommitResponse) {
 	sv := st.SaveOf(e.Key)
 	sv.ServiceHead = copyID(&resp.Head)
-	st.SetKnownHead(e.Key, &resp.Head)
+	st.SetKnownHead(e.Key, &resp.Head, resp.HeadInfo)
 	if resp.SaveID != "" {
 		sv.SaveID = resp.SaveID
 	}
@@ -1927,6 +1951,7 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 	res.DaemonVersion = o.cfg.DaemonVersion
 	res.UpdateProgress = o.updateProgress()
 	res.Update = o.updateStateOf()
+	res.DeniedEmulators = o.deniedEmulators()
 	index := map[protocol.SaveKey]int{}
 	for _, b := range st.Bindings {
 		sb := StatusBinding{Adapter: b.Adapter, ProfileID: b.ProfileID, State: b.State, Cause: b.Cause,
@@ -1975,7 +2000,8 @@ func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, 
 	sp, ok := spotOf(found, b)
 	if !ok {
 		if !o.deleted(found, &b) && !o.neverHeld(found, &b) {
-			sb.State, sb.Cause = StateFailed, absentCause(found, b.Adapter)
+			sb.State = StateFailed
+			sb.Cause, _ = o.absent(found, &b)
 			return
 		}
 		s, cause := o.removedState(st, b, a, key)
@@ -1988,7 +2014,7 @@ func (o *Ops) statusOf(sb *StatusBinding, b state.Binding, a *adapters.Adapter, 
 	m, err := manifestOf(o.saveFS(), sp, a)
 	if err != nil {
 		if sb.State == "" {
-			sb.State, sb.Cause = StateFailed, CauseReadError
+			sb.State, sb.Cause = StateFailed, o.readCause(err)
 		}
 		return
 	}
@@ -2262,6 +2288,7 @@ func (o *Ops) networkRose() bool {
 // disabled for a while.
 var transientCauses = map[string]bool{
 	CauseReadError:            true,
+	CauseFolderDenied:         true,
 	CauseWriteError:           true,
 	CauseStorageError:         true,
 	protocol.CodeSyncDisabled: true,

@@ -1,8 +1,6 @@
-// The detail of a game (ECR-17): its name, emulators and state, then the
-// history of each of its Saves as the local API gives it (INV-8, INV-16):
-// the Head is marked "Current version", the Versions not taken in a
+// Going back in a save (ECR-17): the history of each Save of a game as the local API gives it (INV-8, INV-16): the Head is marked "Current version", the Versions not taken in a
 // Conflict decided here come first, and any other Version can be restored.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { HistoryEntry, HistoryResult } from '../api/client';
 import { errorCode } from '../hooks/useDaemon';
 import type { Translate } from '../i18n';
@@ -101,9 +99,8 @@ export function GameDetail({
   names,
   reload,
   history,
-  onBack,
   onRestore,
-  playthroughs = null,
+  held,
 }: {
   row: GameRow;
   t: Translate;
@@ -112,10 +109,9 @@ export function GameDetail({
   /** Changes when the history must be read again (after a restoration). */
   reload: number;
   history: (adapter: string, titleId: string) => Promise<HistoryResult>;
-  onBack: () => void;
   onRestore: (save: RowSave, entry: HistoryEntry) => void;
-  /** The playthroughs of the game (AD-25); the history is the one of the current playthrough. */
-  playthroughs?: ReactNode;
+  /** The name of the save whose versions these are: the one this device holds. */
+  held?: string;
 }) {
   // The last answer of each Save stays shown until the next one arrives: a
   // read after a restoration never replaces the list by "Loading", so the
@@ -124,14 +120,14 @@ export function GameDetail({
   const savesKey = JSON.stringify(row.saves);
   const title = useRef<HTMLHeadingElement>(null);
 
-  // A Version restored becomes the Head and loses its button: the focus,
-  // fallen on the page, goes to the title of the view.
+  // A Version restored becomes the Head and loses its button, so
+  // the focus, fallen on the page, goes to the title of the view.
   useEffect(() => {
     const active = document.activeElement;
     if (active === null || active === document.body) title.current?.focus();
   }, [loaded]);
 
-  // One GET /v1/history per Save, when the detail opens and after a restoration.
+  // One GET /v1/history per Save, when this opens and after a restoration.
   useEffect(() => {
     let live = true;
     const saves = JSON.parse(savesKey) as RowSave[];
@@ -155,20 +151,16 @@ export function GameDetail({
   const pill = pillOf(row);
   return (
     <section className="game-detail" aria-labelledby="game-detail-title" data-testid="game-detail">
-      <div className="problems__head">
-        <button type="button" className="button button--secondary" onClick={onBack}>
-          {t('desktop.action.back')}
-        </button>
-        <h2 id="game-detail-title" tabIndex={-1} ref={title} data-view-title>
-          {row.name}
-        </h2>
-      </div>
-      <p className="game-detail__meta">
-        <span className="games__emulators">{row.emulators.join(', ')}</span>
-        <StatusPill icon={pill.icon} tone={pill.tone} label={t(pill.labelKey)} />
-      </p>
-      {playthroughs}
-      <h3>{t('desktop.history.title')}</h3>
+      <h2 id="game-detail-title" tabIndex={-1} ref={title} data-view-title>
+        {row.name}
+      </h2>
+      {row.state === 'up_to_date' ? null : (
+        <p className="game-detail__meta">
+          <StatusPill icon={pill.icon} tone={pill.tone} label={t(pill.labelKey)} />
+        </p>
+      )}
+      <h3>{held === undefined ? t('desktop.history.title') : t('desktop.history.of', { name: held })}</h3>
+      <p className="game-detail__meta">{row.emulators.join(', ')}</p>
       {row.saves.map((save) => (
         <div key={saveKeyId(save.key)} className="history" data-testid="history">
           <SaveHistory

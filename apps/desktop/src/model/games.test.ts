@@ -16,14 +16,11 @@ import {
   titleB,
   titleC,
   versionA,
-  versionB,
 } from '../test/fixtures';
 import {
   type GameRow,
   pillOf,
   buildRows,
-  emptyActivity,
-  formatActivity,
   gameNames,
   gameRowId,
   gamesSignature,
@@ -31,7 +28,6 @@ import {
   rowState,
   statePriority,
   unknownRowId,
-  updateActivity,
 } from './games';
 
 const t = createTranslator('fr');
@@ -204,41 +200,6 @@ describe('names of the games (ECR-16)', () => {
     expect(gamesSignature(one)).toBe(gamesSignature(sameGames));
     expect(gamesSignature(two)).not.toBe(gamesSignature(one));
     expect(gamesSignature(statusOf([keylessSave([binding('gone', 'failed')])]))).toBe('');
-  });
-});
-
-describe('activity', () => {
-  const rowsWith = (state: 'up_to_date' | 'local_changes', base: string | null = null) =>
-    buildRows(statusOf([save(titleA, [binding('eden', state, { base_version_id: base })]), save(titleB, [binding('lichii', 'up_to_date')])]), t, 'fr');
-
-  it('records nothing before the first status, then the rows that change', () => {
-    const first = updateActivity(emptyActivity, rowsWith('up_to_date'), 1_000);
-    expect(first.primed).toBe(true);
-    expect(first.changedAt.size).toBe(0);
-
-    const second = updateActivity(first, rowsWith('local_changes'), 5_000);
-    expect(second.changedAt.get(`switch/${titleA}`)).toBe(5_000);
-    expect(second.changedAt.has(`switch/${titleB}`)).toBe(false);
-
-    const third = updateActivity(second, rowsWith('local_changes'), 9_000);
-    expect(third.changedAt.get(`switch/${titleA}`)).toBe(5_000);
-
-    const fourth = updateActivity(third, rowsWith('local_changes', versionB), 12_000);
-    expect(fourth.changedAt.get(`switch/${titleA}`)).toBe(12_000);
-  });
-
-  it('forgets a row that left the status', () => {
-    const a = updateActivity(updateActivity(emptyActivity, rowsWith('up_to_date'), 0), rowsWith('local_changes'), 10);
-    const gone = updateActivity(a, buildRows(statusOf([save(titleB, [binding('lichii', 'up_to_date')])]), t, 'fr'), 20);
-    expect(gone.changedAt.has(`switch/${titleA}`)).toBe(false);
-  });
-
-  it('says the activity relative to the monotonic clock', () => {
-    expect(formatActivity(undefined, 50_000, t)).toBe(t('desktop.activity.none'));
-    expect(formatActivity(10_000, 40_000, t)).toBe(t('desktop.activity.now'));
-    expect(formatActivity(0, 5 * 60_000 + 1, t)).toBe(t('desktop.activity.minutes', { minutes: 5 }));
-    expect(formatActivity(0, 125 * 60_000, t)).toBe(t('desktop.activity.hours', { hours: 2 }));
-    expect(formatActivity(10_000, 0, t)).toBe(t('desktop.activity.now'));
   });
 });
 

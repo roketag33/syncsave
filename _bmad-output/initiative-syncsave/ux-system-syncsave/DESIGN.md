@@ -201,6 +201,8 @@ Ce contrat fixe les jetons visuels partagés par les applications : bureau (E04)
 > Version 1.3.0 : le site reçoit son propre style, « le voyage », choisi par l'utilisateur le 2026-12-22. Les applications gardent les jetons de la 1.2.0.
 >
 > Version 1.4.0 : l'application de bureau prend le style du site, à la demande de l'utilisateur le 2026-12-31 (section [Application de bureau](#application-de-bureau-e04)). Les jetons de la 1.2.0 ne valent plus que pour le plugin Decky et les consoles à firmware alternatif.
+>
+> Version 1.5.0 : le parcours joueur, jeu, sauvegarde de l'application de bureau, demandé par l'utilisateur le 2027-01-01.
 
 ## Brand & Style
 
@@ -305,10 +307,21 @@ Direction choisie par l'utilisateur le 2026-12-22, après trois maquettes : une 
 
 Demandée par l'utilisateur le 2026-12-31 : l'application doit ressembler au site, « plus chaleureux ». Elle en prend les couleurs, les cadres en marches, les deux polices et les dessins ; les fichiers sont ceux de `web/landing/static`, embarqués par Vite, sans copie.
 
-- **Une seule audace, la mise en route.** Les quatre étapes sont un voyage dans le paysage du site : coucher du soleil, nuit, aube, matin. Le personnage marche quand l'étape change (1,1 s), puis s'arrête ; rien ne bouge sans animation demandée au système.
-- **Fenêtre principale.** L'état global est le titre, en police pixel. Le dessin à droite dit la même chose : au campement quand les sauvegardes sont à l'abri, perdu dans le bois hors ligne ou en échec.
+- **Première audace, la mise en route.** Les quatre étapes sont un voyage dans le paysage du site : coucher du soleil, nuit, aube, matin. Le personnage marche quand l'étape change (1,1 s), puis s'arrête ; rien ne bouge sans animation demandée au système.
+- **Seconde audace, « Qui joue ? ».** Les joueurs sont les voyageurs du site, debout autour du feu (`fireside.png`, `players.png`, dessinés par `web/landing/art/draw.py`). Huit capes, dans l'ordre : rouge, bleu, vert, violet, orange, rose, turquoise, gris ; jamais jaune. Le nouveau joueur est une silhouette. Le décor et les voyageurs ont le même pixel, qui diminue quand ils sont nombreux (6, 4, 3 px à 900 px de large). Le nom en braise est celui qu'Entrée choisit. Un nom tient sur trois lignes, entier au survol. Rien ne bouge au repos ; le joueur choisi fait un petit saut (320 ms), sauf si le système demande moins de mouvement.
+- **Troisième audace, l'étagère.** Les jeux sont debout sur une planche (`plank.png`), chacun sous la forme de ce que sa console lit (`carts.png`), dessinés par `web/landing/art/draw.py`. Formes génériques : aucun logo, aucun nom, aucune couleur de marque, aucune jaquette.
+  - **`carts.png`** : 16 cases de 56 × 50 pixels, la forme en bas à gauche de sa case, sa fenêtre transparente. Dans l'ordre : DS, 3DS, Switch, GBA, Game Boy, NES, SNES, N64, Mega Drive, disque GameCube, Wii, Wii U, PlayStation (et Saturn), UMD, carte neutre, silhouette « Un jeu manque ? ». Les tailles et les fenêtres sont dans `apps/desktop/src/model/shelf.ts` (`shapes`) ; les changer demande de changer le dessin aussi.
+  - **`labels.png`** : 8 colonnes (les couleurs des capes, jamais jaune), 4 lignes (sommets, mer, sapins, tours), cases de 48 × 48, dont on montre le milieu du bas. Étiquette d'un jeu sans image : empreinte FNV-1a sur 32 bits de `système/IDENTIFIANT` (identifiant en capitales) ; colonne = empreinte modulo 8, ligne = (empreinte décalée de 8 bits à droite) modulo 4. Android fait le même calcul ; `contracts/shelf/shelf-values.tsv` donne les valeurs que les essais des deux côtés vérifient.
+  - **Le nom** est écrit par l'écran, pas dans l'image : en `snow` sur la teinte sombre, ou en `ink` sur une bande de papier pour un disque, sous le moyeu. Police pixel sur le jeu choisi quand il y tient, sinon Alegreya Sans grasse ; coupé à la dernière ligne entière, entier sous la planche.
+  - **Une jaquette** fait une boîte : l'image entière, lissée, dans un cadre d'un pixel de dessin, clair en haut et à gauche, avec une tranche à gauche. 45 pixels de haut au plus quand elle est debout, moins quand elle est carrée ou couchée, pour qu'aucune ne pèse plus qu'une cartouche. Un jeu à l'écran garde sa place : la boîte s'y loge. Rien n'est ajouté sur l'image.
+  - **Charge** : une image est demandée à moins de 600 px de l'écran, quatre à la fois au plus, et quitte la page plus loin ; 32 Mo au plus restent en mémoire.
+  - **Une icône** grandit en carrés nets jusqu'à 64 px de côté, et se réduit en douceur au-delà ; entière sur fond sombre quand la remplir en couperait plus d'un quart.
+  - **Tailles** : un pixel de dessin vaut 3 px sur la planche, et 4, 5 ou 6 px pour le jeu choisi selon la hauteur de la fenêtre ; 4 et 8 px dès 1 300 × 800, 5 et 9 px dès 1 900 × 1 000. À 640 × 480, le jeu, « Jouer » et la première rangée de sauvegardes tiennent sans défiler.
+  - **Mouvement** : le jeu pris grandit depuis la planche en trois pas (180 ms) et la planche glisse pour le centrer ; rien d'autre, rien au repos, rien si le système demande moins de mouvement.
+- **Fenêtre principale.** En haut à gauche, le joueur ; puis les onglets ; à droite, l'état global et « Synchroniser maintenant », qui n'est plus l'action principale : la braise est à « Jouer ». Dans un jeu, « Retour » et le chemin « Léo › Ocarina of Time » prennent la place du joueur.
+- **Emplacements.** Une sauvegarde : une carte d'au moins 216 px de large, en rangées sous le jeu. Le losange jaune et le cadre jaune sont la sauvegarde que le jeu ouvre, et elle seule ; celle qu'on vient de prendre a un cadre `snow`. « À jour » ne s'écrit pas : seul ce qui ne l'est pas se dit.
 - **Toujours sombre.** `[HYPOTHÈSE 2026-12-31 : plus de variante claire, comme le site]`
-- **Tailles.** Police pixel en 27 et 40,5 px seulement (54 px pour le code d'appairage) ; Alegreya Sans en 18 px, 16 px pour les textes secondaires. Un pixel de cadre vaut 3 px ; un pixel de dessin vaut 3, 4, 5 ou 6 px selon la largeur.
+- **Tailles.** Police pixel en 27 et 40,5 px seulement (54 px pour le code d'appairage, les numéros et « Qui joue ? », 81 px sur un grand écran) ; Alegreya Sans en 18 px, 16 px pour les textes secondaires. Un pixel de cadre vaut 3 px ; un pixel de dessin vaut 3, 4, 5 ou 6 px selon la largeur.
 - **États.** Les couleurs d'état restent propres à l'application, toujours avec une icône et un mot : à jour `#8FDBA0`, en mouvement `#9FD3E0`, à trancher `{site-colors.missing}`, échec `{site-colors.error}`, neutre `{site-colors.mist}`. Le jaune `{site-colors.save}` reste celui de la sauvegarde : version choisie, version actuelle.
 - **Titre qui reçoit le focus.** Un titre prend le focus pour les lecteurs d'écran, sans anneau : ce n'est pas une commande.
 

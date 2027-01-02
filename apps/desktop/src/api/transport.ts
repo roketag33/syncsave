@@ -67,6 +67,18 @@ export interface Transport extends CallTransport {
   showWindow(): Promise<void>;
   /** Why this window was opened: hidden, to tell what happened since the last one, or not; never fails. */
   startedInBackground(): Promise<boolean>;
+  /** The game that has just ended, on which this window opens, by the name gameOpened gave it; never fails. */
+  startedAfterGame(): Promise<string | null>;
+  /** "Play" was pressed: the emulator, which the Daemon starts, may come in front of this window; never fails. */
+  gameComing(): Promise<void>;
+  /**
+   * The Daemon opened the emulator of `game` (any name): once it shows, the
+   * window leaves it the place, and comes back when it closes if `back`.
+   * False when no emulator came: the window stays; never fails.
+   */
+  gameOpened(game: string, back: boolean): Promise<boolean>;
+  /** The window is back after the game it left for; returns the unsubscribe function. */
+  onGameOver(handler: (game: string) => void): () => void;
   /**
    * Nothing is left to do nor to tell: a window hidden long enough goes, and
    * the shell watches in its place until the mark of GET /v1/launches changes
@@ -94,6 +106,8 @@ export interface Transport extends CallTransport {
   setAutostart(enabled: boolean): Promise<AutostartState>;
   /** The version of the application; null when the shell cannot tell. */
   appInfo(): Promise<AppInfo | null>;
+  /** Names the entries of the menu bar of macOS; does nothing elsewhere, never fails. */
+  setAppMenu(labels: AppMenuLabels): Promise<void>;
   /** The mark over a running game: whether this system has it, and whether another program holds the shortcut; never fails. */
   inGame(shortcut: string | null): Promise<InGameState>;
   /** Applies what the player chose for the mark, with the messages in their language; never fails. */
@@ -124,7 +138,17 @@ export interface AutostartState {
 
 export interface AppInfo {
   version: string;
+  /** The system: `macos`, `windows` or `linux`. */
+  platform?: string;
+  /** macOS: the application runs from the disk image or the downloads, not from an Applications folder. */
+  misplaced?: boolean;
 }
+
+/** The entries of the menu bar of macOS, in the language of the player. */
+export type AppMenuLabels = Record<
+  'about' | 'hide' | 'hide_others' | 'show_all' | 'quit' | 'edit' | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'select_all' | 'window' | 'minimize' | 'close',
+  string
+>;
 
 const noAutostart: AutostartState = { supported: false, enabled: false };
 
@@ -184,18 +208,19 @@ function rejectionCode(err: unknown): string {
   return 'internal_error';
 }
 
-/** Why the shell opened this window: hidden, or for an action of the notification menu. */
+/** Why the shell opened this window: hidden, for an action of the notification menu, or after a game. */
 interface Start {
   background: boolean;
   action: string | null;
+  game: string | null;
 }
 
 async function readStart(): Promise<Start> {
   try {
     const start = await invoke<Partial<Start> | undefined>('started');
-    return { background: start?.background === true, action: start?.action ?? null };
+    return { background: start?.background === true, action: start?.action ?? null, game: start?.game ?? null };
   } catch {
-    return { background: false, action: null };
+    return { background: false, action: null, game: null };
   }
 }
 
@@ -258,6 +283,23 @@ export function tauriTransport(): Transport {
       await invoke('show_window').catch(() => undefined);
     },
     startedInBackground: async () => (await started()).background,
+    startedAfterGame: async () => (await started()).game,
+    async gameComing() {
+      await invoke('game_coming').catch(() => undefined);
+    },
+    gameOpened: (game, back) => invoke<boolean>('game_opened', { game, back }).catch(() => true),
+    onGameOver(handler) {
+      let unlisten: (() => void) | undefined;
+      let stopped = false;
+      void listen<string>('game-over', (event) => handler(event.payload)).then((fn) => {
+        if (stopped) fn();
+        else unlisten = fn;
+      });
+      return () => {
+        stopped = true;
+        unlisten?.();
+      };
+    },
     async rest(mark: string) {
       await invoke('rest', { mark }).catch(() => undefined);
     },
@@ -286,6 +328,9 @@ export function tauriTransport(): Transport {
     async appInfo() {
       const info = await invoke<AppInfo>('app_info').catch(() => null);
       return info && typeof info.version === 'string' ? info : null;
+    },
+    async setAppMenu(labels: AppMenuLabels) {
+      await invoke('set_app_menu', { labels }).catch(() => undefined);
     },
     inGame: (shortcut) => invoke<InGameState>('ingame_state', { shortcut }).catch(() => noInGame),
     setInGame: (model) => invoke<InGameState>('set_ingame', { model }).catch(() => noInGame),
@@ -344,6 +389,18 @@ export function browserTransport(base = ''): Transport {
     async startedInBackground() {
       return false;
     },
+    async startedAfterGame() {
+      return null;
+    },
+    async gameComing() {
+      // A browser tab stays where it is.
+    },
+    async gameOpened() {
+      return true;
+    },
+    onGameOver() {
+      return () => undefined;
+    },
     async rest() {
       // A browser tab stays.
     },
@@ -374,6 +431,9 @@ export function browserTransport(base = ''): Transport {
     },
     async appInfo() {
       return null;
+    },
+    async setAppMenu() {
+      // A browser tab has no menu of its own.
     },
     async inGame() {
       return noInGame;

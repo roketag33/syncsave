@@ -97,7 +97,7 @@ jobs:
           github-token: ${{ github.token }}
 
       # The packages again, with the version and the keys of this checkout.
-      - name: The five files, their version, their keys
+      - name: The six files, their version, their keys
         env:
           SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
         run: |

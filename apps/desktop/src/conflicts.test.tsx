@@ -87,7 +87,8 @@ function continueButton(dialog: HTMLElement) {
 }
 
 async function openGame(user: UserEvent) {
-  await user.click(await screen.findByRole('button', { name: game }));
+  await screen.findByRole('button', { name: game });
+  await user.click(screen.getByRole('button', { name: t('desktop.history.title') }));
   return screen.findByTestId('game-detail');
 }
 
@@ -446,6 +447,15 @@ describe('deciding (E04-REQ-45, E04-REQ-46, E04-REQ-50)', () => {
     expect(fake.callsTo('POST', '/v1/resolutions')).toHaveLength(0);
   });
 
+  it('neither counts nor lists the Conflict of a game this Device cannot name', async () => {
+    const fake = conflictFake();
+    fake.conflicts = { conflicts: [conflictEntry('0100FFFFFFFFF000', [remote, local], { known_here: false })], offline: false };
+    start(fake);
+    await waitFor(() => expect(fake.callsTo('GET', '/v1/conflicts').length).toBeGreaterThan(0));
+    await waitFor(() => expect(fake.trays.at(-1)).toBeDefined());
+    expect(fake.trays.at(-1)?.items.some((i) => i.id === 'conflicts')).toBe(false);
+  });
+
   it('closes without any call a Conflict this Device does not know', async () => {
     const user = userEvent.setup();
     const fake = conflictFake();
@@ -558,7 +568,7 @@ describe('a Conflict born while the window is open (E04-REQ-48)', () => {
     fake.conflicts = { conflicts: [conflictEntry(titleA, [remote, local])], offline: false };
     await repoll();
     await waitFor(() => expect(fake.callsTo('GET', '/v1/conflicts')).toHaveLength(2));
-    expect(fake.calls.filter((c) => c.path !== '/v1/setup').slice(0, 3).map((c) => c.path)).toEqual(['/v1/status', '/v1/games', '/v1/conflicts']);
+    expect(fake.calls.filter((c) => c.path !== '/v1/setup').slice(0, 4).map((c) => c.path)).toEqual(['/v1/status', '/v1/games', '/v1/library', '/v1/conflicts']);
     expect(most).toBe(1);
   });
 });
@@ -626,12 +636,12 @@ describe('history (E04-REQ-49, INV-8, INV-16)', () => {
     for (const button of within(detail).getAllByRole('button', { name: t('conflict.continue') })) expect(button).toBeDisabled();
   });
 
-  it('has no detail for the row of an emulator no longer supported', async () => {
+  it('has no history for an emulator no longer supported', async () => {
     const fake = new FakeTransport();
     fake.status = statusOf([{ bindings: [binding('gone', 'failed', { cause: 'unknown_adapter', display_name: undefined })] }]);
     start(fake);
-    const row = await screen.findByTestId('game-row');
-    expect(within(row).queryByRole('button')).toBeNull();
+    await screen.findByTestId('game-row');
+    expect(within(screen.getByTestId('game-panel')).queryByRole('button')).toBeNull();
   });
 });
 
@@ -883,8 +893,7 @@ describe('restoring beside a Version not sent yet (follow-up review)', () => {
   }
 
   async function openRestore(user: UserEvent) {
-    await user.click(await screen.findByRole('button', { name: game }));
-    const detail = await screen.findByTestId('game-detail');
+    const detail = await openGame(user);
     const items = await within(detail).findAllByTestId('history-item');
     const item = items.find((i) => i.dataset.version === versionC) as HTMLElement;
     await user.click(within(item).getByRole('button', { name: t('conflict.continue') }));

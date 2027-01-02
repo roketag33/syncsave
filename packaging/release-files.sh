@@ -1,5 +1,5 @@
 #!/bin/sh
-# Checks the files of a release (story 4.8): exactly the five files players
+# Checks the files of a release (story 4.8): exactly the six files players
 # install, each with the version in its name (E04-REQ-130, E04-REQ-131) and
 # inside (E04-REQ-127, E04-REQ-128), then writes files.txt beside them, one
 # line per file: KIND TARGET NAME SIZE SHA256, the only list the signature
@@ -26,16 +26,17 @@ appimage="SyncSave-$version-x86_64.AppImage"
 daemon="syncsave-$version-linux-amd64"
 decky="SyncSave-$version-decky.zip"
 muos="SyncSave-$version-arm64.muxzip"
+mac="SyncSave-$version-macos.dmg"
 
 rm -f "$dir/files.txt"
 # Names are compared as a whole: a file too many is refused too.
 got=$(find "$dir" -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort)
-want=$(printf '%s\n' "$setup" "$appimage" "$daemon" "$decky" "$muos" | LC_ALL=C sort)
+want=$(printf '%s\n' "$setup" "$appimage" "$daemon" "$decky" "$muos" "$mac" | LC_ALL=C sort)
 if [ "$got" != "$want" ]; then
 	printf 'found:\n%s\nexpected:\n%s\n' "$got" "$want" >&2
-	fail "the files are not the five files of version $version"
+	fail "the files are not the six files of version $version"
 fi
-for name in "$setup" "$appimage" "$daemon" "$decky" "$muos"; do
+for name in "$setup" "$appimage" "$daemon" "$decky" "$muos" "$mac"; do
 	if [ ! -f "$dir/$name" ] || [ -L "$dir/$name" ] || [ ! -s "$dir/$name" ]; then
 		fail "$name is not a regular file with content"
 	fi
@@ -79,12 +80,27 @@ fi
 # The installer itself ran in the Windows job; here, its two magic bytes.
 [ "$(head -c 2 "$dir/$setup")" = MZ ] || fail "$setup is not a Windows executable"
 
+# The macOS jobs ran the application on both chips; here, the version of the
+# disk image, and what its Daemon embeds: nothing runs it on Linux.
+7z x -y "-o$work/mac" "$dir/$mac" >/dev/null 2>&1 || [ -d "$work/mac" ] || fail "$mac cannot be opened"
+bundle=$(find "$work/mac" -type d -name SyncSave.app | head -n 1)
+[ -n "$bundle" ] || fail "$mac has no application"
+python3 - "$bundle/Contents/Info.plist" "$version" <<'PY' || fail "$mac holds another version"
+import plistlib, sys
+with open(sys.argv[1], "rb") as f:
+    sys.exit(plistlib.load(f)["CFBundleShortVersionString"] != sys.argv[2])
+PY
+for text in "${SERVICE_URL:-}" $(jq -r '.keys[].public_key' "$root/packaging/keys/distribution.json" "$root/catalog/keys.json"); do
+	[ -z "$text" ] || LC_ALL=C grep -aqF -- "$text" "$bundle/Contents/MacOS/syncsave" || fail "the Daemon of $mac lacks the address of the Service or a key"
+done
+
 entry() {
 	printf '%s %s %s %s %s\n' "$1" "$2" "$3" "$(stat -c %s "$dir/$3")" "$(sha256sum "$dir/$3" | cut -d ' ' -f 1)"
 }
 {
 	entry desktop windows-amd64 "$setup"
 	entry desktop linux-amd64 "$appimage"
+	entry desktop darwin-universal "$mac"
 	entry daemon linux-amd64 "$daemon"
 	entry decky linux-amd64 "$decky"
 	entry muos linux-arm64 "$muos"

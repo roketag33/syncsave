@@ -1,6 +1,7 @@
 package state
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -91,13 +92,27 @@ func TestSaveKeepsTheCallersOrder(t *testing.T) {
 	}
 }
 
-func TestLoadRejectsUnknownFields(t *testing.T) {
+// A version that came back after an update that did not start reads the state the
+// newer one wrote: what it does not know is left out, and nothing else.
+func TestLoadAfterANewerVersion(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{"surprise":1}`), 0o600); err != nil {
-		t.Fatal(err)
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, FileName), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := Load(dir); err == nil {
-		t.Error("expected an error")
+	write(`{"surprise":1,"device_id":"d","bindings":[{"adapter":"eden","title_id":"A","surprise":{"x":[1]}}]}`)
+	s, err := Load(dir)
+	if err != nil || s.DeviceID != "d" || len(s.Bindings) != 1 || s.Bindings[0].TitleID != "A" {
+		t.Errorf("Load = %+v, %v", s, err)
+	}
+	// What it must know is refused, and so is what is no state.
+	for _, text := range []string{fmt.Sprintf(`{"format":%d}`, Format+1), `{"device_id":`, `{"device_id":"d"} {}`, `[]`, ``} {
+		write(text)
+		if _, err := Load(dir); err == nil {
+			t.Errorf("%q: expected an error", text)
+		}
 	}
 }
 
@@ -112,6 +127,7 @@ func TestDefaultDir(t *testing.T) {
 		{"linux", map[string]string{"XDG_STATE_HOME": "/x/state", "HOME": "/h"}, filepath.Join("/x/state", "syncsave")},
 		{"linux", map[string]string{"XDG_STATE_HOME": "relative", "HOME": "/h"}, filepath.Join("/h", ".local", "state", "syncsave")},
 		{"linux", map[string]string{"HOME": "/h"}, filepath.Join("/h", ".local", "state", "syncsave")},
+		{"darwin", map[string]string{"XDG_STATE_HOME": "/x/state", "HOME": "/h"}, filepath.Join("/h", "Library", "Application Support", "SyncSave")},
 	}
 	for _, c := range cases {
 		got, err := DefaultDir(c.goos, env(c.env))
@@ -511,9 +527,9 @@ func TestKnownHeads(t *testing.T) {
 	if _, ok := s.KnownHeadOf(keyA); ok {
 		t.Fatal("an empty state knows a Head")
 	}
-	s.SetKnownHead(keyA, &h1)
-	s.SetKnownHead(keyB, &h2)
-	s.SetKnownHead(keyA, &h3)
+	s.SetKnownHead(keyA, &h1, nil)
+	s.SetKnownHead(keyB, &h2, nil)
+	s.SetKnownHead(keyA, &h3, nil)
 	if got, ok := s.KnownHeadOf(keyA); !ok || got != h3 {
 		t.Errorf("Head of A = %q, %v; want %q", got, ok, h3)
 	}
@@ -534,8 +550,8 @@ func TestKnownHeads(t *testing.T) {
 	if got, ok := again.KnownHeadOf(keyB); !ok || got != h2 {
 		t.Errorf("after a round trip, Head of B = %q, %v; want %q", got, ok, h2)
 	}
-	again.SetKnownHead(keyB, nil)
-	again.SetKnownHead(keyB, nil)
+	again.SetKnownHead(keyB, nil, nil)
+	again.SetKnownHead(keyB, nil, nil)
 	if _, ok := again.KnownHeadOf(keyB); ok || len(again.KnownHeads) != 1 {
 		t.Errorf("after forgetting B: %+v", again.KnownHeads)
 	}
@@ -550,5 +566,23 @@ func TestKnownHeads(t *testing.T) {
 	}
 	if strings.Contains(string(raw), "known_heads") {
 		t.Errorf("a state without known Heads writes the field:\n%s", raw)
+	}
+}
+
+// AD-25: the origin of a Head goes with that Head only, and an answer without
+// it does not erase the one of the same Head.
+func TestKnownHeadOrigin(t *testing.T) {
+	key := protocol.SaveKey{System: "nds", TitleID: "x", FormatFamily: "nds-save", Slot: "main"}
+	h1, h2 := "sha256:"+strings.Repeat("1", 64), "sha256:"+strings.Repeat("2", 64)
+	info := &protocol.HeadInfo{DeviceID: "d", DeviceName: "PC"}
+	var s State
+	s.SetKnownHead(key, &h1, info)
+	s.SetKnownHead(key, &h1, nil)
+	if got := s.HeadInfoOf(key); got == nil || *got != *info {
+		t.Errorf("the same Head lost its origin: %+v", got)
+	}
+	s.SetKnownHead(key, &h2, nil)
+	if got := s.HeadInfoOf(key); got != nil {
+		t.Errorf("another Head took the origin of the first: %+v", got)
 	}
 }

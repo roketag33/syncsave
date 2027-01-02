@@ -92,8 +92,10 @@ func (r *retroRoot) vacantSaves(c *adapters.Catalog, a *adapters.Adapter, saves 
 		if _, err := env.FS.Lstat(filepath.Join(dir, file)); !errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
+		rom, archived := r.romOf(names[0], a, env, hash)
 		out = append(out, Save{
 			ProfileID: adapters.RetroArchProfile, TitleID: hash, Dir: dir, File: file, ROMHash: hash, Ref: refOf(names[0]), Vacant: true,
+			ROM: rom, ROMArchived: archived, Core: r.coreFile(c, a, dir, file, rom, env),
 			Key: protocol.SaveKey{System: a.System, TitleID: hash, FormatFamily: a.FormatFamily, Slot: a.Slot},
 		})
 	}
@@ -162,13 +164,13 @@ func (r *retroRoot) overridden(a *adapters.Adapter) bool {
 }
 
 // folderOf returns the folder a key of retroarch.cfg names, else the one of
-// this name under the root; false when the key names one that is not found.
+// this name beside the settings; false when the key names one that is not found.
 func (r *retroRoot) folderOf(key, name string) (string, bool) {
 	if v := r.cfg[key]; v != "" && v != "default" {
 		d := r.configDir(key)
 		return d, d != ""
 	}
-	return filepath.Join(r.root, name), true
+	return filepath.Join(r.settings, name), true
 }
 
 // vacantHash returns the hash of the ROM of a base name whose save would be
@@ -369,4 +371,50 @@ func (r *retroRoot) readCores() []installedCore {
 		out = append(out, core)
 	}
 	return out
+}
+
+// coreFile returns the file of the core of a that, given the file rom, writes
+// the save dir/file: the only one installed of this Adapter, when the settings
+// of RetroArch put the saves of this core there, and when the save is not one
+// that another core may share. "" when any of this is not certain.
+func (r *retroRoot) coreFile(c *adapters.Catalog, a *adapters.Adapter, dir, file, rom string, env Env) string {
+	if rom == "" || len(a.CoreNames) == 0 || !env.FS.Native() || baseOf(filepath.Base(rom))+filepath.Ext(file) != file {
+		return ""
+	}
+	sorted, known := r.savePlace(c, a)
+	if !known {
+		return ""
+	}
+	want := r.saves
+	if sorted {
+		want = filepath.Join(r.saves, filepath.Base(dir))
+		if filepath.Base(dir) != a.CoreNames[0] {
+			return ""
+		}
+	} else if !r.runBy(a, baseOf(file), []romRef{{file: rom}}) {
+		return ""
+	}
+	if !samePath(r.fsys, want, dir) {
+		return ""
+	}
+	cores, ok := r.folderOf(cfgCores, "cores")
+	if !ok {
+		return ""
+	}
+	files, err := regularFiles(r.fsys, cores)
+	if err != nil {
+		return ""
+	}
+	only := ""
+	for _, f := range files {
+		name, rest, found := strings.Cut(f, "_libretro")
+		if !found || !a.HasCore(name) || rest != ".dll" && rest != ".so" && rest != ".dylib" {
+			continue
+		}
+		if only != "" {
+			return ""
+		}
+		only = filepath.Join(cores, f)
+	}
+	return only
 }

@@ -13,12 +13,15 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import app.syncsave.core.mobile.QR
@@ -42,6 +45,8 @@ object Colors {
     val EMBER_RIM = Color.parseColor("#3d0f0b")
     val SAVE = Color.parseColor("#ffcf4d")
     val ERROR = Color.parseColor("#ffa695")
+    val LINE = Color.parseColor("#274552")
+    val OK = Color.parseColor("#8fdba0")
 }
 
 /** Sizes, faces and small views of the screens. */
@@ -57,6 +62,12 @@ class Ui(val context: Context) {
 
     val width: Int get() = metrics.widthPixels
     val height: Int get() = metrics.heightPixels
+
+    /** The height that the bars of Android and the camera leave. */
+    val free: Int = context.getSystemService(WindowManager::class.java).currentWindowMetrics.let { m ->
+        val bars = m.windowInsets.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.displayCutout())
+        m.bounds.height() - bars.top - bars.bottom
+    }
 
     /** Pixel face: its grid counts 27 pixels to the em, so a size is a
      *  multiple of 13.5 px. */
@@ -81,6 +92,20 @@ class Ui(val context: Context) {
         setTextColor(color)
     }
 
+    /** The face of what is read, for a name too long in pixels. */
+    fun narrow(view: TextView) {
+        view.typeface = face(context, "alegreya-sans-800")
+        view.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19 * metrics.density * min(context.resources.configuration.fontScale, MAX_SCALE))
+    }
+
+    /** A name as long as the player made it: cut on the screen, whole for a
+     *  screen reader. */
+    fun <T : TextView> short(view: T, lines: Int = 1): T = view.apply {
+        maxLines = lines
+        ellipsize = TextUtils.TruncateAt.END
+        contentDescription = text
+    }
+
     fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
     /** Never aligned on the baselines: a text pushed down would be cut. */
@@ -92,8 +117,8 @@ class Ui(val context: Context) {
     fun full(top: Int = 0) = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(top) }
     fun wrap(top: Int = 0) = LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(top) }
 
-    fun panel(border: Int = Colors.SLOT, content: LinearLayout = column()) = content.apply {
-        background = Frame(this@Ui, Colors.BOARD, border)
+    fun panel(border: Int = Colors.SLOT, content: LinearLayout = column(), fill: Int = Colors.BOARD) = content.apply {
+        background = Frame(this@Ui, fill, border)
         val p = dp(12)
         setPadding(p, p, p, p)
     }
@@ -129,14 +154,14 @@ class Ui(val context: Context) {
 private val solid = Paint().apply { isAntiAlias = false }
 
 /** Fills a rectangle whose corners go in two steps. */
-private fun Canvas.stepped(r: Rect, u: Int, color: Int) {
+internal fun Canvas.stepped(r: Rect, u: Int, color: Int) {
     solid.color = color
     drawRect(r.left + 2f * u, r.top.toFloat(), r.right - 2f * u, r.bottom.toFloat(), solid)
     drawRect(r.left + 1f * u, r.top + 1f * u, r.right - 1f * u, r.bottom - 1f * u, solid)
     drawRect(r.left.toFloat(), r.top + 2f * u, r.right.toFloat(), r.bottom - 2f * u, solid)
 }
 
-private fun Rect.inside(by: Int) = Rect(left + by, top + by, right - by, bottom - by)
+internal fun Rect.inside(by: Int) = Rect(left + by, top + by, right - by, bottom - by)
 
 /** A frame of the site. */
 open class Frame(protected val ui: Ui, protected val fill: Int, protected val rim: Int) : Drawable() {
@@ -190,10 +215,43 @@ private class ButtonFrame(private val ui: Ui, private val main: Boolean) : Drawa
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
+/** What the ring of the focus goes to. */
+interface Choice
+
+/** Focused first, a view takes the click of the same touch. */
+internal fun View.focusOnTouch(event: MotionEvent) {
+    if (event.actionMasked == MotionEvent.ACTION_DOWN && !isFocused) requestFocusFromTouch()
+}
+
+/** Left and right stay on the line: Android would go up to the bar of the
+ *  screen from a row that has nothing beside it. Two columns are one line. */
+internal fun View.level(to: View?, direction: Int): View? {
+    if (to == null || direction != View.FOCUS_LEFT && direction != View.FOCUS_RIGHT) return to
+    val top = { v: View -> IntArray(2).also(v::getLocationInWindow)[1] }
+    if (top(to) < top(this) + height && top(this) < top(to) + to.height) return to
+    val columns = generateSequence(parent) { it.parent }.firstOrNull { it is Columns } ?: return this
+    return if (generateSequence(to.parent) { it.parent }.any { it === columns }) to else this
+}
+
+/** Two columns side by side, from one to the other whatever the height. */
+class Columns(context: Context) : LinearLayout(context) {
+    init {
+        isBaselineAligned = false
+    }
+}
+
+internal fun View.choosable() {
+    isClickable = true
+    isFocusable = true
+    isFocusableInTouchMode = true
+    defaultFocusHighlightEnabled = false
+    isSoundEffectsEnabled = true
+}
+
 /** A button for the finger and the gamepad: it keeps the focus in touch
  *  mode, so that the ring always shows where a press of A goes. */
 @SuppressLint("ViewConstructor")
-class PixelButton(ui: Ui, main: Boolean) : TextView(ui.context) {
+class PixelButton(ui: Ui, main: Boolean) : TextView(ui.context), Choice {
     init {
         typeface = Ui.face(context, "jersey-15")
         includeFontPadding = false
@@ -204,19 +262,16 @@ class PixelButton(ui: Ui, main: Boolean) : TextView(ui.context) {
         val side = ui.dp(16)
         setPadding(side, ui.dp(12), side, ui.dp(14))
         minHeight = ui.dp(52)
-        isClickable = true
-        isFocusable = true
-        isFocusableInTouchMode = true
-        defaultFocusHighlightEnabled = false
-        isSoundEffectsEnabled = true
+        choosable()
     }
+
+    override fun focusSearch(direction: Int): View? = level(super.focusSearch(direction), direction)
 
     override fun getAccessibilityClassName(): CharSequence = "android.widget.Button"
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        // Focused first, the button takes the click of the same touch.
-        if (event.actionMasked == MotionEvent.ACTION_DOWN && !isFocused) requestFocusFromTouch()
+        focusOnTouch(event)
         return super.onTouchEvent(event)
     }
 }

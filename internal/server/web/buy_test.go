@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -103,6 +104,8 @@ func TestBuyRootRedirectsKeepingTheReference(t *testing.T) {
 	}
 }
 
+var formValue = regexp.MustCompile(` value="[^"]*"`)
+
 // E07-REQ-48, E07-REQ-49, E07-REQ-60: in each language, the licence at 12 €
 // and the option at 12 € a year, the same for two visitors, every text from
 // the catalogue; the terms and the publisher are marked to be provided.
@@ -135,7 +138,8 @@ func TestBuyPage(t *testing.T) {
 		if first.Header().Get("Referrer-Policy") != "no-referrer" {
 			t.Errorf("%s: Referrer-Policy %q", lang, first.Header().Get("Referrer-Policy"))
 		}
-		lower := strings.ToLower(first.Body.String())
+		// The values are drawn at random, and may spell anything.
+		lower := strings.ToLower(formValue.ReplaceAllString(first.Body.String(), ""))
 		for _, banned := range []string{"<script", "card_number", "cardnumber", "iban", "cvc", "name=\"card"} {
 			if strings.Contains(lower, banned) {
 				t.Errorf("%s: the page contains %q", lang, banned)

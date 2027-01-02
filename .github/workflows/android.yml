@@ -15,6 +15,8 @@ on:
       - internal/core/**
       - internal/protocol/**
       - i18n/**
+      - contracts/shelf/**
+      - web/landing/static/img/**
       - go.mod
       - go.sum
   # On a work branch: gh workflow run android --ref BRANCH
@@ -28,7 +30,7 @@ on:
         default: '["30/google_apis", "34/google_apis", "36/google_apis"]'
       app_tests:
         description: Tests of the application, to work on some of them
-        default: ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest
+        default: ClosureTest OpenTest MelonTest RetroArchTest PathTest PathScreensTest ShelfTest ShelfScreensTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest
 
 permissions:
   contents: read
@@ -111,7 +113,13 @@ jobs:
           cd apps/android
           gradle --no-daemon --warning-mode all -PserviceUrl="$url" \
             -PversionCode="$GITHUB_RUN_NUMBER" -PversionName="0.1.0-dev.$GITHUB_RUN_NUMBER" \
-            :app:assembleDebug :app:assembleE2e :app:assembleE2eAndroidTest :emulators:assembleDebug
+            :app:testE2eUnitTest :app:assembleDebug :app:assembleE2e :app:assembleE2eAndroidTest :emulators:assembleDebug
+
+      # The core that the real RetroArch runs in RetroArchTest.
+      - name: Build the core of the trials
+        run: |
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android30-clang" -std=c11 -Wall -Wextra -Werror \
+            -O2 -shared -fPIC -fvisibility=hidden -Wl,-z,max-page-size=16384 -o trial_core.so apps/android/emulators/core/trial_core.c -llog
 
       # Story 10.7: the two versions that follow, and one signed by another
       # Android key, to update the test application for real.
@@ -162,6 +170,7 @@ jobs:
           if-no-files-found: error
           path: |
             harness
+            trial_core.so
             next/*.apk
             apps/android/app/build/outputs/apk/debug/app-debug.apk
             apps/android/app/build/outputs/apk/e2e/app-e2e.apk
@@ -195,7 +204,7 @@ jobs:
     name: Application on ${{ matrix.emulator }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -221,10 +230,13 @@ jobs:
         run: |
           mkdir apks
           find app -name '*.apk' -exec mv {} apks/ \;
-          find app -name harness -exec mv {} apks/ \;
+          find app \( -name harness -o -name trial_core.so \) -exec mv {} apks/ \;
           chmod +x apks/harness
           echo "api=${EMULATOR%%/*}" >>"$GITHUB_OUTPUT"
           echo "target=${EMULATOR##*/}" >>"$GITHUB_OUTPUT"
+
+      - name: Fetch the emulators that players have
+        run: bash apps/android/ci/real-emulators.sh real "${{ steps.image.outputs.api }}"
 
       - name: Open KVM to the runner
         run: |
@@ -251,6 +263,36 @@ jobs:
           path: |
             screens/
             harness.log
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # Who plays, the games, the saves: the pictures to look at.
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.image.outputs.api == '34'
+        with:
+          name: parcours-android
+          path: screens/parcours-*
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # The shelf, at the sizes of the consoles.
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.image.outputs.api == '34'
+        with:
+          name: etagere-android
+          path: screens/etagere-*
+          if-no-files-found: ignore
+          retention-days: 30
+
+      # "Play" opens the game, or says before that it does not.
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.image.outputs.api == '34'
+        with:
+          name: jeu-direct
+          path: |
+            screens/jeu-direct-*
+            screens/parcours-1240x1080-*-3-saves*
+            screens/parcours-1240x1080-*-5-play-list*.png
           if-no-files-found: ignore
           retention-days: 30
 

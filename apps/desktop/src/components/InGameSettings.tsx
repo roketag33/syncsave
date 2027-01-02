@@ -1,5 +1,5 @@
-// The mark over a running game, in the Settings tab: three lines, and nothing
-// where the system has no mark. SyncSave cannot save in place of the game: the
+// While the player plays, in the Settings tab: the way back to the shelf, and,
+// where the system has it, the mark over the game, three lines. SyncSave cannot save in place of the game: the
 // shortcut sends the last save made there, and the text says so.
 import { useEffect, useState } from 'react';
 import type { InGameState, Transport } from '../api/transport';
@@ -7,7 +7,9 @@ import type { Translate } from '../i18n';
 import {
   inGameModel,
   inGameShortcuts,
+  keepBack,
   keepInGame,
+  readBack,
   readInGame,
   shortcutLabel,
   type InGameChoice,
@@ -16,6 +18,7 @@ import {
 
 export function InGameSettings({ transport, t }: { transport: Transport; t: Translate }) {
   const [choice, setChoice] = useState<InGameChoice>(readInGame);
+  const [back, setBack] = useState(readBack);
   const [state, setState] = useState<InGameState | null>(null);
   useEffect(() => {
     let live = true;
@@ -26,7 +29,7 @@ export function InGameSettings({ transport, t }: { transport: Transport; t: Tran
       live = false;
     };
   }, [transport]);
-  if (!state?.supported) return null;
+  if (state === null) return null;
 
   const change = async (next: InGameChoice) => {
     setChoice(next);
@@ -40,13 +43,27 @@ export function InGameSettings({ transport, t }: { transport: Transport; t: Tran
       <label className="setup__consent">
         <input
           type="checkbox"
-          checked={choice.on}
-          onChange={(e) => void change({ ...choice, on: e.target.checked })}
-          data-testid="settings-ingame-on"
+          checked={back}
+          onChange={(e) => {
+            setBack(e.target.checked);
+            keepBack(e.target.checked);
+          }}
+          data-testid="settings-back"
         />
-        <span>{t('desktop.ingame.on')}</span>
+        <span>{t('desktop.ingame.back')}</span>
       </label>
-      {choice.on ? (
+      {state.supported ? (
+        <label className="setup__consent">
+          <input
+            type="checkbox"
+            checked={choice.on}
+            onChange={(e) => void change({ ...choice, on: e.target.checked })}
+            data-testid="settings-ingame-on"
+          />
+          <span>{t('desktop.ingame.on')}</span>
+        </label>
+      ) : null}
+      {state.supported && choice.on ? (
         <>
           <label className="settings__choice">
             <span>{t('desktop.ingame.shortcut')}</span>

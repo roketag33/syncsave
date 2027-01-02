@@ -9,7 +9,6 @@
 package state
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -225,6 +224,9 @@ const MaxSessions = 100
 
 // State is the content of state.json.
 type State struct {
+	// Format is the least Format a Daemon must know to use this file.
+	Format int `json:"format,omitempty"`
+
 	ServerURL   string `json:"server_url,omitempty"`
 	DeviceToken string `json:"device_token,omitempty"`
 	DeviceID    string `json:"device_id,omitempty"`
@@ -291,6 +293,9 @@ type State struct {
 	// emulator, once this device saw it run: a portable one keeps its data there.
 	// It is never sent.
 	Programs map[string]string `json:"programs,omitempty"`
+	// Launchers maps an adapter id to what starts its emulator again, once this
+	// device saw it run (procs.Program). It is never sent.
+	Launchers map[string]string `json:"launchers,omitempty"`
 	// DeviceNames maps a system, then the id of a Game, to the name this
 	// device last read for it in the files of an emulator: a log that names
 	// it is replaced after a few games. It is never sent.
@@ -385,24 +390,42 @@ type FirstLaunch struct {
 type KnownHead struct {
 	Key       protocol.SaveKey `json:"key"`
 	VersionID string           `json:"version_id"`
+	// Info is when and where that Version was made, as the Service told it:
+	// for the player to read, never to decide (INV-16). Nil when unknown.
+	Info *protocol.HeadInfo `json:"info,omitempty"`
 }
 
-// SetKnownHead records head as the last known Head of the Save of key; nil
-// forgets the Save.
-func (s *State) SetKnownHead(key protocol.SaveKey, head *string) {
+// SetKnownHead records head and its origin as the last known Head of the Save
+// of key; nil forgets the Save. Without info, the same Head keeps the one it
+// had.
+func (s *State) SetKnownHead(key protocol.SaveKey, head *string, info *protocol.HeadInfo) {
 	for i := range s.KnownHeads {
 		if s.KnownHeads[i].Key == key {
 			if head == nil {
 				s.KnownHeads = slices.Delete(s.KnownHeads, i, i+1)
 			} else {
+				if info != nil || s.KnownHeads[i].VersionID != *head {
+					s.KnownHeads[i].Info = info
+				}
 				s.KnownHeads[i].VersionID = *head
 			}
 			return
 		}
 	}
 	if head != nil {
-		s.KnownHeads = append(s.KnownHeads, KnownHead{Key: key, VersionID: *head})
+		s.KnownHeads = append(s.KnownHeads, KnownHead{Key: key, VersionID: *head, Info: info})
 	}
+}
+
+// HeadInfoOf returns when and where the last known Head of the Save of key
+// was made, or nil when the Service did not tell.
+func (s *State) HeadInfoOf(key protocol.SaveKey) *protocol.HeadInfo {
+	for _, h := range s.KnownHeads {
+		if h.Key == key {
+			return h.Info
+		}
+	}
+	return nil
 }
 
 // KnownHeadOf returns the last known Head of the Save of key, or "" and
@@ -539,6 +562,13 @@ func sortBindings(bs []Binding) {
 	})
 }
 
+// Format is the format of the file this Daemon writes. An update that does not
+// start gives its place back to the version before, which then reads a file
+// written by a newer one: a field it does not know is left out, and it goes on.
+// Raise Format with a field whose loss could cost a progress, such as a base or
+// the playthrough a folder holds: an older Daemon then refuses the file.
+const Format = 0
+
 // Load reads the state of dir. A missing file is an empty state.
 func Load(dir string) (*State, error) {
 	raw, err := os.ReadFile(filepath.Join(dir, FileName))
@@ -551,10 +581,11 @@ func Load(dir string) (*State, error) {
 		return nil, fmt.Errorf("read state: %w", err)
 	}
 	var s State
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&s); err != nil {
+	if err := json.Unmarshal(raw, &s); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", filepath.Join(dir, FileName), err)
+	}
+	if s.Format > Format {
+		return nil, fmt.Errorf("parse %s: format %d is of a newer version", filepath.Join(dir, FileName), s.Format)
 	}
 	s.normalize()
 	return &s, nil
@@ -570,6 +601,7 @@ func Save(dir string, s *State) error {
 	out := *s
 	out.Bindings = slices.Clone(s.Bindings)
 	out.KeptBases = slices.Clone(s.KeptBases)
+	out.Format = Format
 	out.normalize()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create state folder: %w", err)
@@ -640,7 +672,8 @@ func syncDir(dir string) {
 }
 
 // DefaultDir returns the default state folder: %LOCALAPPDATA%\SyncSave on
-// Windows, $XDG_STATE_HOME/syncsave or ~/.local/state/syncsave elsewhere.
+// Windows, ~/Library/Application Support/SyncSave on macOS,
+// $XDG_STATE_HOME/syncsave or ~/.local/state/syncsave elsewhere.
 func DefaultDir(goos string, getenv func(string) string) (string, error) {
 	if goos == "windows" {
 		local := getenv("LOCALAPPDATA")
@@ -648,6 +681,12 @@ func DefaultDir(goos string, getenv func(string) string) (string, error) {
 			return "", errors.New("LOCALAPPDATA is not set: pass --state-dir")
 		}
 		return filepath.Join(local, "SyncSave"), nil
+	}
+	if goos == "darwin" {
+		if home := getenv("HOME"); home != "" {
+			return filepath.Join(home, "Library", "Application Support", "SyncSave"), nil
+		}
+		return "", errors.New("HOME is not set: pass --state-dir")
 	}
 	// XDG paths are POSIX paths: judge them by goos, not by the host, so
 	// that a Windows host computing a Linux default agrees with Linux.

@@ -25,7 +25,7 @@ sources:
 - [Contexte et invariants hérités](#contexte-et-invariants-hérités) : sources, OKR et invariants à tenir, contraintes fixées par l'utilisateur.
 - [Radar de couplage](#radar-de-couplage) : les signaux des notes « Saved for this epic » qui touchent plusieurs epics.
 - [Paradigme et frontières](#paradigme-et-frontières) : composants, propriété des données, sens des dépendances.
-- [Invariants et décisions](#invariants-et-décisions) : AD-01 à AD-24, réponses retenues à OQ-16…OQ-23, vérification contre les OKR et les INV.
+- [Invariants et décisions](#invariants-et-décisions) : AD-01 à AD-27, réponses retenues à OQ-16…OQ-23, vérification contre les OKR et les INV.
 - [Conventions de cohérence](#conventions-de-cohérence) : noms, formats, erreurs, chemins locaux ; les sept états d'une Sauvegarde et leurs transitions.
 - [Pile technique](#pile-technique) : langages, bibliothèques et versions à épingler ; pilote fichiers à la place de MinIO.
 - [Socle structurel et exploitation](#socle-structurel-et-exploitation) : déploiement sur roketlab, limites (0,80 cœur attribué), copie hors machine, recette entre Appareils, monorepo, modèle de données.
@@ -155,7 +155,7 @@ Les flèches suivent le sens des dépendances. Une Interface ne parle jamais au 
 ### AD-02 — Go pour le Cœur, le Démon et le Service, sans cgo
 - **Binds :** E02, E03, E04, E05, E06, E07, E09 ; E10 pour la réutilisation du Cœur.
 - **Prevents :** deux langages pour le même moteur, ou un binaire ARM impossible à compiler en croisé.
-- **Rule :** Le Cœur, le Démon et le Service sont écrits en Go, dans un seul module Go. Chaque binaire se compile avec `CGO_ENABLED=0`. Les cibles du Démon sont `windows/amd64`, `linux/amd64`, `linux/arm64` et `linux/arm` (v7). Les interfaces utilisent TypeScript (bureau, Decky) et Kotlin (Android). Exception bornée, confirmée par le spike 10.1 le 2026-12-22 : la bibliothèque Android (AAR) se lie par `gomobile bind`, qui exige cgo et le NDK. Elle ne change aucun autre binaire, qui reste en `CGO_ENABLED=0`. `gomobile` et `gobind` sont épinglés comme outils dans `go.mod`.
+- **Rule :** Le Cœur, le Démon et le Service sont écrits en Go, dans un seul module Go. Chaque binaire se compile avec `CGO_ENABLED=0`. Les cibles du Démon sont `windows/amd64`, `linux/amd64`, `linux/arm64`, `linux/arm` (v7) et, depuis le 2027-01-01, `darwin/arm64` et `darwin/amd64`, réunies dans un seul fichier ; sous macOS, le Démon lit les processus, le volume et les horloges par des appels système, sans cgo. Les interfaces utilisent TypeScript (bureau, Decky) et Kotlin (Android). Exception bornée, confirmée par le spike 10.1 le 2026-12-22 : la bibliothèque Android (AAR) se lie par `gomobile bind`, qui exige cgo et le NDK. Elle ne change aucun autre binaire, qui reste en `CGO_ENABLED=0`. `gomobile` et `gobind` sont épinglés comme outils dans `go.mod`.
 - **Why :** Grout prouve Go sur 17 firmwares ; un langage commun au client et au Service partage les types du protocole ; sans cgo, la compilation croisée reste triviale. Rust gagnerait en empreinte et en intégration mobile, au prix d'un second écosystème pour un développeur seul. Le PRD (E02) dit « cœur Go » : la décision le confirme.
 - **Conséquences :** rcheevos (C) n'est pas lié ; le Cœur réimplémente en Go les règles de hachage dont le MVP a besoin (AD-08). SQLite passe par un pilote pur Go `[HYPOTHÈSE : modernc.org/sqlite ; spike E02 sur linux/arm v7, repli sur bbolt]`.
 
@@ -264,6 +264,8 @@ sequenceDiagram
   - Le catalogue embarqué donne aussi le nom des Jeux à partir du TitleID ; sans nom connu, le client montre le TitleID et le joueur confirme `[DÉCISION DÉLÉGUÉE 2026-12-07, UXQ-7]`.
   - Le Démon vérifie la signature Ed25519 du catalogue avant de l'utiliser. La clé privée de signature reste hors de roketlab, dans un environnement GitHub protégé décrit par AD-24 `[DÉCISION DE L'UTILISATEUR 2026-12-22, remplace « sur le poste du fondateur »]`.
 - **Why :** l'écosystème Switch bouge (R-1) ; un catalogue mis à jour sans nouvelle version tient OKR-6 et INV-14.
+
+- **macOS (2027-01-01).** Les fiches ont des chemins et des processus `darwin`, pris dans le code source de chaque émulateur (sources : registre, section Mac). Deux écarts restent dans le Démon et non dans le catalogue, pour que les versions installées ne voient ni champ ni fiche en double : le dossier `SRAMs` de Snes9x (`macLayouts`) et les réglages de RetroArch, rangés hors de ses sauvegardes (`settingsRoot`). Sans nom de processus `darwin`, un émulateur n'est jamais jugé fermé : rien n'est écrit sous lui (INV-3). Un dossier que macOS refuse de montrer donne la cause `folder_access_denied`, jamais `save_removed`.
 
 ### AD-10 — Familles de format et compatibilité entre forks (OQ-23)
 - **Binds :** E02, E03, E10.
@@ -457,6 +459,7 @@ sequenceDiagram
   - Les clés privées de distribution et du catalogue vivent dans deux environnements GitHub distincts, `release` et `catalog`, limités à `main` et ouverts seulement après l'approbation de l'utilisateur, à chaque usage `[DÉCISION DE L'UTILISATEUR 2026-12-22]`. Seul le job de signature reçoit la clé. Aucune clé privée n'entre dans le dépôt, sur roketlab, dans un journal, un artefact ni une image.
   - **Risque accepté :** qui prend la main sur le compte GitHub de l'utilisateur peut approuver à sa place et signer une fausse mise à jour, que les clients installeraient. **Ce qui le borne :** la double authentification du compte, et des clients qui refusent tout ce que cette clé n'a pas signé. Une prise de contrôle de roketlab, du Service ou de Portainer ne permet pas de signer ; elle permet encore de servir un faux installateur à une première installation, que rien ne vérifie tant que l'installateur Windows n'a pas de certificat (OQ-24).
   - Le plugin Decky s'installe à la main depuis le fichier publié par le Service (genre `decky`, story 4.7) ; la boutique Decky reste possible plus tard `[HYPOTHÈSE]`. Le Démon du Deck se met à jour depuis le panneau, sur un geste du joueur, ou par un plugin plus récent ; il n'est jamais remplacé par un plus ancien (story 5.4).
+  - **macOS (2027-01-01) :** genre `desktop`, cible `darwin-universal`, une image disque. Le Démon copie la nouvelle application à côté de celle en place, la contrôle, puis une copie de lui-même arrête l'application, échange les deux dossiers d'un seul renommage et relance. Si la nouvelle ne démarre pas avec son Démon en 90 secondes, l'ancienne revient et cette version n'est plus proposée d'office (`internal/client/macapp`). Signature « ad hoc », sans compte Apple : voir `contracts/distribution/manifest.md`, « Application Mac ».
 - **Why :** les versions publiées d'un dépôt GitHub privé ne sont pas téléchargeables par les joueurs.
 
 ### AD-25 — Profils et parties : un emplacement de plus par partie
@@ -471,10 +474,39 @@ sequenceDiagram
   - Chaque Liaison sait quelle Partie son dossier contient. Ce que l'émulateur y écrit va toujours à cette Partie-là, même si le compte en a activé une autre entre-temps.
   - **Changer de Partie** ne se fait que si l'émulateur est fermé, que le contenu local est la base de la Liaison (déjà envoyé, sans Conflit ouvert) et que la Tête visée est sur l'Appareil. Le contenu remplacé va au coffre (INV-7), puis la Tête visée est écrite par le même chemin qu'une réception (AD-07). Une Partie sans Version vide l'emplacement local, après le coffre : le jeu commence une nouvelle partie. Sinon la Liaison garde sa Partie, le dit, et réessaie à la synchro suivante (INV-3).
   - **Garder les deux**, dans un Conflit : la version choisie devient la Tête, l'autre devient la première Version d'une nouvelle Partie, inactive, nommée d'après son origine. Une Version entre dans la nouvelle Partie avant que le Conflit se ferme.
-- **Simplicité, à l'écran :** tant qu'un compte n'a qu'un Profil et un Jeu qu'une Partie, aucun de ces deux mots n'apparaît hors de l'action qui en crée une deuxième.
+- **Simplicité, à l'écran** (demande de l'utilisateur, 2027-01-01) **:** le joueur, puis le jeu, puis la sauvegarde, dans cet ordre. Un Profil se dit « joueur », une Partie « sauvegarde » ; sans nom, « Joueur 1 » et « Sauvegarde 1 ». Les deux mots du code ne changent pas. « Qui joue ? » s'ouvre toujours en premier, même avec un seul Profil (décision de l'utilisateur, 2027-01-01) ; jamais devant un choix qui attend, pendant l'installation guidée, ni dans une fenêtre ouverte cachée. Parcourir ne change rien ; choisir le Profil déjà actif non plus, hors ligne compris. Une nouvelle Partie a un nom avant d'exister.
+  - Chaque Partie dit quand et sur quel Appareil sa Tête a été faite. Le Service le donne avec la Tête (`head_info`, son heure, INV-16), dans `/v1/saves`, `/v1/changes` et la réponse à un envoi ; le Démon le garde avec les Têtes connues, sans requête de plus. C'est à lire, jamais à comparer.
+  - La couleur d'un joueur suit son rang dans la liste du Service (`rank`, `main` en premier, les archivés comptés) : rouge, bleu, vert, violet, orange, rose, turquoise, gris. Ni un nom ni un archivage ne la change. Jamais jaune : c'est la sauvegarde.
 - **Bornes** `[HYPOTHÈSE]` **:** 8 Profils par compte, 20 Parties par Jeu et par Profil, non archivés. Les Profils font partie de l'essai et de la licence : il n'existe pas de version gratuite dont les séparer.
 - **Reporté :** un profil d'émulateur (utilisateur Eden) par Profil SyncSave ; le choix de la Partie à l'écran de lancement d'une console.
 - **Why :** l'emplacement est déjà dans la clé, dans l'unicité du Service, dans l'historique et dans le flux : une Partie de plus n'ajoute ni table de Versions ni règle de Conflit.
+
+### AD-26 — L'étagère : l'image d'un jeu et « Jouer »
+- **Binds :** E04, et E10 pour la même idée sur Android. Demandé par l'utilisateur le 2027-01-01 : choisir le joueur, le jeu, la sauvegarde, puis ouvrir ce jeu-là et pas la liste de l'émulateur.
+- **Prevents :** un jeu ouvert sur une autre sauvegarde que celle choisie ; un programme lancé parce qu'une page, un fichier ou le réseau l'a nommé ; une ROM ou une image qui quitte l'appareil.
+- **Rule :**
+  - **Images.** Lues sur l'appareil dans ce que le joueur a déjà (`internal/core/gameicon`, sources en tête du paquet) : ni téléchargées, ni envoyées, ni journalisées (INV-1, INV-2). Lecture à des places et de tailles fixes ; aucune allocation dictée par le fichier ; aucune clé : un jeu chiffré n'a pas d'image. Rien ne se lit pendant un jeu. Le cache `images/` du dossier d'état est borné (2000 images, 128 Mio) et se vide des jeux partis.
+  - **Jaquettes d'abord** (demande de l'utilisateur, 2027-01-01) : celles que le joueur a déjà par un autre lanceur passent avant les icônes : à côté du jeu (`covers`, `Boxshelf Art`), puis ES-DE, puis les vignettes de RetroArch, par le nom du fichier du jeu. Aucun lien suivi ; 8 Mio, 4096 pixels de côté et 12 mégapixels au plus avant de décoder ; rendue en PNG de 512 pixels au plus. Une jaquette remplacée est relue, une jaquette retirée rend la place à l'icône. `image_kind` dit laquelle des deux l'écran reçoit.
+  - **Fichier du jeu.** Trouvé par les réglages et les listes de l'émulateur, reconnu par ce que le fichier dit de lui-même, ou par l'identifiant de titre que son nom ou la liste de l'émulateur donne. Deux fichiers pour un jeu n'en donnent aucun.
+  - **Recette.** Une par émulateur, dans le code (`internal/client/daemon/opengame.go`) et non au catalogue : les versions 0.3.0 et 0.4.0 refusent un catalogue avec un champ inconnu. Une recette n'existe que si le source de l'émulateur montre que le jeu ouvert ainsi passe par la même fonction que depuis sa liste, avec le même utilisateur. Sans recette, ou si l'exécutable connu n'utilise pas les données que SyncSave suit, `opens_game` est faux et l'émulateur s'ouvre sur sa liste.
+  - **Programme.** Celui que l'appareil a vu tourner, ou l'exécutable du catalogue rangé à côté des données suivies. Arguments en liste, jamais par un shell. L'émulateur a sa propre session et survit à l'arrêt de SyncSave ; les unités systemd ont `KillMode=process` pour cela.
+  - **Sauvegarde.** Aucune règle nouvelle : `POST /v1/games/open` enchaîne le `prepare`, le changement de Partie d'AD-25, puis un second `prepare`, et lit le résultat. Le choix, que tous les appareils suivent, n'est envoyé qu'une fois le contenu local au Service. Le jeu s'ouvre si le dossier contient la Partie demandée, à jour de ce que l'appareil peut savoir ; hors ligne, seulement si le joueur ne change rien. Un Conflit remis à plus tard n'empêche pas de jouer (INV-18).
+  - Un programme ouvert compte comme lancé pendant 15 secondes, même si le système ne le liste pas encore : un second appui n'ouvre rien et rien n'est écrit sous lui. Rien ne s'ouvre quand un installateur va arrêter le Démon.
+- **Why :** le joueur choisit une sauvegarde pour jouer à ce jeu ; arriver sur une liste où tout est mélangé défait son choix.
+
+### AD-27 — Les jaquettes téléchargées
+- **Binds :** E04 et le catalogue signé (AD-09). Décidé par l'utilisateur le 2027-01-01, qui connaît le risque : ces images appartiennent aux éditeurs des jeux.
+- **Prevents :** une liste de jeux qui part sans accord, ou qui passe par notre Service ; la jaquette d'un autre jeu ; un site qui fait écrire ou décoder ce qu'il veut.
+- **Rule :**
+  - **Accord.** Rien ne part tant que le joueur n'a pas dit oui (`allowed`) et que l'étagère ne montre pas de jaquettes (`shown`), que l'écran envoie. Les deux sont faux au départ et gardés sur l'appareil. Un non arrête la demande en cours et efface les jaquettes téléchargées ; repasser aux cartouches n'efface rien.
+  - **Chemin.** De l'appareil à la source, par un client HTTP à part, sans cookie ni jeton. Le Service n'en relaie, n'en garde et n'en journalise aucune ; les journaux du Démon n'en disent rien. Les jaquettes ne sont ni synchronisées, ni dans le dépôt.
+  - **Ce qui part.** Une adresse avec le code d'un jeu, ou son nom nettoyé, et la langue ou la région de la boîte ; `User-Agent: SyncSave`, le même partout. Ni compte, ni appareil, ni chemin, ni empreinte de ROM. Une marque inconnue dans le nom d'un fichier (un patch, une note du joueur) : rien n'est demandé.
+  - **Sources.** `cover_sources` du catalogue signé liste celles qui peuvent être appelées ; leurs adresses sont dans le code (`internal/client/covers`) : un catalogue ne peut envoyer une demande ailleurs. Une source absente n'est pas appelée, et rien ne part avant que le processus ait demandé le catalogue. Les 0.3.0 et 0.4.0 refusent ce champ : un catalogue qui le porte demande `min_daemon_version` 0.5.0 ; un catalogue sans lui va à toutes les versions et coupe tout.
+  - **Rapprochement.** Par le code que le fabricant a donné au jeu, lu sur l'appareil ; sinon, pour une source par nom, le nom exact du dump et les régions qui partagent la boîte. Jamais d'approximation. Une jaquette retirée par le joueur ne revient pas.
+  - **Rythme.** Une demande à la fois, une seconde entre deux pour un jeu, un jeu toutes les cinq secondes au plus ; aucune ne part pendant un jeu. Jeu sans jaquette : retenu, pas redemandé. Erreur du site : de 5 minutes à 6 heures d'attente ; sans réseau, 15 minutes au plus. 429 et 503 : le délai de `Retry-After`, une heure sans lui, sept jours au plus.
+  - **Réponse non sûre.** HTTPS ; redirection hors de l'hôte de la source refusée ; 4 Mio au plus ; PNG ou JPEG annoncé et vérifié ; 64 à 4096 pixels de côté avant de décoder ; redessinée en PNG de 512 pixels au plus. Sur le disque, le nom est l'empreinte de ce PNG. Cache `covers/` : 2000 images, 256 Mio.
+  - **Ordre.** La jaquette du joueur (AD-26), puis la téléchargée, puis l'icône. `cover_id` et `icon_id` donnent les deux images ; `cover_source` nomme le site d'une jaquette téléchargée.
+- **Why :** un joueur reconnaît ses jeux à leur boîte ; son choix de les demander à un site reste le sien, et se défait.
 
 ### Réponses aux questions techniques du PRD
 
@@ -657,7 +689,7 @@ syncsave/
 │   ├── decky/                 # E05 (TypeScript + backend Python)
 │   └── android/               # E10
 ├── web/landing/               # sources de la page, embarquées dans le Service (E01)
-├── packaging/                 # windows/, linux/, steamos/, cfw/<firmware>/ (E04 à E06)
+├── packaging/                 # windows/, linux/, macos/, steamos/, cfw/<firmware>/ (E04 à E06)
 ├── deploy/roketlab/           # compose.yaml, compose.dev.yaml, .env.example, backup/
 └── .github/workflows/         # intégration continue : tests, compilation croisée, contrôle i18n
 ```

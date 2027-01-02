@@ -244,6 +244,19 @@ Publication d'une version signée depuis GitHub, servie par roketlab (AD-09, AD-
 - **E04-REQ-154 — Runbook :** Le runbook de roketlab doit décrire publier, corriger une mauvaise version, changer ou perdre une clé, et garder une copie des clés.
 - **E04-REQ-155 — Scripts essayés :** La CI doit essayer les scripts du conteneur de publication avec des clés jetables.
 
+### Mac (demande de l'utilisateur, 2027-01-01)
+
+- **E04-REQ-156 — Un seul fichier :** L'application Mac doit être une image disque unique, pour Apple Silicon et Intel, qui contient l'application et son Démon.
+- **E04-REQ-157 — À sa place :** WHILE l'application ne tourne pas depuis un dossier Applications, elle ne doit ni démarrer avec la session ni se mettre à jour, et doit dire d'y être glissée.
+- **E04-REQ-158 — Au repos :** WHILE la fenêtre est fermée, l'application doit garder son icône de la barre des menus et quitter le Dock ; rouverte, elle doit montrer sa fenêtre, sans second exemplaire.
+- **E04-REQ-159 — Démarrage :** WHEN la session s'ouvre, l'application installée doit démarrer sans fenêtre, sauf si le joueur l'a désactivé.
+- **E04-REQ-160 — Émulateur ouvert :** WHILE un émulateur tourne, ou si la liste des processus est illisible, aucune sauvegarde reçue ne doit être écrite sous lui (INV-3).
+- **E04-REQ-161 — Dossier refusé :** IF macOS refuse un dossier, THEN l'application doit le dire avec le geste à faire, et ne jamais tenir ses sauvegardes pour supprimées.
+- **E04-REQ-162 — Mise à jour :** WHEN une version vérifiée s'installe, l'application doit être remplacée en un seul renommage, hors de tout jeu, sans toucher à l'état ni aux sauvegardes.
+- **E04-REQ-163 — Retour arrière :** IF la nouvelle version ne démarre pas, THEN la précédente doit revenir et tourner, et la nouvelle ne doit plus s'installer d'elle-même.
+
+Prouvé par `.github/workflows/mac.yml` sur Apple Silicon et Intel : `TestMacInstall`, `TestMacUpdate`, `TestMacAutomatic`, `TestMacRollback` (`packaging/updatetest/darwin_test.go`). Reste à la main, sur le Mac de l'utilisateur : la première ouverture bloquée par macOS, la question d'accès à Documents, et la mise à jour par-dessus une application téléchargée.
+
 ## Story Coverage Matrix
 
 Ordre de construction : 4.4, 4.1, 4.2, 4.5, 4.6, 4.3, puis 4.7 et 4.8 en parallèle (4.7 fusionne la première).
@@ -272,7 +285,7 @@ Ordre de construction : 4.4, 4.1, 4.2, 4.5, 4.6, 4.3, puis 4.7 et 4.8 en parall�
 
 ## Boundaries
 
-- Non-goal : interface manette et plugin Decky (E05) ; client des consoles (E06) ; application Android (E10) ; macOS.
+- Non-goal : interface manette et plugin Decky (E05) ; client des consoles (E06) ; application Android (E10).
 - Non-goal : connexion WebDAV et Nextcloud et ses écrans de connexion (E08) ; ici seulement l'écran du choix, qui présente les stockages que le Démon déclare.
 - Non-goal : ouverture de l'option hébergée aux joueurs (E09) ; achat, clé de licence et espace compte côté Service (E07).
 - Non-goal : achat d'un certificat de signature de code Windows et choix de l'identité de l'éditeur : actes de l'utilisateur (OQ-24, OQ-31).
@@ -326,3 +339,17 @@ Ordre de construction : 4.4, 4.1, 4.2, 4.5, 4.6, 4.3, puis 4.7 et 4.8 en parall�
 - Parked: « Relier cet appareil à un autre compte » (ECR-26, Réglages > Compte) demande une opération que 7.1 ne prévoit pas ; à reprendre après 7.1 avec E07.
 - Decision: 2027-01-01 : repère pendant le jeu, demandé par l'utilisateur (ECR-28). Le Démon dit quoi afficher (`GET /v1/play`, ni disque ni verrou) et envoie la dernière sauvegarde (`POST /v1/play/send`) ; la coque affiche, par une fenêtre Win32 à part (`apps/desktop/src-tauri/overlay`), sans injection, sans crochet clavier et sans lecture de la mémoire du jeu.
 - Assumption: Un jeu en plein écran exclusif peut cacher le repère ; aucun contournement. Le rappel compte le temps joué sur l'horloge monotone du Démon ; un changement de date d'un fichier sans changement de contenu compte comme une sauvegarde, ce qui ne peut que retarder un rappel. `[HYPOTHÈSE]`
+- Decision: 2027-01-01 : parcours joueur, jeu, sauvegarde, demandé par l'utilisateur (ECR-29, ECR-16, ECR-17, AD-25). « Qui joue ? » s'ouvre toujours en premier, même avec un seul joueur : sa décision. Seul l'écran change, plus deux informations : l'origine de chaque Tête (`head_info`, donnée par le Service) et le rang stable de chaque joueur (`rank`). Aucune règle de changement de sauvegarde n'est ajoutée ni affaiblie.
+- Decision: 2027-01-01 : l'étagère, demandée par l'utilisateur après Boxshelf (« comme sur Netflix, notre profil, ensuite le jeu, et ensuite la save »), dans la 0.5.0 (ECR-16, ECR-17). Elle remplace la liste « Les jeux de … » et l'écran « Quelle sauvegarde ? ». « Jouer » passe par `POST /v1/games/open`, l'image par `GET /v1/game-images` ; un Démon plus ancien garde tout consultable, sans « Jouer ».
+- Decision: 2027-01-01 : E04-REQ-09 se lit « un jeu, une place sur l'étagère » ; E04-REQ-17 tient : le dernier joué vient de la date du Service, le reste est trié par console et par nom.
+- Decision: 2027-01-01 : l'utilisateur garde les cartouches dessinées et veut passer facilement aux jaquettes, et retour (ECR-16). L'accord pour télécharger ne se demande qu'au premier passage aux jaquettes, quand il en manque.
+- Assumption: Le choix de départ est « Cartouches ». `[HYPOTHÈSE]`
+- Assumption: La recherche apparaît à partir de 13 jeux ; l'ordre de l'étagère se fixe à l'ouverture ; Entrée sur un jeu mène à « Jouer » sans le lancer. `[HYPOTHÈSE]`
+- Assumption: La manette n'est essayée qu'avec une manette simulée ; sur Linux, WebKitGTK peut ne pas la donner à la page, et rien n'en dépend. `[HYPOTHÈSE]`
+- Decision: 2027-01-01 : l'étagère, décidée par l'utilisateur (AD-26). `GET /v1/library` donne le nom de la console, l'image et si « Jouer » ouvre le jeu ; `GET /v1/game-images` donne l'image ; `POST /v1/games/open` met la sauvegarde en place puis ouvre le jeu. Les lanceurs tiers et les raccourcis restent hors périmètre.
+- Decision: 2027-01-01 : les jaquettes téléchargées, décidées par l'utilisateur, qui connaît le risque sur les droits (AD-27). `GET` et `POST /v1/covers` portent l'accord du joueur, ce que l'étagère montre et les sources ; `POST /v1/covers/remove` retire une jaquette ; `cover_id`, `icon_id` et `cover_source` s'ajoutent à chaque jeu de `GET /v1/library`. Source : GameTDB, par le code du jeu, depuis l'appareil. Aucune vraie image dans les essais ; l'écran vient sur `etagere-pc`.
+- Decision: 2027-01-01 : « Jouer » laisse la place au jeu, puis l'étagère revient (ECR-17, ECR-26). La coque seule s'en charge (`play.rs`, `program.rs`) : elle reconnaît le programme que le Démon vient de lancer, le met devant, cache la fenêtre, et attend sa fin par le système (poignée de processus, pidfd, kqueue), sans rien demander plus souvent pendant le jeu. Ni le contrat de l'API locale ni les permissions de la vue web ne changent.
+- Assumption: Retour par défaut ; 15 s pour qu'un émulateur démarre, 60 s pour qu'il montre sa fenêtre ; pas de retour après deux heures de veille. `[HYPOTHÈSE]`
+- Assumption: Un émulateur qui se relance lui-même (sa propre mise à jour) ne ramène pas la fenêtre. `[HYPOTHÈSE]`
+- Assumption: Le premier lancement d'un émulateur qui n'est pas à côté de ses données se fait encore à la main : SyncSave apprend alors où il est (`no_program` avant). `[HYPOTHÈSE]`
+- Assumption: Créer un joueur ne le fait pas jouer, il faut encore l'appuyer ; une fenêtre fermée puis rouverte dans les vingt secondes revient où elle était, sans redemander qui joue. `[HYPOTHÈSE]`

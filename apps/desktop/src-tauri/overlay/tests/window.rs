@@ -21,15 +21,17 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+use windows_sys::Win32::UI::Accessibility::NotifyWinEvent;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetFocus, RegisterHotKey, SendInput, SetFocus, UnregisterHotKey, INPUT, INPUT_0,
     INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_CONTROL, MOD_SHIFT, VK_CONTROL, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, FindWindowW, GetForegroundWindow,
-    GetWindowLongPtrW, GetWindowRect, IsWindowVisible, PeekMessageW, SetForegroundWindow,
-    WindowFromPoint, GWL_EXSTYLE, MSG, PM_REMOVE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, FindWindowW, GetDesktopWindow,
+    GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, PeekMessageW,
+    SetForegroundWindow, WindowFromPoint, EVENT_SYSTEM_FOREGROUND, GWL_EXSTYLE, MSG, OBJID_WINDOW,
+    PM_REMOVE, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
 };
 
 /// One desktop, one shortcut: the tests take turns.
@@ -199,6 +201,19 @@ fn shortcut_is_free() -> bool {
         }
         free
     }
+}
+
+/// Whether the mark holds the shortcut of a game in front. [`shortcut_is_free`]
+/// takes the shortcut for an instant: a mark that asks for it at that instant is
+/// refused, and asks again at its next look only, 15 s later at the real pace.
+/// So nothing touches it before the mark asked: it saw the game before its
+/// second look at the Daemon, and it read its settings before it answers
+/// `taken`.
+fn holds_the_shortcut(overlay: &Overlay, daemon: &Daemon) -> bool {
+    until(Duration::from_secs(10), || {
+        daemon.looks.load(Ordering::SeqCst) > 1
+    }) && !overlay.taken(Shortcut::S)
+        && !shortcut_is_free()
 }
 
 fn wait_for_shortcut(free: bool) -> bool {
@@ -420,6 +435,26 @@ fn the_shortcut_goes_back_when_the_game_leaves_the_front() {
     assert!(mark().is_none(), "a message stays after the game");
 }
 
+/// Windows may tell late that a window came to the front, once the game took
+/// its place: the game keeps the shortcut. It lost it until the next change of
+/// window (run 53141891322).
+#[test]
+fn late_news_of_another_window_changes_nothing() {
+    let _turn = desktop();
+    let daemon = daemon(Kind::Sent, Duration::ZERO);
+    let overlay = Overlay::new(daemon.clone());
+    let game = Game::open();
+    overlay.set(Some(settings()));
+    assert!(holds_the_shortcut(&overlay, &daemon));
+    unsafe {
+        let other = GetDesktopWindow();
+        NotifyWinEvent(EVENT_SYSTEM_FOREGROUND, other, OBJID_WINDOW, 0);
+    }
+    until(Duration::from_millis(500), || false);
+    assert_eq!(unsafe { GetForegroundWindow() }, game.0);
+    assert!(!shortcut_is_free(), "the game in front lost the shortcut");
+}
+
 #[test]
 fn a_shortcut_held_by_another_program_is_told() {
     let _turn = desktop();
@@ -462,7 +497,11 @@ fn it_costs_next_to_nothing_while_it_waits() {
     let overlay = Overlay::new(daemon.clone());
     let _game = Game::open();
     overlay.set(Some(settings()));
-    assert!(wait_for_shortcut(false));
+    assert!(
+        holds_the_shortcut(&overlay, &daemon),
+        "the shortcut is not held in game, {} looks",
+        daemon.looks.load(Ordering::SeqCst)
+    );
     let before = spent();
     thread::sleep(Duration::from_secs(32));
     let used = spent() - before;

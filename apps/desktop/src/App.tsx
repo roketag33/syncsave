@@ -8,40 +8,49 @@
 // while the licence suspends the upload, and the system notifications
 // (ECR-23, through useDaemon).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createClient, type ConflictEntry, type HistoryEntry, type LocalApi, type SaveKey } from './api/client';
+import { createClient, type ConflictEntry, type HistoryEntry, type LocalApi, type SaveKey, type StatusResult } from './api/client';
 import { DaemonUnreachableError, LocalApiError, type Transport } from './api/transport';
 import { Banners } from './components/Banners';
 import { ConflictDialog } from './components/ConflictDialog';
 import { ConflictList } from './components/ConflictList';
+import { CoversQuestion, CoversSection } from './components/Covers';
 import { DaemonStopped } from './components/DaemonStopped';
 import { DevicesView } from './components/DevicesView';
 import { GameDetail } from './components/GameDetail';
-import { GameList } from './components/GameList';
+import { GamePanel } from './components/GamePanel';
 import { Header } from './components/Header';
+import { appMenuLabels } from './model/appmenu';
 import { EmulatorPicker } from './components/EmulatorPicker';
-import { Playthroughs } from './components/Playthroughs';
-import { ProfilePicker, ProfilesSection } from './components/Profiles';
+import { NewSave } from './components/Playthroughs';
+import { ProfilesSection } from './components/Profiles';
+import { MisplacedBanner } from './components/MisplacedBanner';
 import { LicencePaused, rememberLicenceCause, seenLicenceCause } from './components/LicencePaused';
 import { Onboarding, type SetupState } from './components/Onboarding';
 import { ProblemsView } from './components/ProblemsView';
 import { RestoreDialog } from './components/RestoreDialog';
+import { Shelf } from './components/Shelf';
 import { SettingsView } from './components/SettingsView';
 import { Toasts, toastText } from './components/Toast';
+import { Traveller } from './components/Traveller';
 import { UpdateBanner } from './components/UpdateBanner';
+import { WhoPlays, WhoWaits } from './components/WhoPlays';
 import { useAppUpdate } from './hooks/useAppUpdate';
+import { useArrivingCovers, useCovers } from './hooks/useCovers';
+import { useGamepad } from './hooks/useGamepad';
 import { pollHiddenMs, useDaemon, type RestartState, type ToastArg } from './hooks/useDaemon';
 import { useLibrary, type LibraryChange } from './hooks/useLibrary';
 import { createTranslator, storageKey, type Lang } from './i18n';
-import { emulatorNames, findEntry, formatDate, sameKey, saveKeyId } from './model/conflicts';
+import { concernsHere, emulatorNames, findEntry, formatDate, sameKey, saveKeyId } from './model/conflicts';
 import { buildRows, type RowSave } from './model/games';
 import { conflictCount, globalState } from './model/global';
-import { inGameModel, readInGame } from './model/ingame';
+import { inGameModel, readBack, readInGame } from './model/ingame';
 import { forgetNotTaken, restoreToast, waitingUpload } from './model/history';
-import { libraryErrorKey, libraryGame, openPlaythrough, playthroughName, profileName } from './model/library';
+import { currentSave, gamesOf, libraryErrorKey, libraryGame, playerHere, playthroughName, profileName } from './model/library';
 import { allProblems, withActiveProblem } from './model/problems';
+import { pictureOf, shelfGames } from './model/shelf';
 import { trayModel } from './model/tray';
 
-type Screen = 'games' | 'problems' | 'conflicts' | 'game' | 'devices' | 'settings';
+type Screen = 'games' | 'problems' | 'conflicts' | 'game' | 'new_save' | 'devices' | 'settings';
 /** The tabs the main window may open on. */
 export type Tab = 'games' | 'devices' | 'settings';
 
@@ -66,29 +75,6 @@ function chosenDevice(entry: ConflictEntry, versionId: string): ToastArg {
   return { key: chosen?.this_device ? 'desktop.card.this_device_name' : 'desktop.card.other_device' };
 }
 
-/** Under the list of games: an emulator that was not found (ECR-25). */
-function MissingGame(props: Omit<Parameters<typeof EmulatorPicker>[0], 'onLinked'> & { onLinked: () => void }) {
-  const [open, setOpen] = useState(false);
-  const { t, onLinked } = props;
-  if (!open) {
-    return (
-      <button type="button" className="link-button games__missing" onClick={() => setOpen(true)}>
-        {t('desktop.games.missing')}
-      </button>
-    );
-  }
-  return (
-    <EmulatorPicker
-      {...props}
-      onLinked={(_, saves) => {
-        if (saves) setOpen(false);
-        // What it holds leaves at once.
-        onLinked();
-      }}
-    />
-  );
-}
-
 function MainWindow({
   transport,
   api,
@@ -99,6 +85,10 @@ function MainWindow({
   setup = null,
   onSetup = () => undefined,
   background = false,
+  unseen = false,
+  after = null,
+  misplaced = false,
+  platform,
 }: {
   transport: Transport;
   api: LocalApi;
@@ -114,9 +104,25 @@ function MainWindow({
   onSetup?: (setup: SetupState) => void;
   /** This window was opened hidden, to tell what happened. */
   background?: boolean;
+  /** Nobody looked at it yet. */
+  unseen?: boolean;
+  /** The game that has just ended, on which the shelf opens. */
+  after?: string | null;
+  /** macOS: the application is not in an Applications folder. */
+  misplaced?: boolean;
+  /** The system, for a save to say "on this PC". */
+  platform?: string;
 }) {
   const t = useMemo(() => createTranslator(lang), [lang]);
-  const { library, busy: libraryBusy, change, follow } = useLibrary(api);
+  const { library, answered, busy: libraryBusy, change, open, reload, follow: followLibrary } = useLibrary(api);
+  const coversView = useCovers(api, lang);
+  const { covers, look, turn, answer, follow: followCovers } = coversView;
+  const follow = useCallback<(status: StatusResult) => Promise<void>>(
+    async (status) => {
+      if (await followLibrary(status)) await followCovers();
+    },
+    [followLibrary, followCovers],
+  );
   // A window nobody looks at goes once nothing is left to do or to tell; the
   // shell refuses while it shows. A dialog or a change in progress keeps it.
   const occupied = useRef(false);
@@ -130,7 +136,18 @@ function MainWindow({
   const { refresh } = actions;
   // What a change wrote shows with the next status.
   const changeLibrary = useCallback<LibraryChange>((run) => change(run).finally(refresh), [change, refresh]);
+  const openGame = useCallback<typeof open>(
+    async (request) => {
+      await transport.gameComing();
+      return open(request).finally(refresh);
+    },
+    [transport, open, refresh],
+  );
   const [screen, setScreen] = useState<Screen>(initialTab ?? 'games');
+  // "Who's playing?" comes first, whatever the number of players (decided by the
+  // user on 2027-01-01), when somebody opens the window; then when the player
+  // asks for it. Never after a game: the same one plays.
+  const [asking, setAsking] = useState<'first' | 'asked' | null>(screen === 'games' && after === null ? 'first' : null);
   // Settings opened from ECR-27 "Enter a licence key": the key field takes the focus.
   const [focusLicence, setFocusLicence] = useState(false);
   // Once the local API answers a status (again), the setup is read again
@@ -146,7 +163,22 @@ function MainWindow({
       onConnected?.();
     }
   }, [view.unreachable, view.status, onConnected]);
-  const [gameId, setGameId] = useState<string | null>(null);
+  const [gameId, setGameId] = useState<string | null>(after);
+  /** Counts the games the window came back from: what "Play" said of the last one goes. */
+  const [backs, setBacks] = useState(0);
+  const toShelf = useRef(after !== null);
+  useEffect(
+    () =>
+      transport.onGameOver((game) => {
+        toShelf.current = true;
+        setScreen('games');
+        setAsking(null);
+        setGameId(game);
+        setBacks((n) => n + 1);
+        refresh();
+      }),
+    [transport, refresh],
+  );
   const [modal, setModal] = useState<ModalState>(null);
   const { update, busy: updating, apply: applyUpdate } = useAppUpdate(api, view.status, refresh);
   const working =
@@ -178,27 +210,55 @@ function MainWindow({
     () => (view.status ? buildRows(view.status, t, lang, view.names) : []),
     [view.status, t, lang, view.names],
   );
+  const shelf = useMemo(() => shelfGames(rows, library, t), [rows, library, t]);
+  const coverless = shelf.filter((g) => g.game !== undefined && !pictureOf(g.game, 'covers').cover).length;
+  useArrivingCovers(coversView, coverless, reload);
   const names = useMemo(() => emulatorNames(view.status), [view.status]);
   const requestError = view.requestError ?? view.statusError;
   // The last refused update, until one succeeds (story 4.1, INV-9).
   const updateFailure = view.status?.update_failure ?? null;
-  const problems = useMemo(() => allProblems(rows, requestError, updateFailure), [rows, requestError, updateFailure]);
+  const denied = view.status?.denied_emulators;
+  const problems = useMemo(
+    () => allProblems(rows, requestError, updateFailure, denied),
+    [rows, requestError, updateFailure, denied],
+  );
   // A toast of a failure leaves with its entry in Problems (E04-REQ-14); an
   // information toast stays its time.
   const toasts = withActiveProblem(view.toasts, problems);
   // The open Conflicts as the local API lists them; the status until it
   // answers. The banner, the menu and the status line show the same count.
-  const conflicts = view.conflicts ? (view.conflicts.conflicts ?? []).length : conflictCount(rows);
+  const listed = useMemo(() => {
+    if (!view.conflicts) return null;
+    const here = new Set([...view.names.keys(), ...rows.map((row) => row.id)]);
+    return { ...view.conflicts, conflicts: (view.conflicts.conflicts ?? []).filter((e) => concernsHere(e, here)) };
+  }, [view.conflicts, view.names, rows]);
+  const conflicts = listed ? listed.conflicts.length : conflictCount(rows);
 
   // Back on the games (from Problems or the stopped screen), the keyboard
   // focus goes to the Games tab, the title of that view (E04-REQ-20).
   const gamesTab = useRef<HTMLButtonElement>(null);
-  const shown = view.unreachable ? 'stopped' : screen;
+  // A status that fails says why on the games.
+  const who = asking !== null && !unseen && (view.status !== null || view.statusError === null);
+  const shown = view.unreachable ? 'stopped' : who ? 'who' : screen;
   const previous = useRef(shown);
   useEffect(() => {
-    if (previous.current !== shown && shown === 'games') gamesTab.current?.focus();
+    if (previous.current !== shown && shown === 'games') {
+      // Once the player is chosen, the next choice is the game; back from the
+      // pages of a game, it is that game.
+      const from = ['who', 'game', 'new_save'].includes(previous.current);
+      const first = from ? document.querySelector<HTMLElement>('.shelf__cart[aria-current="true"]') : null;
+      (first ?? gamesTab.current)?.focus();
+    }
     previous.current = shown;
   }, [shown]);
+  // Back from a game, the keyboard and the gamepad are on that game.
+  useEffect(() => {
+    if (!toShelf.current || shown !== 'games' || library === null) return;
+    const cart = document.querySelector<HTMLElement>('.shelf__cart[aria-current="true"]');
+    if (!cart) return;
+    toShelf.current = false;
+    cart.focus();
+  }, [shown, library, shelf, backs]);
   const global = globalState({
     unreachable: view.unreachable,
     status: view.status,
@@ -294,6 +354,13 @@ function MainWindow({
     }
   }, [launchesUnshown, releaseLaunch]);
 
+  // Never before a choice that waits: a Conflict, a game on hold. Nor without
+  // the players, which an older Daemon does not know.
+  const choiceWaits = modal !== null || opening || launches.length > 0 || screen !== 'games';
+  if (asking !== null && !view.unreachable && (choiceWaits || (answered && library === null) || (asking === 'first' && conflicts > 0))) {
+    setAsking(null);
+  }
+
   // The toasts that came while the dialog is open, announced inside it.
   const live = modal
     ? toasts
@@ -302,8 +369,41 @@ function MainWindow({
         .join(' ')
     : '';
 
-  const game = screen === 'game' ? rows.find((r) => r.id === gameId) : undefined;
+  const game = screen === 'game' || screen === 'new_save' ? rows.find((r) => r.id === gameId) : undefined;
   const played = game ? libraryGame(library, game.system, game.titleId) : undefined;
+  const player = playerHere(library);
+  const onChosen = (name: string, here: boolean) => {
+    setHistoryReload((n) => n + 1);
+    // Not there yet: its slot says what it waits for.
+    if (here) notify('desktop.playthroughs.opened', { name });
+  };
+  // Escape, and the right button of a gamepad: back to the games.
+  const away = shown !== 'games' && shown !== 'who' && shown !== 'stopped' && modal === null;
+  useEffect(() => {
+    if (!away) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+      setScreen('games');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [away]);
+  const changePlayer = () => {
+    setScreen('games');
+    setAsking('asked');
+  };
+  const play = async (id: string) => {
+    // The one who already plays: nothing to change, nothing to wait for.
+    if (id !== library?.profile) {
+      const outcome = await changeLibrary((a) => a.useProfile({ id }));
+      if (!outcome.ok) return outcome;
+      // Another player, another shelf: it opens on their last game.
+      setGameId(null);
+    }
+    setAsking(null);
+    setScreen('games');
+    return { ok: true as const, value: null };
+  };
   const chooseProfile = async (id: string) => {
     const outcome = await changeLibrary((a) => a.useProfile({ id }));
     if (!outcome.ok) {
@@ -332,9 +432,14 @@ function MainWindow({
         onUnreachable={actions.refresh}
         onRefresh={actions.refresh}
         profiles={
-          library ? (
-            <ProfilesSection library={library} busy={libraryBusy} t={t} onChange={changeLibrary} onUse={(id) => void chooseProfile(id)} />
-          ) : null
+          <>
+            {library ? (
+              <ProfilesSection library={library} busy={libraryBusy} t={t} onChange={changeLibrary} onUse={(id) => void chooseProfile(id)} />
+            ) : null}
+            {covers && (covers.available || covers.answered) ? (
+              <CoversSection covers={covers} t={t} onAnswer={answer} onOpen={(url) => void transport.openUrl(url).catch(() => undefined)} />
+            ) : null}
+          </>
         }
       />
     );
@@ -368,7 +473,7 @@ function MainWindow({
   } else if (screen === 'conflicts') {
     content = (
       <ConflictList
-        conflicts={view.conflicts}
+        conflicts={listed}
         error={view.conflictsError}
         loading={view.conflictsLoading}
         t={t}
@@ -383,7 +488,21 @@ function MainWindow({
         }}
       />
     );
+  } else if (game && played && screen === 'new_save') {
+    content = (
+      <NewSave
+        game={played}
+        busy={libraryBusy}
+        t={t}
+        onChange={changeLibrary}
+        onCreated={(name, here) => {
+          setScreen('games');
+          onChosen(name, here);
+        }}
+      />
+    );
   } else if (game) {
+    const held = played?.playthroughs.find((p) => p.here) ?? currentSave(played);
     content = (
       <GameDetail
         row={game}
@@ -392,42 +511,71 @@ function MainWindow({
         names={names}
         reload={historyReload}
         history={actions.history}
-        onBack={() => setScreen('games')}
         onRestore={(save, entry) => openModal({ kind: 'restore', save, entry })}
-        playthroughs={
-          played ? (
-            <Playthroughs
-              key={game.id}
-              game={played}
-              busy={libraryBusy}
-              t={t}
-              onChange={changeLibrary}
-              onOpened={(name) => {
-                setHistoryReload((n) => n + 1);
-                notify('desktop.playthroughs.opened', { name });
-              }}
-            />
-          ) : null
-        }
+        held={held ? playthroughName(held, t) : undefined}
       />
     );
   } else {
     content = (
-      <GameList
-        rows={rows}
+      <Shelf
+        // Each player has a shelf of their own.
+        key={library?.profile}
+        games={shelf}
         loading={view.status === null}
+        known={library !== null || answered}
+        api={api}
         t={t}
-        activity={view.activity.changedAt}
-        now={view.statusAt}
-        onOpen={(id) => {
-          setGameId(id);
-          setScreen('game');
-        }}
-        missing={<MissingGame api={api} transport={transport} t={t} onLinked={() => void syncNow()} onUnreachable={actions.refresh} />}
-        openName={(row) => {
-          const open = openPlaythrough(library, row.system, row.titleId);
-          return open ? playthroughName(open, t) : undefined;
-        }}
+        lang={lang}
+        title={player ? gamesOf(profileName(player, t), t) : t('desktop.tab.games')}
+        chosen={gameId}
+        onChoose={setGameId}
+        look={look}
+        onLook={turn}
+        onLeave={player ? changePlayer : undefined}
+        panel={(shelf) => (
+          <GamePanel
+            key={`${shelf.id} ${backs}`}
+            shelf={shelf}
+            busy={libraryBusy}
+            offline={global.offline}
+            t={t}
+            lang={lang}
+            platform={platform}
+            onChange={changeLibrary}
+            onOpen={openGame}
+            onOpened={() => transport.gameOpened(shelf.id, readBack())}
+            onChosen={onChosen}
+            onNew={() => {
+              setGameId(shelf.id);
+              setScreen('new_save');
+            }}
+            onHistory={() => {
+              setGameId(shelf.id);
+              setScreen('game');
+            }}
+            onDecide={openConflicts}
+            onSync={() => void syncNow()}
+            look={look}
+            question={
+              look === 'covers' && covers?.available && !covers.answered && coverless > 0 ? (
+                <CoversQuestion covers={covers} t={t} lang={lang} onAnswer={answer} onYes={() => notify('desktop.covers.coming')} />
+              ) : null
+            }
+          />
+        )}
+        // An emulator that was not found (ECR-25): what it holds leaves at once.
+        missing={
+          <EmulatorPicker
+            api={api}
+            transport={transport}
+            t={t}
+            onLinked={(_, saves) => {
+              if (saves) setGameId(null);
+              void syncNow();
+            }}
+            onUnreachable={actions.refresh}
+          />
+        }
       />
     );
   }
@@ -521,12 +669,87 @@ function MainWindow({
         <main className="app__main">
           <DaemonStopped t={t} restart={view.restart} onRestart={() => void actions.restartDaemon()} onQuit={onQuit} />
         </main>
+      ) : who ? (
+        view.status !== null && library !== null ? (
+          <WhoPlays
+            library={library}
+            t={t}
+            onPlay={play}
+            onName={(named) => changeLibrary((a) => a.putProfile(named))}
+            onBack={() => setAsking(null)}
+          />
+        ) : (
+          <WhoWaits t={t} />
+        )
       ) : (
         <>
-          <Header global={global} t={t} onSyncNow={() => void syncNow()} syncDisabled={view.syncInFlight}
+          <Header
+            global={global}
+            t={t}
+            onSyncNow={game ? undefined : () => void syncNow()}
+            syncDisabled={view.syncInFlight}
             onQuit={onQuit}
-            profile={<ProfilePicker library={library} busy={libraryBusy} t={t} onUse={(id) => void chooseProfile(id)} />}
+            lead={
+              game ? (
+                <>
+                  <button type="button" className="button button--secondary" onClick={() => setScreen('games')}>
+                    {t('desktop.action.back')}
+                  </button>
+                  <p className="header__trail">
+                    {player ? <span>{profileName(player, t)} › </span> : null}
+                    <strong>{game.name}</strong>
+                  </p>
+                </>
+              ) : player ? (
+                <button
+                  type="button"
+                  className="header__player"
+                  data-testid="change-player"
+                  title={player.name}
+                  onClick={changePlayer}
+                >
+                  <Traveller player={player} />
+                  <span className="header__name">{profileName(player, t)}</span>
+                  <span className="header__change">{t('desktop.profiles.change')}</span>
+                </button>
+              ) : null
+            }
+            tabs={
+              <nav className="tabs" aria-label={t('desktop.tab.games')}>
+                <button
+                  type="button"
+                  className="tab"
+                  ref={gamesTab}
+                  data-view-title={screen === 'games' ? '' : undefined}
+                  aria-current={screen === 'games' || game ? 'page' : undefined}
+                  onClick={() => setScreen('games')}
+                >
+                  {t('desktop.tab.games')}
+                </button>
+                <button
+                  type="button"
+                  className="tab"
+                  aria-current={screen === 'devices' ? 'page' : undefined}
+                  onClick={() => setScreen('devices')}
+                >
+                  {t('desktop.tab.devices')}
+                </button>
+                <button
+                  type="button"
+                  className="tab"
+                  aria-current={screen === 'settings' ? 'page' : undefined}
+                  onClick={() => {
+                    setFocusLicence(false);
+                    setScreen('settings');
+                  }}
+                  data-testid="tab-settings"
+                >
+                  {t('desktop.tab.settings')}
+                </button>
+              </nav>
+            }
           />
+          <MisplacedBanner misplaced={misplaced} t={t} />
           <UpdateBanner update={update} t={t} onApply={applyUpdate} />
           <Banners
             conflicts={conflicts}
@@ -535,39 +758,7 @@ function MainWindow({
             onViewConflicts={openConflicts}
             onViewProblems={() => setScreen('problems')}
           />
-          <nav className="tabs" aria-label={t('desktop.tab.games')}>
-            <button
-              type="button"
-              className="tab"
-              ref={gamesTab}
-              data-view-title={screen === 'games' ? '' : undefined}
-              aria-current={screen === 'games' || screen === 'game' ? 'page' : undefined}
-              onClick={() => setScreen('games')}
-            >
-              {t('desktop.tab.games')}
-            </button>
-            <button
-              type="button"
-              className="tab"
-              aria-current={screen === 'devices' ? 'page' : undefined}
-              onClick={() => setScreen('devices')}
-            >
-              {t('desktop.tab.devices')}
-            </button>
-            <button
-              type="button"
-              className="tab"
-              aria-current={screen === 'settings' ? 'page' : undefined}
-              onClick={() => {
-                setFocusLicence(false);
-                setScreen('settings');
-              }}
-              data-testid="tab-settings"
-            >
-              {t('desktop.tab.settings')}
-            </button>
-          </nav>
-          <main className="app__main">{content}</main>
+          <main className={screen === 'games' ? 'app__main app__main--shelf' : 'app__main'}>{content}</main>
           {dialog}
         </>
       )}
@@ -594,14 +785,41 @@ function setupReadFailed(err: unknown): boolean {
  * during the setup shows the stopped screen at once, then the setup again.
  * Any other failed read shows an error with Retry, and nothing else.
  */
-export function App({ transport, lang: initialLang, background = false }: { transport: Transport; lang: Lang; background?: boolean }) {
+export function App({
+  transport,
+  lang: initialLang,
+  background = false,
+  after = null,
+}: {
+  transport: Transport;
+  lang: Lang;
+  background?: boolean;
+  /** The game that has just ended, on which this window opens. */
+  after?: string | null;
+}) {
   const api = useMemo(() => createClient(transport), [transport]);
+  useGamepad();
   const [lang, setLang] = useState<Lang>(initialLang);
   const t = useMemo(() => createTranslator(lang), [lang]);
   // The mark over a game shows while there is no window: the shell gets its
   // messages as soon as there is one, and again in another language.
   useEffect(() => {
     void transport.setInGame(inGameModel(readInGame(), t));
+  }, [transport, t]);
+  const [misplaced, setMisplaced] = useState(false);
+  const [platform, setPlatform] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    void transport.appInfo().then((info) => {
+      if (!live) return;
+      setPlatform(info?.platform);
+      if (info?.platform !== 'macos') return;
+      setMisplaced(info.misplaced === true);
+      void transport.setAppMenu(appMenuLabels(t));
+    });
+    return () => {
+      live = false;
+    };
   }, [transport, t]);
   const [setup, setSetup] = useState<SetupState | null>(null);
   const [setupRead, setSetupRead] = useState(false);
@@ -758,6 +976,7 @@ export function App({ transport, lang: initialLang, background = false }: { tran
   if (inSetup) {
     return (
       <div className="app">
+        <MisplacedBanner misplaced={misplaced} t={t} />
         <Onboarding
           api={api}
           transport={transport}
@@ -769,6 +988,7 @@ export function App({ transport, lang: initialLang, background = false }: { tran
           onDone={onDone}
           onUnreachable={onUnreachable}
           onQuit={onQuit}
+          platform={platform}
         />
       </div>
     );
@@ -785,6 +1005,10 @@ export function App({ transport, lang: initialLang, background = false }: { tran
       setup={setup}
       onSetup={setSetup}
       background={background}
+      unseen={unseen}
+      after={after}
+      misplaced={misplaced}
+      platform={platform}
     />
   );
 }

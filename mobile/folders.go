@@ -78,6 +78,14 @@ func (f *folders) begin(ctx context.Context) {
 	f.ctx, f.listings = ctx, map[string]listing{}
 }
 
+// resume goes on with the listings of the last operation, until ctx ends: the
+// pictures are where it just looked.
+func (f *folders) resume(ctx context.Context) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ctx = ctx
+}
+
 // resolve returns the documents that hold name and its path in them, while
 // the operation goes on.
 func (f *folders) resolve(name string) (Documents, string, context.Context, error) {

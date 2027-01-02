@@ -28,12 +28,18 @@ import (
 )
 
 type fixture struct {
-	t        *testing.T
-	appdata  string
-	stateDir string
-	cat      *adapters.Catalog
-	clock    *fakeClock
-	procs    *fakeProcs
+	// starts are the emulators started by OpenGame; onStart, when set, runs
+	// instead of a start that succeeds (opengame_test.go).
+	starts  []started
+	onStart func(started) (<-chan struct{}, error)
+	// launchers are what starts the running programs, by the name of the process.
+	launchers map[string]string
+	t         *testing.T
+	appdata   string
+	stateDir  string
+	cat       *adapters.Catalog
+	clock     *fakeClock
+	procs     *fakeProcs
 	// packaging is the one of the Daemon, "" for none.
 	packaging string
 	// disk names the disk of every folder; "" for the real one.
@@ -84,6 +90,9 @@ type fixture struct {
 	// networkUp is the reading of the network at the next reopen (story
 	// 6.2); nil: none.
 	networkUp func() bool
+	// covers answers for the sources of covers at the next reopen; nil: the
+	// network, which no test may reach.
+	covers http.RoundTripper
 }
 
 // fakeClock is a simulated monotonic clock: Sleep moves time forward at
@@ -211,12 +220,13 @@ func (f *fixture) reopen() {
 		SleepClock: sleepClock,
 		StateDir:   f.stateDir, GOOS: goos, Getenv: getenv,
 		BootTime: f.bootTime, BootID: f.bootID,
-		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list, ProgramFolder: f.procs.folder, Volume: f.volumeOf,
+		Catalog: f.cat, Clock: f.clock, CatalogClock: catalogClock, Processes: f.procs.list, ProgramFolder: f.procs.folder, Program: f.program, Start: f.start, Volume: f.volumeOf,
 		ServiceTimeout: f.serviceTimeout, Logger: f.logger,
 		GateTimeout: f.gateTimeout, PollEvery: f.pollEvery, Packaging: f.packaging, Hostname: f.hostname,
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
 		LicenceKeys: f.licenceKeys, WallClock: f.wallClock, BuildTime: f.buildTime,
 		HTTPClient: f.httpClient, DefaultServerURL: f.defaultServer, NetworkUp: f.networkUp,
+		CoversTransport: f.covers,
 	})
 	if err != nil {
 		f.t.Fatal(err)

@@ -57,6 +57,7 @@ release() { # DIR VERSION SEED
   }
   add "$1" "SyncSave-$2-x64-setup.exe" "$3" setup "desktop windows-amd64"
   add "$1" "SyncSave-$2-x86_64.AppImage" "$3" appimage "desktop linux-amd64"
+  add "$1" "SyncSave-$2-macos.dmg" "$3" macos "desktop darwin-universal"
   add "$1" "syncsave-$2-linux-amd64" "$3" daemon "daemon linux-amd64"
   add "$1" "SyncSave-$2-arm64.muxzip" "$3" muos "muos linux-arm64"
   add "$1" "SyncSave-$2-decky.zip" "$3" decky "decky linux-amd64"

@@ -143,11 +143,11 @@ func scanMelonDS(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) {
 func scanROMFiles(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) {
 	s := newROMFileScan(a, fr, env)
 	defer func() { warnDenied(env.Logger, a, s.denied) }()
-	if scope.Denied(path.Join(fr.end, a.SaveLayout)) {
+	if scope.Denied(path.Join(fr.end, fr.layout)) {
 		s.denied++
 		return s.emu, nil
 	}
-	dir := filepath.Join(fr.root, filepath.FromSlash(a.SaveLayout))
+	dir := filepath.Join(fr.root, filepath.FromSlash(fr.layout))
 	set, found := readROMFileSettings(a, fr.root, env)
 	if found {
 		s.addSettings(set)
@@ -163,10 +163,10 @@ func scanROMFiles(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) 
 			return Emulator{}, err
 		}
 		s.addVacant(dir)
-	case found && a.SaveLayout == ".":
+	case found && fr.layout == ".":
 		s.scanBesideROMs()
 		s.addVacant("")
-	case a.SaveLayout != "." && isDir(env.FS, dir), fr.method != MethodManual:
+	case fr.layout != "." && isDir(env.FS, dir), fr.method != MethodManual:
 		if !isDir(env.FS, dir) {
 			return s.emu, nil
 		}
@@ -425,7 +425,7 @@ func (s *romFileScan) scanFolder(dir string) error {
 		}) {
 			continue
 		}
-		s.addSave(dir, name, hash)
+		s.addSave(dir, name, hash, roms)
 	}
 	s.addFileDir(dir)
 	return nil
@@ -450,7 +450,7 @@ func (s *romFileScan) scanBesideROMs() {
 		}
 		hash, isROM := s.hash(g.base, s.games[g])
 		if isROM {
-			s.addSave(g.dir, name, hash)
+			s.addSave(g.dir, name, hash, s.games[g])
 		}
 	}
 }
@@ -480,7 +480,7 @@ func (s *romFileScan) scanSubfolders() {
 				continue
 			}
 			if hash, isROM := s.hash(base, roms); isROM {
-				s.addSave(dir, name, hash)
+				s.addSave(dir, name, hash, roms)
 				s.addFileDir(dir)
 			}
 		}
@@ -538,7 +538,7 @@ func (s *romFileScan) addVacant(dir string) {
 			continue
 		}
 		before := len(s.emu.Saves)
-		s.addSave(at, name, hash)
+		s.addSave(at, name, hash, roms)
 		if len(s.emu.Saves) > before {
 			s.emu.Saves[before].Vacant = true
 			s.addFileDir(at)
@@ -565,9 +565,9 @@ func (s *romFileScan) isTaken(dir, name string) bool {
 	return s.taken[filepath.Join(s.realDir(dir), name)]
 }
 
-// addSave adds the save dir/name once, even when two paths lead to its
+// addSave adds the save dir/name, whose candidate ROMs are roms, once, even when two paths lead to its
 // folder (a link, or the letter case of a drive).
-func (s *romFileScan) addSave(dir, name, hash string) {
+func (s *romFileScan) addSave(dir, name, hash string, roms []romRef) {
 	key := filepath.Join(s.realDir(dir), name)
 	if s.taken[key] || strings.HasPrefix(name, ".") {
 		return
@@ -576,6 +576,10 @@ func (s *romFileScan) addSave(dir, name, hash string) {
 	if scope.Denied(path.Join(filepath.ToSlash(filepath.Base(dir)), name)) {
 		s.denied++
 		return
+	}
+	rom, archived := "", false
+	if hash != "" {
+		rom, archived = onlyROM(roms, s.a, s.env)
 	}
 	if hash == "" && s.env.Pinned != nil {
 		if id, h, ok := s.env.Pinned(filepath.Join(dir, name)); ok && id == s.a.ID {
@@ -589,7 +593,7 @@ func (s *romFileScan) addSave(dir, name, hash string) {
 	}
 	s.emu.Saves = append(s.emu.Saves, Save{
 		ProfileID: adapters.DeviceProfile, TitleID: title, Dir: dir, File: name,
-		ROMHash: hash, Ref: ref, Key: deviceKey(s.a, title),
+		ROMHash: hash, ROM: rom, ROMArchived: archived, Ref: ref, Key: deviceKey(s.a, title),
 	})
 }
 

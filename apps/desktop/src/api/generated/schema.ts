@@ -762,6 +762,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/game-images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Give the picture of a game of this device
+         * @description The picture that `image_id`, `cover_id` or `icon_id` of a game of the
+         *     library names, as a PNG: a cover the player already has on this device,
+         *     or one downloaded with their agreement (`GET /v1/covers`), or what an
+         *     emulator, a save or a game file holds. This request downloads nothing,
+         *     and no picture is ever sent (INV-1, INV-2). The id is the one of its
+         *     content: the same id always gives the same picture, and a change of
+         *     picture changes the id.
+         */
+        get: operations["gameImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/covers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tell whether the covers of the games are downloaded, and from where
+         * @description Off until the player agrees (`allowed`). Covers are then downloaded
+         *     from the device straight to the `sources`, never through the Service,
+         *     only while the shelf shows covers (`shown`), and never during a game.
+         *     A source receives the code of one game, or its cleaned name, and nothing
+         *     else. What is downloaded stays on this device.
+         */
+        get: operations["covers"];
+        put?: never;
+        /**
+         * Keep the agreement of the player, or what the shelf shows
+         * @description An absent field stays as it is. `language`, the one of the screen, picks
+         *     the box of a game sold in several languages. `allowed` is the answer of the player:
+         *     false stops the downloads and deletes the covers downloaded, not the
+         *     ones the player has beside their games. `shown` is what the shelf shows:
+         *     the screen sends it when the player switches between covers and
+         *     cartridges; false stops the downloads and deletes nothing.
+         */
+        post: operations["setCovers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/covers/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the downloaded cover of a game, for good
+         * @description For a cover that is wrong or unwanted: it is deleted, and none is
+         *     downloaded again for this game on this device. Only for a game with a
+         *     `cover_source`: a cover the player has beside their games is a file of
+         *     theirs, which SyncSave never touches.
+         */
+        post: operations["removeCover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/games/open": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put a playthrough in place, then open its game
+         * @description The "Play" of the shelf. Makes `playthrough` the active one of the
+         *     game when it is not (AD-25), prepares the emulator as
+         *     `POST /v1/prepare` does, under the same gate, then starts the
+         *     emulator on that game. The game opens only when its folder holds the
+         *     playthrough asked, or when the player changes nothing and the Service
+         *     does not answer: the game then opens with what this device holds, as
+         *     for any prepare. Nothing opens while an emulator of the same program
+         *     runs, nor during an update of SyncSave. Two requests in a row open
+         *     one game.
+         *
+         *     The executable is the one this device saw the player run, never one
+         *     that a request, a save or the Service names. Every outcome below is an
+         *     answer 200.
+         */
+        post: operations["openGame"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/games/confirm": {
         parameters: {
             query?: never;
@@ -1259,10 +1373,11 @@ export interface paths {
         };
         /**
          * Give what the mark over a running game shows
-         * @description For the shell of the desktop application on Windows, which reads it
-         *     every few seconds while an emulator is in front: neither the disk nor a
-         *     synchronisation in progress is waited for. Elsewhere the list is empty
-         *     and there is never a notice.
+         * @description For the shell of the desktop application: on Windows it reads it every
+         *     few seconds while an emulator is in front, and on every system once a
+         *     game it opened has ended. Neither the disk nor a synchronisation in
+         *     progress is waited for. There is a notice on Windows only, and the list
+         *     is empty without the desktop application.
          */
         get: operations["play"];
         put?: never;
@@ -1480,7 +1595,17 @@ export interface components {
              *     `muos`; absent when none.
              */
             firmware?: string;
+            denied_emulators?: components["schemas"]["DeniedEmulators"];
         };
+        /**
+         * @description Names of the emulators whose folders the system (macOS) does not let
+         *     the Daemon read, until the Player allows it; absent when there are
+         *     none, and from an older Daemon.
+         * @example [
+         *       "RetroArch"
+         *     ]
+         */
+        DeniedEmulators: string[];
         EmulatorResult: {
             adapter: string;
             display_name: string;
@@ -1572,6 +1697,12 @@ export interface components {
             id: components["schemas"]["LibraryId"];
             /** @description Absent for the main Profile until the player names it. */
             name?: string;
+            /**
+             * @description Its place in the account, 0 for the main one, archived Profiles
+             *     counted: a new name or an archive never changes it. The colour of
+             *     a player follows it on every Device.
+             */
+            rank: number;
         };
         LibraryGame: {
             system: string;
@@ -1582,8 +1713,129 @@ export interface components {
             format_family: string;
             /** @description A memory card of several games, which starts no playthrough; absent otherwise. */
             shared?: boolean;
+            /**
+             * @description The name of the console as the player knows it, the same in every
+             *     language; absent when this Daemon does not know it.
+             * @example Nintendo DS
+             */
+            system_name?: string;
+            image_id?: components["schemas"]["ImageId"];
+            /**
+             * @description What the picture of `image_id` is; present whenever `image_id` is.
+             *     `cover`: the front of the box, of any proportions, that the player
+             *     already has beside their games or in another launcher, or that was
+             *     downloaded with their agreement. `icon`: the
+             *     small picture that the game, its save or its emulator holds, 16 to
+             *     256 pixels a side.
+             * @enum {string}
+             */
+            image_kind?: "cover" | "icon";
+            /**
+             * @description The cover of the game, when this device has one; `image_id` is then
+             *     the same. Absent from an older Daemon too: read `image_id` and
+             *     `image_kind`.
+             */
+            cover_id?: components["schemas"]["ImageId"];
+            /**
+             * @description The icon of the game, when this device has one, whether or not it
+             *     has a cover: the screen goes from one to the other without asking
+             *     again.
+             */
+            icon_id?: components["schemas"]["ImageId"];
+            /**
+             * @description The name of the site the cover of `cover_id` was downloaded from;
+             *     absent for a cover the player already had. Present: `POST
+             *     /v1/covers/remove` removes it.
+             * @example GameTDB
+             */
+            cover_source?: string;
+            /**
+             * @description `POST /v1/games/open` opens this very game. False: it opens the
+             *     emulator only, on its list of games. Absent: an older Daemon,
+             *     which opens nothing.
+             */
+            opens_game?: boolean;
             /** @description Those of the Profile of this Device that are not archived, the main one first; never null. */
             playthroughs: components["schemas"]["LibraryPlaythrough"][];
+        };
+        /**
+         * @description Id of the picture of a game, the hash of its content, for
+         *     `GET /v1/game-images`; absent from a game without a picture.
+         */
+        ImageId: string;
+        GameImage: {
+            /**
+             * @description The picture, a PNG: a cover of 512 pixels a side at most, or an
+             *     icon of 256 at most, often 32 or 48.
+             */
+            png: string;
+        };
+        Covers: {
+            /**
+             * @description Covers can be downloaded on this device: a source is in the signed
+             *     catalogue in use. False: do not offer it.
+             */
+            available: boolean;
+            /** @description The player agreed. False until they do. */
+            allowed: boolean;
+            /** @description The player answered once, yes or no; do not ask by yourself again. */
+            answered: boolean;
+            /** @description The shelf shows covers, and not the cartridges. False at first. */
+            shown: boolean;
+            /** @description The sites asked, for the text of the agreement and for the link they ask for; never null. */
+            sources: components["schemas"]["CoverSource"][];
+        };
+        CoverSource: {
+            /** @example GameTDB */
+            name: string;
+            /**
+             * Format: uri
+             * @description The home page of the site.
+             * @example https://www.gametdb.com/
+             */
+            url: string;
+        };
+        CoversRequest: {
+            allowed?: boolean;
+            shown?: boolean;
+            /** @example fr */
+            language?: string;
+        };
+        CoverRef: {
+            adapter: string;
+            title_id: string;
+        };
+        OpenGameRequest: {
+            /**
+             * @description The one of the game in the library.
+             * @example melonds
+             */
+            adapter: string;
+            title_id: string;
+            playthrough?: components["schemas"]["LibraryId"];
+        };
+        OpenGameResult: {
+            /**
+             * @description `opened_game`: the game starts on the playthrough asked.
+             *     `opened_emulator`: the playthrough is in place and the emulator
+             *     starts on its list of games. With every other outcome nothing
+             *     opened. `emulator_open`: the emulator runs already; the player
+             *     closes it first. `offline`: the Service does not answer, and the
+             *     playthrough asked is not the one this device holds. `not_sent`:
+             *     the last progress of the game did not reach the account yet, so
+             *     another playthrough cannot take its place. `conflict`: the player
+             *     has a choice to make first. `no_program`: this device does not
+             *     know where the emulator is; it learns it the first time the
+             *     player starts it. `failed`: anything else, such as an update of
+             *     SyncSave in progress; trying again may work.
+             * @enum {string}
+             */
+            outcome: "opened_game" | "opened_emulator" | "emulator_open" | "offline" | "not_sent" | "conflict" | "no_program" | "failed";
+            /**
+             * @description Name of the emulator, for the message to the player.
+             * @example melonDS
+             */
+            emulator: string;
         };
         LibraryPlaythrough: {
             id: components["schemas"]["LibraryId"];
@@ -1595,6 +1847,16 @@ export interface components {
             here: boolean;
             /** @description The account has a save of it. */
             started: boolean;
+            /**
+             * Format: date-time
+             * @description When the Service received its last progress, by the Service clock
+             *     (INV-16); absent when unknown.
+             */
+            last_saved_at?: string;
+            /** @description The Device that made it; absent when unknown. */
+            last_device_name?: string;
+            /** @description That Device is this one; absent otherwise. */
+            last_on_this_device?: boolean;
         };
         LibraryProfileRequest: {
             id?: components["schemas"]["LibraryId"];
@@ -1650,7 +1912,10 @@ export interface components {
          *     (the download failed; tried again), `offline` (with `unverified`),
          *     `storage_error` (a 5xx of the Service without a known code),
          *     `non_portable_path`, `unknown_adapter`, `invalid_path`,
-         *     `read_error`, `write_error`, `archive_missing`, `head_unknown`,
+         *     `read_error`, `folder_access_denied` (the system refuses to show the
+         *     folder of the save to the Daemon, as macOS does until the Player
+         *     allows it; nothing is sent nor written, and the save is not taken for
+         *     a deleted one), `write_error`, `archive_missing`, `head_unknown`,
          *     `empty` (up to date, no file in scope); otherwise the code of the
          *     Service (`invalid_device_token`, `sync_disabled`, `version_mismatch`...).
          *     Since story 7.2, a Version that waits in the queue while the licence
@@ -1775,6 +2040,7 @@ export interface components {
              *     Daemon alone, from the one of a console and from an older Daemon.
              */
             update?: components["schemas"]["UpdateState"];
+            denied_emulators?: components["schemas"]["DeniedEmulators"];
         };
         /**
          * @description A game session of an emulator, from `prepare` to `finish` (OKR-3).
@@ -2577,7 +2843,7 @@ export interface components {
              * @enum {string}
              */
             kind: "daemon" | "desktop" | "muos";
-            /** @description Target of this Daemon (windows-amd64, linux-amd64, linux-arm64, linux-armv7); empty when the distribution has none. */
+            /** @description Target of this Daemon (windows-amd64, linux-amd64, linux-arm64, linux-armv7, darwin-universal); empty when the distribution has none. */
             target: string;
             /**
              * @description Stable code of a refusal, of a disabled or of a postponed update,
@@ -2586,7 +2852,9 @@ export interface components {
              *     update_invalid_signature, update_size_mismatch,
              *     update_digest_mismatch, update_downgrade, update_no_file,
              *     update_unreachable, update_install_failed,
-             *     update_invalid_package, update_game_running, not_enrolled.
+             *     update_invalid_package, update_game_running, not_enrolled,
+             *     update_app_misplaced (the application of macOS does not run from
+             *     an Applications folder: nothing is asked nor replaced).
              */
             code?: string;
             /** @description True once a version is installed. */
@@ -2824,6 +3092,23 @@ export interface components {
             conflict_versions?: components["schemas"]["VersionId"][];
         };
         /**
+         * @description Origin of the Head of a Save, for the player to recognise it: the
+         *     Device whose commit first recorded that Version in the Save, and when
+         *     the Service received it. Absent without a Head, and from a Service
+         *     older than this field.
+         */
+        HeadInfo: {
+            /** Format: uuid */
+            device_id: string;
+            /** @description Current name of that Device, removed or not. */
+            device_name: string;
+            /**
+             * Format: date-time
+             * @description By the Service clock, in UTC (INV-16).
+             */
+            received_at: string;
+        };
+        /**
          * @description A Version as the Service received it in a Save. `received_at` is the
          *     Service clock; it alone orders Versions (INV-16).
          */
@@ -2897,6 +3182,7 @@ export interface components {
             key: components["schemas"]["SaveKey"];
             /** @description Current Head of the Save; null when it has none. */
             head: string | null;
+            head_info?: components["schemas"]["HeadInfo"];
             /**
              * @description Open Conflicts of the Save, ordered by `opened_at` then
              *     `conflict_id`; empty when there is none, never null.
@@ -4287,6 +4573,218 @@ export interface operations {
             500: components["responses"]["InternalError"];
             502: components["responses"]["ServiceError"];
             503: components["responses"]["ServiceUnreachable"];
+        };
+    };
+    gameImage: {
+        parameters: {
+            query: {
+                image_id: components["schemas"]["ImageId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GameImage"];
+                };
+            };
+            /** @description `invalid_request`: no `image_id`, or one that is not an id. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `unknown_image`: this device has no such picture any more; read the library again. `not_found`: this Daemon gives no picture. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    covers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The state of the covers on this device. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Covers"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this Daemon downloads no cover. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    setCovers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoversRequest"];
+            };
+        };
+        responses: {
+            /** @description The state of the covers on this device. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Covers"];
+                };
+            };
+            /** @description `invalid_request`: no field, or a `language` that is not one. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `not_found`: this Daemon downloads no cover. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    removeCover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoverRef"];
+            };
+        };
+        responses: {
+            /** @description The library, without that cover. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryResult"];
+                };
+            };
+            /** @description `invalid_request`: no `adapter` or no `title_id`. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `unknown_image`: this device has no downloaded cover of this game. `not_found`: this Daemon downloads no cover. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    openGame: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenGameRequest"];
+            };
+        };
+        responses: {
+            /** @description What became of it. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OpenGameResult"];
+                };
+            };
+            /** @description `invalid_request`: no body, an unknown field, no `adapter` or `title_id`, or a `playthrough` that is not an id. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            401: components["responses"]["InvalidLocalToken"];
+            403: components["responses"]["ForbiddenHost"];
+            /** @description `unknown_game` (no save of this Device is that game), `unknown_adapter`, `unknown_playthrough`, or `not_found`: this Daemon opens no game. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            409: components["responses"]["NotEnrolled"];
+            413: components["responses"]["RequestTooLarge"];
+            500: components["responses"]["InternalError"];
         };
     };
     confirmGame: {

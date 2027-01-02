@@ -45,19 +45,28 @@ wait_for_device() {
 }
 
 mkdir -p screens
-(cd "$root/internal/e2e" && SYNCSAVE_HARNESS=1 SYNCSAVE_HARNESS_APKS="$apks" exec "$apks/harness" -test.run '^TestHarness$' -test.timeout 55m -test.v) >harness.log 2>&1 &
+(cd "$root/internal/e2e" && SYNCSAVE_HARNESS=1 SYNCSAVE_HARNESS_APKS="$apks" exec "$apks/harness" -test.run '^TestHarness$' -test.timeout 85m -test.v) >harness.log 2>&1 &
 trap 'curl -s http://127.0.0.1:8090/quit || true; wait || true' EXIT
 timeout 180 bash -c 'until curl -sf http://127.0.0.1:8090/devices >/dev/null; do sleep 1; done' || { cat harness.log; exit 1; }
 
 wait_for_device
 adb logcat -G 8M
 adb shell settings put global hide_error_dialogs 1
+# "Viewing full screen", which Android puts over a game the first time.
+adb shell settings put secure immersive_mode_confirmations confirmed
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb shell settings put global $scale 0
 done
 adb shell mkdir -p /sdcard/SyncSaveScreens
 adb install "$apks/app-e2e.apk"
 adb install -t "$apks/app-e2e-androidTest.apk"
+
+# The emulators that players have (real-emulators.sh), and the core of the
+# trials, for MelonTest and RetroArchTest.
+for apk in "$root"/real/*.apk; do
+  if [ -e "$apk" ]; then adb push "$apk" "/data/local/tmp/real-$(basename "$apk")" >/dev/null; fi
+done
+adb push "$apks/trial_core.so" /data/local/tmp/ >/dev/null
 
 # The tests install and remove these ones themselves (story 10.4).
 for apk in "$apks"/emulators-*-debug.apk; do adb push "$apk" /data/local/tmp/ >/dev/null; done
@@ -68,7 +77,7 @@ done
 adb push trees /data/local/tmp/ >/dev/null
 
 # FoldersTest leaves the console linked, for what follows.
-all="ClosureTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest"
+all="ClosureTest OpenTest MelonTest RetroArchTest PathTest PathScreensTest ShelfTest ShelfScreensTest PlayTest BackgroundTest ScreensTest FolderScreensTest AccountTest UpdateTest FoldersTest"
 control=http://127.0.0.1:8090
 # Android 11 ends SyncSave when it gives this one (UpdateTest).
 if [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = 30 ]; then
@@ -150,6 +159,7 @@ updates_itself() {
   adb shell am force-stop $package
   adb shell appops set $package REQUEST_INSTALL_PACKAGES default
   adb shell am start -W -n $package/app.syncsave.android.MainActivity
+  tap "Player 1" || return 0
   tap "Update" || return 0
   tap "Continue" || return 0
   sleep 3
@@ -220,6 +230,7 @@ play AfterKillTest
 # Android, before and after another start of the system, never opened.
 curl -sf "$control/play?case=melonds&words=$(encoded "comet at level 3")"
 adb shell am start -W -n $package/app.syncsave.android.MainActivity
+tap "Player 1" || true
 sleep 8
 adb shell input keyevent KEYCODE_HOME
 sleep 5
@@ -264,8 +275,8 @@ if grep -qFf secrets.txt logcat.txt; then failed "a device token or a pairing co
 rm -f secrets.txt
 # Nor the name of a game of the player: no test looks for this one. Android
 # itself writes the files any application opens or no longer finds (MediaProvider,
-# ExternalStorage).
-if grep "Deep Cave" logcat.txt | grep -vE ' (MediaProvider|ExternalStorage): '; then
+# ExternalStorage), and a test that fails writes what it saw (TestRunner).
+if grep "Deep Cave" logcat.txt | grep -vE ' (MediaProvider|ExternalStorage|TestRunner): '; then
   failed "the name of a game is in the journal"
 fi
 

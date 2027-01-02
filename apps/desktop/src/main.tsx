@@ -8,10 +8,10 @@ import './styles.css';
 const root = document.getElementById('root');
 if (root) {
   const transport = defaultTransport();
-  void transport.startedInBackground().then((background) =>
+  void Promise.all([transport.startedInBackground(), transport.startedAfterGame()]).then(([background, after]) =>
     createRoot(root).render(
       <StrictMode>
-        <App transport={transport} lang={initialLanguage()} background={background} />
+        <App transport={transport} lang={initialLanguage()} background={background} after={after} />
       </StrictMode>,
     ),
   );

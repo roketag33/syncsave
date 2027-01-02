@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
@@ -63,6 +64,10 @@ type LibraryResult struct {
 type LibraryProfile struct {
 	ID   string `json:"id"`
 	Name string `json:"name,omitempty"`
+	// Rank is its place in the account, 0 for the main one, the archived ones
+	// counted: a name or an archive never changes it, so a colour may follow it
+	// on every device.
+	Rank int `json:"rank"`
 }
 
 // LibraryGame is a game of this device with its Playthroughs in the Profile of
@@ -75,7 +80,19 @@ type LibraryGame struct {
 	// their saves have each their own Playthroughs.
 	FormatFamily string `json:"format_family"`
 	// Shared: a memory card of several games, which starts no Playthrough.
-	Shared       bool                 `json:"shared,omitempty"`
+	Shared bool `json:"shared,omitempty"`
+	// SystemName, ImageID, ImageKind and OpensGame are for the shelf (shelf.go): the name
+	// of the console, the picture of the game, and whether OpenGame opens that
+	// very game.
+	SystemName string `json:"system_name,omitempty"`
+	ImageID    string `json:"image_id,omitempty"`
+	ImageKind  string `json:"image_kind,omitempty"`
+	OpensGame  bool   `json:"opens_game"`
+	// CoverID and IconID are its two pictures, each when this device has it, and
+	// CoverSource the site a downloaded cover came from.
+	CoverID      string               `json:"cover_id,omitempty"`
+	IconID       string               `json:"icon_id,omitempty"`
+	CoverSource  string               `json:"cover_source,omitempty"`
 	Playthroughs []LibraryPlaythrough `json:"playthroughs"`
 }
 
@@ -89,6 +106,12 @@ type LibraryPlaythrough struct {
 	Here bool `json:"here"`
 	// Started: the account has a save of it.
 	Started bool `json:"started"`
+	// LastSavedAt and LastDeviceName tell when the Service received its last
+	// progress (INV-16) and which device made it; LastOnThisDevice, that it is
+	// this one. Absent when unknown: no save yet, or an older Service.
+	LastSavedAt      *time.Time `json:"last_saved_at,omitempty"`
+	LastDeviceName   string     `json:"last_device_name,omitempty"`
+	LastOnThisDevice bool       `json:"last_on_this_device,omitempty"`
 }
 
 // PlaythroughRequest writes a Playthrough of a game of this device.
@@ -480,12 +503,15 @@ func (o *Ops) libraryResult(st *state.State) LibraryResult {
 	if lib == nil {
 		lib = &protocol.Library{}
 	}
-	for _, p := range lib.Profiles {
-		switch {
-		case p.ID == protocol.MainID:
+	rank := 0
+	for _, p := range lib.Profiles { // in the order of their creation
+		if p.ID == protocol.MainID {
 			res.Profiles[0].Name = p.Name
-		case !p.Archived:
-			res.Profiles = append(res.Profiles, LibraryProfile{ID: p.ID, Name: p.Name})
+			continue
+		}
+		rank++
+		if !p.Archived {
+			res.Profiles = append(res.Profiles, LibraryProfile{ID: p.ID, Name: p.Name, Rank: rank})
 		}
 	}
 	index := map[protocol.SaveKey]int{}
@@ -499,11 +525,18 @@ func (o *Ops) libraryResult(st *state.State) LibraryResult {
 		if !seen {
 			i = len(res.Games)
 			index[key] = i
+			pics := o.imagesOf(a.System, b.TitleID)
 			res.Games = append(res.Games, LibraryGame{
 				System: a.System, TitleID: b.TitleID, Adapter: a.ID,
 				FormatFamily: key.FormatFamily, Shared: a.KeyFamily == adapters.KeyFamilyMemoryCard,
 				Playthroughs: o.playthroughs(st, lib, res.Profile, a, key),
+				SystemName:   systemNames[a.System], ImageID: pics.image, ImageKind: pics.kind,
+				CoverID: pics.cover, IconID: pics.icon, CoverSource: pics.source,
 			})
+		}
+		if g := &res.Games[i]; !g.OpensGame && o.shelf.opens[gameOf{a.ID, b.TitleID}] {
+			// Of the emulators that share the save, one that opens the game.
+			g.Adapter, g.OpensGame = a.ID, true
 		}
 		for j := range res.Games[i].Playthroughs {
 			p := &res.Games[i].Playthroughs[j]
@@ -523,7 +556,12 @@ func (o *Ops) playthroughs(st *state.State, lib *protocol.Library, profile strin
 	entry := func(id, name string) LibraryPlaythrough {
 		save := o.keyWith(a, key.TitleID, slotID(profile, id))
 		_, started := st.KnownHeadOf(save)
-		return LibraryPlaythrough{ID: id, Name: name, Active: id == active, Started: started || knownHead(st, save, false) != nil}
+		p := LibraryPlaythrough{ID: id, Name: name, Active: id == active, Started: started || knownHead(st, save, false) != nil}
+		if info := st.HeadInfoOf(save); info != nil {
+			p.LastSavedAt, p.LastDeviceName = &info.ReceivedAt, info.DeviceName
+			p.LastOnThisDevice = st.DeviceID != "" && info.DeviceID == st.DeviceID
+		}
+		return p
 	}
 	main, out := entry(protocol.MainID, ""), []LibraryPlaythrough{}
 	hidden := false
@@ -713,7 +751,7 @@ func (o *Ops) startFrom(ctx context.Context, c *service.Client, st *state.State,
 	case err != nil:
 		return serviceError(err, "start this playthrough")
 	}
-	st.SetKnownHead(key, &resp.Head)
+	st.SetKnownHead(key, &resp.Head, resp.HeadInfo)
 	return nil
 }
 

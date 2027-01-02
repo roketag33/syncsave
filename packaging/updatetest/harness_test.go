@@ -236,7 +236,11 @@ func publishedFile(t *testing.T, kind string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, ok := m.Lookup(kind, runtime.GOOS+"-"+runtime.GOARCH)
+	target := runtime.GOOS + "-" + runtime.GOARCH
+	if runtime.GOOS == "darwin" {
+		target = releasesign.TargetDarwinUniversal
+	}
+	f, ok := m.Lookup(kind, target)
 	if !ok {
 		t.Fatalf("the release has no %s for this system", kind)
 	}

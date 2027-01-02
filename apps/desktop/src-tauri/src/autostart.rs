@@ -25,8 +25,9 @@
 //! in place before an update, without telling it so)
 //! [HYPOTHÈSE : désactiver le démarrage sous Windows pose un marqueur que
 //! l'installateur respecte] [HYPOTHÈSE : le marqueur AutostartDisabled
-//! survit à la désinstallation, comme le dossier d'état]. Elsewhere the
-//! setting is not supported.
+//! survit à la désinstallation, comme le dossier d'état]. On macOS: an agent
+//! of the player, for an application in an Applications folder only
+//! (macapp.rs). Elsewhere the setting is not supported.
 //!
 //! Nothing here fails the application: an error is logged (an
 //! `io::ErrorKind`, never a path) and the application goes on.
@@ -222,8 +223,15 @@ fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// Writes the autostart entry when the application runs from an AppImage on
-/// Linux; does nothing elsewhere. Never fails: an error is logged.
+/// Linux, or from an Applications folder on macOS; does nothing elsewhere. Never fails: an error is logged.
 pub fn ensure_from_env() {
+    #[cfg(target_os = "macos")]
+    if let Err(err) = platform::ensure() {
+        log_line(
+            &format!("could not write the login agent: {:?}", err.kind()),
+            "",
+        );
+    }
     if !cfg!(target_os = "linux") {
         return;
     }
@@ -342,8 +350,48 @@ mod platform {
     }
 }
 
+/// macOS: the agent of the player.
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::{fs, io};
+
+    use super::{replace_entry, AutostartState, UNSUPPORTED};
+    use crate::macapp::{agent_content, agent_off, installed};
+
+    /// Writes the agent of the installed application, unless the player turned
+    /// it off.
+    pub fn ensure() -> io::Result<()> {
+        let Some(here) = installed() else {
+            return Ok(());
+        };
+        let content = agent_content(&here.exe, true);
+        match fs::read_to_string(&here.agent) {
+            Ok(existing) if existing == content || agent_off(&existing) => Ok(()),
+            _ => replace_entry(&here.agent, &content),
+        }
+    }
+
+    pub fn state() -> AutostartState {
+        match installed() {
+            Some(here) => AutostartState {
+                supported: true,
+                enabled: fs::read_to_string(&here.agent)
+                    .is_ok_and(|existing| !agent_off(&existing)),
+            },
+            None => UNSUPPORTED,
+        }
+    }
+
+    pub fn set(enabled: bool) -> io::Result<()> {
+        let Some(here) = installed() else {
+            return Err(io::Error::from(io::ErrorKind::Unsupported));
+        };
+        replace_entry(&here.agent, &agent_content(&here.exe, enabled))
+    }
+}
+
 /// Any other system: not supported.
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 mod platform {
     use std::io;
 

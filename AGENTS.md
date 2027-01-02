@@ -24,16 +24,18 @@ Dans `_bmad-output/initiative-syncsave/` :
 
 - ticket d'initiative : `initiative-syncsave.md` ; epics et stories : `tickets/` ;
 - périmètre, invariants, questions ouvertes : `prd-syncsave/prd-syncsave.md` ;
-- décisions d'architecture (AD-01 à AD-24) et contrats : `arch-spine-syncsave/arch-spine-syncsave.md` ; placer le nouveau code aux emplacements de sa section Monorepo ;
+- décisions d'architecture (AD-01 à AD-26) et contrats : `arch-spine-syncsave/arch-spine-syncsave.md` ; placer le nouveau code aux emplacements de sa section Monorepo ;
 - UX : `ux-system-syncsave/EXPERIENCE.md` et `ux-system-syncsave/DESIGN.md`.
 
 Android : façade Go `mobile/`, application `apps/android/app`, pilote SAF `apps/android/saf` et ses essais, vérifiés par `.github/workflows/android.yml` (`gh workflow run android --ref BRANCHE`, avec `-f emulators='[]'` pour sauter les essais SAF et `-f app_tests='PlayTest'` pour n'en jouer que certains), à part de la CI. L'APK à installer à la main est l'artefact `syncsave-android-debug` ; sa clé `apps/android/keys/` est publique et ne signe que `.debug` et `.e2e`. La version à publier (`app.syncsave`) est construite sans signature par la CI (`packaging/android/build.sh`) et signée par `release.yml` seul (`packaging/android/sign.sh`) ; la clé, que l'utilisateur crée avec `packaging/android/create-key.sh`, n'entre jamais dans le dépôt.
+
+Mac : moteur `*_darwin.go`, mise à jour `internal/client/macapp`, paquet `packaging/macos/`, essais `packaging/updatetest/darwin_test.go`. Tout tourne dans `.github/workflows/mac.yml`, appelé par `ci.yml`, sur Apple Silicon et Intel ; l'image à installer à la main est l'artefact `package-macos`. Sur un autre système, contrôler avec `GOOS=darwin go vet ./...`. Un émulateur de plus sur Mac : chemin et nom du processus pris dans son code source, et notés au registre (section « Le 2027-01-01 : le Mac »).
 
 Contrats d'API et de format : `contracts/` ; déploiement roketlab (Compose, Dockerfile, `.env.example`) : `deploy/roketlab/`.
 
 ## Lancer et vérifier
 
-- Vérifier comme la CI (`.github/workflows/ci.yml`) : `gofmt -l .` vide, `go vet ./...` puis `GOOS=windows go vet ./...`, `go mod verify`, `go mod tidy -diff`, `go test -count=1 ./...`, puis avec `CGO_ENABLED=0` : `go build ./...` et les compilations de `./cmd/syncsave-server` (linux/amd64) et `./cmd/syncsave` (linux/amd64 et windows/amd64).
+- Vérifier comme la CI (`.github/workflows/ci.yml`) : `gofmt -l .` vide, `go vet ./...` puis `GOOS=windows go vet ./...` et `GOOS=darwin go vet ./...`, `go mod verify`, `go mod tidy -diff`, `go test -count=1 ./...`, puis avec `CGO_ENABLED=0` : `go build ./...` et les compilations de `./cmd/syncsave-server` (linux/amd64) et `./cmd/syncsave` (linux/amd64 et windows/amd64).
 - Contrôler Compose avec `docker compose --env-file deploy/roketlab/.env.example -f deploy/roketlab/compose.dev.yaml config -q`.
 - Lancer `go test` sans démarrer Docker : les tests d'intégration démarrent un Postgres embarqué par binaire de test (`internal/server/pgtest`, branché depuis `TestMain`).
 - Lancer les scripts BMad avec `uv run _bmad/scripts/<script>.py`, jamais avec `python` seul : ils déclarent Python ≥ 3.11 et leurs dépendances en en-tête PEP 723.

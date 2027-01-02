@@ -1,6 +1,6 @@
 [package]
 name = "syncsave-desktop"
-version = "0.4.0"
+version = "0.5.0"
 description = "Native shell of the desktop application: tray, window, Daemon supervision, local API relay"
 edition = "2021"
 rust-version = "1.92"
@@ -44,3 +44,23 @@ tauri-plugin-notification = "=2.8.1"
 # and its marker (src/autostart.rs).
 [target.'cfg(windows)'.dependencies]
 winreg = "0.56"
+
+# The emulator the Daemon started: its window and its end (src/program/). The
+# bindings Tauri already builds on; only features are added.
+[target.'cfg(windows)'.dependencies.windows-sys]
+version = "0.61"
+features = [
+  "Win32_Foundation",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_System_WindowsProgramming",
+  "Win32_UI_WindowsAndMessaging",
+]
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "NSRunningApplication", "NSWorkspace"] }

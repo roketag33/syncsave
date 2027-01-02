@@ -1,10 +1,11 @@
-// Global status line and "Sync now" (ECR-16), plus the offline hint
-// (E04-REQ-16): no modal, every game stays listed.
+// Who plays, or the way back from a game, the tabs, then the global status line
+// and "Sync now" (ECR-16), plus the offline hint (E04-REQ-16): no modal, every game stays
+// listed.
 import type { ReactNode } from 'react';
 import type { Translate } from '../i18n';
 import type { GlobalState } from '../model/global';
 import type { PillIcon, PillTone } from '../model/games';
-import { StatusPill } from './StatusPill';
+import { PillGlyph, StatusPill } from './StatusPill';
 
 const globalPill: Record<GlobalState['icon'], { icon: PillIcon; tone: PillTone }> = {
   ok: { icon: 'check', tone: 'ok' },
@@ -20,27 +21,29 @@ export function Header({
   onSyncNow,
   syncDisabled,
   onQuit,
-  profile = null,
+  lead,
+  tabs = null,
 }: {
   global: GlobalState;
   t: Translate;
-  onSyncNow: () => void;
+  /** Absent on the screens of one game. */
+  onSyncNow?: () => void;
   syncDisabled: boolean;
   /** Set when there may be no tray menu to quit from (E04-REQ-08). */
   onQuit?: () => void;
-  /** Who is playing, once the account has two profiles. */
-  profile?: ReactNode;
+  /** The top left: who plays, or the way back. */
+  lead: ReactNode;
+  tabs?: ReactNode;
 }) {
   const pill = global.animated
     ? { icon: 'spinner' as const, tone: 'sync' as const }
     : global.loading
       ? { icon: 'clock' as const, tone: 'neutral' as const }
       : globalPill[global.icon];
-  const lost = global.offline || global.icon === 'error' || global.icon === 'offline';
   return (
     <header className="header">
-      {/* A picture of the state the text says: at the camp, or lost. */}
-      <div className={lost ? 'header__scene header__scene--lost' : 'header__scene'} aria-hidden="true" />
+      {lead ? <div className="header__lead">{lead}</div> : null}
+      {tabs}
       <div className="header__status" role="status" aria-live="polite" data-testid="global-status">
         <StatusPill icon={pill.icon} tone={pill.tone} label={t(global.textKey, global.textArgs)} animated={global.animated} />
         {global.offline && global.textKey !== 'desktop.status.offline' ? (
@@ -48,22 +51,25 @@ export function Header({
         ) : null}
       </div>
       {/* aria-disabled, not disabled: the button keeps the keyboard focus while a sync runs (E04-REQ-20). */}
-      <button
-        type="button"
-        className="button button--primary"
-        onClick={() => {
-          if (!syncDisabled) onSyncNow();
-        }}
-        aria-disabled={syncDisabled || undefined}
-      >
-        {t('desktop.action.sync_now')}
-      </button>
+      {onSyncNow ? (
+        <button
+          type="button"
+          className="button button--secondary header__sync"
+          title={t('desktop.action.sync_now')}
+          onClick={() => {
+            if (!syncDisabled) onSyncNow();
+          }}
+          aria-disabled={syncDisabled || undefined}
+        >
+          <PillGlyph icon="spinner" />
+          <span>{t('desktop.action.sync_now')}</span>
+        </button>
+      ) : null}
       {onQuit ? (
         <button type="button" className="button button--secondary" onClick={onQuit}>
           {t('desktop.action.quit')}
         </button>
       ) : null}
-      {profile}
       {global.offline ? <p className="header__hint">{t('desktop.offline.hint')}</p> : null}
     </header>
   );

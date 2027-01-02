@@ -126,7 +126,7 @@ Les rapports anonymes des clients sont désactivés par défaut et partent seule
 - **Android :** juste après le MVP, comme l'utilisateur l'a décidé. Entre quand le prototype d'accès aux dossiers des émulateurs réussit (OQ-21).
 - **Google Drive et Dropbox** comme stockage du joueur : entrent dans une seconde vague, après WebDAV (E08) [DÉCISION DÉLÉGUÉE 2026-12-07 : OQ-9].
 - **Save states :** entrent si la demande est mesurée et si les versions d'émulateurs les rendent portables.
-- **macOS :** entre si le sondage de la page montre une demande [HYPOTHÈSE].
+- **macOS :** entré le 2027-01-01, à la demande de l'utilisateur, sans attendre le sondage [DÉCISION DE L'UTILISATEUR 2027-01-01]. Application de bureau pour macOS 13 ou plus récent, Apple Silicon et Intel dans un même fichier, avec les mêmes invariants que Windows et Linux (E04, section Mac).
 - **Conversion entre émulateurs différents** (N64, NDS, horloge GBA) : entre après le MVP, si des joueurs la demandent [HYPOTHÈSE].
 - **Endpoint WebDAV compatible RetroArch** (synchro sans agent sur Android et les firmwares) : entre après Android [HYPOTHÈSE].
 - **Intégration aux lanceurs** (ES-DE, EmuDeck, RetroDECK) et plus d'émulateurs sur consoles portables (DraStic) : entrent après le MVP [HYPOTHÈSE : ordre de la vision du brief, H-13].
@@ -640,7 +640,7 @@ Les choix les plus lourds faits sans l'utilisateur. Le 2026-12-07, une partie es
 - **Un compte SyncSave par joueur**, même avec son propre stockage, pour la licence et l'appairage (Noms partagés : Joueur ; E07, E08).
 - **Licence jamais otage** des sauvegardes (INV-15).
 - **Exclusions reprises du brief** : jeux PC classiques, partage entre joueurs, serveur chez le joueur, réglages des émulateurs (Périmètre : Jamais ; Problème et utilisateurs).
-- **Ordre des pistes « plus tard »** (macOS, conversions, endpoint WebDAV, lanceurs) (Périmètre).
+- **Ordre des pistes « plus tard »** (conversions, endpoint WebDAV, lanceurs) (Périmètre).
 - **Aucune marque Nintendo** dans le nom, l'icône ou la page (R-1, E01).
 
 Ajoutées en v1.6, pour aligner le PRD sur l'architecture et l'UX, encore à valider :

@@ -2,11 +2,15 @@
 // unit and component tests. No real save, device or token.
 import type {
   ConflictEntry,
+  Covers,
+  CoversRequest,
   ConflictsResult,
   ConflictVersions,
   HistoryEntry,
   LaunchState,
   LibraryResult,
+  OpenGameRequest,
+  OpenGameResult,
   SaveKey,
   StateCode,
   StatusBinding,
@@ -22,7 +26,9 @@ type DeviceItem = components['schemas']['DeviceItem'];
 type LicenceStatus = components['schemas']['LicenceStatus'];
 import type { CallOptions, HttpMethod } from '../api/generated/operations';
 import {
+  type AppMenuLabels,
   DaemonUnreachableError,
+  LocalApiError,
   routePath,
   type AppInfo,
   type InGameModel,
@@ -117,6 +123,9 @@ export function statusOf(saves: StatusSave[], extra: Partial<StatusResult> = {})
   return { enrolled: true, saves, queue_length: 0, upload_delays: [], sessions: null, ...extra };
 }
 
+/** The library of an account with one player and no game. */
+export const soloLibrary: LibraryResult = { profile: 'main', profiles: [{ id: 'main', rank: 0 }], games: [] };
+
 /** A Game of GET /v1/games for a Switch title id, named or not. */
 export function game(titleId: string, name?: string, extra: Partial<GameInfo> = {}): GameInfo {
   return {
@@ -180,9 +189,35 @@ export class FakeTransport implements Transport {
   /** Whether a sync reaches the Service: then GET /v1/setup says first_sync_done, as the Daemon would. */
   syncReaches = true;
   onConfirm: (body: unknown) => Promise<unknown> = async (body) => body;
-  /** What GET /v1/library answers, and what a change of it gives (AD-25). */
-  library: LibraryResult = { profile: 'main', profiles: [{ id: 'main' }], games: [] };
-  onLibrary: (path: string, body: unknown) => Promise<LibraryResult> = async () => this.library;
+  /**
+   * What GET /v1/library answers, and what a change of it gives (AD-25). By
+   * default none, as an older Daemon: the window opens on the games. With one,
+   * it asks who plays first.
+   */
+  library: LibraryResult | null = null;
+  onLibrary: (path: string, body: unknown) => Promise<LibraryResult> = async () => this.library ?? soloLibrary;
+  /** What GET /v1/game-images answers: a PNG in base64; by default this device has none any more. */
+  onGameImage: (id: string) => Promise<{ png: string }> = async () => {
+    throw new LocalApiError(404, 'unknown_image');
+  };
+  /** What GET /v1/covers answers; null is a Daemon that downloads none. */
+  covers: Covers | null = null;
+  onCovers: (body: CoversRequest) => Promise<Covers> = async (body) => {
+    this.covers = { ...(this.covers as Covers), ...body, ...(body.allowed === undefined ? {} : { answered: true }) };
+    return this.covers;
+  };
+  onRemoveCover: (body: { adapter: string; title_id: string }) => Promise<LibraryResult> = async (body) => {
+    const game = this.library?.games.find((g) => g.adapter === body.adapter && g.title_id === body.title_id);
+    if (!game) throw new LocalApiError(404, 'unknown_game');
+    for (const key of ['cover_id', 'cover_source', 'image_id', 'image_kind'] as const) delete game[key];
+    return this.library as LibraryResult;
+  };
+  /** What POST /v1/games/open answers; by default the save asked is in place and the game opens. */
+  onOpenGame: (body: OpenGameRequest) => Promise<OpenGameResult> = async (body) => {
+    const game = this.library?.games.find((g) => g.adapter === body.adapter && g.title_id === body.title_id);
+    if (game && body.playthrough) for (const p of game.playthroughs) p.active = p.here = p.id === body.playthrough;
+    return { outcome: game?.opens_game ? 'opened_game' : 'opened_emulator', emulator: 'Eden' };
+  };
   /**
    * What GET /v1/conflicts answers; when null, one entry without Versions
    * for each Save the status says is in conflict.
@@ -353,12 +388,24 @@ export class FakeTransport implements Transport {
         if (this.statusFailure) throw this.statusFailure;
         return structuredClone(this.status) as T;
       case 'GET /v1/library':
+        if (this.library === null) throw new LocalApiError(404, 'not_found');
         return structuredClone(this.library) as T;
       case 'POST /v1/library/profiles':
       case 'POST /v1/library/profile':
       case 'POST /v1/library/playthroughs':
         this.library = await this.onLibrary(path, options.body);
         return structuredClone(this.library) as T;
+      case 'GET /v1/game-images':
+        return (await this.onGameImage(options.query?.image_id ?? '')) as T;
+      case 'GET /v1/covers':
+        if (this.covers === null) throw new LocalApiError(404, 'not_found');
+        return structuredClone(this.covers) as T;
+      case 'POST /v1/covers':
+        return structuredClone(await this.onCovers(options.body as CoversRequest)) as T;
+      case 'POST /v1/covers/remove':
+        return structuredClone(await this.onRemoveCover(options.body as { adapter: string; title_id: string })) as T;
+      case 'POST /v1/games/open':
+        return (await this.onOpenGame(options.body as OpenGameRequest)) as T;
       case 'GET /v1/games':
         return { games: structuredClone(this.games) } as T;
       case 'POST /v1/sync': {
@@ -505,6 +552,28 @@ export class FakeTransport implements Transport {
   async startedInBackground(): Promise<boolean> {
     return false;
   }
+  async startedAfterGame(): Promise<string | null> {
+    return null;
+  }
+  /** What the shell was told of the games opened, in order: 'coming', then the game and whether the window comes back. */
+  plays: (string | [game: string, back: boolean])[] = [];
+  /** Whether the emulator shows; by default at once. */
+  onGameOpened: () => Promise<boolean> = async () => true;
+  async gameComing(): Promise<void> {
+    this.plays.push('coming');
+  }
+  async gameOpened(game: string, back: boolean): Promise<boolean> {
+    this.plays.push([game, back]);
+    return this.onGameOpened();
+  }
+  private gameOverHandlers = new Set<(game: string) => void>();
+  onGameOver(handler: (game: string) => void): () => void {
+    this.gameOverHandlers.add(handler);
+    return () => this.gameOverHandlers.delete(handler);
+  }
+  emitGameOver(game: string): void {
+    for (const h of this.gameOverHandlers) h(game);
+  }
   async rest(mark: string): Promise<void> {
     this.rests.push(mark);
   }
@@ -547,7 +616,14 @@ export class FakeTransport implements Transport {
   }
 
   async appInfo(): Promise<AppInfo | null> {
-    return this.appVersion === null ? null : { version: this.appVersion };
+    return this.appVersion === null ? null : { version: this.appVersion, ...this.appPlace };
+  }
+
+  /** The system and the place of the application (macOS). */
+  appPlace: { platform?: string; misplaced?: boolean } = {};
+  menuLabels: AppMenuLabels | null = null;
+  async setAppMenu(labels: AppMenuLabels): Promise<void> {
+    this.menuLabels = labels;
   }
 }
 

@@ -77,7 +77,7 @@ describe('boundary of the web view', () => {
     // keys of the local storage are not shown.
     const found = files
       .filter((f) => !f.name.startsWith('api/generated/'))
-      .filter((f) => /syncsave/i.test(code(f.text).replace(/['"]syncsave\.(?:lang|not_taken|notified_trial|notified_update|notify_state|licence_seen|ingame)['"]/g, '')))
+      .filter((f) => /syncsave/i.test(code(f.text).replace(/['"]syncsave\.(?:lang|not_taken|notified_trial|notified_update|notify_state|licence_seen|ingame|shelf_look|back_to_shelf)['"]/g, '')))
       .map((f) => f.name);
     expect(found).toEqual([]);
   });

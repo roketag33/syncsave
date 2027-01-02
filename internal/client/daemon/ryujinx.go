@@ -85,12 +85,6 @@ func absentFailure(found detect.Result, id string) (string, string) {
 	return CauseSaveAbsent, "the save folder is not on this device; nothing is sent nor written for it"
 }
 
-// absentCause is the cause of absentFailure.
-func absentCause(found detect.Result, id string) string {
-	cause, _ := absentFailure(found, id)
-	return cause
-}
-
 // launchNeeded adds to saves, for each Ryujinx fork detected whose profile
 // is chosen or that has none, and for each Save of the account (st.
 // AccountSaves) of its system, slot and Save family that it has no Binding

@@ -122,6 +122,10 @@ type FolderGame struct {
 	// first one; Pending: a received Version waits for the emulator to close.
 	State, Cause string
 	Pending      bool
+	// ROM is the file of its ROM, or of the archive that holds it when
+	// ROMArchived; "" when it is not known for sure (detect.Save.ROM).
+	ROM         string
+	ROMArchived bool
 	// Nameless: the Save is held only because its ROM is not found.
 	Nameless bool
 }
@@ -147,10 +151,12 @@ func (o *Ops) ScanFolders(ctx context.Context) ([]FolderEmulator, error) {
 		return nil, err
 	}
 	unread := o.unread
-	o.bind(st, o.identify(st, raw))
+	known := o.identify(st, raw)
+	o.bind(st, known)
 	if err := o.save(st); err != nil {
 		return nil, err
 	}
+	o.shelf.found = &known
 	var out []FolderEmulator
 	for i := range o.cat.Adapters {
 		id := o.cat.Adapters[i].ID
@@ -189,6 +195,9 @@ func (o *Ops) describeFolder(st *state.State, emu detect.Emulator, e *FolderEmul
 				continue
 			}
 			fg.Paths = append(fg.Paths, filepath.Join(s.Dir, s.File))
+			if fg.ROM, fg.ROMArchived = s.ROM, s.ROMArchived; len(fg.Paths) > 1 {
+				fg.ROM, fg.ROMArchived = "", false
+			}
 			if s.File != "" {
 				fg.Files = append(fg.Files, strings.TrimSuffix(s.File, filepath.Ext(s.File)))
 			}

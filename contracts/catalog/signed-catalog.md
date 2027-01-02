@@ -158,3 +158,12 @@ Les Liaisons existantes, leurs bases et les dossiers de sauvegarde restent intac
 - Aucune racine Android n'entre dans `roots` : le joueur désigne le dossier, et le Cœur y cherche la disposition de l'Adaptateur, trois niveaux plus bas au plus.
 - `left_screens` et `game_screens` (story 10.2, facultatifs, toujours ensemble) nomment les écrans de l'émulateur : ceux qui ne reviennent qu'une fois le jeu quitté, et ceux qui tiennent un jeu. L'application s'en sert, avec l'accès à l'usage, pour savoir qu'un jeu est quitté. Un écran absent des deux listes compte comme un jeu ouvert.
 - Une application ajoutée par un catalogue reçu, mais inconnue du manifeste de l'application Android, n'est pas reconnue comme installée ; elle reste proposée sous « Un autre émulateur ».
+
+## Sources de jaquettes
+
+`cover_sources` liste les sites auxquels un Démon peut demander les jaquettes, une fois l'accord du joueur donné (AD-27). Ce sont des noms (`gametdb`) ; le Démon connaît leurs adresses et laisse de côté un nom inconnu.
+
+- **Couper une source.** Publier un catalogue de version plus haute sans elle. Chaque Démon le lit dans les 24 h, et n'appelle plus la source. Un Démon qui vient de démarrer n'appelle rien avant d'avoir demandé le catalogue.
+- **Tout couper.** Publier un catalogue sans `cover_sources`.
+- **Compatibilité.** Les 0.3.0 et 0.4.0 publiées refusent un champ inconnu : un catalogue qui porte `cover_sources` demande `min_daemon_version` 0.5.0, et elles gardent alors le leur (`daemon_too_old`). `catalog-tool sign` et `verify` le contrôlent. Le Service doit être à jour avant de publier un tel catalogue : il le refuserait lui aussi.
+- **Attention :** un catalogue publié pour autre chose doit reprendre `cover_sources`, sinon il coupe les jaquettes.

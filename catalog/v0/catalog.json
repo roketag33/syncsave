@@ -1,7 +1,8 @@
 {
   "format_version": 0,
   "catalog_version": 1,
-  "min_daemon_version": "0.2.0",
+  "min_daemon_version": "0.5.0",
+  "cover_sources": ["gametdb"],
   "adapters": [
     {
       "id": "eden",
@@ -13,7 +14,8 @@
       "slot": "account",
       "roots": {
         "windows": ["{APPDATA}/eden"],
-        "linux": ["{XDG_DATA_HOME}/eden", "{HOME}/.local/share/eden", "{HOME}/.var/app/dev.eden_emu.eden/data/eden"]
+        "linux": ["{XDG_DATA_HOME}/eden", "{HOME}/.local/share/eden", "{HOME}/.var/app/dev.eden_emu.eden/data/eden"],
+        "darwin": ["{XDG_DATA_HOME}/eden", "{HOME}/.local/share/eden"]
       },
       "portable": ["user"],
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
@@ -23,7 +25,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["eden.exe"],
-        "linux": ["eden"]
+        "linux": ["eden"],
+        "darwin": ["eden"]
       },
       "stability_seconds": 10
     },
@@ -37,7 +40,8 @@
       "slot": "account",
       "roots": {
         "windows": ["{APPDATA}/lichii"],
-        "linux": ["{XDG_DATA_HOME}/lichii", "{HOME}/.local/share/lichii"]
+        "linux": ["{XDG_DATA_HOME}/lichii", "{HOME}/.local/share/lichii"],
+        "darwin": ["{XDG_DATA_HOME}/lichii", "{HOME}/.local/share/lichii"]
       },
       "portable": ["user"],
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
@@ -46,7 +50,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["lichii.exe"],
-        "linux": ["lichii"]
+        "linux": ["lichii"],
+        "darwin": ["lichii"]
       },
       "stability_seconds": 10
     },
@@ -60,7 +65,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -69,7 +75,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Snes9x"],
@@ -93,7 +100,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -102,7 +110,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["bsnes"],
@@ -126,7 +135,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -135,7 +145,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["FCEUmm"],
@@ -159,7 +170,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -168,7 +180,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Nestopia"],
@@ -192,7 +205,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -201,7 +215,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["mGBA"],
@@ -225,7 +240,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -234,7 +250,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Gambatte"],
@@ -258,7 +275,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -267,7 +285,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Genesis Plus GX"],
@@ -291,7 +310,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -300,7 +320,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "rom_hash": "plain",
@@ -322,7 +343,8 @@
       "slot": "account",
       "roots": {
         "windows": ["{APPDATA}/Ryujinx"],
-        "linux": ["{XDG_CONFIG_HOME}/Ryujinx", "{HOME}/.config/Ryujinx", "{HOME}/.var/app/io.github.ryubing.Ryujinx/config/Ryujinx"]
+        "linux": ["{XDG_CONFIG_HOME}/Ryujinx", "{HOME}/.config/Ryujinx", "{HOME}/.var/app/io.github.ryubing.Ryujinx/config/Ryujinx"],
+        "darwin": ["{HOME}/Library/Application Support/Ryujinx", "{HOME}/.config/Ryujinx"]
       },
       "portable": ["portable"],
       "save_layout": "bis/user/save/{save_data_id}/0",
@@ -331,7 +353,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["Ryujinx.exe"],
-        "linux": ["Ryujinx"]
+        "linux": ["Ryujinx"],
+        "darwin": ["Ryujinx"]
       },
       "stability_seconds": 10
     },
@@ -345,7 +368,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{APPDATA}/Dolphin Emulator", "{USERPROFILE}/Documents/Dolphin Emulator"],
-        "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"]
+        "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"],
+        "darwin": ["{HOME}/Library/Application Support/Dolphin"]
       },
       "portable": ["User"],
       "save_layout": "GC",
@@ -354,7 +378,8 @@
       "save_patterns": ["*.gci"],
       "processes": {
         "windows": ["Dolphin.exe"],
-        "linux": ["dolphin-emu"]
+        "linux": ["dolphin-emu"],
+        "darwin": ["DolphinQt"]
       },
       "stability_seconds": 5
     },
@@ -368,7 +393,8 @@
       "slot": "card",
       "roots": {
         "windows": ["{APPDATA}/Dolphin Emulator", "{USERPROFILE}/Documents/Dolphin Emulator"],
-        "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"]
+        "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"],
+        "darwin": ["{HOME}/Library/Application Support/Dolphin"]
       },
       "portable": ["User"],
       "save_layout": "GC",
@@ -377,7 +403,8 @@
       "save_patterns": ["*.raw"],
       "processes": {
         "windows": ["Dolphin.exe"],
-        "linux": ["dolphin-emu"]
+        "linux": ["dolphin-emu"],
+        "darwin": ["DolphinQt"]
       },
       "stability_seconds": 10
     },
@@ -391,7 +418,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{APPDATA}/Dolphin Emulator", "{USERPROFILE}/Documents/Dolphin Emulator"],
-        "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"]
+        "linux": ["{XDG_DATA_HOME}/dolphin-emu", "{HOME}/.local/share/dolphin-emu", "{HOME}/.var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu", "{HOME}/.dolphin-emu"],
+        "darwin": ["{HOME}/Library/Application Support/Dolphin"]
       },
       "portable": ["User"],
       "save_layout": "Wii/title/00010000/{title_id}/data",
@@ -400,7 +428,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["Dolphin.exe"],
-        "linux": ["dolphin-emu"]
+        "linux": ["dolphin-emu"],
+        "darwin": ["DolphinQt"]
       },
       "stability_seconds": 5
     },
@@ -414,7 +443,8 @@
       "slot": "card",
       "roots": {
         "windows": ["{USERPROFILE}/Documents/PCSX2"],
-        "linux": ["{XDG_CONFIG_HOME}/PCSX2", "{HOME}/.config/PCSX2", "{HOME}/.var/app/net.pcsx2.PCSX2/config/PCSX2"]
+        "linux": ["{XDG_CONFIG_HOME}/PCSX2", "{HOME}/.config/PCSX2", "{HOME}/.var/app/net.pcsx2.PCSX2/config/PCSX2"],
+        "darwin": ["{HOME}/Library/Application Support/PCSX2"]
       },
       "portable": ["."],
       "save_layout": "memcards",
@@ -423,7 +453,8 @@
       "save_patterns": ["*.ps2"],
       "processes": {
         "windows": ["pcsx2-qt.exe", "pcsx2.exe"],
-        "linux": ["pcsx2-qt", "pcsx2"]
+        "linux": ["pcsx2-qt", "pcsx2"],
+        "darwin": ["PCSX2"]
       },
       "stability_seconds": 10
     },
@@ -437,7 +468,8 @@
       "slot": "card",
       "roots": {
         "windows": ["{USERPROFILE}/Documents/PCSX2"],
-        "linux": ["{XDG_CONFIG_HOME}/PCSX2", "{HOME}/.config/PCSX2", "{HOME}/.var/app/net.pcsx2.PCSX2/config/PCSX2"]
+        "linux": ["{XDG_CONFIG_HOME}/PCSX2", "{HOME}/.config/PCSX2", "{HOME}/.var/app/net.pcsx2.PCSX2/config/PCSX2"],
+        "darwin": ["{HOME}/Library/Application Support/PCSX2"]
       },
       "portable": ["."],
       "save_layout": "memcards/{title_id}",
@@ -446,7 +478,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["pcsx2-qt.exe", "pcsx2.exe"],
-        "linux": ["pcsx2-qt", "pcsx2"]
+        "linux": ["pcsx2-qt", "pcsx2"],
+        "darwin": ["PCSX2"]
       },
       "stability_seconds": 10
     },
@@ -460,7 +493,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{USERPROFILE}/Documents/PPSSPP"],
-        "linux": ["{XDG_CONFIG_HOME}/ppsspp", "{HOME}/.config/ppsspp", "{HOME}/.var/app/org.ppsspp.PPSSPP/config/ppsspp"]
+        "linux": ["{XDG_CONFIG_HOME}/ppsspp", "{HOME}/.config/ppsspp", "{HOME}/.var/app/org.ppsspp.PPSSPP/config/ppsspp"],
+        "darwin": ["{HOME}/.config/ppsspp"]
       },
       "portable": ["memstick"],
       "save_layout": "PSP/SAVEDATA/{title_id}",
@@ -469,7 +503,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["PPSSPPWindows64.exe", "PPSSPPWindows.exe"],
-        "linux": ["PPSSPPSDL", "PPSSPPQt"]
+        "linux": ["PPSSPPSDL", "PPSSPPQt"],
+        "darwin": ["PPSSPPSDL", "PPSSPPGold"]
       },
       "stability_seconds": 5
     },
@@ -483,7 +518,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{USERPROFILE}/Documents/Ship of Harkinian", "{LOCALAPPDATA}/soh"],
-        "linux": ["{XDG_DATA_HOME}/soh", "{HOME}/.local/share/soh", "{HOME}/.var/app/com.shipofharkinian.ShipOfHarkinian/data/soh"]
+        "linux": ["{XDG_DATA_HOME}/soh", "{HOME}/.local/share/soh", "{HOME}/.var/app/com.shipofharkinian.ShipOfHarkinian/data/soh"],
+        "darwin": ["{HOME}/Library/Application Support/com.shipofharkinian.soh"]
       },
       "save_layout": "Save",
       "profile_pattern": "^device$",
@@ -491,7 +527,8 @@
       "save_patterns": ["*.sav"],
       "processes": {
         "windows": ["soh.exe"],
-        "linux": ["soh"]
+        "linux": ["soh"],
+        "darwin": ["soh"]
       },
       "stability_seconds": 5,
       "game_id": "SOH",
@@ -507,7 +544,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{USERPROFILE}/Documents/2 Ship 2 Harkinian", "{LOCALAPPDATA}/2s2h"],
-        "linux": ["{XDG_DATA_HOME}/2s2h", "{HOME}/.local/share/2s2h", "{HOME}/.var/app/io.github.harbourmasters.2s2h/data/2s2h"]
+        "linux": ["{XDG_DATA_HOME}/2s2h", "{HOME}/.local/share/2s2h", "{HOME}/.var/app/io.github.harbourmasters.2s2h/data/2s2h"],
+        "darwin": ["{HOME}/Library/Application Support/com.2ship2harkinian.2s2h"]
       },
       "save_layout": "saves",
       "profile_pattern": "^device$",
@@ -515,7 +553,8 @@
       "save_patterns": ["*.sav"],
       "processes": {
         "windows": ["2ship.exe"],
-        "linux": ["2ship"]
+        "linux": ["2ship"],
+        "darwin": ["2s2h"]
       },
       "stability_seconds": 5,
       "game_id": "2S2H",
@@ -531,7 +570,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{LOCALAPPDATA}/Zelda64Recompiled"],
-        "linux": ["{XDG_CONFIG_HOME}/Zelda64Recompiled", "{HOME}/.config/Zelda64Recompiled", "{HOME}/.var/app/io.github.zelda64recomp.zelda64recomp/config/Zelda64Recompiled"]
+        "linux": ["{XDG_CONFIG_HOME}/Zelda64Recompiled", "{HOME}/.config/Zelda64Recompiled", "{HOME}/.var/app/io.github.zelda64recomp.zelda64recomp/config/Zelda64Recompiled"],
+        "darwin": ["{HOME}/Library/Application Support/Zelda64Recompiled"]
       },
       "save_layout": "saves",
       "profile_pattern": "^device$",
@@ -539,7 +579,8 @@
       "save_patterns": ["*.bin"],
       "processes": {
         "windows": ["Zelda64Recompiled.exe"],
-        "linux": ["Zelda64Recompiled"]
+        "linux": ["Zelda64Recompiled"],
+        "darwin": ["Zelda64Recompiled"]
       },
       "stability_seconds": 5,
       "game_id": "ZELDA64RECOMP",
@@ -555,7 +596,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{USERPROFILE}/scoop/apps/melonds/current", "{APPDATA}/EmuDeck/Emulators/melonDS", "{LOCALAPPDATA}/Microsoft/WinGet/Packages/melonDS.melonDS_Microsoft.Winget.Source_8wekyb3d8bbwe", "{SYSTEMDRIVE}/melonDS", "{USERPROFILE}/Documents/melonDS"],
-        "linux": ["{XDG_CONFIG_HOME}/melonDS", "{HOME}/.config/melonDS", "{HOME}/.var/app/net.kuribo64.melonDS/config/melonDS"]
+        "linux": ["{XDG_CONFIG_HOME}/melonDS", "{HOME}/.config/melonDS", "{HOME}/.var/app/net.kuribo64.melonDS/config/melonDS"],
+        "darwin": ["{HOME}/Library/Preferences/melonDS"]
       },
       "portable": ["."],
       "save_layout": ".",
@@ -564,7 +606,8 @@
       "save_patterns": ["*.sav"],
       "processes": {
         "windows": ["melonDS.exe"],
-        "linux": ["melonDS"]
+        "linux": ["melonDS"],
+        "darwin": ["melonDS"]
       },
       "stability_seconds": 5,
       "rom_extensions": [".nds"],
@@ -580,7 +623,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -589,7 +633,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["melonDS DS", "melondsds"],
@@ -613,7 +658,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -622,7 +668,8 @@
       "save_patterns": ["*.sav"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["melonDS"],
@@ -646,7 +693,8 @@
       "slot": "account",
       "roots": {
         "windows": ["{APPDATA}/eglantine", "{USERPROFILE}/scoop/apps/eglantine/current/user"],
-        "linux": ["{XDG_DATA_HOME}/eglantine", "{HOME}/.local/share/eglantine"]
+        "linux": ["{XDG_DATA_HOME}/eglantine", "{HOME}/.local/share/eglantine"],
+        "darwin": ["{XDG_DATA_HOME}/eglantine", "{HOME}/.local/share/eglantine"]
       },
       "portable": ["user"],
       "save_layout": "nand/user/save/0000000000000000/{profile}/{title_id}",
@@ -656,7 +704,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["eglantine.exe"],
-        "linux": ["eglantine"]
+        "linux": ["eglantine"],
+        "darwin": ["eglantine"]
       },
       "stability_seconds": 10
     },
@@ -766,7 +815,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{APPDATA}/Azahar", "{APPDATA}/EmuDeck/Emulators/azahar/user", "{USERPROFILE}/scoop/apps/azahar/current/user"],
-        "linux": ["{XDG_DATA_HOME}/azahar-emu", "{HOME}/.local/share/azahar-emu", "{HOME}/.var/app/org.azahar_emu.Azahar/data/azahar-emu"]
+        "linux": ["{XDG_DATA_HOME}/azahar-emu", "{HOME}/.local/share/azahar-emu", "{HOME}/.var/app/org.azahar_emu.Azahar/data/azahar-emu"],
+        "darwin": ["{XDG_DATA_HOME}/azahar-emu", "{HOME}/.local/share/azahar-emu", "{HOME}/Library/Application Support/Azahar"]
       },
       "portable": ["user"],
       "save_layout": "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
@@ -775,7 +825,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["azahar.exe"],
-        "linux": ["azahar"]
+        "linux": ["azahar"],
+        "darwin": ["azahar"]
       },
       "stability_seconds": 5
     },
@@ -789,7 +840,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{APPDATA}/Lime3DS", "{USERPROFILE}/scoop/apps/lime3ds/current/user"],
-        "linux": ["{XDG_DATA_HOME}/lime3ds-emu", "{HOME}/.local/share/lime3ds-emu", "{HOME}/.var/app/io.github.lime3ds.Lime3DS/data/lime3ds-emu"]
+        "linux": ["{XDG_DATA_HOME}/lime3ds-emu", "{HOME}/.local/share/lime3ds-emu", "{HOME}/.var/app/io.github.lime3ds.Lime3DS/data/lime3ds-emu"],
+        "darwin": ["{XDG_DATA_HOME}/lime3ds-emu", "{HOME}/.local/share/lime3ds-emu", "{HOME}/Library/Application Support/Lime3DS"]
       },
       "portable": ["user"],
       "save_layout": "sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
@@ -798,7 +850,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["lime3ds.exe"],
-        "linux": ["lime3ds"]
+        "linux": ["lime3ds"],
+        "darwin": ["lime3ds"]
       },
       "stability_seconds": 5,
       "retired": true
@@ -837,7 +890,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{APPDATA}/Cemu", "{APPDATA}/EmuDeck/Emulators/cemu/portable", "{APPDATA}/EmuDeck/Emulators/cemu"],
-        "linux": ["{XDG_DATA_HOME}/Cemu", "{HOME}/.local/share/Cemu", "{HOME}/.var/app/info.cemu.Cemu/data/Cemu"]
+        "linux": ["{XDG_DATA_HOME}/Cemu", "{HOME}/.local/share/Cemu", "{HOME}/.var/app/info.cemu.Cemu/data/Cemu"],
+        "darwin": ["{HOME}/Library/Application Support/Cemu"]
       },
       "portable": ["portable", "."],
       "save_layout": "mlc01/usr/save/00050000/{title_id}",
@@ -846,7 +900,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["Cemu.exe"],
-        "linux": ["Cemu", "cemu", "Cemu_release", "Cemu_relwithdebinfo"]
+        "linux": ["Cemu", "cemu", "Cemu_release", "Cemu_relwithdebinfo"],
+        "darwin": ["Cemu", "Cemu_release"]
       },
       "stability_seconds": 10
     },
@@ -860,7 +915,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RPCS3", "{USERPROFILE}/scoop/apps/rpcs3/current", "{APPDATA}/EmuDeck/Emulators/RPCS3"],
-        "linux": ["{XDG_CONFIG_HOME}/rpcs3", "{HOME}/.config/rpcs3", "{HOME}/.var/app/net.rpcs3.RPCS3/config/rpcs3"]
+        "linux": ["{XDG_CONFIG_HOME}/rpcs3", "{HOME}/.config/rpcs3", "{HOME}/.var/app/net.rpcs3.RPCS3/config/rpcs3"],
+        "darwin": ["{HOME}/Library/Application Support/rpcs3"]
       },
       "portable": ["portable", "."],
       "save_layout": "dev_hdd0/home/00000001/savedata/{title_id}",
@@ -869,7 +925,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["rpcs3.exe"],
-        "linux": ["rpcs3"]
+        "linux": ["rpcs3"],
+        "darwin": ["rpcs3"]
       },
       "stability_seconds": 5
     },
@@ -883,7 +940,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{APPDATA}/Vita3K/Vita3K"],
-        "linux": ["{XDG_DATA_HOME}/Vita3K/Vita3K", "{HOME}/.local/share/Vita3K/Vita3K"]
+        "linux": ["{XDG_DATA_HOME}/Vita3K/Vita3K", "{HOME}/.local/share/Vita3K/Vita3K"],
+        "darwin": ["{HOME}/Library/Application Support/Vita3K/Vita3K", "{HOME}/Library/Application Support/Vita3K/Vita3K/fs"]
       },
       "portable": ["portable/fs"],
       "save_layout": "ux0/user/00/savedata/{title_id}",
@@ -892,7 +950,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["Vita3K.exe"],
-        "linux": ["Vita3K"]
+        "linux": ["Vita3K"],
+        "darwin": ["Vita3K"]
       },
       "stability_seconds": 5
     },
@@ -906,7 +965,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{APPDATA}/shadPS4", "{APPDATA}/EmuDeck/Emulators/ShadPS4-qt/user", "{USERPROFILE}/scoop/apps/shadps4/current/user"],
-        "linux": ["{XDG_DATA_HOME}/shadPS4", "{HOME}/.local/share/shadPS4", "{HOME}/.var/app/net.shadps4.shadPS4/data/shadPS4"]
+        "linux": ["{XDG_DATA_HOME}/shadPS4", "{HOME}/.local/share/shadPS4", "{HOME}/.var/app/net.shadps4.shadPS4/data/shadPS4"],
+        "darwin": ["{HOME}/Library/Application Support/shadPS4"]
       },
       "portable": ["user"],
       "save_layout": "home/1000/savedata/{title_id}",
@@ -915,7 +975,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["shadPS4.exe", "shadPS4QtLauncher.exe"],
-        "linux": ["shadps4", "shadPS4QtLauncher"]
+        "linux": ["shadps4", "shadPS4QtLauncher"],
+        "darwin": ["shadps4", "shadPS4QtLauncher"]
       },
       "stability_seconds": 5
     },
@@ -950,7 +1011,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves/PPSSPP/PSP/SAVEDATA/{title_id}",
@@ -959,7 +1021,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5
     },
@@ -973,7 +1036,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves/Azahar/Azahar/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
@@ -982,7 +1046,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5
     },
@@ -996,7 +1061,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves/Citra/Citra/sdmc/Nintendo 3DS/00000000000000000000000000000000/00000000000000000000000000000000/title/00040000/{title_id}/data",
@@ -1005,7 +1071,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "retired": true
@@ -1020,7 +1087,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves/dolphin-emu/User/Wii/title/00010000/{title_id}/data",
@@ -1029,7 +1097,8 @@
       "save_patterns": ["**"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5
     },
@@ -1043,7 +1112,8 @@
       "slot": "save",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves/dolphin-emu/User/GC",
@@ -1052,7 +1122,8 @@
       "save_patterns": ["*.gci"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5
     },
@@ -1066,7 +1137,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{USERPROFILE}/Documents/DuckStation", "{LOCALAPPDATA}/DuckStation", "{APPDATA}/EmuDeck/Emulators/duckstation", "{USERPROFILE}/scoop/apps/duckstation/current"],
-        "linux": ["{XDG_CONFIG_HOME}/duckstation", "{HOME}/.local/share/duckstation", "{HOME}/.var/app/org.duckstation.DuckStation/config/duckstation"]
+        "linux": ["{XDG_CONFIG_HOME}/duckstation", "{HOME}/.local/share/duckstation", "{HOME}/.var/app/org.duckstation.DuckStation/config/duckstation"],
+        "darwin": ["{HOME}/Library/Application Support/DuckStation"]
       },
       "portable": ["."],
       "save_layout": "memcards",
@@ -1075,7 +1147,8 @@
       "save_patterns": ["*_1.mcd"],
       "processes": {
         "windows": ["duckstation-qt-x64-ReleaseLTCG.exe", "duckstation-qt-x64-ReleaseLTCG-SSE2.exe"],
-        "linux": ["duckstation-qt"]
+        "linux": ["duckstation-qt"],
+        "darwin": ["DuckStation"]
       },
       "stability_seconds": 5,
       "rom_extensions": [".cue", ".chd", ".pbp", ".iso", ".ccd", ".m3u"],
@@ -1091,7 +1164,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{APPDATA}/mGBA", "{APPDATA}/EmuDeck/Emulators/mGBA", "{USERPROFILE}/scoop/apps/mgba/current"],
-        "linux": ["{XDG_CONFIG_HOME}/mgba", "{HOME}/.config/mgba", "{HOME}/.var/app/io.mgba.mGBA/config/mgba"]
+        "linux": ["{XDG_CONFIG_HOME}/mgba", "{HOME}/.config/mgba", "{HOME}/.var/app/io.mgba.mGBA/config/mgba"],
+        "darwin": ["{XDG_CONFIG_HOME}/mgba", "{HOME}/.config/mgba"]
       },
       "portable": ["."],
       "save_layout": ".",
@@ -1100,7 +1174,8 @@
       "save_patterns": ["*.sav"],
       "processes": {
         "windows": ["mGBA.exe", "mgba-sdl.exe"],
-        "linux": ["mgba-qt", "mgba"]
+        "linux": ["mgba-qt", "mgba"],
+        "darwin": ["mGBA", "mgba"]
       },
       "stability_seconds": 5,
       "rom_extensions": [".gba"],
@@ -1118,7 +1193,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{LOCALAPPDATA}/visualboyadvance-m"],
-        "linux": ["{XDG_CONFIG_HOME}/visualboyadvance-m", "{HOME}/.config/visualboyadvance-m"]
+        "linux": ["{XDG_CONFIG_HOME}/visualboyadvance-m", "{HOME}/.config/visualboyadvance-m"],
+        "darwin": ["{HOME}/Library/Application Support/visualboyadvance-m"]
       },
       "portable": ["."],
       "save_layout": ".",
@@ -1127,7 +1203,8 @@
       "save_patterns": ["*.sav"],
       "processes": {
         "windows": ["visualboyadvance-m.exe"],
-        "linux": ["visualboyadvance-m"]
+        "linux": ["visualboyadvance-m"],
+        "darwin": ["visualboyadvance-m"]
       },
       "stability_seconds": 5,
       "rom_extensions": [".gba"],
@@ -1164,7 +1241,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/snes9x", "{USERPROFILE}/scoop/apps/snes9x/current"],
-        "linux": ["{XDG_CONFIG_HOME}/snes9x", "{HOME}/.config/snes9x", "{HOME}/.var/app/com.snes9x.Snes9x/config/snes9x"]
+        "linux": ["{XDG_CONFIG_HOME}/snes9x", "{HOME}/.config/snes9x", "{HOME}/.var/app/com.snes9x.Snes9x/config/snes9x"],
+        "darwin": ["{HOME}/Library/Application Support/Snes9x", "{HOME}/Library/Application Support/SNES9X"]
       },
       "portable": ["."],
       "save_layout": "Saves",
@@ -1173,7 +1251,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["snes9x-x64.exe", "snes9x.exe"],
-        "linux": ["snes9x-gtk"]
+        "linux": ["snes9x-gtk"],
+        "darwin": ["Snes9x"]
       },
       "stability_seconds": 5,
       "rom_extensions": [".sfc", ".smc"],
@@ -1208,7 +1287,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1217,7 +1297,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Snes9x 2010", "snes9x2010"],
@@ -1241,7 +1322,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1250,7 +1332,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Snes9x 2005 Plus", "snes9x2005_plus"],
@@ -1274,7 +1357,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1283,7 +1367,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Snes9x 2005", "snes9x2005"],
@@ -1307,7 +1392,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1316,7 +1402,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Snes9x 2002", "snes9x2002"],
@@ -1340,7 +1427,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1349,7 +1437,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["bsnes-hd beta"],
@@ -1373,7 +1462,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1382,7 +1472,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["bsnes-mercury", "bsnes_mercury_accuracy", "bsnes_mercury_balanced", "bsnes_mercury_performance"],
@@ -1406,7 +1497,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1415,7 +1507,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Mesen-S"],
@@ -1439,7 +1532,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1448,7 +1542,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Beetle Supafaust", "mednafen_supafaust"],
@@ -1472,7 +1567,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1481,7 +1577,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Mesen"],
@@ -1505,7 +1602,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1514,7 +1612,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["QuickNES"],
@@ -1538,7 +1637,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1547,7 +1647,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["gpSP"],
@@ -1571,7 +1672,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1580,7 +1682,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["VBA-M", "vbam"],
@@ -1604,7 +1707,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1613,7 +1717,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["VBA Next"],
@@ -1637,7 +1742,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1646,7 +1752,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Gearboy"],
@@ -1670,7 +1777,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1679,7 +1787,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["SameBoy"],
@@ -1703,7 +1812,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1712,7 +1822,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["TGB Dual", "tgbdual"],
@@ -1736,7 +1847,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1745,7 +1857,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Genesis Plus GX Wide"],
@@ -1769,7 +1882,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1778,7 +1892,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["PicoDrive"],
@@ -1802,7 +1917,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1811,7 +1927,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["BlastEm"],
@@ -1835,7 +1952,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1844,7 +1962,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Mupen64Plus-Next", "mupen64plus_next_gles2", "mupen64plus_next_gles3"],
@@ -1868,7 +1987,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1877,7 +1997,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["ParaLLEl N64"],
@@ -1901,7 +2022,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1910,7 +2032,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["PCSX-ReARMed"],
@@ -1934,7 +2057,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1943,7 +2067,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["SwanStation"],
@@ -1967,7 +2092,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -1976,7 +2102,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Beetle PSX", "mednafen_psx"],
@@ -2000,7 +2127,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -2009,7 +2137,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Beetle PSX HW", "mednafen_psx_hw"],
@@ -2033,7 +2162,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -2042,7 +2172,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Beetle PCE", "mednafen_pce"],
@@ -2066,7 +2197,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -2075,7 +2207,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Beetle PCE Fast", "mednafen_pce_fast"],
@@ -2099,7 +2232,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -2108,7 +2242,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Beetle SuperGrafx", "mednafen_supergrafx"],
@@ -2132,7 +2267,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -2141,7 +2277,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Beetle WonderSwan", "Beetle Cygne", "mednafen_wswan"],
@@ -2165,7 +2302,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -2174,7 +2312,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Beetle VB", "mednafen_vb"],
@@ -2198,7 +2337,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -2207,7 +2347,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Beetle Saturn", "mednafen_saturn"],
@@ -2231,7 +2372,8 @@
       "slot": "battery",
       "roots": {
         "windows": ["{SYSTEMDRIVE}/RetroArch-Win64", "{APPDATA}/RetroArch"],
-        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"]
+        "linux": ["{XDG_CONFIG_HOME}/retroarch", "{HOME}/.config/retroarch", "{HOME}/.var/app/org.libretro.RetroArch/config/retroarch"],
+        "darwin": ["{HOME}/Documents/RetroArch", "{HOME}/Library/Application Support/RetroArch"]
       },
       "portable": ["."],
       "save_layout": "saves",
@@ -2240,7 +2382,8 @@
       "save_patterns": ["*.srm"],
       "processes": {
         "windows": ["retroarch.exe"],
-        "linux": ["retroarch"]
+        "linux": ["retroarch"],
+        "darwin": ["RetroArch"]
       },
       "stability_seconds": 5,
       "core_names": ["Yabause"],

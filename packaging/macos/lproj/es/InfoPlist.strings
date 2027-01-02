@@ -1,0 +1,5 @@
+"NSDocumentsFolderUsageDescription" = "Algunos emuladores guardan sus partidas en esta carpeta.";
+"NSDesktopFolderUsageDescription" = "Un emulador guarda sus partidas en esta carpeta.";
+"NSDownloadsFolderUsageDescription" = "Un emulador guarda sus partidas en esta carpeta.";
+"NSRemovableVolumesUsageDescription" = "Un emulador guarda sus partidas en este disco.";
+"NSNetworkVolumesUsageDescription" = "Un emulador guarda sus partidas en este disco.";

@@ -78,6 +78,14 @@ fun open() {
         app.packageManager.getLaunchIntentForPackage(app.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
     activity()
+    // A test that stops the emulator at once uncovers SyncSave, which asks.
+    onMain {
+        val s = app.session
+        if (s.model.screen == Screen.GATE && s.model.gate?.returned == true && s.model.gate?.doubt == false) {
+            s.back()
+            if (s.model.screen == Screen.GAME) s.back()
+        }
+    }
 }
 
 fun activity(): MainActivity = eventually("the activity") {
@@ -143,7 +151,7 @@ fun press(key: Int) {
 fun focused(): Any = onMain {
     val view = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first().currentFocus
     assertNotNull("no focus on ${app.session.model.screen}", view)
-    assertTrue("the focus does not show", view!!.isFocused && view is PixelButton)
+    assertTrue("the focus does not show", view!!.isFocused && view is Choice)
     view.tag
 }
 
@@ -164,6 +172,7 @@ private fun step(key: Int, seen: MutableList<Any>): Boolean {
 fun walk(button: String) {
     if (focused() == button) return
     if (button.startsWith(GAME)) return walkGames(button)
+    if (onMain { app.session.model.screen } == Screen.HOME && shows("missing")) return walkShelf(button)
     val seen = mutableListOf(focused())
     repeat(2) {
         for (vertical in listOf(KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_UP)) {
@@ -195,6 +204,51 @@ private fun walkGames(button: String) {
     }
 }
 
+/** On the shelf, each press goes towards the button: along the games, which the
+ *  ring enters on the one chosen only, or by where things are above and below. */
+private fun walkShelf(button: String) {
+    val cart = { tag: Any -> "$tag".startsWith("title-") || tag == "missing" }
+    for (i in 1..3) if (cart(button) && !cart(focused())) press(KeyEvent.KEYCODE_BUTTON_B)
+    val seen = mutableListOf(focused())
+    while (seen.last() != button) {
+        val way = onMain {
+            val root = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).first().window.decorView
+            val to = root.findViewWithTag<View>(button) ?: return@onMain null
+            val from = root.findFocus()
+            val (a, b) = listOf(from, to).map { v -> IntArray(2).also(v::getLocationOnScreen) }
+            when {
+                !(cart(button) && cart(from.tag)) && b[1] >= a[1] + from.height * 3 / 4 -> KeyEvent.KEYCODE_DPAD_DOWN
+                !(cart(button) && cart(from.tag)) && b[1] + to.height * 3 / 4 <= a[1] -> KeyEvent.KEYCODE_DPAD_UP
+                b[0] + to.width / 2 > a[0] + from.width / 2 -> KeyEvent.KEYCODE_DPAD_RIGHT
+                else -> KeyEvent.KEYCODE_DPAD_LEFT
+            }
+        }
+        assertTrue("the cross does not reach $button: $seen", way != null && seen.size < 60 && (seen.size < 4 || seen.takeLast(4).toSet().size > 1))
+        press(way!!)
+        seen += focused()
+    }
+}
+
+/** Whether the screen has this button. */
+fun shows(button: String) = onMain {
+    ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull()?.window?.decorView?.findViewWithTag<View>(button) != null
+}
+
+/** "Who plays?" comes first when SyncSave opens: the same player goes on. */
+fun samePlayer() {
+    if (await("who plays, or the games") { (it.screen == Screen.PLAYERS || it.screen == Screen.HOME) && !it.busy }.screen == Screen.PLAYERS) {
+        press(KeyEvent.KEYCODE_BUTTON_A)
+        awaitScreen(Screen.HOME)
+    }
+}
+
+/** From the home screen to the page of an emulator. */
+fun emulatorPage(id: String) {
+    if (!shows("app-$id")) pad("missing")
+    pad("app-$id")
+    awaitScreen(Screen.GAMES)
+}
+
 /** Touches a button with the finger. */
 fun touch(button: String) {
     val spot = eventually("the button $button") {
@@ -217,6 +271,7 @@ fun touch(button: String) {
 /** Keeps a picture of the screen for the artifact of the job, and checks
  *  that no text is cut. */
 fun picture(name: String) {
+    instrumentation.waitForIdleSync()
     checkTexts(name)
     SystemClock.sleep(300)
     shell("screencap -p /sdcard/SyncSaveScreens/$name.png")
@@ -232,13 +287,13 @@ fun checkTexts(where: String) = onMain {
             val room = v.height - v.paddingTop - v.paddingBottom
             val parent = v.parent as? ViewGroup
             if (parent != null && v.bottom > parent.height - parent.paddingBottom) bad += "\"${v.text}\" leaves its frame"
-            if (layout.height > room) bad += "\"${v.text}\" needs ${layout.height} px of height, has $room"
+            if (layout.height > room && v.contentDescription == null) bad += "\"${v.text}\" needs ${layout.height} px of height, has $room"
             for (line in 0 until layout.lineCount) {
-                if (layout.getEllipsisCount(line) > 0) bad += "\"${v.text}\" is shortened"
+                if (layout.getEllipsisCount(line) > 0 && v.contentDescription == null) bad += "\"${v.text}\" is shortened"
                 val end = layout.getLineEnd(line)
                 val cut = end in 1 until v.text.length && v.text[end - 1].isLetterOrDigit() && v.text[end].isLetterOrDigit()
-                // An address or a name of 64 signs has no other place to break.
-                if (cut && !v.text.contains("/") && !v.text.contains("_")) bad += "\"${v.text}\" breaks inside a word"
+                // A name cut on purpose is whole in its description. An address or a name of 64 signs has no other place to break.
+                if (cut && v.contentDescription == null && !v.text.contains("/") && !v.text.contains("_")) bad += "\"${v.text}\" breaks inside a word"
             }
             if (v.text.startsWith("android.") || v.text.startsWith("console.") || v.text.contains("{")) bad += "raw message ${v.text}"
         }

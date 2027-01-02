@@ -3,12 +3,15 @@
 // E04-REQ-13), plus the failure of a synchronisation request, kept until the
 // next one succeeds. Each entry has a cause, a consequence and an action.
 import type { StateCode, StatusResult } from '../api/client';
-import { isRemoved, type GameRow } from './games';
+import { isRemoved, programName, type GameRow } from './games';
 
 export type ProblemAction =
   | { kind: 'retry' }
   | { kind: 'send_anyway'; targets: { adapter: string; title_id: string }[] }
   | { kind: 'check_update' };
+
+/** The system does not let the application read the folder of a save (macOS). */
+export const deniedCause = 'folder_access_denied';
 
 export interface Problem {
   id: string;
@@ -16,6 +19,8 @@ export interface Problem {
   game?: string;
   cause: string;
   causeKey: string;
+  /** The emulator a message names. */
+  emulator?: string;
   consequenceKey: string;
   action: ProblemAction;
 }
@@ -35,6 +40,7 @@ export const knownCauses: readonly string[] = [
   'unknown_adapter',
   'invalid_path',
   'read_error',
+  deniedCause,
   'write_error',
   'invalid_device_token',
   'sync_disabled',
@@ -47,13 +53,28 @@ export function causeKey(cause: string): string {
   return knownCauses.includes(cause) ? `desktop.cause.${cause}` : 'desktop.cause.generic';
 }
 
-/** The entries of the failed Bindings of the rows, in the order of the rows. */
-export function bindingProblems(rows: readonly GameRow[]): Problem[] {
+/** One entry per emulator whose folders the system does not show, whatever its number of games. */
+export function deniedProblems(emulators: readonly string[]): Problem[] {
+  return emulators.map((emulator) => ({
+    id: `denied:${emulator}`,
+    cause: deniedCause,
+    causeKey: 'desktop.problems.access_denied',
+    emulator,
+    consequenceKey: 'desktop.problems.access_how',
+    action: { kind: 'retry' },
+  }));
+}
+
+/**
+ * The entries of the failed Bindings of the rows, in the order of the rows;
+ * those of an emulator of denied have theirs already.
+ */
+export function bindingProblems(rows: readonly GameRow[], denied: readonly string[] = []): Problem[] {
   const out: Problem[] = [];
   for (const row of rows) {
     const byCause = new Map<string, { adapter: string; title_id: string }[]>();
     for (const b of row.bindings) {
-      if (b.state !== 'failed') continue;
+      if (b.state !== 'failed' || (b.cause === deniedCause && denied.includes(programName(b.display_name ?? '')))) continue;
       const cause = b.cause && b.cause !== '' ? b.cause : 'generic';
       const targets = byCause.get(cause) ?? [];
       if (!targets.some((x) => x.adapter === b.adapter)) targets.push({ adapter: b.adapter, title_id: row.titleId });
@@ -66,7 +87,11 @@ export function bindingProblems(rows: readonly GameRow[]): Problem[] {
         game: row.name,
         cause,
         causeKey: causeKey(cause),
-        consequenceKey: shrink ? 'desktop.problems.consequence_not_sent' : 'desktop.problems.consequence_kept',
+        consequenceKey: shrink
+          ? 'desktop.problems.consequence_not_sent'
+          : cause === deniedCause
+            ? 'desktop.problems.access_how'
+            : 'desktop.problems.consequence_kept',
         action: shrink ? { kind: 'send_anyway', targets } : { kind: 'retry' },
       });
     }
@@ -89,17 +114,19 @@ export function requestProblem(code: string): Problem {
 
 /**
  * Every active problem: the failed request first, then the refused update,
- * then the Bindings.
+ * the emulators the system does not show, then the Bindings.
  */
 export function allProblems(
   rows: readonly GameRow[],
   requestError: string | null,
   updateFailure?: UpdateFailure | null,
+  denied: readonly string[] = [],
 ): Problem[] {
   return [
     ...(requestError ? [requestProblem(requestError)] : []),
     ...(updateFailure ? [updateProblem(updateFailure)] : []),
-    ...bindingProblems(rows),
+    ...deniedProblems(denied),
+    ...bindingProblems(rows, denied),
   ];
 }
 
@@ -177,6 +204,7 @@ export function toldSignature(status: StatusResult): string {
     status.queue_length,
     status.licence,
     status.update_failure,
+    status.denied_emulators,
     status.update?.available_version,
     status.saves.map((s) => [s.key, s.conflict?.conflict_id, s.bindings.map((b) => [b.adapter, b.state, b.cause])]),
   ]);

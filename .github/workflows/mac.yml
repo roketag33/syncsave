@@ -1,0 +1,240 @@
+name: mac
+
+# What macOS needs, called by ci.yml: its own file, since ci.yml holds the jobs
+# of every other system.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  # The Daemon runs on the Mac of the player, Apple silicon or Intel: the Core,
+  # the Daemon and its CLI are tested on both. These packages need no Postgres.
+  engine:
+    name: macOS tests (Core, Daemon, CLI, ${{ matrix.chip }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { chip: Apple silicon, runner: macos-15 }
+          - { chip: Intel, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: the chip under test
+        run: |
+          go vet ./...
+          test "$(go env GOARCH)" = "${{ matrix.chip == 'Intel' && 'amd64' || 'arm64' }}"
+
+      - name: go test
+        run: CGO_ENABLED=0 go test -count=1 ./catalog/... ./internal/core/... ./internal/protocol/... ./internal/client/... ./cmd/syncsave/... ./cmd/catalog-tool/... ./cmd/release-tool/...
+
+      # INV-3, CM-1: the no-overwrite tests pass on macOS too, and at least 9
+      # of them ran.
+      - name: no-overwrite (CM-1)
+        run: |
+          CGO_ENABLED=0 go test -count=1 -v -run 'NoOverwrite' ./internal/core/... ./internal/client/... | tee no-overwrite.log
+          passed="$(grep -c -- '--- PASS: TestNoOverwrite' no-overwrite.log || true)"
+          echo "no-overwrite tests passed: $passed"
+          if [ "$passed" -lt 9 ]; then
+            echo "CM-1: fewer than 9 TestNoOverwrite tests passed"
+            exit 1
+          fi
+
+  # The disk image players install, with its Daemon and the keys of the
+  # repository. release.yml takes it over from the green ci of main.
+  package:
+    name: macOS application (disk image)
+    runs-on: macos-15
+    env:
+      SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/desktop-setup
+        with:
+          compiled-cache: false
+
+      - name: tools of the disk image
+        run: sh packaging/macos/setup.sh
+
+      # E04-REQ-125, E04-REQ-126.
+      - name: distribution keys
+        run: sh packaging/keys/ci-keys.sh
+
+      - name: shell lints and tests
+        working-directory: apps/desktop/src-tauri
+        run: |
+          mkdir -p binaries ../dist
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: build the disk image
+        run: sh packaging/macos/build.sh "dist/release/SyncSave-$PKG_VERSION-macos.dmg"
+
+      # E04-REQ-35, E04-REQ-127 to E04-REQ-129, on both chips.
+      - name: the disk image holds the Daemon
+        run: |
+          mnt="$RUNNER_TEMP/image"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "dist/release/SyncSave-$PKG_VERSION-macos.dmg"
+          for chip in arm64 x86_64; do
+            lipo "$mnt/SyncSave.app/Contents/MacOS/syncsave" -thin "$chip" -output "$RUNNER_TEMP/syncsave-$chip"
+          done
+          codesign -dv --verbose=2 "$mnt/SyncSave.app"
+          # What macOS says of the first opening, without an account of Apple.
+          spctl --assess --type execute -v "$mnt/SyncSave.app" || true
+          ls "$mnt/SyncSave.app/Contents/Resources"
+          hdiutil detach "$mnt"
+          sh packaging/check-daemon.sh "$RUNNER_TEMP/syncsave-arm64"
+          /usr/bin/arch -x86_64 /usr/bin/true && sh packaging/check-daemon.sh "$RUNNER_TEMP/syncsave-x86_64" || echo "::warning::no Rosetta here: the Intel half is run by the update test"
+
+      - name: upload the disk image
+        uses: actions/upload-artifact@v7
+        with:
+          name: package-macos
+          path: dist/release/SyncSave-*-macos.dmg
+          if-no-files-found: error
+
+  # Versions N, N+1 and one that does not start, signed with a test key thrown
+  # away at the end of the job, for the test on both chips.
+  update-build:
+    name: Versions of the macOS update test
+    runs-on: macos-15
+    env:
+      SERVICE_URL: ${{ vars.SYNCSAVE_SERVICE_URL }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/desktop-setup
+        with:
+          compiled-cache: true
+
+      - name: tools of the disk image
+        run: sh packaging/macos/setup.sh
+
+      - name: build N, N+1 and a broken version
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/update-test.pem"
+          out="$RUNNER_TEMP/update"
+          mkdir -p "$out"
+          sh packaging/keys/ci-keys.sh --test-key "$key"
+          current="$PKG_VERSION"
+          next="$(node packaging/version.mjs --next)"
+          broken=99.0.0
+          PKG_VERSION="$current" sh packaging/macos/build.sh "$out/SyncSave-$current-macos.dmg"
+          PKG_VERSION="$next" sh packaging/macos/build.sh "$RUNNER_TEMP/next/SyncSave-$next-macos.dmg"
+
+          # Its Daemon says its version, its signature holds, and its
+          # application stops at once.
+          app="$RUNNER_TEMP/broken/SyncSave.app"
+          mkdir -p "$RUNNER_TEMP/broken"
+          ditto apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/SyncSave.app "$app"
+          for arch in arm64 amd64; do
+            GOOS=darwin GOARCH=$arch PKG_VERSION=$broken sh packaging/build-daemon.sh "$RUNNER_TEMP/broken/$arch" desktop
+            printf 'package main\n\nimport "os"\n\nfunc main() { os.Exit(1) }\n' >"$RUNNER_TEMP/broken/main.go"
+            GOOS=darwin GOARCH=$arch CGO_ENABLED=0 go build -o "$RUNNER_TEMP/broken/shell-$arch" "$RUNNER_TEMP/broken/main.go"
+          done
+          lipo -create -output "$app/Contents/MacOS/syncsave" "$RUNNER_TEMP/broken/arm64" "$RUNNER_TEMP/broken/amd64"
+          lipo -create -output "$app/Contents/MacOS/syncsave-desktop" "$RUNNER_TEMP/broken/shell-arm64" "$RUNNER_TEMP/broken/shell-amd64"
+          codesign --force --deep --sign - "$app"
+          dmgbuild -s packaging/macos/dmg-settings.py -D app="$app" -D here=packaging/macos SyncSave "$RUNNER_TEMP/broken/SyncSave-$broken-macos.dmg"
+
+          sign() {
+            # As in update-linux: every kind a real manifest names.
+            echo muos >"$RUNNER_TEMP/SyncSave-$1-arm64.muxzip"
+            go run ./cmd/release-tool sign --key "$key" --version "$1" \
+              --file "muos:linux-arm64:$RUNNER_TEMP/SyncSave-$1-arm64.muxzip" \
+              --file "desktop:darwin-universal:$2" --out "$3"
+          }
+          sign "$next" "$RUNNER_TEMP/next/SyncSave-$next-macos.dmg" "$out/release"
+          sign "$broken" "$RUNNER_TEMP/broken/SyncSave-$broken-macos.dmg" "$out/broken"
+          rm -f "$key"
+          for arch in arm64 amd64; do
+            GOOS=darwin GOARCH=$arch CGO_ENABLED=0 go build -o "$out/syncsave-server-$arch" ./cmd/syncsave-server
+          done
+          printf 'UPDATE_CURRENT_VERSION=%s\nUPDATE_NEXT_VERSION=%s\n' "$current" "$next" >"$out/versions"
+
+      - name: upload the versions of the test
+        uses: actions/upload-artifact@v7
+        with:
+          name: mac-update-test
+          path: ${{ runner.temp }}/update
+          retention-days: 3
+          if-no-files-found: error
+
+  # Installed from the disk image, started with the session, a save sent and
+  # received, updated, and back to the version before: on both chips.
+  update:
+    name: Install and update test (macOS, ${{ matrix.chip }})
+    needs: update-build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { chip: Apple silicon, runner: macos-15, arch: arm64 }
+          - { chip: Intel, runner: macos-15-intel, arch: amd64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Cache embedded Postgres binaries
+        uses: actions/cache@v6
+        with:
+          path: ~/.embedded-postgres-go
+          key: embedded-postgres-${{ runner.os }}-${{ runner.arch }}-19.0.0
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac-update-test
+          path: update
+
+      - name: the versions of the test
+        run: |
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          chmod +x update/syncsave-server-*
+          {
+            cat update/versions
+            echo "UPDATE_RELEASE_DIR=$PWD/update/release"
+            echo "UPDATE_BROKEN_DIR=$PWD/update/broken"
+            echo "UPDATE_SERVER_BIN=$PWD/update/syncsave-server-${{ matrix.arch }}"
+            echo "UPDATE_INSTALLER=$(ls "$PWD"/update/SyncSave-*-macos.dmg)"
+            echo "UPDATE_SCREENSHOTS=$RUNNER_TEMP/screenshots"
+          } >>"$GITHUB_ENV"
+
+      - name: install, start with the session, send and receive
+        run: go test -count=1 -v -timeout 12m -tags updatetest -run TestMacInstall ./packaging/updatetest/
+
+      - name: play a game from the shelf
+        if: ${{ !cancelled() }}
+        run: go test -count=1 -v -timeout 20m -tags updatetest -run TestMacPlay ./packaging/updatetest/
+
+      - name: update the application
+        if: ${{ !cancelled() }}
+        run: go test -count=1 -v -timeout 12m -tags updatetest -run TestMacUpdate ./packaging/updatetest/
+
+      - name: update the application nobody looks at
+        if: ${{ !cancelled() }}
+        run: go test -count=1 -v -timeout 12m -tags updatetest -run TestMacAutomatic ./packaging/updatetest/
+
+      - name: a version that does not start leaves the one before
+        if: ${{ !cancelled() }}
+        run: go test -count=1 -v -timeout 12m -tags updatetest -run TestMacRollback ./packaging/updatetest/
+
+      - name: upload the pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mac-screenshots-${{ matrix.arch }}
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: warn

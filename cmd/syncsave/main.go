@@ -281,6 +281,8 @@ func run(args []string, d deps) int {
 		return runConsole(args[1:], d)
 	case "shutdown":
 		return runShutdown(args[1:], d)
+	case "install-app":
+		return runInstallApp(args[1:], d)
 	default:
 		fmt.Fprintf(d.Stderr, "syncsave: unknown command %q\n\n%s", args[0], usage)
 		return 2
@@ -371,6 +373,9 @@ func runDaemon(args []string, d deps) int {
 	if cfg.NetworkUp == nil && d.GOOS == "linux" {
 		cfg.NetworkUp = netstate.WifiUp
 	}
+	if cfg.NetworkUp == nil && d.GOOS == "darwin" {
+		cfg.NetworkUp = netstate.Online
+	}
 	cfg.Restart = func() {
 		logger.Info("daemon stopping to run the installed update")
 		// Story 6.4: no supervisor starts the Daemon of a muOS package
@@ -432,6 +437,11 @@ func runDaemon(args []string, d deps) int {
 		}
 		// Then the loop: a catch-up sync (E02-REQ-38), then ticks (E02-REQ-36).
 		runLoop(loopCtx, ops, d.TickEvery, autoUpdate, logger)
+	}()
+	loop.Add(1)
+	go func() {
+		defer loop.Done()
+		runCovers(loopCtx, ops, d.TickEvery)
 	}()
 	err = localapi.Serve(daemonCtx, ln, ops, dir, logger)
 	stopLoop()
@@ -501,6 +511,25 @@ func runLoop(ctx context.Context, ops *daemon.Ops, every time.Duration, autoUpda
 			catalogTick(ctx, ops, logger)
 			gamesTick(ctx, ops, logger)
 			tickUpdate()
+		}
+	}
+}
+
+// runCovers looks for the covers of the games, one at a time, beside the loop: a
+// slow site never delays a save. Nothing leaves without the agreement of the
+// player (Ops.CoversTick).
+func runCovers(ctx context.Context, ops *daemon.Ops, every time.Duration) {
+	if every <= 0 {
+		every = 5 * time.Second
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			ops.CoversTick(ctx)
 		}
 	}
 }

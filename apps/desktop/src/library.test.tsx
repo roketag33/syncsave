@@ -1,13 +1,13 @@
-// The playthroughs of a game and the profiles of the account (AD-25): shown
-// only once there is a second one, changed one at a time, by the Daemon.
+// Who plays, their games, the saves of each game (AD-25): in this order, and
+// changed one at a time, by the Daemon.
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import type { LibraryPlaythrough, LibraryResult } from './api/client';
+import type { LibraryPlaythrough, LibraryResult, SaveKey } from './api/client';
 import { LocalApiError } from './api/transport';
 import { App } from './App';
 import { createTranslator } from './i18n';
-import { FakeTransport, binding, conflictEntry, conflictVersion, deferred, game, save, statusOf, titleA, versionA, versionB } from './test/fixtures';
+import { FakeTransport, binding, conflictEntry, conflictVersion, deferred, game, save, setupState, statusOf, titleA, versionA, versionB } from './test/fixtures';
 
 const t = createTranslator('fr');
 const second = 'abcd2345';
@@ -19,7 +19,7 @@ function playthrough(id: string, extra: Partial<LibraryPlaythrough> = {}): Libra
 function library(playthroughs: LibraryPlaythrough[], extra: Partial<LibraryResult> = {}): LibraryResult {
   return {
     profile: 'main',
-    profiles: [{ id: 'main' }],
+    profiles: [{ id: 'main', rank: 0 }],
     games: [{ system: 'switch', title_id: titleA, adapter: 'eden', format_family: 'switch-save-fs', playthroughs }],
     ...extra,
   };
@@ -28,114 +28,214 @@ function library(playthroughs: LibraryPlaythrough[], extra: Partial<LibraryResul
 const one = library([playthrough('main', { active: true, here: true })]);
 const two = library([playthrough('main'), playthrough(second, { name: 'Deuxième', active: true, here: true, started: false })]);
 
-function start(lib: LibraryResult): FakeTransport {
+const putSave = '/v1/library/playthroughs';
+const putPlayer = '/v1/library/profiles';
+const usePlayer = '/v1/library/profile';
+const bodies = (fake: FakeTransport, path: string) => fake.callsTo('POST', path).map((c) => c.options.body);
+
+function fakeWith(lib: LibraryResult | null): FakeTransport {
   const fake = new FakeTransport();
   fake.status = statusOf([save(titleA, [binding('eden', 'up_to_date')])]);
   fake.games = [game(titleA, 'Synthetic Quest')];
   fake.library = lib;
-  render(<App transport={fake} lang="fr" />);
   return fake;
 }
 
-async function openGame(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: 'Synthetic Quest' }));
-  return screen.findByTestId('playthroughs');
+/** The window on the games of the player who already plays. */
+async function start(lib: LibraryResult, user = userEvent.setup()): Promise<FakeTransport> {
+  const fake = fakeWith(lib);
+  render(<App transport={fake} lang="fr" />);
+  await screen.findByTestId('who');
+  await user.keyboard('{Enter}');
+  await screen.findByTestId('change-player');
+  return fake;
 }
 
-describe('playthroughs', () => {
-  it('says nothing about playthroughs while a game has one, but how to start another', async () => {
-    const user = userEvent.setup();
-    const fake = start(one);
-    const section = await openGame(user);
-    expect(within(section).queryByTestId('playthrough')).toBeNull();
-    expect(screen.queryByText(t('desktop.playthroughs.title'))).toBeNull();
-    expect(screen.queryByTestId('profile-picker')).toBeNull();
-    fake.onLibrary = async () => two;
-    await user.click(within(section).getByRole('button', { name: t('desktop.playthroughs.add') }));
-    await user.click(within(section).getByRole('button', { name: t('desktop.playthroughs.from_zero') }));
-    await waitFor(() =>
-      expect(fake.callsTo('POST', '/v1/library/playthroughs').map((c) => c.options.body)).toEqual([
-        { adapter: 'eden', title_id: titleA, name: t('desktop.playthroughs.next', { n: 2 }), use: true },
-      ]),
-    );
-    const cards = await within(section).findAllByTestId('playthrough');
-    expect(cards.map((c) => c.dataset.id)).toEqual(['main', second]);
-    expect(cards[1]).toHaveTextContent(t('desktop.playthroughs.active'));
-    expect(within(cards[1] as HTMLElement).queryByRole('button', { name: t('desktop.playthroughs.use') })).toBeNull();
-    expect(await screen.findByText(t('desktop.playthroughs.opened', { name: t('desktop.playthroughs.next', { n: 2 }) }))).toBeInTheDocument();
+const panel = () => within(screen.getByTestId('game-panel'));
+const saveButton = (name: string) => panel().getByRole('button', { name: new RegExp(`^${name}`) });
+const pickIt = () => panel().getByRole('button', { name: t('desktop.playthroughs.use') });
+
+/** Where this device opens no game: the save is taken, then chosen. */
+async function chooseSave(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(saveButton(name));
+  await user.click(pickIt());
+}
+
+describe('the saves of a game', () => {
+  it('shows the one the game opens, and the way to start another, even with a single save', async () => {
+    await start(one);
+    const only = panel().getByTestId('playthrough');
+    expect(only).toHaveTextContent('Sauvegarde 1');
+    expect(only).toHaveTextContent('Le jeu ouvre celle-ci');
+    expect(only).toHaveAttribute('aria-current', 'true');
+    expect(saveButton('Sauvegarde 1')).toHaveAttribute('aria-pressed', 'true');
+    expect(panel().queryByRole('button', { name: t('desktop.playthroughs.use') })).toBeNull();
+    expect(panel().getByRole('button', { name: 'Nouvelle sauvegarde' })).toBeInTheDocument();
   });
 
-  it('goes back to another playthrough, one change at a time, and copies the current one', async () => {
+  it('says when and where each one was made, and that one is not started', async () => {
     const user = userEvent.setup();
-    const fake = start(two);
-    const section = await openGame(user);
+    const at = new Date();
+    at.setHours(0, 5, 0, 0);
+    const saves = [
+      playthrough('main', { name: 'Sans mourir', active: true, here: true, last_saved_at: at.toISOString(), last_device_name: 'Retroid' }),
+      playthrough(second, { name: 'Ailleurs', last_saved_at: '2020-12-03T12:00:00Z', last_device_name: 'PC', last_on_this_device: true }),
+      playthrough('efgh2345', { name: 'Avec les enfants', started: false }),
+    ];
+    const fake = await start(library(saves), user);
+    expect(screen.getByTestId('game-row')).toHaveTextContent('3 sauvegardes');
+    const slots = panel().getAllByTestId('playthrough');
+    expect(slots[0]).toHaveTextContent("aujourd\u2019hui, 0 h 05, sur Retroid");
+    expect(slots[1]).toHaveTextContent(/3 décembre 2020, .* sur cet appareil/);
+    expect(slots[2]).toHaveTextContent('Pas encore commencée');
+    // Looking around, even taking another one, changed nothing.
+    await user.click(saveButton('Ailleurs'));
+    expect(saveButton('Ailleurs')).toHaveAttribute('aria-pressed', 'true');
+    expect(slots[0]).toHaveAttribute('aria-current', 'true');
+    expect(fake.calls.filter((c) => c.method === 'POST')).toEqual([]);
+  });
+
+  it('opens another one, with one change for two quick presses', async () => {
+    const user = userEvent.setup();
+    const fake = await start(two, user);
     const answer = deferred<LibraryResult>();
     fake.onLibrary = () => answer.promise;
-    const back = within(section).getByRole('button', { name: t('desktop.playthroughs.use') });
-    await user.click(back);
-    await user.click(back);
-    expect(fake.callsTo('POST', '/v1/library/playthroughs').map((c) => c.options.body)).toEqual([
-      { adapter: 'eden', title_id: titleA, id: 'main', use: true },
-    ]);
-    expect(within(section).getByRole('status')).toHaveTextContent(t('desktop.playthroughs.busy'));
-    answer.resolve(library([playthrough('main', { active: true }), playthrough(second, { name: 'Deuxième', here: true })]));
-    // The emulator still runs: the folder follows when it closes.
-    expect(await within(section).findByText(t('desktop.playthroughs.waiting'))).toBeInTheDocument();
-    fake.onLibrary = async () => two;
-    await user.click(within(section).getByRole('button', { name: t('desktop.playthroughs.add') }));
-    await user.type(within(section).getByLabelText(t('desktop.playthroughs.name_label')), ' Sans mourir ');
-    await user.click(within(section).getByRole('button', { name: t('desktop.playthroughs.from_copy') }));
-    await waitFor(() =>
-      expect(fake.callsTo('POST', '/v1/library/playthroughs')[1]?.options.body).toEqual({
-        adapter: 'eden',
-        title_id: titleA,
-        name: 'Sans mourir',
-        use: true,
-        copy: true,
-      }),
-    );
+    await user.click(saveButton('Sauvegarde 1'));
+    await user.dblClick(pickIt());
+    expect(bodies(fake, putSave)).toEqual([{ adapter: 'eden', title_id: titleA, id: 'main', use: true }]);
+    expect(panel().getByText(t('desktop.playthroughs.busy'))).toBeInTheDocument();
+    answer.resolve(library([playthrough('main', { active: true, here: true }), playthrough(second, { name: 'Deuxième' })]));
+    expect(await screen.findByText(t('desktop.playthroughs.opened', { name: 'Sauvegarde 1' }))).toBeInTheDocument();
+    // Its button is gone: the focus is on the save, not lost.
+    await waitFor(() => expect(saveButton('Sauvegarde 1')).toHaveFocus());
   });
 
-  it('starts no playthrough on a memory card, which holds several games', async () => {
+  it('says that the change waits for the emulator to be closed', async () => {
     const user = userEvent.setup();
-    const fake = start({ ...one, games: one.games.map((g) => ({ ...g, shared: true })) });
-    await user.click(await screen.findByRole('button', { name: 'Synthetic Quest' }));
-    await waitFor(() => expect(fake.callsTo('GET', '/v1/library').length).toBeGreaterThan(0));
-    await screen.findByText(t('desktop.history.title'));
-    expect(screen.queryByTestId('playthroughs')).toBeNull();
+    const fake = await start(two, user);
+    const waits = library([playthrough('main', { active: true }), playthrough(second, { name: 'Deuxième', here: true })]);
+    fake.onLibrary = async () => {
+      fake.status = statusOf([save(titleA, [binding('eden', 'behind', { cause: 'emulator_running' })])]);
+      return waits;
+    };
+    await chooseSave(user, 'Sauvegarde 1');
+    expect(await screen.findByText('Fermez Eden : le jeu ouvrira celle-ci ensuite.')).toBeInTheDocument();
+    expect(screen.queryByText(t('desktop.playthroughs.opened', { name: 'Sauvegarde 1' }))).toBeNull();
   });
 
-  it('renames a playthrough', async () => {
+  it('says that the change waits for the network', async () => {
     const user = userEvent.setup();
-    const fake = start(two);
-    const section = await openGame(user);
-    const first = within(section).getAllByTestId('playthrough')[0] as HTMLElement;
-    await user.click(within(first).getByRole('button', { name: t('desktop.devices.rename') }));
-    await user.type(within(first).getByLabelText(t('desktop.playthroughs.rename_label')), 'Calme{Enter}');
-    await waitFor(() =>
-      expect(fake.callsTo('POST', '/v1/library/playthroughs').map((c) => c.options.body)).toEqual([
-        { adapter: 'eden', title_id: titleA, id: 'main', name: 'Calme' },
-      ]),
-    );
-    await waitFor(() => expect(within(first).queryByRole('textbox')).toBeNull());
+    const fake = await start(two, user);
+    fake.onLibrary = async () => {
+      fake.status = { ...statusOf([save(titleA, [binding('eden', 'behind', { cause: 'playthrough_waiting' })])]), offline: true };
+      return library([playthrough('main', { active: true }), playthrough(second, { name: 'Deuxième', here: true })]);
+    };
+    await chooseSave(user, 'Sauvegarde 1');
+    expect(await screen.findByText(t('desktop.playthroughs.waiting_offline'))).toBeInTheDocument();
+  });
+
+  it('shares the save of a memory card, which holds several games', async () => {
+    await start({ ...one, games: one.games.map((g) => ({ ...g, shared: true })) });
+    expect(panel().getByText(t('desktop.playthroughs.shared'))).toBeInTheDocument();
+    expect(panel().queryByRole('button', { name: t('desktop.playthroughs.add') })).toBeNull();
+  });
+
+  it('offers no twenty-first save', async () => {
+    const all = Array.from({ length: 20 }, (_, i) => playthrough(i === 0 ? 'main' : `aaaaaa${'abcdefghijklmnopqrst'[i]}a`, { name: `N${i}`, active: i === 0, here: i === 0 }));
+    await start(library(all));
+    expect(panel().getAllByTestId('playthrough')).toHaveLength(20);
+    expect(panel().queryByRole('button', { name: t('desktop.playthroughs.add') })).toBeNull();
+    expect(panel().getByText(t('desktop.library.error.too_many_playthroughs'))).toBeInTheDocument();
+  });
+
+  it('renames the save taken, never with an empty name', async () => {
+    const user = userEvent.setup();
+    const fake = await start(two, user);
+    await user.click(saveButton('Sauvegarde 1'));
+    await user.click(panel().getByRole('button', { name: t('desktop.playthroughs.rename_button', { name: 'Sauvegarde 1' }) }));
+    expect(panel().getByRole('button', { name: t('desktop.devices.save') })).toBeDisabled();
+    await user.type(panel().getByLabelText(t('desktop.playthroughs.rename_label')), 'Calme{Enter}');
+    await waitFor(() => expect(bodies(fake, putSave)).toEqual([{ adapter: 'eden', title_id: titleA, id: 'main', name: 'Calme' }]));
+    await waitFor(() => expect(panel().queryByRole('textbox')).toBeNull());
   });
 
   it('tells why a change failed, in place, and that nothing is lost', async () => {
     const user = userEvent.setup();
-    const fake = start(two);
-    const section = await openGame(user);
+    const fake = await start(two, user);
     fake.onLibrary = async () => {
       throw new LocalApiError(503, 'service_unreachable');
     };
-    await user.click(within(section).getByRole('button', { name: t('desktop.playthroughs.use') }));
-    expect(await within(section).findByTestId('playthrough-error')).toHaveTextContent(t('desktop.library.error.service_unreachable'));
+    await chooseSave(user, 'Sauvegarde 1');
+    expect(await panel().findByTestId('playthrough-error')).toHaveTextContent(t('desktop.library.error.service_unreachable'));
   });
 
-  it('shows the current playthrough beside the name of a game that has several', async () => {
-    start(two);
-    expect(await screen.findByText('Deuxième')).toBeInTheDocument();
+  it('keeps the versions of the save this device holds on a page of their own, and comes back to the game', async () => {
+    const user = userEvent.setup();
+    const fake = await start(two, user);
+    expect(fake.callsTo('GET', '/v1/history')).toEqual([]);
+    await user.click(panel().getByRole('button', { name: 'Revenir en arrière dans « Deuxième »' }));
+    expect(await screen.findByTestId('history')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Versions gardées de « Deuxième »' })).toBeInTheDocument();
+    expect(fake.callsTo('GET', '/v1/history')).toHaveLength(1);
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Synthetic Quest' })).toHaveFocus());
+    // Those of a save this device does not hold cannot be read: no link.
+    await user.click(saveButton('Sauvegarde 1'));
+    expect(panel().queryByRole('button', { name: /^Revenir en arrière/ })).toBeNull();
+  });
+});
+
+describe('a new save', () => {
+  async function openNew(lib: LibraryResult) {
+    const user = userEvent.setup();
+    const fake = await start(lib, user);
+    await user.click(panel().getByRole('button', { name: t('desktop.playthroughs.add') }));
+    return { user, fake, form: within(await screen.findByTestId('playthrough-new')) };
+  }
+
+  it('asks for the name first, and is not created without one', async () => {
+    const { user, fake, form } = await openNew(one);
+    const name = form.getByLabelText('Quel nom lui donner ?');
+    const create = form.getByRole('button', { name: 'Créer' });
+    expect(name).toHaveFocus();
+    expect(create).toBeDisabled();
+    await user.type(name, '   {Enter}');
+    expect(create).toBeDisabled();
+    expect(bodies(fake, putSave)).toEqual([]);
+    fake.onLibrary = async () => two;
+    await user.type(name, 'Deuxième');
+    expect(form.getByText('« Sauvegarde 1 » est gardée : vous y revenez quand vous voulez.')).toBeInTheDocument();
+    await user.dblClick(create);
+    expect(bodies(fake, putSave)).toEqual([{ adapter: 'eden', title_id: titleA, name: 'Deuxième', use: true }]);
+    // Back on the saves, with the new one.
+    const slots = await screen.findAllByTestId('playthrough');
+    expect(slots[1]).toHaveTextContent('Deuxième');
+    expect(slots[1]).toHaveTextContent('Le jeu ouvre celle-ci');
   });
 
+  it('starts as the current one when the player says so, and keeps the name after a refusal', async () => {
+    const { user, fake, form } = await openNew(one);
+    await user.type(form.getByLabelText('Quel nom lui donner ?'), ' Essai ');
+    expect(form.getByRole('radio', { name: /Depuis le début/ })).toBeChecked();
+    await user.click(form.getByRole('radio', { name: /Comme « Sauvegarde 1 »/ }));
+    fake.onLibrary = async () => {
+      throw new LocalApiError(409, 'emulator_open');
+    };
+    await user.click(form.getByRole('button', { name: 'Créer' }));
+    expect(await form.findByTestId('playthrough-error')).toHaveTextContent(t('desktop.library.error.emulator_open'));
+    expect(form.getByLabelText('Quel nom lui donner ?')).toHaveValue(' Essai ');
+    expect(bodies(fake, putSave)).toEqual([{ adapter: 'eden', title_id: titleA, name: 'Essai', use: true, copy: true }]);
+  });
+
+  it('comes back to the saves without creating anything', async () => {
+    const { user, fake } = await openNew(one);
+    await user.click(screen.getByRole('button', { name: t('desktop.action.back') }));
+    expect(await screen.findByTestId('playthroughs')).toBeInTheDocument();
+    expect(bodies(fake, putSave)).toEqual([]);
+  });
+});
+
+describe('a conflict', () => {
   it('keeps both sides of a conflict when the player asks for it', async () => {
     const user = userEvent.setup();
     const fake = new FakeTransport();
@@ -162,38 +262,175 @@ describe('playthroughs', () => {
   });
 });
 
-describe('profiles', () => {
-  it('adds a profile from the Settings, then asks who is playing in the header', async () => {
+describe("who's playing", () => {
+  const zoe = { id: second, name: 'Zoé', rank: 1 };
+  const family = { ...one, profiles: [{ id: 'main', name: 'Léo', rank: 0 }, zoe] };
+  const open = (fake: FakeTransport, extra: { background?: boolean } = {}) => render(<App transport={fake} lang="fr" {...extra} />);
+  const player = (name: string) => screen.getByRole('button', { name });
+
+  it('opens first even with a single player without a name: Enter is enough and changes nothing', async () => {
     const user = userEvent.setup();
-    const fake = start(one);
-    await user.click(await screen.findByTestId('tab-settings'));
+    const fake = fakeWith(one);
+    fake.status = { ...fake.status, offline: true };
+    open(fake);
+    expect(await screen.findByRole('heading', { name: 'Qui joue ?' })).toBeInTheDocument();
+    expect(player('Joueur 1')).toHaveFocus();
+    expect(player('Nouveau joueur')).toBeInTheDocument();
+    expect(screen.queryByTestId('game-row')).toBeNull();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('heading', { name: 'Les jeux de Joueur 1' })).toBeInTheDocument();
+    expect(fake.calls.filter((c) => c.method === 'POST')).toEqual([]);
+  });
+
+  it('gives a name to the first player, who keeps the focus', async () => {
+    const user = userEvent.setup();
+    const fake = fakeWith(one);
+    fake.onLibrary = async () => ({ ...one, profiles: [{ id: 'main', name: 'Ana', rank: 0 }] });
+    open(fake);
+    await user.click(await screen.findByRole('button', { name: 'Donner un nom' }));
+    expect(screen.getByRole('textbox', { name: "Comment s'appelle ce joueur ?" })).toHaveFocus();
+    expect(screen.getByRole('button', { name: t('desktop.devices.save') })).toBeDisabled();
+    await user.keyboard('Ana{Enter}');
+    await waitFor(() => expect(player('Ana')).toHaveFocus());
+    expect(bodies(fake, putPlayer)).toEqual([{ id: 'main', name: 'Ana' }]);
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('heading', { name: "Les jeux d'Ana" })).toBeInTheDocument();
+    expect(bodies(fake, usePlayer)).toEqual([]);
+  });
+
+  it('adds a player, who plays only once chosen', async () => {
+    const user = userEvent.setup();
+    const fake = fakeWith({ ...one, profiles: [{ id: 'main', name: 'Léo', rank: 0 }] });
+    fake.onLibrary = async (path) => ({ ...family, profile: path === usePlayer ? second : 'main' });
+    open(fake);
+    await user.click(await screen.findByRole('button', { name: 'Nouveau joueur' }));
+    await user.keyboard('Zoé{Enter}');
+    await waitFor(() => expect(player('Zoé')).toHaveFocus());
+    expect(bodies(fake, putPlayer)).toEqual([{ name: 'Zoé' }]);
+    expect(bodies(fake, usePlayer)).toEqual([]);
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('heading', { name: 'Les jeux de Zoé' })).toBeInTheDocument();
+    expect(bodies(fake, usePlayer)).toEqual([{ id: second }]);
+  });
+
+  it('takes one change for two quick presses, and says why it failed', async () => {
+    const user = userEvent.setup();
+    const fake = fakeWith(family);
+    const answer = deferred<LibraryResult>();
+    fake.onLibrary = () => answer.promise;
+    open(fake);
+    await screen.findByTestId('who');
+    await user.dblClick(player('Zoé'));
+    expect(screen.getByText('Un instant, Zoé…')).toBeInTheDocument();
+    await user.click(player('Léo'));
+    expect(bodies(fake, usePlayer)).toEqual([{ id: second }]);
+    answer.reject(new LocalApiError(503, 'service_unreachable'));
+    expect(await screen.findByTestId('who-error')).toHaveTextContent(t('desktop.library.error.service_unreachable'));
+    expect(screen.getByTestId('who')).toBeInTheDocument();
+  });
+
+  it('goes around the fire with the arrows, and leaves with Escape without a change', async () => {
+    const user = userEvent.setup();
+    const fake = fakeWith({ ...family, profile: second });
+    open(fake);
+    await waitFor(() => expect(player('Zoé')).toHaveFocus());
+    await user.keyboard('{ArrowRight}');
+    expect(player('Nouveau joueur')).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(player('Léo')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('heading', { name: 'Les jeux de Zoé' })).toBeInTheDocument();
+    expect(bodies(fake, usePlayer)).toEqual([]);
+  });
+
+  it('comes back from the games, by the name at the top left', async () => {
+    const user = userEvent.setup();
+    await start(family, user);
+    await user.click(screen.getByTestId('change-player'));
+    await waitFor(() => expect(player('Léo')).toHaveFocus());
+  });
+
+  it('shows eight players, each with a cape of their own, and no ninth', async () => {
+    const profiles = Array.from({ length: 8 }, (_, i) => ({ id: i === 0 ? 'main' : `aaaaaaa${'abcdefgh'[i]}`, name: `J${i}`, rank: i }));
+    open(fakeWith({ ...one, profiles }));
+    await screen.findByTestId('who');
+    const shown = screen.getAllByTestId('player');
+    expect(shown.map((p) => p.querySelector<HTMLElement>('.traveller')?.dataset.cape)).toEqual(['0', '1', '2', '3', '4', '5', '6', '7']);
+    expect(screen.queryByRole('button', { name: 'Nouveau joueur' })).toBeNull();
+  });
+
+  it('never stands before a conflict', async () => {
+    const fake = fakeWith(family);
+    fake.status = statusOf([save(titleA, [binding('eden', 'conflict')])]);
+    open(fake);
+    expect(await screen.findByTestId('banner-conflicts')).toBeInTheDocument();
+    expect(screen.queryByTestId('who')).toBeNull();
+  });
+
+  it('never stands before a game on hold', async () => {
+    const fake = fakeWith(family);
+    fake.conflicts = { conflicts: [conflictEntry(titleA, [conflictVersion({ version_id: versionA }), conflictVersion({ version_id: versionB })])], offline: false };
+    fake.launches = [{ launch_id: 'aaaaaaaaaaaaaaaa', waiting: true, conflicts: [save(titleA, []).key as SaveKey] }];
+    open(fake);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByTestId('who')).toBeNull();
+  });
+
+  it('waits for somebody to look at a window opened hidden', async () => {
+    const fake = fakeWith(family);
+    open(fake, { background: true });
+    expect(await screen.findByTestId('game-row')).toBeInTheDocument();
+    expect(screen.queryByTestId('who')).toBeNull();
+    window.dispatchEvent(new Event('focus'));
+    expect(await screen.findByTestId('who')).toBeInTheDocument();
+  });
+
+  it('never shows during the guided setup', async () => {
+    const fake = fakeWith(family);
+    fake.setup = setupState({ setup_pending: true });
+    open(fake);
+    expect(await screen.findByTestId('setup-progress')).toBeInTheDocument();
+    expect(screen.queryByTestId('who')).toBeNull();
+  });
+
+  it('leaves the games alone with an older Daemon, which knows no player', async () => {
+    open(fakeWith(null));
+    expect(await screen.findByTestId('game-row')).toBeInTheDocument();
+    expect(screen.queryByTestId('who')).toBeNull();
+    expect(screen.queryByTestId('change-player')).toBeNull();
+  });
+});
+
+describe('players in the Settings', () => {
+  it('adds a player, then changes who plays here', async () => {
+    const user = userEvent.setup();
+    const fake = await start(one, user);
+    await user.click(screen.getByTestId('tab-settings'));
     const section = await screen.findByTestId('settings-profiles');
     expect(within(section).queryByTestId('profile')).toBeNull();
     fake.onLibrary = async (path) => ({
       ...one,
-      profile: path === '/v1/library/profile' ? second : 'main',
-      profiles: [{ id: 'main' }, { id: second, name: 'Zoé' }],
+      profile: path === usePlayer ? second : 'main',
+      profiles: [{ id: 'main', rank: 0 }, { id: second, name: 'Zoé', rank: 1 }],
     });
     await user.click(within(section).getByRole('button', { name: t('desktop.profiles.add') }));
     await user.type(within(section).getByLabelText(t('desktop.profiles.name_label')), 'Zoé{Enter}');
-    await waitFor(() => expect(fake.callsTo('POST', '/v1/library/profiles').map((c) => c.options.body)).toEqual([{ name: 'Zoé' }]));
-    const picker = within(await screen.findByTestId('profile-picker')).getByRole('combobox');
-    expect(picker).toHaveValue('main');
-    await user.selectOptions(picker, 'Zoé');
-    await waitFor(() => expect(fake.callsTo('POST', '/v1/library/profile').map((c) => c.options.body)).toEqual([{ id: second }]));
-    await waitFor(() => expect(picker).toHaveValue(second));
+    await waitFor(() => expect(bodies(fake, putPlayer)).toEqual([{ name: 'Zoé' }]));
+    await user.click(await within(section).findByRole('button', { name: t('desktop.profiles.use') }));
+    await waitFor(() => expect(bodies(fake, usePlayer)).toEqual([{ id: second }]));
     expect(await screen.findByText(t('desktop.profiles.opened', { name: 'Zoé' }))).toBeInTheDocument();
+    expect(screen.getByTestId('change-player')).toHaveTextContent('Zoé');
   });
 
-  it('names the main profile', async () => {
+  it('names the main player', async () => {
     const user = userEvent.setup();
-    const fake = start({ ...one, profiles: [{ id: 'main' }, { id: second, name: 'Zoé' }] });
-    await user.click(await screen.findByTestId('tab-settings'));
+    const fake = await start({ ...one, profiles: [{ id: 'main', rank: 0 }, { id: second, name: 'Zoé', rank: 1 }] }, user);
+    await user.click(screen.getByTestId('tab-settings'));
     const rows = await screen.findAllByTestId('profile');
     await user.click(within(rows[0] as HTMLElement).getByRole('button', { name: t('desktop.devices.rename') }));
     await user.type(screen.getByLabelText(t('desktop.profiles.name_label')), 'Alex');
     await user.click(screen.getByRole('button', { name: t('desktop.devices.save') }));
-    await waitFor(() => expect(fake.callsTo('POST', '/v1/library/profiles').map((c) => c.options.body)).toEqual([{ id: 'main', name: 'Alex' }]));
+    await waitFor(() => expect(bodies(fake, putPlayer)).toEqual([{ id: 'main', name: 'Alex' }]));
   });
 });
 
@@ -203,7 +440,7 @@ describe('a game that never ran on this device', () => {
     fake.status = statusOf([save(titleA, [binding('eden', 'behind', { cause: 'game_not_launched' })])]);
     fake.games = [game(titleA, 'Synthetic Quest')];
     render(<App transport={fake} lang="fr" />);
-    expect(await screen.findByText(t('desktop.games.not_launched'))).toBeInTheDocument();
+    expect((await screen.findAllByText(t('desktop.games.not_launched')))[0]).toBeInTheDocument();
     expect(screen.getByText(t('desktop.games.not_launched_body'))).toBeInTheDocument();
     expect(await screen.findByText(t('desktop.status.ok'))).toBeInTheDocument();
   });
@@ -223,7 +460,7 @@ describe('a save deleted from this device', () => {
 describe('an emulator that was not found', () => {
   it('is shown by hand from the list of games, then its saves leave', async () => {
     const user = userEvent.setup();
-    const fake = start(one);
+    const fake = await start(one, user);
     await user.click(await screen.findByRole('button', { name: t('desktop.games.missing') }));
     const select = await screen.findByTestId('pick-emulator');
     await waitFor(() => expect(within(select).getByRole('option', { name: 'Cemu' })).toBeInTheDocument());

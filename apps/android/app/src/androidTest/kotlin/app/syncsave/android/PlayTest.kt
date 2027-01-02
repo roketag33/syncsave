@@ -38,8 +38,8 @@ class PlayTest : WithThePc() {
         assertTrue("$quest", quest.pending && quest.state == "behind")
         assertEquals("", saved("melonds", DS_SAVE))
         awaitText(text("android.home.pending"))
-        assertEquals("play-melonds", focused())
-        pad("play-melonds")
+        assertTrue("${focused()}", "${focused()}".startsWith("title-"))
+        playGame()
         await("the emulator to close", 30) { it.gate?.step == Step.CLOSE && !it.busy }
         awaitText(text("android.gate.close_title", "name" to "melonDS"))
         assertEquals("close", focused())
@@ -115,7 +115,8 @@ class PlayTest : WithThePc() {
         val held = saved("melonds", DS_SAVE)
         host("play", "case" to "melonds", "words" to "level 2, on the PC")
         host("mode", "m" to "hang")
-        walk("play-melonds")
+        openGame("Comet Quest")
+        walk("play")
         val start = SystemClock.elapsedRealtime()
         press(KeyEvent.KEYCODE_BUTTON_A)
         awaitEmulator(MELON, 12)
@@ -142,7 +143,7 @@ class PlayTest : WithThePc() {
         pad("done")
         assertEquals("conflict", game(synced(), "melonds", "Comet Quest").state)
         awaitText(text("android.home.conflict"))
-        pad("play-melonds")
+        playGame()
         await("the two saves", 30) { it.gate?.step == Step.CONFLICT && !it.busy }
         assertEquals("choose", focused())
         pad("here")
@@ -175,7 +176,7 @@ class PlayTest : WithThePc() {
             m.folders[0].games.associate { it.name to it.state },
         )
         awaitText(text("console.global.attention"))
-        pad("app-melonds")
+        emulatorPage("melonds")
         for (label in listOf("android.state.ok", "android.state.failed", "android.state.empty")) awaitText(text(label))
         report("« Synchroniser maintenant » : un état par jeu, l'échec d'un jeu n'arrête pas les autres")
     }
@@ -201,6 +202,7 @@ class PlayTest : WithThePc() {
         synced()
         host("play", "case" to case, "words" to "level 9, on the PC")
         val name = PACKAGES.getValue(flavor)
+        emulatorPage(id)
         pad("play-$id")
         await("the emulator to close", 30) { it.gate?.step == Step.CLOSE && !it.busy }
         val changed = { journal(flavor, "changed") }
@@ -240,7 +242,7 @@ class PlayTest : WithThePc() {
     }
 
     /** AD-25, INV-4: the player chooses on the console itself and keeps both,
-     *  goes from one to the other, then begins a third one. */
+     *  then plays the other one. */
     @Test
     fun i_theConsoleDecides() {
         startWithThePc("melonds")
@@ -251,7 +253,7 @@ class PlayTest : WithThePc() {
         saves("melonds", DS_SAVE, progress("melonds", mine))
         pad("done")
         synced()
-        pad("play-melonds")
+        playGame()
         await("the two saves", 30) { it.gate?.step == Step.CONFLICT && !it.busy }
         assertEquals("choose", focused())
         pad("choose")
@@ -264,21 +266,14 @@ class PlayTest : WithThePc() {
         assertEquals("level 7, on the PC", saved("melonds", DS_SAVE))
         am("force-stop $MELON")
         open()
-        val at = synced().folders.first { it.id == "melonds" }.games.indexOfFirst { it.name == "Comet Quest" }
-        pad("app-melonds")
-        pad("game-$at")
-        val other = await("its playthroughs") { it.screen == Screen.GAME && it.game?.playthroughs?.size == 2 }
-            .game!!.playthroughs.first { !it.active }
+        synced()
+        openGame("Comet Quest")
+        val other = await("its saves") { it.game?.playthroughs?.size == 2 }.game!!.playthroughs.first { !it.active }
         picture("parties-2-game")
-        pad("open-${other.id}")
-        await("the other playthrough", 60) { m -> !m.busy && m.screen == Screen.GAME && m.game?.playthroughs.orEmpty().any { it.active && it.id == other.id } }
+        playSave(other.id)
+        awaitEmulator(MELON, 60)
         assertEquals(mine, saved("melonds", DS_SAVE))
-        pad("add")
-        picture("parties-3-new")
-        pad("zero")
-        await("a third playthrough", 60) { m -> !m.busy && m.screen == Screen.GAME && m.game?.playthroughs?.size == 3 }
-        assertFalse("the game begins from nothing", shell("ls /sdcard/Roms/nds").lines().any { it == DS_SAVE.removePrefix("nds/") })
-        report("deux parties gardées depuis la console, puis d'une partie à l'autre, puis une nouvelle")
+        report("deux sauvegardes gardées depuis la console, puis « Jouer » avec l'autre")
     }
 
     /** The home button, and the emulator opened from elsewhere: the proof
