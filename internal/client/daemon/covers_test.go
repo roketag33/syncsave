@@ -128,11 +128,14 @@ func TestCoversNeedTheAgreement(t *testing.T) {
 	d.choose(true, false)
 	d.tick(0)
 	icon := d.game()
-	if icon.CoverID != "" || icon.IconID == "" || icon.ImageID != icon.IconID || icon.CoverSource != "" {
+	if icon.CoverID != "" || icon.IconID == "" || icon.ImageID != icon.IconID || icon.CoverSource != "" || icon.CoverComing {
 		t.Fatalf("%+v", icon)
 	}
 
 	d.choose(true, true)
+	if !d.game().CoverComing {
+		t.Error("the cover to come is not told")
+	}
 	said, calls := d.spy.said.Len(), d.logs.Len()
 	d.tick(1)
 	d.tick(1)
@@ -143,7 +146,7 @@ func TestCoversNeedTheAgreement(t *testing.T) {
 		t.Errorf("said to the Service: %s", d.spy.said.String()[said:])
 	}
 	g := d.game()
-	if g.CoverID == "" || g.CoverSource != "GameTDB" || g.IconID != icon.IconID || g.ImageID != g.CoverID || g.ImageKind != daemon.ImageCover {
+	if g.CoverID == "" || g.CoverSource != "GameTDB" || g.IconID != icon.IconID || g.ImageID != g.CoverID || g.ImageKind != daemon.ImageCover || g.CoverComing {
 		t.Errorf("%+v", g)
 	}
 	for _, id := range []string{g.CoverID, g.IconID} {
@@ -201,8 +204,30 @@ func TestCoversWaitForTheCatalogue(t *testing.T) {
 	d.reopen()
 	d.sync()
 	d.tick(0)
+	if d.game().CoverComing {
+		t.Error("a cover is told to come before the catalogue allowed it")
+	}
 	d.catalogTick()
 	d.tick(1)
+}
+
+// What waits on the screen ends by itself: when no source has the cover, and
+// while one asks to be left alone.
+func TestACoverThatDoesNotComeIsNotWaitedFor(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusTooManyRequests, http.StatusInternalServerError} {
+		d := onCovers(t)
+		d.choose(true, true)
+		d.site.answer = func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }
+		if !d.game().CoverComing {
+			t.Errorf("%d: not waited for", status)
+		}
+		for range 3 {
+			d.ops.CoversTick(context.Background())
+		}
+		if g := d.game(); g.CoverComing || g.CoverID != "" {
+			t.Errorf("%d: still waited for: %+v", status, g)
+		}
+	}
 }
 
 func TestNoCoverDuringAGame(t *testing.T) {
@@ -270,7 +295,7 @@ func TestRemoveACover(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g := gameOf(t, res, d.title); g.CoverID != "" || g.ImageKind != daemon.ImageIcon {
+	if g := gameOf(t, res, d.title); g.CoverID != "" || g.ImageKind != daemon.ImageIcon || g.CoverComing {
 		t.Errorf("%+v", g)
 	}
 	d.reopen()

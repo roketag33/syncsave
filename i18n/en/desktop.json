@@ -458,6 +458,7 @@
   "desktop.covers.ask_body": "The name or the code of your games is sent to {source}, which provides them. Neither your account nor your saves.",
   "desktop.covers.yes": "Yes",
   "desktop.covers.no": "No",
+  "desktop.covers.loading": "cover downloading",
   "desktop.covers.coming": "The covers arrive one by one.",
   "desktop.covers.remove": "Remove this cover",
   "desktop.covers.remove_body": "{product} will not download one again for this game on this device.",

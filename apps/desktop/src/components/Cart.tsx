@@ -89,6 +89,17 @@ function Picture({
   );
 }
 
+/** Eight squares light up in turn, as large as the pixels of the drawings. */
+function Loader() {
+  return (
+    <span className="cart__loader" data-testid="cover-coming">
+      {Array.from({ length: 8 }, (_, i) => (
+        <i key={i} />
+      ))}
+    </span>
+  );
+}
+
 export function Cart({
   id,
   name,
@@ -96,6 +107,7 @@ export function Cart({
   box = 1,
   image,
   cover = false,
+  coming = false,
   api,
 }: {
   id: string;
@@ -106,6 +118,8 @@ export function Cart({
   image?: string;
   /** The picture is a cover, not an icon. */
   cover?: boolean;
+  /** Its cover is on its way. */
+  coming?: boolean;
   api: LocalApi;
 }) {
   const shape = shapes[shapeName];
@@ -164,7 +178,9 @@ export function Cart({
     '--lines': drawn.round ? 3 : Math.floor((h - 1) / 5.4),
     '--more-lines': drawn.round ? 3 : Math.floor((h - 1) / 4),
   } as CSSProperties;
-  const named = shapeName !== 'none' && (shown === undefined || (cover && seen !== shown));
+  // The label drawn for a game without a picture would only flash before one.
+  const reading = shown !== undefined && seen !== shown;
+  const waits = coming || (cover && reading && !boxed);
   return (
     <span ref={self} className="cart__place" style={{ '--place': Math.max(place, drawn.w) } as CSSProperties}>
       <span
@@ -173,8 +189,10 @@ export function Cart({
         data-shape={boxed ? 'box' : shapeName}
         aria-hidden="true"
       >
-        {shapeName === 'none' ? null : <span className="cart__label" data-colour={colour} data-view={view} />}
-        {named ? (
+        {shapeName === 'none' ? null : (
+          <span className={reading ? 'cart__label cart__label--reading' : 'cart__label'} data-colour={colour} data-view={view} />
+        )}
+        {shapeName !== 'none' && shown === undefined ? (
           <span className={fitsBig(name, drawn) ? 'cart__name cart__name--big' : 'cart__name'}>
             <span>{name}</span>
           </span>
@@ -198,7 +216,9 @@ export function Cart({
             />
           </span>
         )}
+        {waits ? <span className="cart__veil" /> : null}
         <span className="cart__shape" />
+        {waits ? <Loader /> : null}
       </span>
     </span>
   );

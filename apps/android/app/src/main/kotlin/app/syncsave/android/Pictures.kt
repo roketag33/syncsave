@@ -9,13 +9,15 @@ import android.util.LruCache
 import java.util.concurrent.Executors
 
 /** The pictures of the games, as the Core keeps them: read one at a time beside
- *  the screen, which never waits for one. load gives a PNG by its id, null when
- *  there is none. */
+ *  the screen, which never waits for one, and kept from one screen to the next.
+ *  load gives a PNG by its id, null when there is none. */
 class Pictures(private val load: (String) -> ByteArray?) {
     private val main = Handler(Looper.getMainLooper())
     private val reader = Executors.newSingleThreadExecutor { work ->
         Thread({
-            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            // Not in the background: a synchronisation would keep the shelf
+            // without its pictures when the player comes back from a game.
+            Process.setThreadPriority(BEHIND)
             work.run()
         }, "pictures")
     }
@@ -33,6 +35,9 @@ class Pictures(private val load: (String) -> ByteArray?) {
 
     fun ratio(id: String): Double? = ratios[id]
     fun failed(id: String) = id in none
+
+    /** A new screen: what could not be read is tried once more. */
+    fun again() = none.clear()
 
     /** What is still to be read, the first asked first. */
     private val queue = LinkedHashSet<String>()
@@ -77,5 +82,8 @@ class Pictures(private val load: (String) -> ByteArray?) {
     private companion object {
         /** About thirty covers. */
         const val ROOM = 24 shl 20
+
+        /** After the screen, and before what Android calls the background. */
+        const val BEHIND = Process.THREAD_PRIORITY_DEFAULT + 5
     }
 }

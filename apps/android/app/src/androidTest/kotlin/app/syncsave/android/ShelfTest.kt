@@ -229,6 +229,64 @@ class ShelfTest : WithThePc() {
         return Debug.MemoryInfo().also(Debug::getMemoryInfo).totalPss / 1024
     }
 
+    /** How many times the screen was drawn in that time. */
+    private fun frames(span: Long): Int {
+        val frames = AtomicInteger()
+        val watch = Window.OnFrameMetricsAvailableListener { _, _, _ -> frames.incrementAndGet() }
+        onMain { activityNow().window.addOnFrameMetricsAvailableListener(watch, Handler(Looper.getMainLooper())) }
+        SystemClock.sleep(span)
+        onMain { activityNow().window.removeOnFrameMetricsAvailableListener(watch) }
+        return frames.get()
+    }
+
+    /** Android may rebuild the screen during a game: the icons are there at once,
+     *  and nothing is read again. */
+    @Test
+    fun f_theIconsOfAScreenRebuilt() {
+        val m = ShelfGames.model(games, Look.CARTS, ShelfGames.images(games, { false }, { true }))
+        shelf(m)
+        val read = AtomicInteger()
+        onMain { app.session.drawn = { id -> read.incrementAndGet().let { ShelfGames.draw(id) } } }
+        eventually("the icons") { true.takeIf { onMain { (view0() as CartView).pictured } } }
+        SystemClock.sleep(1_000)
+        val before = onMain { activityNow() }
+        val known = read.get()
+        // Away from the shelf meanwhile, as on another screen of SyncSave.
+        onMain {
+            app.session.preview { Model() }
+            before.recreate()
+        }
+        eventually("another screen", 30) { true.takeIf { runCatching { onMain { activityNow() !== before } }.getOrDefault(false) } }
+        onMain { app.session.preview { m } }
+        eventually("the icons again") { true.takeIf { onMain { (activityNow().window.decorView.findViewWithTag<View>("title-0") as? CartView)?.pictured == true } } }
+        assertEquals("read again", known, read.get())
+        report("écran reconstruit par Android : les icônes des cartouches reviennent aussitôt, sans rien relire")
+    }
+
+    /** The wait for a cover moves, is told to a screen reader, and ends. */
+    @Test
+    fun g_theWaitForACover() {
+        val scale = shell("settings get global animator_duration_scale").trim()
+        shell("settings put global animator_duration_scale 1")
+        try {
+            val images = ShelfGames.images(games, { false }, { true }).mapValues { it.value.copy(coming = true) }
+            val m = ShelfGames.model(games, Look.COVERS, images).copy(fetching = true)
+            shelf(m)
+            SystemClock.sleep(1_500)
+            assertTrue("it is told", onMain { "${view0().contentDescription}" }.endsWith(text("android.covers.loading")))
+            val moving = frames(2_000)
+            assertTrue("drawn $moving times in 2 s", moving in 6..40)
+            // None is to come any more.
+            onMain { app.session.preview { m.copy(fetching = false) } }
+            SystemClock.sleep(1_000)
+            assertFalse("still told", onMain { "${view0().contentDescription}" }.endsWith(text("android.covers.loading")))
+            assertEquals("frames drawn once nothing is to come", 0, frames(2_000))
+            report("attente d'une jaquette : dite et animée ($moving images en 2 s), plus rien ne bouge ensuite")
+        } finally {
+            shell(if (scale == "null") "settings delete global animator_duration_scale" else "settings put global animator_duration_scale $scale")
+        }
+    }
+
     /** What the shelf costs on this emulator, which has no graphics card;
      *  nothing moves at rest. */
     @Test
@@ -258,12 +316,7 @@ class ShelfTest : WithThePc() {
             val (turned, _) = drawn { app.session.look(Look.CARTS) }
             SystemClock.sleep(1_500)
             // At rest, not one picture is drawn again.
-            val frames = AtomicInteger()
-            val watch = Window.OnFrameMetricsAvailableListener { _, _, _ -> frames.incrementAndGet() }
-            onMain { activityNow().window.addOnFrameMetricsAvailableListener(watch, Handler(Looper.getMainLooper())) }
-            SystemClock.sleep(3_000)
-            onMain { activityNow().window.removeOnFrameMetricsAvailableListener(watch) }
-            assertEquals("frames drawn at rest", 0, frames.get())
+            assertEquals("frames drawn at rest", 0, frames(3_000))
             assertTrue("$n games: shown in $first ms", first < 3_000)
             assertTrue("$n games: ${after - before} MB", after - before < 120)
             report(

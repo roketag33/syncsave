@@ -50,6 +50,7 @@ export function Shelf({
   onLeave,
   look,
   onLook,
+  arriving,
   panel,
   missing,
 }: {
@@ -71,6 +72,8 @@ export function Shelf({
   /** Cartridges, or covers. */
   look: Look;
   onLook: (look: Look) => void;
+  /** Covers are being downloaded. */
+  arriving: boolean;
   /** What shows under the shelf for a game. */
   panel: (game: ShelfGame) => ReactNode;
   /** What to do when a game is not there. */
@@ -304,9 +307,11 @@ export function Shelf({
         {shown.map((g, i) => {
           const pill = pillOf(g.row);
           const on = g.id === currentId;
+          const picture = pictureOf(g.game, look);
+          const coming = arriving && picture.coming === true;
           const body = (
             <>
-              <Cart key={look} id={g.id} name={g.row.name} shape={g.shape} box={g.box} {...pictureOf(g.game, look)} api={api} />
+              <Cart key={look} id={g.id} name={g.row.name} shape={g.shape} box={g.box} {...picture} coming={coming} api={api} />
               {g.row.state === 'up_to_date' ? null : <StatusPill icon={pill.icon} tone={pill.tone} label={t(pill.labelKey)} />}
             </>
           );
@@ -340,7 +345,7 @@ export function Shelf({
                 {g.row.name}
               </span>
               <span className="visually-hidden" id={`game-${i}-details`}>
-                {[g.row.keyless ? null : g.console, t(pill.labelKey), g.game ? t('desktop.games.saves', { n: g.game.playthroughs.length }) : null]
+                {[g.row.keyless ? null : g.console, t(pill.labelKey), g.game ? t('desktop.games.saves', { n: g.game.playthroughs.length }) : null, coming ? t('desktop.covers.loading') : null]
                   .filter((part) => part !== null)
                   .join(', ')}
               </span>

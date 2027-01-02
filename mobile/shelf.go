@@ -79,15 +79,18 @@ type imageView struct {
 	Icon   string `json:"icon,omitempty"`
 	// Source is the site a downloaded cover came from.
 	Source string `json:"source,omitempty"`
+	// Coming: no cover yet, and one is still to be looked for.
+	Coming bool `json:"coming,omitempty"`
 }
 
-// Images is the JSON array of the pictures kept, by game.
+// Images is the JSON array of the pictures kept, by game, and of the covers
+// still to come.
 func (a *App) Images() string {
 	out := []imageView{}
 	if lib, err := a.ops.Library(context.Background()); err == nil {
 		for _, g := range lib.Games {
-			if g.CoverID != "" || g.IconID != "" {
-				out = append(out, imageView{System: g.System, Title: g.TitleID, Cover: g.CoverID, Icon: g.IconID, Source: g.CoverSource})
+			if g.CoverID != "" || g.IconID != "" || g.CoverComing {
+				out = append(out, imageView{System: g.System, Title: g.TitleID, Cover: g.CoverID, Icon: g.IconID, Source: g.CoverSource, Coming: g.CoverComing})
 			}
 		}
 	}

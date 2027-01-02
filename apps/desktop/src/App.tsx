@@ -212,7 +212,7 @@ function MainWindow({
   );
   const shelf = useMemo(() => shelfGames(rows, library, t), [rows, library, t]);
   const coverless = shelf.filter((g) => g.game !== undefined && !pictureOf(g.game, 'covers').cover).length;
-  useArrivingCovers(coversView, coverless, reload);
+  const arriving = useArrivingCovers(coversView, coverless, reload);
   const names = useMemo(() => emulatorNames(view.status), [view.status]);
   const requestError = view.requestError ?? view.statusError;
   // The last refused update, until one succeeds (story 4.1, INV-9).
@@ -531,6 +531,7 @@ function MainWindow({
         onChoose={setGameId}
         look={look}
         onLook={turn}
+        arriving={arriving}
         onLeave={player ? changePlayer : undefined}
         panel={(shelf) => (
           <GamePanel

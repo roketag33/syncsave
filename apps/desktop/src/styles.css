@@ -1098,6 +1098,71 @@ input[type='checkbox']:disabled {
   background: #11161d;
 }
 
+/* The picture is being read: the window stays dark for that moment. */
+.cart__label--reading {
+  background: #11161d;
+}
+
+/* The cover of the game is on its way: its cartridge in the dark, and eight
+   squares in a ring, two pixels of the drawing each, that light up in turn. */
+.cart__veil {
+  position: absolute;
+  top: calc(var(--ly) * var(--c));
+  left: calc(var(--lx) * var(--c));
+  width: calc(var(--lw) * var(--c));
+  height: calc(var(--lh) * var(--c));
+  background: #11161dc7;
+}
+
+.cart--round .cart__veil {
+  clip-path: circle(50%);
+}
+
+.cart__loader {
+  position: absolute;
+  z-index: 1;
+  top: calc((var(--ly) + var(--lh) / 2 - 4) * var(--c));
+  left: calc((var(--lx) + var(--lw) / 2 - 4) * var(--c));
+  display: grid;
+  grid-template: repeat(3, 1fr) / repeat(3, 1fr);
+  gap: var(--c);
+  width: calc(8 * var(--c));
+  height: calc(8 * var(--c));
+}
+
+.cart--round .cart__loader {
+  box-shadow: 0 0 0 calc(2 * var(--c)) #11161d;
+  background: #11161d;
+}
+
+.cart__loader i {
+  background: var(--snow);
+  opacity: 0.45;
+}
+
+/* Around the ring, from its first corner. */
+.cart__loader i:nth-child(1) { grid-area: 1 / 1; --turn: 0; }
+.cart__loader i:nth-child(2) { grid-area: 1 / 2; --turn: 1; }
+.cart__loader i:nth-child(3) { grid-area: 1 / 3; --turn: 2; }
+.cart__loader i:nth-child(4) { grid-area: 2 / 3; --turn: 3; }
+.cart__loader i:nth-child(5) { grid-area: 3 / 3; --turn: 4; }
+.cart__loader i:nth-child(6) { grid-area: 3 / 2; --turn: 5; }
+.cart__loader i:nth-child(7) { grid-area: 3 / 1; --turn: 6; }
+.cart__loader i:nth-child(8) { grid-area: 2 / 1; --turn: 7; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .cart__loader i {
+    animation: cart-turn 960ms steps(1) calc((var(--turn) - 8) * 120ms) infinite;
+  }
+}
+
+@keyframes cart-turn {
+  0% { opacity: 1; }
+  12.5% { opacity: 0.65; }
+  25% { opacity: 0.4; }
+  37.5% { opacity: 0.2; }
+}
+
 /* A box around a cover: the light from above and from the left, as on the
    cartridges, a spine, and a pixel cut at each corner. */
 .cart--box .cart__label:not(.cart__label--picture) {

@@ -458,6 +458,61 @@ describe('the covers on their way', () => {
   });
 });
 
+describe('the wait for a cover', () => {
+  const waits = () => screen.queryAllByTestId('cover-coming').length;
+
+  it('shows on the games whose cover is to come, and ends with it or without it', async () => {
+    const fake = fakeOf(few);
+    fake.covers = { available: true, allowed: true, answered: true, shown: true, sources: [] };
+    fake.onGameImage = async () => ({ png: 'AAAA' });
+    const games = fake.library?.games ?? [];
+    Object.assign(games[0] ?? {}, { cover_coming: true });
+    Object.assign(games[1] ?? {}, { cover_coming: true });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      render(<App transport={fake} lang="fr" />);
+      await screen.findByTestId('who');
+      act(() => playPress('choose'));
+      await waitFor(() => expect(waits()).toBe(2));
+      expect(screen.getAllByText(new RegExp(t('desktop.covers.loading')))).toHaveLength(2);
+      // One comes: it waits until its picture shows.
+      Object.assign(games[1] ?? {}, { image_id: image, image_kind: 'cover', cover_id: image, cover_source: 'Synthetic', cover_coming: undefined });
+      // No site has the other.
+      Object.assign(games[0] ?? {}, { cover_coming: undefined });
+      await act(async () => void vi.advanceTimersByTime(coversEveryMs));
+      await waitFor(() => expect(document.querySelectorAll('.cart img')).toHaveLength(1));
+      expect(waits()).toBe(1);
+      const cover = document.querySelector('.cart img') as HTMLImageElement;
+      Object.defineProperties(cover, { naturalWidth: { value: 448 }, naturalHeight: { value: 400 } });
+      fireEvent.load(cover);
+      expect(waits()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('is given up when nothing comes for long, and never shows on the cartridges', async () => {
+    const fake = fakeOf(few);
+    fake.covers = { available: true, allowed: true, answered: true, shown: true, sources: [] };
+    for (const g of fake.library?.games ?? []) Object.assign(g, { cover_coming: true });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      render(<App transport={fake} lang="fr" />);
+      await screen.findByTestId('who');
+      act(() => playPress('choose'));
+      await waitFor(() => expect(waits()).toBe(3));
+      fireEvent.click(look('Cartouches'));
+      expect(waits()).toBe(0);
+      fireEvent.click(look('Jaquettes'));
+      await waitFor(() => expect(waits()).toBe(3));
+      await act(async () => void vi.advanceTimersByTime(coversEveryMs * (coversPatience + 2)));
+      expect(waits()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('a gamepad on the shelf', () => {
   it('plays the game chosen with the bottom button, and a save with two presses', async () => {
     const fake = fakeOf([{ system: 'switch', name: 'Quête', extra: { playthroughs: saves() } }]);

@@ -83,17 +83,28 @@ export function useCovers(api: LocalApi, lang: Lang): CoversView {
   return { covers, look, turn, follow, answer };
 }
 
-/** Covers arrive one by one: the library is read again while some do. */
-export function useArrivingCovers({ covers, look }: CoversView, missing: number, reload: () => Promise<void>): void {
+/**
+ * Covers arrive one by one: the library is read again while some do. Tells
+ * whether the shelf still waits for them: no more once none came for long.
+ */
+export function useArrivingCovers({ covers, look }: CoversView, missing: number, reload: () => Promise<void>): boolean {
   const arriving = look === 'covers' && covers?.allowed === true && covers.available && missing > 0;
+  // How many were missing when it was given up; another number starts again.
+  const [tired, setTired] = useState<number | null>(null);
+  // After a yes, what is to come is known at once.
+  useEffect(() => {
+    if (arriving) void reload();
+  }, [arriving, reload]);
   useEffect(() => {
     if (!arriving) return;
     let left = coversPatience;
     const timer = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
-      if (left-- <= 0) clearInterval(timer);
-      else void reload();
+      if (left-- > 0) return void reload();
+      clearInterval(timer);
+      setTired(missing);
     }, coversEveryMs);
     return () => clearInterval(timer);
   }, [arriving, missing, reload]);
+  return arriving && tired !== missing;
 }

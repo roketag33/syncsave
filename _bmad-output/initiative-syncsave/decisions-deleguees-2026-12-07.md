@@ -420,3 +420,13 @@ Mesure du 2027-01-01, sur des jeux pris au hasard dans des listes publiques (15 
 | Le même jeu dans deux émulateurs `[HYPOTHÈSE]` | Deux cartouches, avec le nom de l'émulateur dessous. | Chaque émulateur a son dossier et son « Jouer ». Le PC n'en montre qu'une. |
 | Un conflit à l'ouverture | Ce jeu est choisi d'abord, mais ne change pas de place. | Il attend le joueur ; l'ordre de la planche reste celui du PC. |
 | Bouton X | Comme Y. | Les manettes n'ont pas toutes les mêmes lettres en haut. |
+
+## Le 2027-01-02 : l'attente des jaquettes et le retour d'un jeu
+
+**Demande de l'utilisateur** : « il faut mettre un loader quand les jaquettes se téléchargent » ; et les icônes ne doivent plus disparaître au retour d'un jeu.
+
+| Sujet | Décision | Pourquoi |
+|---|---|---|
+| Forme de l'attente `[HYPOTHÈSE]` | Huit carrés en anneau, de deux pixels de dessin, sur la cartouche assombrie. | Le même grain que les dessins ; le jeu reste reconnaissable dessous. |
+| Jeux concernés `[HYPOTHÈSE]` | Tous ceux dont la jaquette reste à demander, pas seulement celle en cours. | Elles arrivent une toutes les cinq secondes : sans cela, les autres sembleraient oubliées. |
+| Images gardées sur Android `[HYPOTHÈSE]` | Par l'application, plus par l'écran ; toujours 24 Mo au plus. | Android peut reconstruire l'écran pendant un jeu. |

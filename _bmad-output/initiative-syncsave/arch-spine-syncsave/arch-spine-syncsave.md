@@ -506,6 +506,7 @@ sequenceDiagram
   - **Rythme.** Une demande à la fois, une seconde entre deux pour un jeu, un jeu toutes les cinq secondes au plus ; aucune ne part pendant un jeu. Jeu sans jaquette : retenu, pas redemandé. Erreur du site : de 5 minutes à 6 heures d'attente ; sans réseau, 15 minutes au plus. 429 et 503 : le délai de `Retry-After`, une heure sans lui, sept jours au plus.
   - **Réponse non sûre.** HTTPS ; redirection hors de l'hôte de la source refusée ; 4 Mio au plus ; PNG ou JPEG annoncé et vérifié ; 64 à 4096 pixels de côté avant de décoder ; redessinée en PNG de 512 pixels au plus. Sur le disque, le nom est l'empreinte de ce PNG. Cache `covers/` : 2000 images, 256 Mio.
   - **Ordre.** La jaquette du joueur (AD-26), puis la téléchargée, puis l'icône. `cover_id` et `icon_id` donnent les deux images ; `cover_source` nomme le site d'une jaquette téléchargée.
+  - **Attente.** `cover_coming` dit qu'une jaquette reste à demander maintenant : le Démon le calcule avec la règle qui choisit la demande suivante, l'écran ne devine rien.
 - **Why :** un joueur reconnaît ses jeux à leur boîte ; son choix de les demander à un site reste le sien, et se défait.
 
 ### Réponses aux questions techniques du PRD

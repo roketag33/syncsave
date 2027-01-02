@@ -137,7 +137,11 @@ enum class Look { CARTS, COVERS }
 
 /** The pictures of a game, "" for none; source is the site a downloaded cover
  *  came from. */
-data class Images(val cover: String = "", val icon: String = "", val source: String = "")
+data class Images(
+    val cover: String = "", val icon: String = "", val source: String = "",
+    /** No cover yet, and one is still to be looked for. */
+    val coming: Boolean = false,
+)
 
 /** What the player chose about the covers to download (AD-27). */
 data class Covers(val available: Boolean, val allowed: Boolean, val answered: Boolean, val source: String, val url: String)
@@ -174,13 +178,15 @@ fun idOf(g: Game): Pair<String, String> {
  *  (clock of the Service, INV-16). */
 fun lastPlayed(g: Game): Long = g.playthroughs.maxOfOrNull { it.saved } ?: 0
 
-fun shelfGames(titles: List<Pair<String, Game>>, images: Map<String, Images>, other: String): List<ShelfGame> =
+/** fetching: covers are being downloaded; else none is waited for. */
+fun shelfGames(titles: List<Pair<String, Game>>, images: Map<String, Images>, other: String, fetching: Boolean = false): List<ShelfGame> =
     titles.mapIndexed { i, (app, g) ->
         val (system, title) = idOf(g)
         val c = CONSOLES[system]
+        val own = images["$system/$title"] ?: Images()
         ShelfGame(
             i, app, g, "$system/${title.uppercase(Locale.ROOT)}", system, c?.name ?: other, c?.short ?: other,
-            c?.shape ?: "card", c?.box ?: STANDING, images["$system/$title"] ?: Images(),
+            c?.shape ?: "card", c?.box ?: STANDING, if (own.coming && !fetching) own.copy(coming = false) else own,
         )
     }
 

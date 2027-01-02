@@ -243,6 +243,7 @@
   "android.covers.ask_body": "The code of your games is sent to {source}, which provides them. Neither your account nor your saves. On Wi-Fi only.",
   "android.covers.yes": "Yes",
   "android.covers.no": "No",
+  "android.covers.loading": "cover downloading",
   "android.covers.remove": "Remove this cover",
   "android.covers.remove_yes": "Yes, remove it",
   "android.covers.remove_body": "{product} will not download one again for this game on this console.",

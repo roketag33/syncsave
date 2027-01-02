@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/roketag33/syncsave/internal/client/covers"
 	"github.com/roketag33/syncsave/internal/client/service"
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
@@ -89,10 +90,12 @@ type LibraryGame struct {
 	ImageKind  string `json:"image_kind,omitempty"`
 	OpensGame  bool   `json:"opens_game"`
 	// CoverID and IconID are its two pictures, each when this device has it, and
-	// CoverSource the site a downloaded cover came from.
+	// CoverSource the site a downloaded cover came from. CoverComing: none yet,
+	// and it is still to be looked for.
 	CoverID      string               `json:"cover_id,omitempty"`
 	IconID       string               `json:"icon_id,omitempty"`
 	CoverSource  string               `json:"cover_source,omitempty"`
+	CoverComing  bool                 `json:"cover_coming,omitempty"`
 	Playthroughs []LibraryPlaythrough `json:"playthroughs"`
 }
 
@@ -532,6 +535,7 @@ func (o *Ops) libraryResult(st *state.State) LibraryResult {
 				Playthroughs: o.playthroughs(st, lib, res.Profile, a, key),
 				SystemName:   systemNames[a.System], ImageID: pics.image, ImageKind: pics.kind,
 				CoverID: pics.cover, IconID: pics.icon, CoverSource: pics.source,
+				CoverComing: pics.cover == "" && o.coverComing(covers.Ref{System: a.System, Title: b.TitleID}),
 			})
 		}
 		if g := &res.Games[i]; !g.OpensGame && o.shelf.opens[gameOf{a.ID, b.TitleID}] {

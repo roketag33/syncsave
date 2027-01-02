@@ -1,5 +1,6 @@
 package app.syncsave.android
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -10,6 +11,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.os.SystemClock
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -92,6 +94,17 @@ class CartView(private val ui: Ui, private val pictures: Pictures, val game: She
     private var words: StaticLayout? = null
     private val ring = ring(ui)
 
+    /** Its picture is being read: the window stays dark, where the label of a
+     *  game without one would only flash. */
+    private val reading get() = id.isNotEmpty() && bitmap == null && !pictures.failed(id)
+
+    /** Its cover is on its way, from its site, then from the disk. */
+    private val waits get() = look == Look.COVERS && (game?.images?.coming == true || cover && !boxed && reading)
+    private val beat = Runnable { invalidate() }
+
+    /** For the tests. */
+    internal val pictured get() = bitmap != null
+
     /** The cover of another moment of the same game takes the place this one had. */
     fun takes(old: CartView) {
         if (!cover || old.id == id) return
@@ -168,17 +181,48 @@ class CartView(private val ui: Ui, private val pictures: Pictures, val game: She
         val picture = bitmap
         if (s.at != SHAPES.getValue("none").at) {
             window(canvas, s, u) {
-                if (picture == null) label(canvas, s, u) else picture(canvas, s, u, picture)
+                when {
+                    picture != null -> picture(canvas, s, u, picture)
+                    reading -> canvas.drawColor(DARK)
+                    else -> label(canvas, s, u)
+                }
             }
-            if (picture == null && !s.round) name(canvas, s, u)
+            if (picture == null && !reading && !s.round) name(canvas, s, u)
+            if (waits) window(canvas, s, u) { canvas.drawColor(VEIL) }
         }
         if (boxed) edges(canvas, s, u) else canvas.drawBitmap(
             Ui.bitmap(context, "carts"), Rect(s.at * WIDEST, CELL - s.h, s.at * WIDEST + s.w, CELL), Rect(0, 0, s.w * u, s.h * u), art,
         )
         // The strip of paper is stuck on the disc.
-        if (picture == null && s.round) name(canvas, s, u)
+        if (picture == null && !reading && s.round) name(canvas, s, u)
+        if (waits) loader(canvas, s, u)
         mark?.draw(canvas, ui, s.w * u)
         canvas.restore()
+    }
+
+    /** Eight squares in a ring, two pixels of the drawing each, that light up in
+     *  turn, as on a PC; still when the player turned the animations off. Nothing
+     *  is drawn again once the cover is there, or out of sight. */
+    private fun loader(canvas: Canvas, s: Shape, u: Int) {
+        val left = (s.x + s.lw / 2f - 4) * u
+        val top = (s.y + s.lh / 2f - 4) * u
+        if (s.round) {
+            plain.color = DARK
+            canvas.drawRect(left - 2 * u, top - 2 * u, left + 10 * u, top + 10 * u, plain)
+        }
+        val moves = ValueAnimator.areAnimatorsEnabled()
+        val now = SystemClock.uptimeMillis()
+        val turn = (now / BEAT % RING.size).toInt()
+        RING.forEachIndexed { i, (x, y) ->
+            val light = if (moves) GLOW[min((turn - i).mod(RING.size), GLOW.size - 1)] else STILL
+            plain.color = Colors.SNOW and 0xFFFFFF or (light shl 24)
+            val l = left + 3 * x * u
+            val t = top + 3 * y * u
+            canvas.drawRect(l, t, l + 2 * u, t + 2 * u, plain)
+        }
+        if (!moves) return
+        removeCallbacks(beat)
+        postDelayed(beat, BEAT - now % BEAT)
     }
 
     private fun focus(canvas: Canvas, w: Int, h: Int) {
@@ -309,6 +353,14 @@ class CartView(private val ui: Ui, private val pictures: Pictures, val game: She
         private const val LINE = 1f
 
         private val DARK = Color.parseColor("#11161d")
+        private val VEIL = Color.parseColor("#c711161d")
+
+        /** The ring of the wait, from its first corner; how long each square
+         *  leads, and the light of the last ones, then of the others. */
+        private val RING = listOf(0 to 0, 1 to 0, 2 to 0, 2 to 1, 2 to 2, 1 to 2, 0 to 2, 0 to 1)
+        private const val BEAT = 120L
+        private val GLOW = intArrayOf(0xFF, 0xA6, 0x66, 0x33)
+        private const val STILL = 0x73
         private val LIGHT = Color.parseColor("#5d6878")
         private val SPINE = Color.parseColor("#3a434f")
         private val SHADOW = Color.parseColor("#2b323d")

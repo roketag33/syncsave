@@ -204,13 +204,13 @@ class ShelfScreen(private val ui: Ui, private val around: Around, private val pi
         val n = maxOf(1, g.game.playthroughs.size)
         return listOfNotNull(
             around.title(g.game), g.console, t(g.game.label).takeIf { g.game.label.isNotEmpty() },
-            if (n == 1) t("android.saves.one") else t("android.saves.other", "n" to n),
+            if (n == 1) t("android.saves.one") else t("android.saves.other", "n" to n), t("android.covers.loading").takeIf { g.images.coming },
         ).joinToString(", ")
     }
 
     fun update(m: Model) {
         model = m
-        val all = shelfGames(m.titles, m.images, t("android.shelf.other_console"))
+        val all = shelfGames(m.titles, m.images, t("android.shelf.other_console"), m.fetching && m.look == Look.COVERS)
         games = inOrder(all, session.firstOnShelf(all), language)
         consoles = consolesOf(games)
         if (consoles.size < 2 || consoles.none { it.first == only }) only = null

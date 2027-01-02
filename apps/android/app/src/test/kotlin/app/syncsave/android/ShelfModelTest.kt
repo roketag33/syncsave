@@ -45,6 +45,16 @@ class ShelfModelTest {
         assertEquals("the shapes are in the order of carts.png", SHAPES.values.map { it.at }, SHAPES.values.indices.toList())
     }
 
+    /** A cover is waited for only while some are being downloaded. */
+    @Test
+    fun aCoverIsWaitedForWhileSomeCome() {
+        val titles = listOf("app" to game("nds", "A", "Alpha"), "app" to game("nds", "B", "Bravo"))
+        val images = mapOf("nds/A" to Images(icon = "i", coming = true), "nds/B" to Images(cover = "c"))
+        assertEquals(listOf(true, false), shelfGames(titles, images, "other", fetching = true).map { it.images.coming })
+        assertEquals(listOf(false, false), shelfGames(titles, images, "other").map { it.images.coming })
+        assertEquals("i" to false, shelfGames(titles, images, "other", fetching = true)[0].picture(Look.COVERS))
+    }
+
     @Test
     fun theLastOnePlayedComesFirst() {
         val games = shelf(game("nds", "A", "Alpha", 10), game("switch", "B", "Bravo"), game("nds", "D", "Delta"), game("switch", "E", "Écho", 5, 20))

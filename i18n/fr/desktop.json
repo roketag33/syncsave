@@ -458,6 +458,7 @@
   "desktop.covers.ask_body": "Le nom ou le code de vos jeux est envoyé à {source}, qui les fournit. Ni votre compte, ni vos sauvegardes.",
   "desktop.covers.yes": "Oui",
   "desktop.covers.no": "Non",
+  "desktop.covers.loading": "jaquette en cours de téléchargement",
   "desktop.covers.coming": "Les jaquettes arrivent une par une.",
   "desktop.covers.remove": "Retirer cette jaquette",
   "desktop.covers.remove_body": "{product} n'en téléchargera plus pour ce jeu sur cet appareil.",

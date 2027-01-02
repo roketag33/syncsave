@@ -90,6 +90,7 @@ class ShelfScreensTest(private val size: String, private val density: Int) {
             val carts = ShelfGames.model(games, Look.CARTS, images)
             show("autre-sauvegarde", language, carts.copy(game = games[0], taken = "save1"))
             show("accord", language, carts.copy(look = Look.COVERS, covers = sources))
+            show("attente", language, carts.copy(look = Look.COVERS, images = images.mapValues { (_, i) -> i.copy(coming = i.cover.isEmpty()) }, fetching = true))
             show("renommer", language, carts.copy(game = games[0], renaming = true))
             show("jeu-manque", language, carts.copy(missing = true))
             show("au-milieu", language, ShelfGames.model(ShelfGames.some(300), Look.CARTS, ShelfGames.images(ShelfGames.some(300), { false }, { it % 4 == 1 })).let { it.copy(game = it.titles[150].second) })

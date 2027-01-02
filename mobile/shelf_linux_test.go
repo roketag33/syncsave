@@ -215,6 +215,9 @@ func TestCoversOfTheConsole(t *testing.T) {
 	a.Shown(false)
 	none("while SyncSave is not on the screen")
 	a.Shown(true)
+	if !images(t, a)[titleOf(odd)].Coming {
+		t.Error("the cover to come is not told")
+	}
 	old := a.Turn()
 	a.Interrupt()
 	if a.FetchCover(old); len(site.asked) != 0 {
@@ -224,13 +227,13 @@ func TestCoversOfTheConsole(t *testing.T) {
 		t.Fatalf("asked %q", site.asked)
 	}
 	v := images(t, a)[titleOf(odd)]
-	if v.Cover == "" || v.Icon == "" || v.Source != "GameTDB" {
+	if v.Cover == "" || v.Icon == "" || v.Source != "GameTDB" || v.Coming {
 		t.Fatalf("after the download: %+v", v)
 	}
 	if a.FetchCover(a.Turn()) {
 		t.Errorf("asked again: %q", site.asked)
 	}
-	if problem := a.RemoveCover("melonds", titleOf(odd)); problem != "" || images(t, a)[titleOf(odd)].Cover != "" {
+	if problem := a.RemoveCover("melonds", titleOf(odd)); problem != "" || images(t, a)[titleOf(odd)].Cover != "" || images(t, a)[titleOf(odd)].Coming {
 		t.Errorf("a cover removed: %q", problem)
 	}
 	if a.FetchCover(a.Turn()) {

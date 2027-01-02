@@ -214,11 +214,12 @@ export function keepLook(look: Look): void {
 }
 
 /** The picture a game shows: a cover makes a box, an icon is for the label of a cartridge, which shows no cover. */
-export function pictureOf(game: LibraryGame | undefined, look: Look): { image?: string; cover: boolean } {
+export function pictureOf(game: LibraryGame | undefined, look: Look): { image?: string; cover: boolean; coming?: boolean } {
   // An older Daemon gives one picture, and says which.
   const cover = game?.cover_id ?? (game?.image_kind === 'cover' ? game.image_id : undefined);
   const icon = game?.icon_id ?? (game?.image_kind === 'cover' ? undefined : game?.image_id);
-  return look === 'covers' && cover !== undefined ? { image: cover, cover: true } : { image: icon, cover: false };
+  if (look === 'covers' && cover !== undefined) return { image: cover, cover: true };
+  return look === 'covers' && game?.cover_coming === true ? { image: icon, cover: false, coming: true } : { image: icon, cover: false };
 }
 
 /** The room the shelf keeps above the plank, in pixels of the drawing: the tallest of its games. */

@@ -189,6 +189,20 @@ func (o *Ops) nextCover() (w wantedCover, code string, ok bool) {
 	return w, detect.CoverCode(w.emu, w.save, w.file, detect.Env{FS: o.cfg.FS}), true
 }
 
+// coverComing reports whether the cover of a game is still to come: the player
+// agreed, a source may be asked now, and it did not say yet that it has none.
+// Called with mu held.
+func (o *Ops) coverComing(r covers.Ref) bool {
+	src := o.coverSources()
+	// A device whose folders are reached through a driver asks for the catalogue
+	// with the first cover.
+	if len(src) == 0 || !o.catChecked && !o.driven() {
+		return false
+	}
+	i := slices.IndexFunc(o.shelf.wanted, func(w wantedCover) bool { return w.ref == r })
+	return i >= 0 && o.covers.Wants(r, src, o.shelf.wanted[i].stamp())
+}
+
 // wantCovers keeps the games of this device without a cover of the player, none
 // before all of those were looked for (whole), and drops the downloaded covers of the others. Called with mu held.
 func (o *Ops) wantCovers(st *state.State, found detect.Result, whole bool, own func(covers.Ref) bool) {

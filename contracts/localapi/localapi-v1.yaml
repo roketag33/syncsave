@@ -3119,6 +3119,13 @@ components:
             absent for a cover the player already had. Present: `POST
             /v1/covers/remove` removes it.
           examples: [GameTDB]
+        cover_coming:
+          type: boolean
+          description: |
+            The game has no cover yet, and one is still to be looked for with
+            the agreement of the player. It ends when the cover comes, when no
+            source has it, and while a source asks to wait. Absent: none is to
+            come.
         opens_game:
           type: boolean
           description: |

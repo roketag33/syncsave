@@ -1750,6 +1750,13 @@ export interface components {
              */
             cover_source?: string;
             /**
+             * @description The game has no cover yet, and one is still to be looked for with
+             *     the agreement of the player. It ends when the cover comes, when no
+             *     source has it, and while a source asks to wait. Absent: none is to
+             *     come.
+             */
+            cover_coming?: boolean;
+            /**
              * @description `POST /v1/games/open` opens this very game. False: it opens the
              *     emulator only, on its list of games. Absent: an older Daemon,
              *     which opens nothing.

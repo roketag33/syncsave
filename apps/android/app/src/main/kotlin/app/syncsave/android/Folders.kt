@@ -103,7 +103,7 @@ fun players(json: String) = JSONArray(json).map { Player(it.getString("id"), it.
 
 /** The pictures of the games, by system and title. */
 fun imagesOf(json: String): Map<String, Images> = JSONArray(json).map { it }.associate {
-    "${it.getString("system")}/${it.getString("title")}" to Images(it.optString("cover"), it.optString("icon"), it.optString("source"))
+    "${it.getString("system")}/${it.getString("title")}" to Images(it.optString("cover"), it.optString("icon"), it.optString("source"), it.optBoolean("coming"))
 }
 
 data class Profile(val adapter: String, val id: String, val saves: Int)

@@ -458,6 +458,7 @@
   "desktop.covers.ask_body": "El nombre o el código de tus juegos se envía a {source}, que las proporciona. Ni tu cuenta ni tus partidas.",
   "desktop.covers.yes": "Sí",
   "desktop.covers.no": "No",
+  "desktop.covers.loading": "carátula descargándose",
   "desktop.covers.coming": "Las carátulas llegan una a una.",
   "desktop.covers.remove": "Quitar esta carátula",
   "desktop.covers.remove_body": "{product} no volverá a descargar ninguna para este juego en este dispositivo.",

@@ -243,6 +243,7 @@
   "android.covers.ask_body": "Le code de vos jeux est envoyé à {source}, qui les fournit. Ni votre compte, ni vos sauvegardes. En Wi-Fi seulement.",
   "android.covers.yes": "Oui",
   "android.covers.no": "Non",
+  "android.covers.loading": "jaquette en cours de téléchargement",
   "android.covers.remove": "Retirer cette jaquette",
   "android.covers.remove_yes": "Oui, la retirer",
   "android.covers.remove_body": "{product} n'en téléchargera plus pour ce jeu sur cette console.",

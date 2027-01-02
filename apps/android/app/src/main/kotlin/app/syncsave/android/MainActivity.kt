@@ -70,6 +70,7 @@ class MainActivity : Activity() {
         asked = saved?.getStringArray(ASKED)?.let { it[0] to it[1] }
         ui = Ui(this)
         texts = Texts(this)
+        session.pictures.again()
         window.setDecorFitsSystemWindows(false)
         window.decorView.background = Night(ui)
         if (Build.VERSION.SDK_INT >= 33) backCallback = OnBackInvokedCallback { session.back() }
@@ -151,7 +152,6 @@ class MainActivity : Activity() {
     /** The shelf, which stays from one state to the next, and from one screen to
      *  another: only what changed is drawn again. */
     private var shelf: ShelfScreen? = null
-    private val pictures = Pictures { session.picture(it) }
 
     private val around = object : Around {
         override fun t(key: String, vararg args: Pair<String, Any>) = texts.get(key, *args)
@@ -174,7 +174,7 @@ class MainActivity : Activity() {
         shown = m
         countdown = null
         progress = null
-        val s = shelf?.takeIf { it.language == texts.language } ?: ShelfScreen(ui, around, pictures).also { shelf = it }
+        val s = shelf?.takeIf { it.language == texts.language } ?: ShelfScreen(ui, around, session.pictures).also { shelf = it }
         val comes = !s.root.isAttachedToWindow
         s.update(m)
         if (comes) {

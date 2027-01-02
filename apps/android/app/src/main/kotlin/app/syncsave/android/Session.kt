@@ -121,6 +121,8 @@ data class Model(
     val look: Look = Look.CARTS,
     val images: Map<String, Images> = emptyMap(),
     val covers: Covers? = null,
+    /** The covers that are missing are being downloaded, one after the other. */
+    val fetching: Boolean = false,
     /** The newer version of SyncSave there is, "" when none; the update the
      *  player asked for, and what stopped it. */
     val update: String = "",
@@ -260,12 +262,17 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         open()
     }
 
-    private fun show(next: Model) {
+    private fun show(wanted: Model) {
+        val next = if (drawn != null) wanted else wanted.copy(fetching = fetches(wanted))
         if (next == model) return
         model = next
         listener?.invoke(next)
         calmSoon()
     }
+
+    /** Whether covers are to be asked for, as far as this console knows. */
+    private fun fetches(m: Model) =
+        coversDue && m.look == Look.COVERS && m.covers?.allowed == true && (coversAnywhere || !connection.metered)
 
     private fun core(): App = core ?: App(config()).also {
         it.watch(closure)
@@ -1134,6 +1141,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
     fun coversAnywhere(on: Boolean) {
         prefs.edit().putBoolean("covers_anywhere", on).apply()
         coversDue = true
+        show(model)
         calmSoon()
     }
 
@@ -1155,8 +1163,12 @@ class Session(private val context: Context, private val config: () -> AppConfig)
         main.post { show(model.copy(covers = Covers(c.available, c.allowed, c.answered, c.source, c.url), images = if (drawn == null) images else model.images)) }
     }
 
+    /** The pictures of the shelf, which outlive the screen: Android may rebuild
+     *  it during a game, and the shelf then comes back whole. */
+    val pictures = Pictures(::picture)
+
     /** A picture of the shelf, as the Core keeps it; not on the main thread. */
-    fun picture(id: String): ByteArray? = (drawn ?: { core?.image(it) })(id)
+    private fun picture(id: String): ByteArray? = (drawn ?: { core?.image(it) })(id)
 
     /** Invented pictures, for the tests. */
     @Volatile internal var drawn: ((String) -> ByteArray?)? = null
@@ -1171,7 +1183,7 @@ class Session(private val context: Context, private val config: () -> AppConfig)
      *  goes on, and any call gives it up. */
     private fun picturesNow() {
         if (!top || model.screen != Screen.HOME || model.busy || model.scanning) return
-        val covers = coversDue && model.look == Look.COVERS && model.covers?.allowed == true && (coversAnywhere || !connection.metered)
+        val covers = fetches(model)
         val now = SystemClock.elapsedRealtime()
         if (!picturesDue && (!covers || now < coverAt)) {
             if (covers) main.postDelayed(calm, coverAt - now)

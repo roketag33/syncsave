@@ -243,6 +243,7 @@
   "android.covers.ask_body": "El código de tus juegos se envía a {source}, que las proporciona. Ni tu cuenta ni tus partidas. Solo por Wi-Fi.",
   "android.covers.yes": "Sí",
   "android.covers.no": "No",
+  "android.covers.loading": "carátula descargándose",
   "android.covers.remove": "Quitar esta carátula",
   "android.covers.remove_yes": "Sí, quitarla",
   "android.covers.remove_body": "{product} no volverá a descargar ninguna para este juego en esta consola.",
