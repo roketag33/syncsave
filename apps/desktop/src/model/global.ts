@@ -54,6 +54,10 @@ export function globalState(input: GlobalInput): GlobalState {
   if (input.problems > 0) {
     return { icon: 'error', textKey: 'desktop.problems_count', textArgs: { n: input.problems }, animated: false, offline };
   }
+  // Nothing is read before the player answers macOS: never "up to date".
+  if (input.status?.folder_access === 'waiting') {
+    return { icon: 'attention', textKey: 'desktop.status.folder_waiting', animated: false, offline };
+  }
   // Before the first status, nothing is known: neither "up to date" nor a
   // problem. The notification area has no neutral icon: it keeps the
   // static "syncing" one, with the loading text.

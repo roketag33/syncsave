@@ -373,7 +373,11 @@ func readRetroRoot(root, rootEnd, layout string, content []string, env Env) (*re
 		folders:  map[string][]string{},
 		entries:  map[string][]playlistEntry{},
 	}
-	r.cfg = readConfig(env.FS, r.settings)
+	cfg, err := readConfig(env.FS, r.settings)
+	if err != nil && env.Failed != nil {
+		return nil, err
+	}
+	r.cfg = cfg
 	if v := r.cfg[cfgSaves]; v != "" && v != "default" {
 		if d := r.expand(v); d != "" {
 			if _, err := env.FS.Stat(d); errors.Is(err, fs.ErrPermission) {
@@ -509,16 +513,19 @@ func settingsRoot(env Env, root string) string {
 const macConfig = "config/retroarch.cfg"
 
 // readConfig reads the keys of root/retroarch.cfg, else of the one of macOS,
-// that detection uses; an absent or unreadable file gives none. A key set twice
-// keeps its last value, as RetroArch does.
-func readConfig(fsys savefs.FS, root string) map[string]string {
+// that detection uses; an absent or unreadable file gives none, and the error
+// tells only that the system refuses to open it. A key set twice keeps its last value, as RetroArch does.
+func readConfig(fsys savefs.FS, root string) (map[string]string, error) {
 	cfg := map[string]string{}
 	f, err := fsys.Open(filepath.Join(root, "retroarch.cfg"))
 	if errors.Is(err, fs.ErrNotExist) {
 		f, err = fsys.Open(filepath.Join(root, filepath.FromSlash(macConfig)))
 	}
 	if err != nil {
-		return cfg
+		if !errors.Is(err, fs.ErrPermission) {
+			err = nil
+		}
+		return cfg, err
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(io.LimitReader(f, maxConfigBytes))
@@ -533,7 +540,7 @@ func readConfig(fsys savefs.FS, root string) map[string]string {
 			cfg[k] = strings.Trim(strings.TrimSpace(v), `"`)
 		}
 	}
-	return cfg
+	return cfg, nil
 }
 
 // sortsByCore returns sort_savefiles_enable of retroarch.cfg: whether

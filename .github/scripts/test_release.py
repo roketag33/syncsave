@@ -9,6 +9,7 @@ trusts the key that signed SIGNED_DIR, a release made by the job.
 """
 
 import base64
+import hashlib
 import http.server
 import json
 import os
@@ -429,6 +430,31 @@ class Published(Case):
         self.assertNotEqual(self.compare(status=403, body=b"blocked"), 0)
         self.assertNotEqual(self.compare(body={"manifest": "%%%"}), 0)
         self.assertNotEqual(self.compare("1.9.0", SITE_URL="http://example.test"), 0)
+
+
+class SignedMac(Case):
+    def test_the_signed_image_takes_its_place(self):
+        files = self.dir / "files"
+        files.mkdir()
+        image = self.dir / "signed.dmg"
+        image.write_bytes(b"signed application")
+        digest = hashlib.sha256(b"signed application").hexdigest()
+        name = f"SyncSave-{VERSION}-macos.dmg"
+        (files / name).write_bytes(b"ad hoc")
+        other = "daemon linux-amd64 syncsave 1 " + "0" * 64 + "\n"
+        listed = files / "files.txt"
+        before = f"desktop darwin-universal {name} 6 {'1' * 64}\n{other}"
+        listed.write_text(before)
+
+        def take(**env):
+            return self.script("release-macos.sh", str(image), str(files), **{"VERSION": VERSION, "SIGNED_SHA256": digest, **env})
+
+        self.assertNotEqual(take(SIGNED_SHA256="f" * 64), 0)
+        self.assertNotEqual(take(VERSION="1.4.1"), 0)
+        self.assertEqual(listed.read_text(), before)
+        self.assertEqual(take(), 0, self.output)
+        self.assertEqual(listed.read_text(), f"desktop darwin-universal {name} 18 {digest}\n{other}")
+        self.assertEqual((files / name).read_bytes(), b"signed application")
 
 
 if __name__ == "__main__":

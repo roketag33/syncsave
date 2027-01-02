@@ -222,6 +222,9 @@ func samePath(fsys savefs.FS, a, b string) bool {
 
 func readSettings(env Env, file string) ([]byte, bool) {
 	raw, err := readBounded(env.FS, file, maxSettings)
+	if env.refused != nil && errors.Is(err, fs.ErrPermission) {
+		*env.refused = err
+	}
 	return raw, err == nil
 }
 

@@ -9,7 +9,6 @@ import (
 	"github.com/roketag33/syncsave/internal/client/state"
 	"github.com/roketag33/syncsave/internal/core/adapters"
 	"github.com/roketag33/syncsave/internal/core/detect"
-	"github.com/roketag33/syncsave/internal/core/savefs"
 )
 
 // A portable emulator keeps its data beside its own executable, wherever the
@@ -69,7 +68,7 @@ func (o *Ops) linkByHand(st *state.State, a *adapters.Adapter, dir string) {
 	for i := range o.cat.Adapters {
 		same := &o.cat.Adapters[i]
 		if same.Program() == a.Program() {
-			st.ManualRoots[same.ID] = detect.RootIn(savefs.Or(o.cfg.FS), same, filepath.Clean(dir))
+			st.ManualRoots[same.ID] = detect.RootIn(o.detectFS(), same, filepath.Clean(dir))
 		}
 	}
 }

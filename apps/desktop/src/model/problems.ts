@@ -13,6 +13,9 @@ export type ProblemAction =
 /** The system does not let the application read the folder of a save (macOS). */
 export const deniedCause = 'folder_access_denied';
 
+/** The answer of an operation while macOS waits for the player: it did nothing, and comes by itself after. */
+export const folderWaitingCode = 'folder_access_waiting';
+
 export interface Problem {
   id: string;
   /** Name of the game, absent for a failed request. */

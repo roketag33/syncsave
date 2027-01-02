@@ -35,6 +35,9 @@ const stepNameKeys: Readonly<Record<SetupStep, string>> = {
 };
 const stepCount = 4;
 
+/** How often the scan is asked again while macOS waits for the player. */
+const folderRetryMs = 2000;
+
 /** Names of the languages, each in its own language (not translated). */
 export const languageNames: Readonly<Record<Lang, string>> = { en: 'English', fr: 'Français', es: 'Español' };
 
@@ -690,6 +693,7 @@ export function DetectionStep({
       const result = await api.scan();
       if (!mounted.current) return;
       setScan(result);
+      if (result.folder_access === 'waiting') return;
       await loadGames();
     } catch (err) {
       fail(err, setScanError);
@@ -705,7 +709,15 @@ export function DetectionStep({
     void runScan();
   }, [runScan]);
 
-  const noneFound = scan !== null && scan.emulators.length === 0;
+  // macOS waits for the player: looked at again until they answer.
+  const waiting = scan?.folder_access === 'waiting';
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setTimeout(() => void runScan(), folderRetryMs);
+    return () => clearTimeout(timer);
+  }, [waiting, scan, runScan]);
+
+  const noneFound = scan !== null && !waiting && scan.emulators.length === 0;
   const showPicker = noneFound || manual;
   const linked = async (result: ScanResult, saves: boolean) => {
     setScan(result);
@@ -739,6 +751,11 @@ export function DetectionStep({
       {scanning ? (
         <p role="status" data-testid="detection-scanning">
           {t('desktop.setup.detecting')}
+        </p>
+      ) : null}
+      {waiting ? (
+        <p role="status" data-testid="detection-waiting">
+          {t('desktop.folder_waiting')}
         </p>
       ) : null}
       {scanError !== null ? (
@@ -821,13 +838,13 @@ export function DetectionStep({
       {showPicker ? (
         <EmulatorPicker api={api} transport={transport} t={t} onLinked={linked} onUnreachable={onUnreachable} />
       ) : null}
-      {scan !== null && !showPicker ? (
+      {scan !== null && !waiting && !showPicker ? (
         <button type="button" className="link-button" onClick={() => setManual(true)}>
           {t('desktop.setup.missing')}
         </button>
       ) : null}
       <div className="setup__actions">
-        <button type="button" className="button button--primary" onClick={onNext} disabled={scan === null}>
+        <button type="button" className="button button--primary" onClick={onNext} disabled={scan === null || waiting}>
           {t('desktop.setup.continue')}
         </button>
       </div>

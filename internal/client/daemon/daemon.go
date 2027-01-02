@@ -234,6 +234,10 @@ type ScanResult struct {
 	// DeniedEmulators are the names of the emulators whose folders the system
 	// (macOS) does not let the Daemon read, until the player allows it.
 	DeniedEmulators []string `json:"denied_emulators,omitempty"`
+	// FolderAccess is FolderAccessWaiting while the system (macOS) waits for
+	// the player to say whether a folder may be read: nothing was scanned, the
+	// Daemon scans by itself after the answer.
+	FolderAccess string `json:"folder_access,omitempty"`
 }
 
 // EmulatorResult is an emulator found on the device.
@@ -364,6 +368,9 @@ type Config struct {
 	// FetchTimeout bounds the download of one archive outside a prepare;
 	// 0 means 5 min.
 	FetchTimeout time.Duration
+	// FolderPatience is how long a read of a Mac may take before it counts as
+	// waiting for the player to answer the system (access.go); 0 means 1 s.
+	FolderPatience time.Duration
 	// PollEvery is the period of the poll of the changes feed by the loop
 	// (AD-17); 0 means 15 min.
 	PollEvery time.Duration
@@ -487,6 +494,10 @@ type Ops struct {
 	// barred holds, among them, the ones the system refuses to show (macOS,
 	// until the player allows it).
 	barred map[string]bool
+	// access is what the detections of a Mac read through, nil elsewhere;
+	// postponed: one was put off until the player answers macOS (access.go).
+	access    *folderGate
+	postponed bool
 	// aside holds the adapters whose folders this run must not read
 	// (CatchUpWithout).
 	aside map[string]bool
@@ -801,6 +812,12 @@ func New(cfg Config) (*Ops, error) {
 		cfg: cfg, marks: map[string]closeMark{}, seen: map[string]time.Duration{}, sessionStarts: map[string]time.Duration{},
 		launches: map[string]*launch{},
 	}
+	if cfg.GOOS == "darwin" && savefs.Or(cfg.FS).Native() {
+		if cfg.FolderPatience <= 0 {
+			cfg.FolderPatience = folderPatience
+		}
+		o.access = &folderGate{FS: savefs.Or(cfg.FS), patience: cfg.FolderPatience}
+	}
 	o.covers = covers.Open(filepath.Join(cfg.StateDir, coversDir), covers.NewClient(cfg.CoversTransport), cfg.CatalogClock.Now, cfg.Clock.Sleep)
 	// E06-REQ-24: the client of the Service checks the certificate at the
 	// bounded time, so that a console whose clock starts in 1970 still
@@ -889,7 +906,7 @@ func (o *Ops) detect(st *state.State) (detect.Result, error) {
 // detectRaw detects the emulators and their Saves before the identity of
 // the Saves applies (games.go): held and ignored Saves included.
 func (o *Ops) detectRaw(st *state.State) (detect.Result, error) {
-	found, err := detect.Detect(o.cat, o.detectEnv(st))
+	found, err := o.detectGated(st)
 	if err != nil {
 		return found, err
 	}
@@ -993,7 +1010,11 @@ func (o *Ops) Scan(_ context.Context) (ScanResult, error) {
 	if err != nil {
 		return ScanResult{}, err
 	}
-	return o.scanAndSave(st)
+	res, err := o.scanAndSave(st)
+	if isFolderWaiting(err) {
+		return ScanResult{Emulators: []EmulatorResult{}, Saves: []SaveResult{}, ProfileChoices: []ProfileChoice{}, FolderAccess: FolderAccessWaiting}, nil
+	}
+	return res, err
 }
 
 func (o *Ops) scanAndSave(st *state.State) (ScanResult, error) {
@@ -1248,7 +1269,13 @@ func (o *Ops) Link(_ context.Context, adapter, path string) (ScanResult, error) 
 	if o.cfg.GOOS == "darwin" && len(a.Processes[o.cfg.GOOS]) == 0 {
 		return ScanResult{}, opErr(CodeUnknownAdapter, "%s has no version for this system", a.DisplayName)
 	}
+	if o.access != nil {
+		o.access.begin()
+	}
 	o.linkByHand(st, a, path)
+	if o.access != nil && o.access.incomplete() {
+		return ScanResult{}, folderWaiting()
+	}
 	return o.scanAndSave(st)
 }
 

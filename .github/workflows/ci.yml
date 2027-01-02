@@ -1002,7 +1002,7 @@ jobs:
 
       - name: shellcheck
         run: |
-          shellcheck -x .github/scripts/*.sh deploy/roketlab/release/*.sh packaging/*.sh packaging/keys/*.sh packaging/android/*.sh
+          shellcheck -x .github/scripts/*.sh deploy/roketlab/release/*.sh packaging/*.sh packaging/keys/*.sh packaging/android/*.sh packaging/macos/*.sh
 
       - name: one version, any divergence refused
         run: node packaging/version.mjs --test

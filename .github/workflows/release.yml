@@ -9,15 +9,18 @@ run-name: release ${{ inputs.version }}
 # 1. check      the head of main has a green ci and this version; its packages
 #               are taken over from the artifact release-files, never rebuilt
 # 2. published  the version may follow the one already published
-# 3. sign       waits for the approval of the environment "release", the only
+# 3. macos      once its key exists (packaging/keys/macos.sha256), waits for an
+#               approval of the environment "release" and signs the application
+#               for Mac; until then, it is skipped and the signature stays ad hoc
+# 4. sign       waits for the approval of the environment "release", the only
 #               place of the private distribution key; every refusal that can
 #               be decided is decided before; the Android application gets
 #               its own signature here, or is left out while its key is missing
-# 4. image      the signed files go into an image, public files only
-# 5. place      a throwaway container on roketlab, without a network nor a
+# 5. image      the signed files go into an image, public files only
+# 6. place      a throwaway container on roketlab, without a network nor a
 #               key, puts them in the volume the Service serves read-only
-# 6. public     the version is downloaded and checked as players get it
-# 7. tag        vX.Y.Z on the commit of the packages
+# 7. public     the version is downloaded and checked as players get it
+# 8. tag        vX.Y.Z on the commit of the packages
 #
 # A run that failed after the signature can be started again: the same files
 # are recognised (E04-REQ-150). Runbook: deploy/roketlab/README.md.
@@ -57,6 +60,7 @@ jobs:
       tool: ${{ steps.tools.outputs.tool }}
       list: ${{ steps.tools.outputs.list }}
       android: ${{ steps.tools.outputs.android }}
+      macos: ${{ steps.mac.outputs.key }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,6 +117,14 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+
+      # Without its key, the job macos would ask for an approval for nothing.
+      - name: The repository names the key of the application for Mac, or not
+        id: mac
+        run: |
+          if [ -s packaging/keys/macos.sha256 ]; then echo "key=yes" >> "$GITHUB_OUTPUT"; else
+            echo "::warning::no key for the application for Mac (packaging/macos/create-key.sh): it keeps its ad hoc signature, and macOS asks again about the folders after this update"
+          fi
 
       # The tool of the next jobs, with the public keys of this commit.
       # Their digests go by the outputs of this job, see the job sign.
@@ -174,6 +186,60 @@ jobs:
           CHECK_RESOLVE: ${{ vars.SYNCSAVE_CHECK_RESOLVE }}
         run: .github/scripts/release-published.sh tools/files.txt
 
+  # Signed with the same key in every version, the application keeps the access
+  # to the folders the player allowed. The key is given to one step, whose script
+  # removes it at once. The disk image changes: it is made again here, before the
+  # manifest names it. A machine of GitHub whose kind is never short.
+  macos:
+    name: Sign the application for Mac
+    needs: [check, published]
+    if: needs.check.outputs.macos == 'yes'
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: read
+    outputs:
+      image: ${{ steps.sign.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checked-files
+          path: files
+
+      - name: Digests given by the job check
+        env:
+          LIST: ${{ needs.check.outputs.list }}
+        run: |
+          set -euo pipefail
+          name="SyncSave-$VERSION-macos.dmg"
+          [ "$(shasum -a 256 files/files.txt | cut -d ' ' -f 1)" = "$LIST" ]
+          [ "$(shasum -a 256 "files/$name" | cut -d ' ' -f 1)" = "$(awk -v name="$name" '$3 == name { print $5 }' files/files.txt)" ]
+
+      - name: tools of the disk image
+        run: sh packaging/macos/setup.sh image
+
+      - name: Sign, then check
+        id: sign
+        env:
+          MACOS_SIGNING_KEY: ${{ secrets.MACOS_SIGNING_KEY }}
+          MACOS_SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          packaging/macos/sign.sh "files/SyncSave-$VERSION-macos.dmg" signed/macos.dmg
+          echo "image=$(shasum -a 256 signed/macos.dmg | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-macos
+          path: signed/macos.dmg
+          if-no-files-found: error
+          retention-days: 7
+
   # E04-REQ-144, E04-REQ-151: the environment "release" holds the secret
   # DISTRIBUTION_SIGNING_KEY and opens after an approval, for main only. The
   # key is given to one step, whose script removes its file at once.
@@ -184,7 +250,11 @@ jobs:
   # key (AD-24).
   sign:
     name: Sign
-    needs: [check, published]
+    needs: [check, published, macos]
+    # Without the Mac key, the job macos is skipped; a failure of it stops all.
+    if: >-
+      ${{ !cancelled() && needs.check.result == 'success' && needs.published.result == 'success' &&
+      (needs.macos.result == 'success' || (needs.macos.result == 'skipped' && needs.check.outputs.macos != 'yes')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: release
@@ -222,6 +292,18 @@ jobs:
           printf '%s  %s\n' "$TOOL" tools/release-tool "$LIST" files/files.txt "$APK" android/unsigned.apk | sha256sum --check --strict
           chmod 0755 tools/release-tool
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.check.outputs.macos == 'yes'
+        with:
+          name: signed-macos
+          path: macos
+
+      - name: Take the signed application for Mac
+        if: needs.check.outputs.macos == 'yes'
+        env:
+          SIGNED_SHA256: ${{ needs.macos.outputs.image }}
+        run: .github/scripts/release-macos.sh macos/macos.dmg files
+
       # Story 10.7: without the Android key, a warning, and the other files go
       # on; a wrong key, or half of its secrets, stops everything.
       - name: Sign the Android application
@@ -254,6 +336,8 @@ jobs:
   image:
     name: Deliver the signed files
     needs: sign
+    # A job skipped further up would skip this one too; the same below.
+    if: ${{ !cancelled() && needs.sign.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -299,6 +383,7 @@ jobs:
   place:
     name: Publish on roketlab
     needs: image
+    if: ${{ !cancelled() && needs.image.result == 'success' }}
     runs-on: [self-hosted, linux, syncsave]
     timeout-minutes: 30
     permissions:
@@ -324,6 +409,7 @@ jobs:
   public:
     name: Check the published version
     needs: place
+    if: ${{ !cancelled() && needs.place.result == 'success' }}
     runs-on: [self-hosted, linux, syncsave]
     timeout-minutes: 30
     permissions:
@@ -355,6 +441,7 @@ jobs:
   tag:
     name: Tag the commit
     needs: public
+    if: ${{ !cancelled() && needs.public.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

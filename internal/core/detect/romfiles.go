@@ -106,6 +106,8 @@ func scanMelonDS(a *adapters.Adapter, fr foundRoot, env Env) (Emulator, error) {
 	}
 	set, found, err := readMelonSettings(env.FS, fr.root)
 	switch {
+	case env.Failed != nil && errors.Is(err, fs.ErrPermission):
+		return Emulator{}, err
 	case err != nil:
 		env.Logger.Warn("the settings of the emulator cannot be read: its saves are not looked for", "adapter", a.ID)
 		return s.emu, nil

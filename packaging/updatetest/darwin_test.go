@@ -141,6 +141,11 @@ func attach(t *testing.T, image string) string {
 // player who drags its icon does, on a Mac where it never ran.
 func installMac(t *testing.T, version string) {
 	t.Helper()
+	installMacFrom(t, input(t, "UPDATE_INSTALLER"), version)
+}
+
+func installMacFrom(t *testing.T, image, version string) {
+	t.Helper()
 	clean := func() {
 		stopApp()
 		for _, p := range []string{macApp, macState(), macAgent()} {
@@ -163,7 +168,7 @@ func installMac(t *testing.T, version string) {
 		}
 		clean()
 	})
-	mount := attach(t, input(t, "UPDATE_INSTALLER"))
+	mount := attach(t, image)
 	if to, err := os.Readlink(filepath.Join(mount, "Applications")); err != nil || to != "/Applications" {
 		t.Fatalf("the image does not lead to Applications: %q, %v", to, err)
 	}
@@ -406,10 +411,15 @@ func nothingLeft(t *testing.T) {
 }
 
 // TestMacUpdate: a player asks for the version N+1; the application closes,
-// comes back with its window, and its state and saves are as they were.
+// comes back with its window, and its state and saves are as they were. Both are
+// signed with one key: macOS sees the same application in both.
 func TestMacUpdate(t *testing.T) {
 	current, next := versions(t)
-	installMac(t, current)
+	installMacFrom(t, input(t, "UPDATE_SIGNED_INSTALLER"), current)
+	signedAs := requirement(t)
+	if strings.Contains(signedAs, "cdhash") || !strings.Contains(signedAs, macID) {
+		t.Fatalf("the requirement only names this version: %s", signedAs)
+	}
 	s := startService(t)
 	d := newDevice(t, s, macCLI, macState())
 	tool(t, "open", macApp)
@@ -440,6 +450,9 @@ func TestMacUpdate(t *testing.T) {
 		t.Fatalf("the installed application says %s, want %s", v, next)
 	}
 	tool(t, "codesign", "--verify", "--deep", "--strict", macApp)
+	if now := requirement(t); now != signedAs {
+		t.Fatalf("macOS sees another application after the update:\n%s\n%s", signedAs, now)
+	}
 	nothingLeft(t)
 	shot(t, "6-apres-mise-a-jour")
 	d.unchanged(t, before, "after the update")
@@ -526,4 +539,106 @@ func TestMacRollback(t *testing.T) {
 	d.becomes(t, next, 3*time.Minute)
 	nothingLeft(t)
 	d.worksAfter(t)
+}
+
+// requirement is what macOS keeps of the application with an access.
+func requirement(t *testing.T) string {
+	t.Helper()
+	out, err := exec.Command("codesign", "-d", "-r-", macApp).Output()
+	_, req, found := strings.Cut(string(out), "designated => ")
+	if err != nil || !found {
+		t.Fatalf("no requirement: %v %q", err, out)
+	}
+	return strings.TrimSpace(req)
+}
+
+// allowDocuments answers for the player, as macOS notes it: the application
+// installed now may read Documents. Only the machines of the CI let a program
+// write there.
+func allowDocuments(t *testing.T) {
+	t.Helper()
+	blob := filepath.Join(t.TempDir(), "requirement")
+	cmd := exec.Command("csreq", "-r-", "-b", blob)
+	cmd.Stdin = strings.NewReader(requirement(t))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("csreq: %v: %s", err, out)
+	}
+	raw, err := os.ReadFile(blob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db := filepath.Join(os.Getenv("HOME"), "Library", "Application Support", "com.apple.TCC", "TCC.db")
+	tool(t, "sudo", "sqlite3", db, fmt.Sprintf("INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags) "+
+		"VALUES ('kTCCServiceSystemPolicyDocumentsFolder', '%s', 0, 2, 2, 1, X'%x', 0);", macID, raw))
+	_ = exec.Command("killall", "tccd").Run()
+}
+
+// TestMacFolders: RetroArch keeps its saves in Documents, which macOS shows only
+// once the player allowed it. While it waits for them, the Daemon answers; an
+// access given to a version signed with the key of SyncSave stays after an
+// update, one given to an ad hoc version does not.
+func TestMacFolders(t *testing.T) {
+	current, next := versions(t)
+	root := filepath.Join(os.Getenv("HOME"), "Documents", "RetroArch")
+	reset := func() {
+		_ = exec.Command("tccutil", "reset", "SystemPolicyDocumentsFolder", macID).Run()
+		_ = exec.Command("killall", "UserNotificationCenter").Run()
+	}
+	for _, c := range []struct {
+		name, installer string
+		asksAgain       bool
+	}{{"signed", "UPDATE_SIGNED_INSTALLER", false}, {"adhoc", "UPDATE_INSTALLER", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			installMacFrom(t, input(t, c.installer), current)
+			reset()
+			t.Cleanup(reset)
+			s := startService(t)
+			d := newDevice(t, s, macCLI, macState())
+			if err := os.MkdirAll(filepath.Join(root, "saves", "Snes9x"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.RemoveAll(root) })
+			// sees waits until the scan waits for the player, or finds RetroArch.
+			sees := func(when string, waits bool) {
+				t.Helper()
+				waitFor(t, when, time.Minute, func() error {
+					asked := time.Now()
+					st, err := d.call(http.MethodGet, "/v1/status")
+					if err != nil {
+						return err
+					}
+					if took := time.Since(asked); took > 10*time.Second {
+						t.Fatalf("%s: the Daemon took %s to answer", when, took)
+					}
+					res, err := d.call(http.MethodPost, "/v1/scan")
+					if err != nil {
+						return err
+					}
+					found := strings.Contains(fmt.Sprint(res["emulators"]), "retroarch-snes9x")
+					if waiting := res["folder_access"] == "waiting"; waiting != waits || found == waits {
+						return fmt.Errorf("waiting %v (status %v), RetroArch found %v, denied %v", waiting, st["folder_access"], found, res["denied_emulators"])
+					}
+					return nil
+				})
+			}
+			start := func() {
+				t.Helper()
+				tool(t, "open", "-g", "-j", macApp, "--args", "--background")
+				d.becomes(t, current, 90*time.Second)
+			}
+			start()
+			sees("macOS asks", true)
+			shot(t, "7-question-"+c.name)
+			stopApp()
+			reset()
+			allowDocuments(t)
+			start()
+			sees("the access is given", false)
+			s.publish(t, nil)
+			d.update(t, "apply", "installed", "")
+			d.becomes(t, next, 3*time.Minute)
+			sees("after the update", c.asksAgain)
+			shot(t, "8-acces-apres-mise-a-jour-"+c.name)
+		})
+	}
 }

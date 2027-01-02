@@ -344,6 +344,20 @@ describe('detection (ECR-12, ECR-13, ECR-25)', () => {
     expectNoSecretField();
   });
 
+  it('says that the Mac waits for the player, then goes on by itself', async () => {
+    const fake = pendingDevice();
+    let waiting = true;
+    fake.onScan = async () => (waiting ? { ...scanResult([]), folder_access: 'waiting' } : scanResult(['eden']));
+    fake.games = [game(titleA, 'Synthetic Quest')];
+    start(fake);
+    expect(await screen.findByTestId('detection-waiting')).toHaveTextContent(t('desktop.folder_waiting').replace(/\u00a0/g, ' '));
+    expect(screen.queryByTestId('detection-none')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    waiting = false;
+    expect(await screen.findByTestId('detection-found', undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.queryByTestId('detection-waiting')).toBeNull();
+  });
+
   it('asks nothing about a game whose save is not held; without a name, the player may give one', async () => {
     const user = userEvent.setup();
     const fake = pendingDevice();

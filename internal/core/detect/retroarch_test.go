@@ -345,7 +345,8 @@ func TestRetroArchPlaylist(t *testing.T) {
 // configRoot reads root/retroarch.cfg as detection does, on a device of
 // system goos.
 func configRoot(root, goos string, vars map[string]string) *retroRoot {
-	return &retroRoot{fsys: savefs.Host{}, root: root, goos: goos, getenv: func(k string) string { return vars[k] }, cfg: readConfig(savefs.Host{}, root)}
+	cfg, _ := readConfig(savefs.Host{}, root)
+	return &retroRoot{fsys: savefs.Host{}, root: root, goos: goos, getenv: func(k string) string { return vars[k] }, cfg: cfg}
 }
 
 // RetroArch abbreviates rgui_browser_directory: "~/" is the home folder

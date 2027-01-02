@@ -720,7 +720,7 @@ func decodeOptional(w http.ResponseWriter, r *http.Request, v any) bool {
 func statusOf(code string) int {
 	switch code {
 	case daemon.CodeNotEnrolled, daemon.CodeConflictClosed, daemon.CodeConflictOpen, daemon.CodeAmbiguousVersion,
-		daemon.CodeUnsentVersion:
+		daemon.CodeUnsentVersion, daemon.CodeFolderWaiting:
 		return http.StatusConflict
 	case daemon.CodeAlreadyLinked, daemon.CodeAmbiguousDevice, daemon.CodePairingCodeUsed, daemon.CodeCurrentDevice:
 		return http.StatusConflict

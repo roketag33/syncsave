@@ -22,12 +22,15 @@ import (
 	"github.com/roketag33/syncsave/internal/core/catalogsign"
 	"github.com/roketag33/syncsave/internal/core/fsx"
 	"github.com/roketag33/syncsave/internal/core/licence"
+	"github.com/roketag33/syncsave/internal/core/savefs"
 	"github.com/roketag33/syncsave/internal/core/version"
 	"github.com/roketag33/syncsave/internal/protocol"
 	"github.com/roketag33/syncsave/internal/synthtest"
 )
 
 type fixture struct {
+	// fs, when set, holds the folders of the player (access_test.go).
+	fs savefs.FS
 	// starts are the emulators started by OpenGame; onStart, when set, runs
 	// instead of a start that succeeds (opengame_test.go).
 	starts  []started
@@ -216,6 +219,10 @@ func (f *fixture) reopen() {
 	if f.sleepClock != nil {
 		sleepClock = f.sleepClock
 	}
+	var patience time.Duration // the default, but where a test holds the folders
+	if f.fs != nil {
+		patience = 300 * time.Millisecond
+	}
 	ops, err := daemon.New(daemon.Config{
 		SleepClock: sleepClock,
 		StateDir:   f.stateDir, GOOS: goos, Getenv: getenv,
@@ -226,7 +233,7 @@ func (f *fixture) reopen() {
 		TrustedKeys: f.trustedKeys, DaemonVersion: f.daemonVersion,
 		LicenceKeys: f.licenceKeys, WallClock: f.wallClock, BuildTime: f.buildTime,
 		HTTPClient: f.httpClient, DefaultServerURL: f.defaultServer, NetworkUp: f.networkUp,
-		CoversTransport: f.covers,
+		CoversTransport: f.covers, FS: f.fs, FolderPatience: patience,
 	})
 	if err != nil {
 		f.t.Fatal(err)

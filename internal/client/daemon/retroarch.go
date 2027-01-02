@@ -104,13 +104,16 @@ func (o *Ops) detectEnv(st *state.State) detect.Env {
 			f, ok := pins[p]
 			return f.Adapter, f.ROMHash, ok
 		},
-		FS: savefs.Or(o.cfg.FS), ContentRoots: st.ContentRoots, Programs: st.Programs, FileID: o.cfg.FileID,
+		FS: o.detectFS(), ContentRoots: st.ContentRoots, Programs: st.Programs, FileID: o.cfg.FileID,
 		Names: &o.names, Wanted: o.wanted(st), Kept: func(adapter, title string) bool {
 			return slices.ContainsFunc(st.Bindings, func(b state.Binding) bool { return b.Adapter == adapter && b.TitleID == title && !b.Awaited })
 		},
 	}
 	if o.cfg.HashROM != nil {
 		env.HashROM = o.cfg.HashROM
+	}
+	if o.access != nil {
+		env.HashROM = o.access.hashROM(env.HashROM)
 	}
 	if !env.FS.Native() || o.cfg.GOOS == "darwin" {
 		// An access withdrawn from one emulator, or that the player did not

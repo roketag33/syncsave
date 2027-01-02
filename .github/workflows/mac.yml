@@ -101,6 +101,26 @@ jobs:
           path: dist/release/SyncSave-*-macos.dmg
           if-no-files-found: error
 
+  # The key of release.yml does not exist here: throwaway ones, on the kind of
+  # machine that signs there.
+  sign:
+    name: Signature of the application for Mac
+    needs: package
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: package-macos
+          path: dist
+
+      - name: tools of the disk image
+        run: sh packaging/macos/setup.sh image
+
+      - name: create a key, sign, refuse what must be
+        run: VERSION="$(node packaging/version.mjs)" packaging/macos/test-sign.sh dist/SyncSave-*-macos.dmg
+
   # Versions N, N+1 and one that does not start, signed with a test key thrown
   # away at the end of the job, for the test on both chips.
   update-build:
@@ -131,6 +151,24 @@ jobs:
           PKG_VERSION="$current" sh packaging/macos/build.sh "$out/SyncSave-$current-macos.dmg"
           PKG_VERSION="$next" sh packaging/macos/build.sh "$RUNNER_TEMP/next/SyncSave-$next-macos.dmg"
 
+          # What release.yml does once the Mac key exists: N as players have it
+          # (ad hoc) and signed, N+1 signed with the same key, thrown away.
+          export MACOS_CERT_FILE="$RUNNER_TEMP/mac-cert"
+          bash packaging/macos/create-key.sh --no-github "$RUNNER_TEMP/mac-key" >/dev/null
+          resign() {
+            MACOS_SIGNING_KEY="$(base64 <"$RUNNER_TEMP/mac-key/syncsave-macos.p12" | tr -d '\n')" \
+              MACOS_SIGNING_PASSWORD="$(cat "$RUNNER_TEMP/mac-key/password.txt")" \
+              VERSION="$1" packaging/macos/sign.sh "$2" "$3"
+          }
+          mkdir -p "$RUNNER_TEMP/signed-next"
+          resign "$current" "$out/SyncSave-$current-macos.dmg" "$out/signed.dmg" | tee "$RUNNER_TEMP/said-current"
+          resign "$next" "$RUNNER_TEMP/next/SyncSave-$next-macos.dmg" "$RUNNER_TEMP/signed-next/SyncSave-$next-macos.dmg" | tee "$RUNNER_TEMP/said-next"
+          rm -rf "$RUNNER_TEMP/mac-key"
+          requirement() { sed -n 's/^the application for Mac [^:]*: //p' "$1"; }
+          [ -n "$(requirement "$RUNNER_TEMP/said-current")" ]
+          [ "$(requirement "$RUNNER_TEMP/said-current")" = "$(requirement "$RUNNER_TEMP/said-next")" ]
+          echo "the same requirement in both versions"
+
           # Its Daemon says its version, its signature holds, and its
           # application stops at once.
           app="$RUNNER_TEMP/broken/SyncSave.app"
@@ -153,7 +191,7 @@ jobs:
               --file "muos:linux-arm64:$RUNNER_TEMP/SyncSave-$1-arm64.muxzip" \
               --file "desktop:darwin-universal:$2" --out "$3"
           }
-          sign "$next" "$RUNNER_TEMP/next/SyncSave-$next-macos.dmg" "$out/release"
+          sign "$next" "$RUNNER_TEMP/signed-next/SyncSave-$next-macos.dmg" "$out/release"
           sign "$broken" "$RUNNER_TEMP/broken/SyncSave-$broken-macos.dmg" "$out/broken"
           rm -f "$key"
           for arch in arm64 amd64; do
@@ -209,6 +247,7 @@ jobs:
             echo "UPDATE_BROKEN_DIR=$PWD/update/broken"
             echo "UPDATE_SERVER_BIN=$PWD/update/syncsave-server-${{ matrix.arch }}"
             echo "UPDATE_INSTALLER=$(ls "$PWD"/update/SyncSave-*-macos.dmg)"
+            echo "UPDATE_SIGNED_INSTALLER=$PWD/update/signed.dmg"
             echo "UPDATE_SCREENSHOTS=$RUNNER_TEMP/screenshots"
           } >>"$GITHUB_ENV"
 
@@ -226,6 +265,10 @@ jobs:
       - name: update the application nobody looks at
         if: ${{ !cancelled() }}
         run: go test -count=1 -v -timeout 12m -tags updatetest -run TestMacAutomatic ./packaging/updatetest/
+
+      - name: the access to the folders, before and after an update
+        if: ${{ !cancelled() }}
+        run: go test -count=1 -v -timeout 20m -tags updatetest -run TestMacFolders ./packaging/updatetest/
 
       - name: a version that does not start leaves the one before
         if: ${{ !cancelled() }}

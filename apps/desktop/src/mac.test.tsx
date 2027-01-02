@@ -65,4 +65,18 @@ describe('the application of macOS', () => {
     expect(names).not.toContain('yuzu');
     expect(emulatorChoices([]).map((e) => e.name)).toContain('yuzu');
   });
+
+  it('says that the Mac waits for the player, never that all is up to date nor that something failed', async () => {
+    const fake = mac(false);
+    fake.status = { ...statusOf([save(titleA, [binding('eden', 'up_to_date')])]), folder_access: 'waiting' };
+    const { unmount } = render(<App transport={fake} lang="fr" />);
+    expect(await screen.findByTestId('banner-folder')).toHaveTextContent(t('desktop.folder_waiting').replace(/\u00a0/g, ' '));
+    expect(screen.queryByText(t('desktop.status.ok'))).toBeNull();
+    expect(screen.queryByTestId('banner-problems')).toBeNull();
+    unmount();
+
+    render(<App transport={mac(false)} lang="fr" />);
+    await screen.findAllByTestId('game-row');
+    expect(screen.queryByTestId('banner-folder')).toBeNull();
+  });
 });

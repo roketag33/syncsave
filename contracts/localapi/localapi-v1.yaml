@@ -42,7 +42,8 @@ info:
     `pairing_code_used` (409), `too_many_code_attempts`,
     `too_many_accounts`, `too_many_pairings` (429), `current_device` (409),
     `device_not_found` (404), and since story 7.2
-    `export_target_not_empty` (409); the others answer
+    `export_target_not_empty` (409), and on macOS `folder_access_waiting`
+    (409, see `FolderAccess`: nothing was done); the others answer
     400. A synchronisation that reaches the Service and gets an error does
     not fail as a request: each Binding reports `failed` with its cause in
     the answer. The `detail` of an operation error is a message for the
@@ -2898,6 +2899,19 @@ components:
             `muos`; absent when none.
         denied_emulators:
           $ref: '#/components/schemas/DeniedEmulators'
+        folder_access:
+          $ref: '#/components/schemas/FolderAccess'
+    FolderAccess:
+      type: string
+      enum: [waiting]
+      description: |
+        `waiting` while the system (macOS) waits for the Player to say whether
+        SyncSave may read a folder. Meanwhile nothing is read, written nor
+        sent: a scan finds nothing and binds nothing, a status gives the
+        states of the last synchronisation, and an operation that needs the
+        folders answers `folder_access_waiting` (409). The Daemon scans and
+        synchronises by itself after the answer. Absent otherwise, and from an
+        older Daemon.
     DeniedEmulators:
       type: array
       description: |
@@ -3364,7 +3378,9 @@ components:
         `read_error`, `folder_access_denied` (the system refuses to show the
         folder of the save to the Daemon, as macOS does until the Player
         allows it; nothing is sent nor written, and the save is not taken for
-        a deleted one), `write_error`, `archive_missing`, `head_unknown`,
+        a deleted one), `folder_access_waiting` (with `unverified`: the system
+        waits for the Player, see `folder_access`), `write_error`,
+        `archive_missing`, `head_unknown`,
         `empty` (up to date, no file in scope); otherwise the code of the
         Service (`invalid_device_token`, `sync_disabled`, `version_mismatch`...).
         Since story 7.2, a Version that waits in the queue while the licence
@@ -3523,6 +3539,8 @@ components:
             Daemon alone, from the one of a console and from an older Daemon.
         denied_emulators:
           $ref: '#/components/schemas/DeniedEmulators'
+        folder_access:
+          $ref: '#/components/schemas/FolderAccess'
     Session:
       type: object
       description: |

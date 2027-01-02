@@ -1596,7 +1596,19 @@ export interface components {
              */
             firmware?: string;
             denied_emulators?: components["schemas"]["DeniedEmulators"];
+            folder_access?: components["schemas"]["FolderAccess"];
         };
+        /**
+         * @description `waiting` while the system (macOS) waits for the Player to say whether
+         *     SyncSave may read a folder. Meanwhile nothing is read, written nor
+         *     sent: a scan finds nothing and binds nothing, a status gives the
+         *     states of the last synchronisation, and an operation that needs the
+         *     folders answers `folder_access_waiting` (409). The Daemon scans and
+         *     synchronises by itself after the answer. Absent otherwise, and from an
+         *     older Daemon.
+         * @enum {string}
+         */
+        FolderAccess: "waiting";
         /**
          * @description Names of the emulators whose folders the system (macOS) does not let
          *     the Daemon read, until the Player allows it; absent when there are
@@ -1915,7 +1927,9 @@ export interface components {
          *     `read_error`, `folder_access_denied` (the system refuses to show the
          *     folder of the save to the Daemon, as macOS does until the Player
          *     allows it; nothing is sent nor written, and the save is not taken for
-         *     a deleted one), `write_error`, `archive_missing`, `head_unknown`,
+         *     a deleted one), `folder_access_waiting` (with `unverified`: the system
+         *     waits for the Player, see `folder_access`), `write_error`,
+         *     `archive_missing`, `head_unknown`,
          *     `empty` (up to date, no file in scope); otherwise the code of the
          *     Service (`invalid_device_token`, `sync_disabled`, `version_mismatch`...).
          *     Since story 7.2, a Version that waits in the queue while the licence
@@ -2041,6 +2055,7 @@ export interface components {
              */
             update?: components["schemas"]["UpdateState"];
             denied_emulators?: components["schemas"]["DeniedEmulators"];
+            folder_access?: components["schemas"]["FolderAccess"];
         };
         /**
          * @description A game session of an emulator, from `prepare` to `finish` (OKR-3).

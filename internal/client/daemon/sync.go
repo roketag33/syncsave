@@ -210,6 +210,10 @@ type StatusResult struct {
 	// DeniedEmulators are the names of the emulators whose folders the system
 	// (macOS) does not let the Daemon read, until the player allows it.
 	DeniedEmulators []string `json:"denied_emulators,omitempty"`
+	// FolderAccess is FolderAccessWaiting while the system (macOS) waits for
+	// the player to say whether a folder may be read: the states are then
+	// those of the last synchronisation.
+	FolderAccess string `json:"folder_access,omitempty"`
 }
 
 // StatusSave is a Save, its Bindings and its open Conflict. Key is the zero
@@ -1933,7 +1937,10 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 		return StatusResult{}, err
 	}
 	found, err := o.detectRecovered(st)
-	if err != nil {
+	// While macOS waits for the player, the states are those of the last
+	// synchronisation: nothing is deduced from the folders.
+	waiting := isFolderWaiting(err)
+	if err != nil && !waiting {
 		return StatusResult{}, err
 	}
 	res := StatusResult{Enrolled: st.Enrolled(), Saves: []StatusSave{}, QueueLength: len(st.Queue), UploadDelays: slices.Clone(st.UploadDelays),
@@ -1952,6 +1959,9 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 	res.UpdateProgress = o.updateProgress()
 	res.Update = o.updateStateOf()
 	res.DeniedEmulators = o.deniedEmulators()
+	if waiting {
+		res.FolderAccess = FolderAccessWaiting
+	}
 	index := map[protocol.SaveKey]int{}
 	for _, b := range st.Bindings {
 		sb := StatusBinding{Adapter: b.Adapter, ProfileID: b.ProfileID, State: b.State, Cause: b.Cause,
@@ -1960,7 +1970,11 @@ func (o *Ops) Status(_ context.Context) (StatusResult, error) {
 		if a, ok := o.cat.Lookup(b.Adapter); ok {
 			sb.DisplayName = a.DisplayName
 			key = o.keyWith(a, b.TitleID, b.SlotID)
-			o.statusOf(&sb, b, a, found, st, key)
+			if !waiting {
+				o.statusOf(&sb, b, a, found, st, key)
+			} else if sb.State == "" {
+				sb.State, sb.Cause = StateUnverified, CodeFolderWaiting
+			}
 			// The licence may have changed since the last synchronisation.
 			sb.State, sb.Cause = withLicence(sb.State, sb.Cause, res.Licence.Cause)
 		} else {
@@ -2104,7 +2118,8 @@ func (o *Ops) ConfirmShrink(_ context.Context, adapter, titleID string) (Confirm
 // a queue that waits, a save that was not stable yet (it is sent once
 // stable) or a failure that may pass (retryable); else, PollEvery after
 // the last synchronisation, a sync polls the changes feed (AD-17). Nothing
-// happens before enrolment.
+// happens before enrolment. On a Mac whose system waits for the player, it does
+// nothing; the pass that was put off runs at the first turn after the answer.
 func (o *Ops) Tick(ctx context.Context) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -2112,9 +2127,15 @@ func (o *Ops) Tick(ctx context.Context) error {
 		// An installer is about to stop this Daemon: nothing starts.
 		return nil
 	}
+	if o.access != nil && o.access.waiting() {
+		return nil
+	}
 	st, err := state.Load(o.cfg.StateDir)
 	if err != nil {
 		return err
+	}
+	if o.postponed {
+		return o.goOn(ctx, st)
 	}
 	// Story 5.1, E05-REQ-26: a sleep since the previous tick (the device
 	// woke up, often without network before) makes the catch-up due at

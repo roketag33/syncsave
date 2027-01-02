@@ -23,6 +23,7 @@ import { appMenuLabels } from './model/appmenu';
 import { EmulatorPicker } from './components/EmulatorPicker';
 import { NewSave } from './components/Playthroughs';
 import { ProfilesSection } from './components/Profiles';
+import { FolderBanner } from './components/FolderBanner';
 import { MisplacedBanner } from './components/MisplacedBanner';
 import { LicencePaused, rememberLicenceCause, seenLicenceCause } from './components/LicencePaused';
 import { Onboarding, type SetupState } from './components/Onboarding';
@@ -670,17 +671,20 @@ function MainWindow({
           <DaemonStopped t={t} restart={view.restart} onRestart={() => void actions.restartDaemon()} onQuit={onQuit} />
         </main>
       ) : who ? (
-        view.status !== null && library !== null ? (
-          <WhoPlays
-            library={library}
-            t={t}
-            onPlay={play}
-            onName={(named) => changeLibrary((a) => a.putProfile(named))}
-            onBack={() => setAsking(null)}
-          />
-        ) : (
-          <WhoWaits t={t} />
-        )
+        <>
+          <FolderBanner status={view.status} t={t} />
+          {view.status !== null && library !== null ? (
+            <WhoPlays
+              library={library}
+              t={t}
+              onPlay={play}
+              onName={(named) => changeLibrary((a) => a.putProfile(named))}
+              onBack={() => setAsking(null)}
+            />
+          ) : (
+            <WhoWaits t={t} />
+          )}
+        </>
       ) : (
         <>
           <Header
@@ -750,6 +754,7 @@ function MainWindow({
             }
           />
           <MisplacedBanner misplaced={misplaced} t={t} />
+          <FolderBanner status={view.status} t={t} />
           <UpdateBanner update={update} t={t} onApply={applyUpdate} />
           <Banners
             conflicts={conflicts}

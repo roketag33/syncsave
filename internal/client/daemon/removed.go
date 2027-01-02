@@ -3,7 +3,6 @@ package daemon
 import (
 	"errors"
 	"io/fs"
-	"os"
 	"slices"
 
 	"github.com/roketag33/syncsave/internal/client/state"
@@ -41,7 +40,7 @@ func (o *Ops) hidden(b *state.Binding) bool {
 	if b.At == nil || b.At.Dir == "" {
 		return false
 	}
-	_, err := os.ReadDir(b.At.Dir)
+	_, err := o.detectFS().ReadDir(b.At.Dir)
 	return errors.Is(err, fs.ErrPermission)
 }
 

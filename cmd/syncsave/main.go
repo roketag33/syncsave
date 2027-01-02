@@ -431,7 +431,7 @@ func runDaemon(args []string, d deps) int {
 		// logged without its error text, which may hold a personal path.
 		if res, err := ops.Scan(loopCtx); err != nil {
 			logger.Warn("startup detection failed")
-		} else {
+		} else if res.FolderAccess == "" {
 			logger.Info("startup detection done", "emulators", len(res.Emulators), "saves", len(res.Saves),
 				"profile_choices", len(res.ProfileChoices))
 		}
@@ -975,6 +975,10 @@ func printScan(w io.Writer, res daemon.ScanResult) {
 	if res.Firmware != "" {
 		fmt.Fprintf(w, "Firmware: %s\n", res.Firmware)
 	}
+	if res.FolderAccess == daemon.FolderAccessWaiting {
+		fmt.Fprintln(w, "Your Mac waits for your answer: allow SyncSave to read your saves, then scan again.")
+		return
+	}
 	if len(res.Emulators) == 0 {
 		fmt.Fprintln(w, "No emulator found. If one is installed elsewhere: syncsave link <emulator> <folder>")
 	}
@@ -1161,6 +1165,9 @@ func describeItem(it daemon.SyncItem) string {
 // cause, the open Conflicts and the queue; it reports whether a Binding
 // failed.
 func printStatus(w io.Writer, res daemon.StatusResult) bool {
+	if res.FolderAccess == daemon.FolderAccessWaiting {
+		fmt.Fprintln(w, "Your Mac waits for your answer: allow SyncSave to read your saves. These are the states of the last synchronisation.")
+	}
 	if len(res.Saves) == 0 {
 		fmt.Fprintln(w, "No save linked: run syncsave scan first.")
 	}

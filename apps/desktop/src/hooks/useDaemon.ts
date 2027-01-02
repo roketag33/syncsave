@@ -37,7 +37,7 @@ import {
 import type { Translate } from '../i18n';
 import { rememberNotTaken, restoreKeptInConflict } from '../model/history';
 import { initialNotifyState, nextNotifications, recall, remember, stoppedNotifyMs, type NotifyState } from '../model/notifications';
-import { allProblems, isSettled, requestProblemId, stillWaits, toldSignature } from '../model/problems';
+import { allProblems, folderWaitingCode, isSettled, requestProblemId, stillWaits, toldSignature } from '../model/problems';
 
 /** Where the window that goes keeps what it told, for the next one (rest mode of the shell). */
 export const notifyStorageKey = 'syncsave.notify_state';
@@ -305,8 +305,10 @@ export function useDaemon(
         const names = gameNames((await api.games()).games);
         namesRef.current = names;
         if (mounted.current) setView((v) => ({ ...v, names }));
-      } catch {
-        // The rows keep "Game {title_id}"; asked again when the games change.
+      } catch (err) {
+        // The rows keep "Game {title_id}"; asked again when the games change,
+        // or once the player answered macOS.
+        if (errorCode(err) === folderWaitingCode) namesFor.current = null;
       }
     },
     [api],
@@ -599,6 +601,9 @@ export function useDaemon(
     } catch (err) {
       if (err instanceof DaemonUnreachableError) {
         markUnreachable();
+      } else if (errorCode(err) === folderWaitingCode) {
+        // Nothing failed: the banner says what macOS waits for, and the Daemon
+        // synchronises by itself after the answer.
       } else if (mounted.current) {
         // The entry in Problems first, then its toast (E04-REQ-14). A
         // request that outlasted its wait still runs in the Daemon: its

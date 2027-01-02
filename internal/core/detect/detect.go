@@ -101,6 +101,9 @@ type Env struct {
 	// Names keeps the names read in the files of the emulators from one
 	// detection to the next; nil reads them each time.
 	Names *NameCache
+	// refused is the refusal of the system to open the settings of the Adapter
+	// being scanned (readSettings).
+	refused *error
 }
 
 // Result lists the emulators found, in catalogue order.
@@ -233,11 +236,13 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 	if env.Names == nil {
 		env.Names = &NameCache{}
 	}
+	env.refused = new(error)
 	var res Result
 	// The Adapters of RetroArch share their root: it is read once.
 	roots := map[string]*retroRoot{}
 	for i := range c.Adapters {
 		a := &c.Adapters[i]
+		*env.refused = nil
 		fr, ok := findRoot(a, env)
 		if !ok {
 			continue
@@ -271,6 +276,11 @@ func Detect(c *adapters.Catalog, env Env) (Result, error) {
 			case adapters.StrategyDolphinGCI:
 				addVacantGCI(&emu, fr.end, env)
 			}
+		}
+		if err == nil && env.Failed != nil {
+			// Without its settings, its saves would be looked for elsewhere and
+			// pass for deleted ones.
+			err = *env.refused
 		}
 		if err != nil {
 			if env.Failed != nil {
