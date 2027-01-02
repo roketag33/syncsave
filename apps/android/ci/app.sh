@@ -275,8 +275,8 @@ if grep -qFf secrets.txt logcat.txt; then failed "a device token or a pairing co
 rm -f secrets.txt
 # Nor the name of a game of the player: no test looks for this one. Android
 # itself writes the files any application opens or no longer finds (MediaProvider,
-# ExternalStorage).
-if grep "Deep Cave" logcat.txt | grep -vE ' (MediaProvider|ExternalStorage): '; then
+# ExternalStorage), and a test that fails writes what it saw (TestRunner).
+if grep "Deep Cave" logcat.txt | grep -vE ' (MediaProvider|ExternalStorage|TestRunner): '; then
   failed "the name of a game is in the journal"
 fi
 

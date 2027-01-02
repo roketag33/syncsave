@@ -31,7 +31,8 @@ class MelonTest : WithThePc() {
 
     private fun named(text: String) = Pattern.compile(Pattern.quote(text), Pattern.CASE_INSENSITIVE)
 
-    /** The player tells melonDS where the games are, in its first screen. */
+    /** The player tells melonDS where the games are, in its first screen. `game`
+     *  begins the name of one that shows: a long list may not show its top. */
     private fun chooseGames(vararg path: String, game: String, atLeast: Int = 1) {
         shell("pm install /data/local/tmp/real-melonds.apk").let { assertTrue(it, "Success" in it) }
         // The picker of Android comes back where this application left it.
@@ -50,7 +51,7 @@ class MelonTest : WithThePc() {
             SystemClock.sleep(700)
             true.takeIf { device.currentPackageName == MELON }
         }
-        eventually("$game in the list of melonDS", 60) { device.findObject(By.pkg(MELON).text(game)) }
+        eventually("$game in the list of melonDS", 60) { device.findObject(By.pkg(MELON).textStartsWith(game)) }
         eventually("its list kept", 30) { true.takeIf { list().size >= atLeast } }
         am("force-stop $MELON")
     }
@@ -171,7 +172,7 @@ class MelonTest : WithThePc() {
         startWithThePc()
         store("melonds", "saves", "Roms")
         for (i in 10..29) shell("find /sdcard/Roms/nds -maxdepth 1 -name Never*.nds -exec cp {} /sdcard/Roms/nds/Aaa$i.nds ;")
-        chooseGames("Roms", game = "Aaa10", atLeast = 24)
+        chooseGames("Roms", game = "Aaa", atLeast = 24)
         val games = list()
         linked()
         val byPath = (1..6).map {
@@ -199,16 +200,25 @@ class MelonTest : WithThePc() {
         assertFalse("a save in the private folder", privateSaves())
 
         // In its folder, but not in its list yet: a game just copied there.
+        // melonDS reads its folder as it starts: it says that it does not find
+        // the game, or has found it by then and opens its own entry, which alone
+        // counts the time played. Never the address it was given.
         am("force-stop $MELON")
         rewrite(games, known = false)
         open()
         openDirectly()
-        eventually("melonDS says it", 60) { device.findObject(By.pkg(MELON).text("Could not find ROM")) }
-        SystemClock.sleep(2_000)
+        val came = eventually("melonDS says it, or opens its own entry", 60) {
+            when {
+                device.findObject(By.pkg(MELON).text("Could not find ROM")) != null -> "melonDS dit qu'il ne le trouve pas"
+                "Comet Quest.nds" in played() -> "melonDS l'a trouvé entre-temps et ouvre le sien"
+                else -> null
+            }
+        }
+        SystemClock.sleep(5_000)
         assertFalse("a save in the private folder", privateSaves())
         assertEquals("the folder", 1, shell("ls /sdcard/Roms/nds").lines().count { it.startsWith("Comet Quest.sav") })
         am("force-stop $MELON")
-        report("vrai melonDS 2.0.1 : un jeu de son dossier qu'il n'a pas encore vu n'ouvre rien, et rien dans son dossier privé")
+        report("vrai melonDS 2.0.1 : un jeu de son dossier absent de sa liste : $came ; rien dans son dossier privé")
         assertTrue("PATH did not show the defect: $byPath", byPath.any { it.startsWith("died") && "ConcurrentModification" in it })
     }
 
